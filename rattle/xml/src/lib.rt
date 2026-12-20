@@ -1,0 +1,12 @@
+//! Reads and writes the part of XML that `.fet` files use. `docs/design/model.md` says what that is, under Reading: order and errors.
+//!
+//! Elements come out as a flat list in the order of the file, so nothing here recurs and nesting needs no limit.
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod document;
+pub mod escape;
+mod tag;
+pub mod write;

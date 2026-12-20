@@ -62,7 +62,7 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | 6 | `export`, `cli` | Same output files | Sonnet, medium |
 | 7 | `web` | One of FET's examples opened, edited, generated and viewed in a browser | Opus, high |
 | 8 | Remaining desktop features: CSV import, statistics, activity planning, advanced locking, print, translations | Checklist in `docs/parity.md` is complete | Sonnet, medium, several |
-| 9 | Independent review of the specifications, then speed (`o3`) | No open serious findings | Opus, high |
+| 9 | Independent review of the specifications, then speed (`o3`), then the postponed proofs: XML writer then reader, whole `.fet` write then read | No open serious findings | Opus, high |
 
 **The gate of phase 2 has passed** (`docs/status/2.md`). `rng` and the slice of `valid` are proved, and a clean rebuild agrees. 81 bugs planted by the agent
 and 6 by the lead are refused. Estimate for the rest of `valid`: 20 to 40 agent hours, within a factor of 3.

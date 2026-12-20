@@ -1,0 +1,74 @@
+//! Writes elements one on a line, with two spaces for each level.
+
+use crate::escape::escape;
+use model::text::{Text, add};
+
+#[derive(Drop)]
+pub struct Writer {
+    pub out: Text,
+}
+
+impl Writer {
+    /// With the byte order mark and the first line.
+    pub fn new() -> Writer {
+        let mut out = Vec::new();
+        add(&mut out, b"\xef\xbb\xbf<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
+        Writer { out }
+    }
+
+    fn indent(&mut self, level: usize) {
+        for _ in 0..level {
+            add(&mut self.out, b"  ");
+        }
+    }
+
+    /// `<tag>text</tag>`
+    pub fn line(&mut self, level: usize, tag: &[u8], text: &[u8]) {
+        let escaped = escape(text);
+        self.indent(level);
+        add(&mut self.out, b"<");
+        add(&mut self.out, tag);
+        add(&mut self.out, b">");
+        add(&mut self.out, &escaped);
+        add(&mut self.out, b"</");
+        add(&mut self.out, tag);
+        add(&mut self.out, b">\n");
+    }
+
+    pub fn number(&mut self, level: usize, tag: &[u8], n: i32) {
+        let digits = model::number::write_int(n);
+        self.line(level, tag, &digits);
+    }
+
+    /// The length of a list.
+    pub fn count(&mut self, level: usize, tag: &[u8], n: usize) {
+        let digits = model::number::digits(n as u64);
+        self.line(level, tag, &digits);
+    }
+
+    pub fn truth(&mut self, level: usize, tag: &[u8], is: bool) {
+        self.line(level, tag, if is { b"true" } else { b"false" });
+    }
+
+    pub fn open(&mut self, level: usize, tag: &[u8]) {
+        self.indent(level);
+        add(&mut self.out, b"<");
+        add(&mut self.out, tag);
+        add(&mut self.out, b">\n");
+    }
+
+    pub fn close(&mut self, level: usize, tag: &[u8]) {
+        self.indent(level);
+        add(&mut self.out, b"</");
+        add(&mut self.out, tag);
+        add(&mut self.out, b">\n");
+    }
+
+    /// A comment at level 3, as all of the original's are.
+    pub fn note(&mut self, text: &[u8]) {
+        self.indent(3);
+        add(&mut self.out, b"<!-- ");
+        add(&mut self.out, text);
+        add(&mut self.out, b" -->\n");
+    }
+}

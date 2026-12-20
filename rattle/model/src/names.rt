@@ -1,0 +1,100 @@
+//! Finds a name's place in a list without looking at all of it. Files have thousands of names, each used many times.
+
+use crate::text::{Text, same, text};
+
+ghost { use Rattle.model.specs.Filing as filing };
+ghost { from native.List use get_elem? };
+
+#[derive(Drop)]
+pub struct Names {
+    names: Vec<Text>,
+    /// The places of the names with each hash, modulo the number of buckets.
+    buckets: Vec<Vec<usize>>,
+    ghost filed: { filing.Filed names buckets },
+}
+
+impl Names {
+    pub fn new() -> Names
+        ensures { result.names ≡ [] }
+    {
+        Names { names: Vec::new(), buckets: Vec::new() }
+    }
+
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.names }
+    {
+        self.names.len()
+    }
+
+    pub fn find(&self, name: &[u8]) -> Option<usize>
+        ensures right { (i : ℕ) → result ≡ Some i → get_elem? self.now.names i ≡ Some name.now }
+        ensures finds { filing.Has self.now.names name.now → result ≢ None }
+    {
+        if self.buckets.len() == 0 {
+            return None;
+        }
+        let bucket = &self.buckets[hash(name) % self.buckets.len()];
+        for &i in bucket {
+            if i < self.names.len() && same(&self.names[i], name) {
+                return Some(i);
+            }
+        }
+        None
+    }
+
+    pub fn has(&self, name: &[u8]) -> bool
+        ensures { result ≡ true ↔ filing.Has self.now.names name.now }
+    {
+        self.find(name).is_some()
+    }
+
+    /// Adds a name at the end. The caller has checked that it is new.
+    pub fn add(&mut self, name: &[u8])
+        ensures { self.new.names ≡ self.old.names ++ [ name.now ] }
+    {
+        self.names.push(text(name));
+        if self.names.len() > self.buckets.len() {
+            self.buckets = sorted(&self.names);
+        } else {
+            let bucket = hash(name) % self.buckets.len();
+            self.buckets[bucket].push(self.names.len() - 1);
+        }
+    }
+
+    /// Forgets all names but the first `count`.
+    pub fn shorten(&mut self, count: usize)
+        ensures { self.new.names ≡ take count self.old.names }
+    {
+        // The buckets keep old places. `find` compares the name itself, so they do no harm.
+        self.names.truncate(count);
+    }
+}
+
+/// FNV-1a.
+fn hash(name: &[u8]) -> usize
+    ensures { result ≡ filing.hash name.now }
+{
+    let mut hash: u64 = 14695981039346656037;
+    for &c in name {
+        hash = (hash ^ c as u64).wrapping_mul(1099511628211);
+    }
+    hash as usize
+}
+
+/// New buckets for these names, with room for as many again.
+fn sorted(names: &Vec<Text>) -> Vec<Vec<usize>>
+    ensures { filing.Filed names.now result }
+{
+    let mut buckets = Vec::new();
+    for _ in 0..names.len() {
+        buckets.push(Vec::new());
+        buckets.push(Vec::new());
+    }
+    for i in 0..names.len() {
+        if buckets.len() > 0 {
+            let bucket = hash(&names[i]) % buckets.len();
+            buckets[bucket].push(i);
+        }
+    }
+    buckets
+}

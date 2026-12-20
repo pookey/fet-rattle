@@ -1,0 +1,151 @@
+//! What the version of a file says about how to read it.
+
+use model::number::read_natural;
+use model::rules::Mode;
+use model::text::{add, fill, text};
+use xml_state::Reader;
+use xml_state::data::Edition;
+
+#[derive(Clone, Copy)]
+pub struct Version {
+    pub mode: Mode,
+    pub edition: Edition,
+}
+
+/// Three numbers, and the place after them.
+#[derive(Clone, Copy)]
+struct Numbers {
+    first: u64,
+    second: u64,
+    third: u64,
+    end: usize,
+}
+
+const COMMON: Version = Version { mode: Mode::Official, edition: Edition::Common };
+
+fn digits_end(text: &[u8], from: usize) -> usize
+    ensures { from ≤ length text.now → from ≤ result × result ≤ length text.now }
+{
+    for i in from..text.len() {
+        if text[i] < b'0' || text[i] > b'9' {
+            return i;
+        }
+    }
+    text.len()
+}
+
+/// The digits from this place, and where they end. Large numbers count as 2^32, which isn't allowed.
+fn number(version: &[u8], from: usize) -> Option<(u64, usize)>
+    ensures { (it : _) → result ≡ Some it → it.1 ≤ length version.now }
+{
+    if from >= version.len() {
+        return None;
+    }
+    let end = digits_end(version, from);
+    if end == from {
+        return None;
+    }
+    let n = match read_natural(&version[from..end]) {
+        Some(n) => n,
+        None => 4294967296,
+    };
+    Some((n, end))
+}
+
+/// `v.v.v`, with anything after it.
+fn numbers(version: &[u8]) -> Option<Numbers>
+    ensures { (it : _) → result ≡ Some it → it.end ≤ length version.now }
+{
+    let (first, end) = number(version, 0)?;
+    if end >= version.len() || version[end] != b'.' {
+        return None;
+    }
+    let (second, end) = number(version, end + 1)?;
+    if end >= version.len() || version[end] != b'.' {
+        return None;
+    }
+    let (third, end) = number(version, end + 1)?;
+    Some(Numbers { first, second, third, end })
+}
+
+/// Whether the rest of the version is this suffix, perhaps with a digit, `-` or `_` after it.
+fn has_suffix(rest: &[u8], suffix: &[u8]) -> bool {
+    if !rest.starts_with(suffix) {
+        return false;
+    }
+    if rest.len() <= suffix.len() {
+        return true;
+    }
+    let c = rest[suffix.len()];
+    c == b'-' || c == b'_' || (c >= b'0' && c <= b'9')
+}
+
+/// `None` after an error.
+pub fn read(r: &mut Reader, version: &[u8]) -> Option<Version> {
+    let Some(numbers) = numbers(version) else {
+        r.warn(b"File contains a version numbering scheme which is not matched by v.v.va (3 numbers separated by points, followed by any string a, which may be empty). File will be opened, but you are advised to check the version of the .fet file (in the beginning of the file). If this is a FET bug, please report it\n\nIf you are opening a file older than FET format version 5, it will be converted to latest FET data format");
+        return Some(COMMON);
+    };
+    if numbers.first > 2147483647 || numbers.second > 2147483647 || numbers.third > 2147483647 {
+        // The original aborts here.
+        r.fail(b"The version of the file has a number that is too large");
+        return None;
+    }
+    let mut out = COMMON;
+    if numbers.first < 5 {
+        r.inform(b"Opening older file - it will be converted to latest format, automatically assigning weight percentages to constraints and dropping parity (weekly/fortnightly) for activities. You are advised to make a backup of your old file before saving in new format.\n\nPlease note that the default weight percentage of constraints min days between activities will be 95% (mainly satisfied, not always) and 'consecutive if on the same day' will be set to true (meaning that if the activities are on the same day, they will be placed continuously, in a bigger duration activity). If you want, you can modify this percent to be 100%, manually in the fet input file or from the interface");
+    } else if numbers.first == 5 {
+        out = read_edition(r, &version[numbers.end..]);
+    }
+    if is_newer(numbers) {
+        let message = fill(
+            b"Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.0, file version: %1",
+            &[version],
+        );
+        r.inform(&message);
+    }
+    Some(out)
+}
+
+/// Than 7.14.0.
+fn is_newer(n: Numbers) -> bool {
+    n.first > 7 || (n.first == 7 && (n.second > 14 || (n.second == 14 && n.third > 0)))
+}
+
+fn read_edition(r: &mut Reader, rest: &[u8]) -> Version {
+    let halves: &[u8] = b" Some constraints will be renamed. The new style will refer to half days as 'days' and to real days as 'real days'.";
+    if has_suffix(rest, b"-ma") {
+        tell_edition(r, b"MA version for mornings-afternoons,", b"ma", halves);
+        Version { mode: Mode::MorningsAfternoons, edition: Edition::Ma }
+    } else if has_suffix(rest, b"-morocco") {
+        tell_edition(r, b"Morocco version for mornings-afternoons,", b"morocco", halves);
+        Version { mode: Mode::MorningsAfternoons, edition: Edition::Morocco }
+    } else if has_suffix(rest, b"-algeria") {
+        tell_edition(r, b"Algeria version for mornings-afternoons,", b"algeria", halves);
+        Version { mode: Mode::MorningsAfternoons, edition: Edition::Algeria }
+    } else if has_suffix(rest, b"-bp") {
+        tell_edition(r, b"BP (block-planning) version,", b"bp", b"");
+        Version { mode: Mode::BlockPlanning, edition: Edition::BlockPlanning }
+    } else if has_suffix(rest, b"-mathmake") {
+        tell_edition(r, b"mathmake (terms) version,", b"mathmake", b"");
+        Version { mode: Mode::Terms, edition: Edition::Terms }
+    } else {
+        tell(r, b"FET-5 version. After opening, please check your constraints.");
+        COMMON
+    }
+}
+
+fn tell_edition(r: &mut Reader, what: &[u8], suffix: &[u8], more: &[u8]) {
+    let message = fill(
+        b"custom FET-5-%1 because the file version contains the string '-%2'.%3 Please be very careful and check once more the list of your constraints.",
+        &[what, suffix, more],
+    );
+    tell(r, &message);
+}
+
+fn tell(r: &mut Reader, what: &[u8]) {
+    let mut message = text(b"Opening an older file - it will be converted to the latest format. FET detected that this file was generated with a ");
+    add(&mut message, what);
+    add(&mut message, b" If this is not true, please report the bug.\n\nIt is advisable to keep a backup copy of your old file.");
+    r.inform(&message);
+}

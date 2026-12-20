@@ -1,0 +1,4 @@
+# These crates promise only that they don't panic and always end. What they read is compared with the original instead.
+src/lib.rt | Some(i) => i < a.values.len() && i < b.values.len() && | Some(i) => i < a.values.len() &&
+src/program.rt | if i < 3 { draft.counters[i] } else { 0 } | if i < 4 { draft.counters[i] } else { 0 }
+src/program.rt | if list.len() > 0 { list[list.len() - 1] } else { otherwise } | list[list.len() - 1]

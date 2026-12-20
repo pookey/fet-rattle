@@ -1,0 +1,194 @@
+//! The fields of a constraint while it is read, and what the readers share.
+
+use model::number::{FULL_WEIGHT, Weight};
+use model::rules::{Constraint, Mode, Slot, Value};
+use model::text::{Text, add, fill, same, text};
+use model_schema::{Field, FieldKind, Limit, Start, names};
+use xml_state::{Reader, Stop};
+use xml_state::data::Data;
+
+/// Raises an error and gives the constraint up.
+pub fn stop(r: &mut Reader, message: &[u8]) -> Stop {
+    r.fail(message);
+    Stop
+}
+
+/// The same, with `%1` filled in.
+pub fn stop_with(r: &mut Reader, message: &[u8], value: &[u8]) -> Stop {
+    let message = fill(message, &[value]);
+    stop(r, &message)
+}
+
+/// Days and hours are at most 1440, and the numbers of terms and of their days at most 1000, so nothing is too large here.
+pub fn limit(d: &Data, limit: Limit) -> Option<i64> {
+    let days = d.days() as i64;
+    let hours = d.hours() as i64;
+    let halves = match d.rules.mode {
+        Mode::MorningsAfternoons => true,
+        _ => false,
+    };
+    match limit {
+        Limit::None => None,
+        Limit::Number(n) => Some(n as i64),
+        Limit::Days => Some(days),
+        Limit::DaysLessOne => Some(days.saturating_sub(1)),
+        Limit::HalfDays => Some(days / 2),
+        Limit::DaysByMode => Some(if halves { (days / 2).saturating_sub(1) } else { days.saturating_sub(1) }),
+        Limit::Hours => Some(hours),
+        Limit::TwiceHours => Some(hours.saturating_mul(2)),
+        Limit::Slots => Some(days.saturating_mul(hours)),
+        Limit::HalfSlots => Some(days.saturating_mul(hours) / 2),
+        Limit::SlotsPerTerm => Some((d.rules.days_per_term as i64).saturating_mul(hours)),
+        Limit::Terms => Some(d.rules.terms as i64),
+        Limit::TermsLessOne => Some((d.rules.terms as i64).saturating_sub(1)),
+    }
+}
+
+/// Limits are far from the ends of this type.
+pub fn narrow(n: i64) -> i32 {
+    if n > 2147483647 {
+        2147483647
+    } else if n < -2147483648 {
+        -2147483648
+    } else {
+        n as i32
+    }
+}
+
+/// What a field holds before anything is read.
+pub fn first_value(d: &Data, kind: FieldKind, start: Start) -> Value {
+    match start {
+        Start::Bool(is) => Value::Bool(is),
+        Start::Int(n) => {
+            let n = match limit(d, n) {
+                Some(n) => narrow(n),
+                None => 0,
+            };
+            match kind {
+                FieldKind::Slot => Value::Slot(Slot { day: n, hour: n }),
+                _ => Value::Int(n),
+            }
+        }
+        Start::Texts(list) => {
+            let mut out = Vec::new();
+            for it in list {
+                out.push(text(it));
+            }
+            Value::Texts(out)
+        }
+        Start::Empty => match kind {
+            FieldKind::ActivityTags | FieldKind::Rooms | FieldKind::RealRooms => Value::Texts(Vec::new()),
+            FieldKind::ActivityIds | FieldKind::ActivityIdSet => Value::Ints(Vec::new()),
+            FieldKind::Slots => Value::Slots(Vec::new()),
+            FieldKind::SlotSets => Value::SlotSets(Vec::new()),
+            _ => Value::Text(Vec::new()),
+        },
+    }
+}
+
+pub fn fields(kind: usize) -> &'static [Field] {
+    match model_schema::kind(kind) {
+        Some(kind) => kind.fields,
+        None => &[],
+    }
+}
+
+/// The place of the field with this name.
+pub fn place(kind: usize, name: &[u8]) -> Option<usize> {
+    let fields = fields(kind);
+    for i in 0..fields.len() {
+        if same(fields[i].name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// An active constraint with weight 0, and without comments. Only the two basic types start with 100%.
+pub fn new(d: &Data, kind: usize) -> Constraint {
+    let mut values = Vec::new();
+    for field in fields(kind) {
+        values.push(first_value(d, field.kind, field.start));
+    }
+    let weight = if is_basic(kind) { FULL_WEIGHT } else { 0 };
+    Constraint { kind, weight, active: true, comments: Vec::new(), values }
+}
+
+pub fn is_basic(kind: usize) -> bool {
+    kind == names::BASIC_COMPULSORY_TIME || kind == names::BASIC_COMPULSORY_SPACE
+}
+
+pub fn set(values: &mut Vec<Value>, field: usize, value: Value) {
+    if field < values.len() {
+        values[field] = value;
+    }
+}
+
+/// 0 if the field isn't a number.
+pub fn int(values: &Vec<Value>, field: usize) -> i32 {
+    if field < values.len() { if let Value::Int(n) = &values[field] { *n } else { 0 } } else { 0 }
+}
+
+/// `XML error in line .., column ..: `, with more.
+pub fn located(r: &Reader, more: &[u8]) -> Text {
+    let mut out = r.position(b"XML error in line ", b", column ");
+    add(&mut out, b": ");
+    add(&mut out, more);
+    out
+}
+
+/// `verifyDoubleValue` for a weight.
+pub fn check_weight(r: &mut Reader, weight: Weight) -> u32 {
+    match weight {
+        Weight::Fine(n) => n,
+        Weight::TooLarge => {
+            let message = located(r, b"The value of type 'double' (real number) is too large, invalid, or missing - it will be made 100.");
+            r.warn(&message);
+            FULL_WEIGHT
+        }
+        Weight::Negative | Weight::NotFinite(_) => {
+            let message = located(r, b"The value of type 'double' (real number) is too small, invalid, or missing - it will be made 0.");
+            r.warn(&message);
+            0
+        }
+    }
+}
+
+/// Refuses what could be written but not read again, or what stops the original when it writes: see `docs/design/model.md`, Writing.
+pub fn check_complete(r: &mut Reader, d: &Data, constraint: &Constraint) -> Result<(), Stop> {
+    let fields = fields(constraint.kind);
+    let hours = d.hours() as i64;
+    for i in 0..fields.len() {
+        if i >= constraint.values.len() {
+            break;
+        }
+        let is_complete = match &constraint.values[i] {
+            Value::Int(n) => match fields[i].kind {
+                FieldKind::Day | FieldKind::Hour => *n >= 0,
+                FieldKind::IntervalStart => *n >= 0 && (*n as i64) < hours,
+                FieldKind::RealIntervalStart => *n >= 0 && (*n as i64) < hours.saturating_mul(2),
+                FieldKind::IntervalEnd => *n >= 0 && *n as i64 <= hours,
+                FieldKind::RealIntervalEnd => *n >= 0 && *n as i64 <= hours.saturating_mul(2),
+                _ => true,
+            },
+            Value::Ints(ids) => match fields[i].kind {
+                FieldKind::ActivityIdSet => ids.len() > 0,
+                _ => true,
+            },
+            _ => true,
+        };
+        if !is_complete {
+            return Err(incomplete(r, constraint.kind, fields[i].tag));
+        }
+    }
+    Ok(())
+}
+
+pub fn incomplete(r: &mut Reader, kind: usize, tag: &[u8]) -> Stop {
+    let name: &[u8] = match model_schema::kind(kind) {
+        Some(kind) => kind.name,
+        None => b"",
+    };
+    let message = fill(b"Constraint%1 has no %2, or one that can't be saved", &[name, tag]);
+    stop(r, &message)
+}

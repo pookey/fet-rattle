@@ -1,0 +1,409 @@
+//! The elements of a file, in its order.
+
+use crate::escape::{TextError, unescape};
+use crate::tag::{Attribute, Syntax, Tag, after, after_spaces, byte, is_space, read_tag, starts, unexpected, wrong};
+use model::text::{Text, add, same, text};
+
+/// The line from 1, and how many UTF-16 units of it were read. That is how Qt counts.
+#[derive(Clone, Copy)]
+pub struct Place {
+    pub line: usize,
+    pub column: usize,
+}
+
+#[derive(Drop)]
+pub struct Node {
+    pub name: Text,
+    /// What stands before its first child, or all of it if it has none.
+    pub text: Text,
+    pub has_children: bool,
+    /// After its start tag.
+    pub start: Place,
+    /// After its end tag. The file can be broken before that.
+    pub end: Option<Place>,
+    /// The place in the list after it and everything in it.
+    pub next: usize,
+}
+
+#[derive(Drop)]
+pub struct Problem {
+    pub place: Place,
+    pub text: Text,
+}
+
+#[derive(Drop)]
+pub struct Document {
+    /// The first one is the root.
+    pub nodes: Vec<Node>,
+    /// The root's `version`, or nothing.
+    pub version: Text,
+    /// Why the file can't be read further, after the last node. Nodes that are still open there have no end.
+    pub problem: Option<Problem>,
+}
+
+#[derive(Drop)]
+pub enum Refusal {
+    /// No root element can be read.
+    NotXml,
+    /// XML that the original reads, and we don't.
+    NotSupported(Problem),
+}
+
+impl Document {
+    /// The places of the children of a node.
+    pub fn children(&self, parent: usize) -> Vec<usize> {
+        let mut out = Vec::new();
+        if parent >= self.nodes.len() {
+            return out;
+        }
+        let mut next = parent + 1;
+        for i in parent + 1..self.nodes.len() {
+            if i >= self.nodes[parent].next {
+                return out;
+            }
+            if i == next {
+                out.push(i);
+                next = self.nodes[i].next;
+            }
+        }
+        out
+    }
+}
+
+/// Counts lines and columns up to a place.
+#[derive(Drop)]
+struct Counter {
+    at: usize,
+    place: Place,
+}
+
+impl Counter {
+    fn go_to(&mut self, bytes: &[u8], to: usize) -> Place {
+        for i in self.at..to {
+            let c = byte(bytes, i);
+            if c == 10 && i > 0 && byte(bytes, i - 1) == 13 {
+                continue;
+            }
+            if c == 10 || c == 13 {
+                self.place.line = self.place.line.saturating_add(1);
+                self.place.column = 0;
+            } else if c < 128 || c >= 192 {
+                self.place.column = self.place.column.saturating_add(if c >= 240 { 2 } else { 1 });
+            }
+        }
+        if to > self.at {
+            self.at = to;
+        }
+        self.place
+    }
+}
+
+/// What has been read so far.
+#[derive(Drop)]
+struct Builder {
+    nodes: Vec<Node>,
+    /// The elements that aren't closed, the innermost last.
+    open: Vec<usize>,
+    counter: Counter,
+    version: Text,
+}
+
+impl Builder {
+    /// Adds text to the innermost element, unless it has children.
+    fn add_text(&mut self, more: &[u8]) {
+        if self.open.len() > 0 {
+            let last = self.open[self.open.len() - 1];
+            if last < self.nodes.len() && !self.nodes[last].has_children {
+                add(&mut self.nodes[last].text, more);
+            }
+        }
+    }
+
+    fn open(&mut self, name: Text, start: Place) {
+        let place = self.nodes.len();
+        if self.open.len() > 0 {
+            let last = self.open[self.open.len() - 1];
+            if last < self.nodes.len() {
+                self.nodes[last].has_children = true;
+            }
+        }
+        self.open.push(place);
+        self.nodes.push(Node { name, text: Vec::new(), has_children: false, start, end: None, next: usize::MAX });
+    }
+
+    fn close(&mut self, end: Place) {
+        if let Some(last) = self.open.pop() {
+            let next = self.nodes.len();
+            if last < self.nodes.len() {
+                self.nodes[last].end = Some(end);
+                self.nodes[last].next = next;
+            }
+        }
+    }
+
+    fn is_innermost(&self, name: &[u8]) -> bool {
+        match self.open.last() {
+            Some(&last) => last < self.nodes.len() && same(&self.nodes[last].name, name),
+            None => false,
+        }
+    }
+}
+
+pub fn parse(data: &[u8]) -> Result<Document, Refusal> {
+    let bytes = if starts(data, 0, b"\xef\xbb\xbf") { &data[3..] } else { data };
+    if std::str::from_utf8(bytes).is_err() || has_zero(bytes) {
+        return Err(Refusal::NotXml);
+    }
+    let mut build = Builder {
+        nodes: Vec::new(),
+        open: Vec::new(),
+        counter: Counter { at: 0, place: Place { line: 1, column: 0 } },
+        version: Vec::new(),
+    };
+    let from = match read_declaration(bytes) {
+        Ok(end) => end,
+        Err(syntax) => return Err(refusal(bytes, syntax, &mut build.counter)),
+    };
+    let problem = match read_all(bytes, from, &mut build) {
+        Ok(()) => None,
+        Err(syntax) => {
+            if build.nodes.len() == 0 {
+                return Err(refusal(bytes, syntax, &mut build.counter));
+            }
+            let place = build.counter.go_to(bytes, syntax.at);
+            Some(Problem { place, text: syntax.text })
+        }
+    };
+    Ok(Document { nodes: build.nodes, version: build.version, problem })
+}
+
+fn refusal(bytes: &[u8], syntax: Syntax, counter: &mut Counter) -> Refusal {
+    if after(&syntax.text, 0, b"not supported yet").is_some() {
+        let place = counter.go_to(bytes, syntax.at);
+        Refusal::NotSupported(Problem { place, text: syntax.text })
+    } else {
+        Refusal::NotXml
+    }
+}
+
+fn has_zero(bytes: &[u8]) -> bool {
+    for &c in bytes {
+        if c == 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// `<?xml ..?>`, if it is there, and the place after it.
+fn read_declaration(bytes: &[u8]) -> Result<usize, Syntax>
+    ensures { (end : ℕ) → result ≡ Ok end → end ≤ length bytes.now }
+{
+    if !starts(bytes, 0, b"<?xml") || !is_space(byte(bytes, 5)) {
+        return Ok(0);
+    }
+    let tag = read_tag(bytes, 2, true)?;
+    for attribute in &tag.attributes {
+        if same(&attribute.name, b"encoding") && !is_utf8(&attribute.value) {
+            return Err(wrong(tag.end, b"Only files in UTF-8 can be read. Other encodings are not supported yet."));
+        }
+    }
+    Ok(tag.end)
+}
+
+/// ASCII is a part of UTF-8.
+fn is_utf8(name: &[u8]) -> bool {
+    let mut lower = Vec::new();
+    for &c in name {
+        lower.push(if c >= 65 && c <= 90 { c + 32 } else { c });
+    }
+    same(&lower, b"utf-8") || same(&lower, b"utf8") || same(&lower, b"us-ascii") || same(&lower, b"ascii")
+}
+
+/// Reads up to the end of the root element. The original ignores what comes after it.
+fn read_all(bytes: &[u8], from: usize, build: &mut Builder) -> Result<(), Syntax>
+    requires { from ≤ length bytes.now }
+{
+    let mut at = from;
+    while at < bytes.len() {
+        let end = read_one(bytes, at, build)?;
+        if build.nodes.len() > 0 && build.open.len() == 0 {
+            return Ok(());
+        }
+        at = end;
+    }
+    Err(wrong(bytes.len(), b"Premature end of document."))
+}
+
+/// One tag, comment or run of text, and the place after it.
+fn read_one(bytes: &[u8], at: usize, build: &mut Builder) -> Result<usize, Syntax>
+    requires { at < length bytes.now }
+    ensures { (end : ℕ) → result ≡ Ok end → at < end × end ≤ length bytes.now }
+{
+    if bytes[at] != b'<' {
+        return read_text(bytes, at, build);
+    }
+    if starts(bytes, at, b"<!--") {
+        match after(bytes, at + 4, b"--") {
+            Some(end) => {
+                if byte(bytes, end) == b'>' {
+                    return Ok(end + 1);
+                }
+                return Err(unexpected(bytes, end));
+            }
+            None => return Err(wrong(bytes.len(), b"Premature end of document.")),
+        }
+    }
+    if starts(bytes, at, b"<![CDATA[") && build.open.len() > 0 {
+        match after(bytes, at + 9, b"]]>") {
+            Some(end) => {
+                // `]]>` is at least 3 long, and starts after the mark.
+                let last = if end >= at + 12 { end - 3 } else { at + 9 };
+                let inside = lines(&bytes[at + 9..last]);
+                build.add_text(&inside);
+                return Ok(end);
+            }
+            None => return Err(wrong(bytes.len(), b"Premature end of document.")),
+        }
+    }
+    if starts(bytes, at, b"<?") {
+        match after(bytes, at + 2, b"?>") {
+            Some(end) => return Ok(end),
+            None => return Err(wrong(bytes.len(), b"Premature end of document.")),
+        }
+    }
+    if starts(bytes, at, b"<!DOCTYPE") && build.nodes.len() == 0 {
+        return read_doctype(bytes, at);
+    }
+    if starts(bytes, at, b"</") {
+        return read_end(bytes, at, build);
+    }
+    let tag = read_tag(bytes, at + 1, false)?;
+    let Tag { name, attributes, is_empty, end } = tag;
+    check_attributes(&attributes, end, build)?;
+    let place = build.counter.go_to(bytes, end);
+    build.open(name, place);
+    if is_empty {
+        build.close(place);
+    }
+    Ok(end)
+}
+
+/// Checks the references in values, and keeps the root's version.
+fn check_attributes(attributes: &Vec<Attribute>, end: usize, build: &mut Builder) -> Result<(), Syntax> {
+    for attribute in attributes {
+        match unescape(&attribute.value) {
+            Ok(value) => {
+                if build.nodes.len() == 0 && same(&attribute.name, b"version") {
+                    build.version = value;
+                }
+            }
+            Err(error) => return Err(text_problem(error, end)),
+        }
+    }
+    Ok(())
+}
+
+/// Up to the `>`, if it declares nothing. What it refers to isn't read.
+fn read_doctype(bytes: &[u8], at: usize) -> Result<usize, Syntax>
+    requires { at < length bytes.now }
+    ensures { (end : ℕ) → result ≡ Ok end → at < end × end ≤ length bytes.now }
+{
+    for i in at..bytes.len() {
+        if bytes[i] == b'[' {
+            return Err(wrong(i, b"A document type that declares something is not supported yet."));
+        }
+        if bytes[i] == b'>' {
+            return Ok(i + 1);
+        }
+    }
+    Err(wrong(bytes.len(), b"Premature end of document."))
+}
+
+fn read_end(bytes: &[u8], at: usize, build: &mut Builder) -> Result<usize, Syntax>
+    requires { at + 2 ≤ length bytes.now }
+    ensures { (end : ℕ) → result ≡ Ok end → at < end × end ≤ length bytes.now }
+{
+    let name_end = crate::tag::after_name(bytes, at + 2);
+    let close = after_spaces(bytes, name_end);
+    if name_end == at + 2 || byte(bytes, close) != b'>' {
+        return Err(unexpected(bytes, close));
+    }
+    if !build.is_innermost(&bytes[at + 2..name_end]) {
+        return Err(wrong(close + 1, b"Opening and ending tag mismatch."));
+    }
+    let place = build.counter.go_to(bytes, close + 1);
+    build.close(place);
+    Ok(close + 1)
+}
+
+fn read_text(bytes: &[u8], at: usize, build: &mut Builder) -> Result<usize, Syntax>
+    requires { at < length bytes.now }
+    ensures { (end : ℕ) → result ≡ Ok end → at < end × end ≤ length bytes.now }
+{
+    let end = text_end(bytes, at)?;
+    let raw = &bytes[at..end];
+    if build.open.len() == 0 {
+        for i in at..end {
+            if !is_space(bytes[i]) {
+                return Err(wrong(i, b"Start tag expected."));
+            }
+        }
+        return Ok(end);
+    }
+    match unescape(raw) {
+        Ok(value) => {
+            build.add_text(&value);
+            Ok(end)
+        }
+        Err(error) => Err(text_problem(error, end)),
+    }
+}
+
+/// The place of the next `<`. Checks for characters that can't be there.
+fn text_end(bytes: &[u8], at: usize) -> Result<usize, Syntax>
+    requires { at < length bytes.now }
+    ensures { (end : ℕ) → result ≡ Ok end → at < end × end ≤ length bytes.now }
+{
+    for i in at..bytes.len() {
+        let c = bytes[i];
+        if c == b'<' && i > at {
+            return Ok(i);
+        }
+        if c < 32 && !is_space(c) || starts(bytes, i, b"\xef\xbf\xbe") || starts(bytes, i, b"\xef\xbf\xbf") {
+            return Err(wrong(i, b"Invalid XML character."));
+        }
+        if c == b']' && starts(bytes, i, b"]]>") {
+            return Err(wrong(i, b"Sequence ']]>' not allowed in content."));
+        }
+    }
+    Ok(bytes.len())
+}
+
+fn text_problem(error: TextError, at: usize) -> Syntax {
+    let message = match error {
+        TextError::UnknownEntity(name) => {
+            let mut out = text(b"Entity '");
+            add(&mut out, &name);
+            add(&mut out, b"' not declared.");
+            out
+        }
+        TextError::BadReference => text(b"Invalid character reference."),
+        TextError::Open => text(b"Expected ';'."),
+    };
+    Syntax { at, text: message }
+}
+
+/// Each `\r\n` and `\r` as a line feed.
+fn lines(raw: &[u8]) -> Text {
+    let mut out = Vec::new();
+    for i in 0..raw.len() {
+        let c = raw[i];
+        if c == 13 {
+            out.push(10);
+        } else if !(c == 10 && i > 0 && raw[i - 1] == 13) {
+            out.push(c);
+        }
+    }
+    out
+}

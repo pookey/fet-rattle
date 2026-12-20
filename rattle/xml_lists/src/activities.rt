@@ -1,0 +1,264 @@
+//! Activities, and their groups in the initial order.
+
+use model::number::{digits, write_int};
+use model::rules::{Activity, InitialOrder};
+use model::text::{Text, add, fill, same};
+use xml_state::Reader;
+use xml_state::data::{Data, repeats};
+
+pub fn read(r: &mut Reader, d: &mut Data, list: usize) {
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if r.is(x, b"Activity") {
+            read_activity(r, d, x);
+        } else {
+            r.other(x);
+        }
+    }
+    r.leave(list);
+}
+
+/// What the elements of an activity said.
+#[derive(Drop)]
+struct Draft {
+    activity: Activity,
+    has_subject: bool,
+    /// With the empty ones, which count as repeats.
+    all_tags: Vec<Text>,
+    /// A line for each name that isn't in its list.
+    unknown: Vec<Text>,
+}
+
+/// Remembers a name that isn't known, with its place.
+fn note_unknown(r: &Reader, draft: &mut Draft, what: &[u8], name: &[u8], list: &[u8]) {
+    let mut line = r.position(b"Line ", b", column ");
+    let rest = fill(b": %1 %2 was not found in the %3 list.", &[what, name, list]);
+    add(&mut line, &rest);
+    draft.unknown.push(line);
+}
+
+fn read_activity(r: &mut Reader, d: &mut Data, element: usize) {
+    let activity = Activity {
+        id: -1,
+        group: -1,
+        teachers: Vec::new(),
+        subject: Vec::new(),
+        tags: Vec::new(),
+        students: Vec::new(),
+        duration: -1,
+        total_duration: -1,
+        number: None,
+        active: true,
+        comments: Vec::new(),
+    };
+    let mut draft = Draft { activity, has_subject: false, all_tags: Vec::new(), unknown: Vec::new() };
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if !read_name(r, d, y, &mut draft) && !read_number(r, y, &mut draft.activity) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    if check(r, d, &draft) {
+        let mut activity = draft.activity;
+        if activity.total_duration < 0 {
+            activity.total_duration = activity.duration;
+        }
+        d.add_activity(activity);
+    }
+}
+
+fn read_name(r: &mut Reader, d: &Data, y: usize, draft: &mut Draft) -> bool {
+    if r.is(y, b"Teacher") {
+        let name = r.text(y);
+        if !d.teachers.has(&name) {
+            note_unknown(r, draft, b"Teacher", &name, b"teachers");
+        }
+        draft.activity.teachers.push(name);
+    } else if r.is(y, b"Subject") {
+        let name = r.text(y);
+        if !d.subjects.has(&name) {
+            note_unknown(r, draft, b"Subject", &name, b"subjects");
+        }
+        draft.activity.subject = name;
+        draft.has_subject = true;
+    } else if r.is(y, b"Activity_Tag") || r.is(y, b"Subject_Tag") {
+        let name = r.text(y);
+        draft.all_tags.push(name.clone());
+        if name.len() > 0 {
+            if !d.tags.has(&name) {
+                note_unknown(r, draft, b"Activity tag", &name, b"activity tags");
+            }
+            draft.activity.tags.push(name);
+        }
+    } else if r.is(y, b"Students") {
+        let name = r.text(y);
+        if !d.students.has(&name) {
+            note_unknown(r, draft, b"Students set", &name, b"students sets");
+        }
+        draft.activity.students.push(name);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn read_number(r: &mut Reader, y: usize, activity: &mut Activity) -> bool {
+    if r.is(y, b"Weekly") || r.is(y, b"Biweekly") || r.is(y, b"Fortnightly") {
+        r.leave(y);
+    } else if r.is(y, b"Active") {
+        let text = r.text(y);
+        activity.active = same(&text, b"yes") || same(&text, b"true") || same(&text, b"1");
+        if !activity.active && !same(&text, b"no") && !same(&text, b"false") && !same(&text, b"0") {
+            r.warn(b"Found activity active tag which is not 'true', 'false', 'yes', 'no', '1' or '0'. The activity will be considered not active");
+        }
+    } else if r.is(y, b"Comments") {
+        activity.comments = r.text(y);
+    } else if r.is(y, b"Duration") {
+        activity.duration = r.int(y);
+    } else if r.is(y, b"Total_Duration") {
+        activity.total_duration = r.int(y);
+    } else if r.is(y, b"Id") {
+        activity.id = r.int(y);
+    } else if r.is(y, b"Activity_Group_Id") {
+        activity.group = r.int(y);
+    } else if r.is(y, b"Number_of_Students") || r.is(y, b"Number_Of_Students") {
+        activity.number = Some(r.int(y));
+    } else {
+        return false;
+    }
+    true
+}
+
+/// Whether the activity can be added. The order of the checks is the original's.
+fn check(r: &mut Reader, d: &Data, draft: &Draft) -> bool {
+    let activity = &draft.activity;
+    if activity.id < 0 {
+        r.fail(b"Id is incorrect");
+    } else if d.has_id(activity.id) {
+        r.fail(b"Id is incorrect (already existing)");
+    } else if activity.group < 0 {
+        r.fail(b"Activity_Group_Id is incorrect");
+    } else if activity.duration <= 0 {
+        r.fail(b"Duration is incorrect");
+    } else if !draft.has_subject {
+        r.fail(b"Field Subject not met");
+    } else if fail_repeats(r, activity.id, &activity.teachers, b"teachers")
+        || fail_repeats(r, activity.id, &activity.students, b"students sets")
+        || fail_repeats(r, activity.id, &draft.all_tags, b"activity tags")
+    {
+        return false;
+    } else if is_negative(activity.number) {
+        r.fail(b"Number_of_Students is incorrect");
+    } else if draft.unknown.len() > 0 {
+        let id = write_int(activity.id);
+        let mut message = fill(b"The activity with id=%1 contains incorrect data.\n\nAdditional details:\n", &[&id]);
+        for i in 0..draft.unknown.len() {
+            if i > 0 {
+                add(&mut message, b"\n");
+            }
+            add(&mut message, &draft.unknown[i]);
+        }
+        r.fail(&message);
+    } else {
+        return true;
+    }
+    false
+}
+
+fn is_negative(number: Option<i32>) -> bool {
+    match number {
+        Some(n) => n < 0,
+        None => false,
+    }
+}
+
+fn fail_repeats(r: &mut Reader, id: i32, list: &[Text], what: &[u8]) -> bool {
+    let count = repeats(list);
+    if count == 0 {
+        return false;
+    }
+    let id = write_int(id);
+    let count = digits(count as u64);
+    let message = fill(b"Activity with Id=%1 contains %2 duplicate %3 - please correct that", &[&id, &count, what]);
+    r.fail(&message);
+    true
+}
+
+/// Whether a list has the same id twice. Lists in constraints are short.
+pub fn has_repeated_id(ids: &[i32]) -> bool {
+    for i in 0..ids.len() {
+        for j in 0..i {
+            if ids[i] == ids[j] {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// `Timetable_Generation_Options_List`
+pub fn read_options(r: &mut Reader, d: &mut Data, list: usize) {
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if r.is(x, b"GroupActivitiesInInitialOrder") {
+            read_order(r, d, x);
+        } else {
+            r.other(x);
+        }
+    }
+    r.leave(list);
+}
+
+fn read_order(r: &mut Reader, d: &mut Data, element: usize) {
+    let mut order = InitialOrder { activities: Vec::new(), active: true, comments: Vec::new() };
+    let mut count = -1;
+    let mut all_known = true;
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Number_of_Activities") {
+            count = r.int(y);
+        } else if r.is(y, b"Activity_Id") {
+            let text = r.text(y);
+            let id = model::number::read_int(&text);
+            if !d.knows_id(id) {
+                let message = fill(b"Activity with id %1 does not exist", &[&text]);
+                r.fail(&message);
+                all_known = false;
+            }
+            order.activities.push(id);
+        } else if r.is(y, b"Active") {
+            let text = r.text(y);
+            if same(&text, b"false") {
+                order.active = false;
+            }
+        } else if r.is(y, b"Comments") {
+            order.comments = r.text(y);
+        } else {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    let found = order.activities.len();
+    if !all_known {
+        r.fail(b"There was at least an activity with an inexistent id");
+    } else if count < 0 || count as usize != found {
+        r.fail(b"Number_of_Activities does not coincide with the number of Activity_Id which were read");
+    } else if found == 0 {
+        r.fail(b"Empty list of activity id-s in the 'Group activities in initial order' item");
+    } else if found == 1 {
+        r.fail(b"Only one activity id in the 'Group activities in initial order' item");
+    } else if has_repeated_id(&order.activities) {
+        r.fail(b"Incorrect list of activity id-s in the 'Group activities in initial order' item - it contains duplicates");
+    } else {
+        d.rules.initial_order.push(order);
+    }
+}

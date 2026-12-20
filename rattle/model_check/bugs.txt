@@ -1,0 +1,70 @@
+src/plain.rt | c >= 32 || c == 9 || c == 10 | c >= 31 || c == 9 || c == 10
+src/plain.rt |         if !is_fine(c) {\n            return false;\n        }\n | 
+src/plain.rt |         if !is_plain(text) {\n            return false;\n        }\n | 
+src/plain.rt |         if !all_plain(texts) {\n            return false;\n        }\n | 
+src/plain.rt | if !(is_plain(&time.name) && is_plain(&time.long_name)) { | if !is_plain(&time.name) {
+src/plain.rt | is_plain(&it.name) && is_plain(&it.long_name) && is_plain(&it.code) && is_plain(&it.comments) | is_plain(&it.name) && is_plain(&it.long_name) && is_plain(&it.code)
+src/index.rt |     out.push((n / 65536 % 256) as u8);\n | 
+src/index.rt |         if seen.has(name) {\n            return None;\n        }\n | 
+src/index.rt |     for &n in list {\n        keys.push(key(n));\n    }\n    keys | for &n in list {\n        keys.push(key(n + 1));\n    }\n    keys
+src/index.rt |     unique_texts(&place_keys(list)) | unique_texts(&Vec::new())
+src/index.rt |         keys.push(key(n as usize));\n    }\n    Some(keys) |         keys.push(key(n as usize + 1));\n    }\n    Some(keys)
+src/index.rt |         Some(keys) => unique_texts(&keys),\n        None => false, |         Some(keys) => unique_texts(&keys),\n        None => true,
+src/index.rt |     for it in list {\n        out.push(text(&it.name));\n    }\n    out | for it in list {\n        out.push(text(&it.name));\n        out.push(text(&it.name));\n    }\n    out
+src/index.rt |         out.push(text(&it.entity.name));\n    }\n    out\n}\n\nfn teacher_names |         out.push(text(&it.entity.code));\n    }\n    out\n}\n\nfn teacher_names
+src/index.rt | fn teacher_names(list: &Vec<Teacher>) -> Vec<Text>\n    ensures { result ≡ map (λ it. it.entity.name) list.now }\n{\n    let mut out = Vec::new(); | fn teacher_names(list: &Vec<Teacher>) -> Vec<Text>\n    ensures { result ≡ map (λ it. it.entity.name) list.now }\n{\n    let mut out = Vec::new();\n    out.push(Vec::new());
+src/index.rt |         out.push(text(&it.entity.name));\n    }\n    out\n}\n\nfn add_years |         out.push(text(&it.entity.long_name));\n    }\n    out\n}\n\nfn add_years
+src/index.rt |         out.push(text(&it.set.entity.name));\n    }\n}\n\nfn add_groups |         out.push(text(&it.set.entity.code));\n    }\n}\n\nfn add_groups
+src/index.rt |         out.push(text(&it.set.entity.name));\n    }\n}\n\nfn add_subgroups |     }\n}\n\nfn add_subgroups
+src/index.rt |         out.push(text(&it.entity.name));\n    }\n}\n | \n    }\n}\n
+src/index.rt |         if it.id < 0 {\n            return None;\n        }\n | 
+src/index.rt | Ok(Index { subjects, tags, teachers, students, buildings, rooms, ids }) | Ok(Index { subjects: tags, tags: subjects, teachers, students, buildings, rooms, ids })
+src/index.rt |         if !names.has(name) {\n            return false;\n        }\n | 
+src/index.rt |     id >= 1 && index.ids.has(&key(id as usize)) |     id >= 0 && index.ids.has(&key(id as usize))
+src/index.rt |         if !knows_id(rules, index, id) {\n            return false;\n        }\n | 
+src/index.rt |         if place == next {\n            next = next + 1;\n        }\n | 
+src/index.rt |     next == count\n}\n\npub fn numbered_subgroups |     next >= count\n}\n\npub fn numbered_subgroups
+src/index.rt | match number_on(next, &year.groups) { | match number_on(next + 1, &year.groups) {
+src/people.rt |         if !entity_fits(it) {\n            return false;\n        }\n | 
+src/people.rt |         if !entity_fits(&it.entity) {\n            return false;\n        }\n    }\n    true\n}\n\nfn behaviour_fits | \n    }\n    true\n}\n\nfn behaviour_fits
+src/people.rt | Some(Behaviour::Exception(days)) => days >= 1 && days <= 5, | Some(Behaviour::Exception(days)) => days >= 1 && days <= 6,
+src/people.rt | Mode::MorningsAfternoons => behaviour.is_some(), | Mode::MorningsAfternoons => true,
+src/people.rt |         && has_all(&index.subjects, &it.qualified)\n | \n
+src/people.rt |         if !teacher_fits(rules, index, it) {\n            return false;\n        }\n | 
+src/people.rt | entity_fits(&it.entity) && it.students >= 0 | entity_fits(&it.entity) && it.students >= -1
+src/people.rt |         if !set_fits(it) {\n            return false;\n        }\n | 
+src/people.rt | if !(set_fits(&it.set) && is_plain(&it.separator) && all_lists_plain(&it.categories) && unique_places(&it.groups)) { | if !(set_fits(&it.set) && is_plain(&it.separator) && all_lists_plain(&it.categories)) {
+src/people.rt | if !(set_fits(&it.set) && unique_places(&it.subgroups)) { | if !set_fits(&it.set) {
+src/people.rt | Some(n) => n >= 0, | Some(n) => n >= -1,
+src/people.rt |         if it.len() == 0 {\n            return false;\n        }\n | 
+src/people.rt | it.id >= 0 && it.group >= 0 && it.duration >= 1 | it.id >= 0 && it.group >= 0 && it.duration >= 0
+src/people.rt |         && index.subjects.has(&it.subject)\n | \n
+src/people.rt |         if !activity_fits(rules, index, it) {\n            return false;\n        }\n | 
+src/people.rt | (it.is_virtual || it.sets.len() == 0) | (it.is_virtual || it.sets.len() <= 1)
+src/constraints.rt | if n >= 0 { n as usize } else { 0 } | if n >= 0 { n as usize } else { 1 }
+src/constraints.rt | Mode::MorningsAfternoons => (days / 2).saturating_sub(1), | Mode::MorningsAfternoons => days.saturating_sub(1),
+src/constraints.rt | Limit::TwiceHours => Some(hours * 2), | Limit::TwiceHours => Some(hours * 2 + 1),
+src/constraints.rt | n >= 0 && n as usize >= least && (n as usize <= most || n as usize == least) | n >= 0 && n as usize >= least && (n as usize <= most + 1 || n as usize == least)
+src/constraints.rt | i >= 0 && (i as usize) < count | i >= 0 && (i as usize) <= count
+src/constraints.rt | FieldKind::IntervalEnd => is_place(n, hours + 1), | FieldKind::IntervalEnd => is_place(n, hours + 2),
+src/constraints.rt | FieldKind::Building => Some(&index.buildings), | FieldKind::Building => Some(&index.rooms),
+src/constraints.rt | return field.optional || !field.reads.known; | return true;
+src/constraints.rt |         if !name_fits(field, names, name) {\n            return false;\n        }\n | 
+src/constraints.rt | FieldKind::ActivityTags => Some(&index.tags), | FieldKind::ActivityTags => Some(&index.subjects),
+src/constraints.rt | if !is_list || list.len() < field.reads.items || | if !is_list ||
+src/constraints.rt | is_list && ids.len() >= field.reads.items && (!field.reads.distinct || unique_ids(ids)) && all_ids(rules, index, ids) | is_list && ids.len() >= field.reads.items && all_ids(rules, index, ids)
+src/constraints.rt | if !(is_place(slot.day, rules.days.len()) && is_place(slot.hour, rules.hours.len())) { | if !is_place(slot.day, rules.days.len()) {
+src/constraints.rt |         if !slots_fit(rules, slots) {\n            return false;\n        }\n | 
+src/constraints.rt | if i < 0 { !is_needed } else { (i as usize) < count } | if i < 0 { true } else { (i as usize) < count }
+src/constraints.rt |             FieldKind::Bool => true,\n            _ => false, |             FieldKind::Bool => true,\n            _ => true,
+src/constraints.rt |     if fields.len() != values.len() {\n        return false;\n    }\n | 
+src/constraints.rt |         if !value_fits(rules, index, &fields[i], &values[i]) {\n            return false;\n        }\n | 
+src/constraints.rt |         && kind.space == space\n | \n
+src/constraints.rt | ((kind.number != 1 && kind.number != 1001) || it.weight == FULL_WEIGHT) | ((kind.number != 1 && kind.number != 1002) || it.weight == FULL_WEIGHT)
+src/constraints.rt |         if !constraint_fits(rules, index, table, space, it) {\n            return false;\n        }\n | 
+src/lib.rt |             Ok(()) => Ok(CheckedRules { rules }), |             Ok(()) => Ok(CheckedRules { rules: Rules::new(Mode::Official) }),
+src/lib.rt |         && rules.terms <= 1000\n | \n
+src/lib.rt | rules.real_days.len() == days / 2 && rules.real_hours.len() == 2 * hours | rules.real_days.len() == days / 2
+src/lib.rt |             && order.activities.len() >= 2\n | \n
+src/lib.rt |     if !all_constraints(rules, &index, table, true, &rules.space_constraints) {\n        return Err(Fault::SpaceConstraints);\n    }\n | 
+src/lib.rt |     if !people::all_entities(&rules.buildings) {\n        return Err(Fault::Buildings);\n    }\n | 

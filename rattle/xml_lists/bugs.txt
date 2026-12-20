@@ -1,0 +1,5 @@
+# These crates promise only that they don't panic and always end. What they read is compared with the original instead.
+src/students.rt | if place < d.sets.len() { Some(d.sets[place]) } else { None } | Some(d.sets[place])
+src/named.rt | if place < d.rules.teachers.len() { | if place <= d.rules.teachers.len() {
+src/times.rt | if i < names.len() { names[i].clone() } | if i <= names.len() { names[i].clone() }
+src/activities.rt | for j in 0..i { | for j in 0..i + 2 {

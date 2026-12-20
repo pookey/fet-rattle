@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "model_cli",
+    deps = ["//model", "//model_check", "//model_describe", "//xml_fet", "//xml_write", "@rattle//library/std"],
+)

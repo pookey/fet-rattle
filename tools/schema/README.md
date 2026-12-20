@@ -9,6 +9,8 @@ Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. Gener
 | `extract.py` (with `cxx`, `classes`, `readers`, `descriptions`, `failures`) | Makes these three. C++ that it doesn't recognise stops it |
 | `model.py` | A Python reader and writer that uses the JSON, to test it. Not part of the port |
 | `verify.py` | Compares `model.py` with the original |
+| `verify_port.py` | Compares the port in `rattle/` with the original, on the same files |
+| `rattle_tables.py` | Writes the tables in `rattle/model_schema` and `rattle/xml_table` from the two JSON files. `--check` only compares |
 | `reference/` | Builds the docker image `fet-readwrite:7.14.0`: the original's engine with a small `main` |
 
     python3 tools/schema/extract.py           # write; add --check to compare with the checked-in files

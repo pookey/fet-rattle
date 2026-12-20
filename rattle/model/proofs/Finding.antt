@@ -1,0 +1,91 @@
+-- The goals about `Names`, each from the lemmas of `Buckets`.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Finding ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.model.crate.needs use
+    names-impl-Names-add-invariant_of-self-goal, names-impl-Names-find-loop-i-preserved-goal, names-impl-Names-shorten-invariant_of-self-goal,
+    names-sorted-loop-i-preserved-goal, names-sorted-returns-goal
+from Rattle.model.crate.proofs.Buckets use at_hash, counted, files_added, files_all, files_fewer, files_next, found_in, search_on, written
+from Rattle.model.specs.Filing use Filed, Has, IsFiled, hash
+from RattleGenerated.Prelude use List, Some, [], length, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌, inl, inr
+from native.List use get_elem?, length-append, length-set, set
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub names-impl-Names-shorten-invariant_of-self {𝓁} : names-impl-Names-shorten-invariant_of-self-goal {𝓁}
+names-impl-Names-shorten-invariant_of-self known = record {
+  filed = subst (λ it. Filed it known.args.self.old.buckets) (sym known.truncate.ensures.keeps)
+      (files_fewer known.args.self.old.names known.args.self.old.buckets known.args.count known.ranges.self-invariant.filed);
+}
+
+pub names-impl-Names-add-invariant_of-self {𝓁} : names-impl-Names-add-invariant_of-self-goal {𝓁}
+names-impl-Names-add-invariant_of-self known =
+    let names = known.args.self.old.names in
+    let buckets = known.args.self.old.buckets in
+    let name = known.args.name.now in
+    let longer : known.borrow-push.new ≡ names ++ [ name ] = known.push.ensures.value ∙ ap (λ it. names ++ [ it ]) known.text.ensures.value in
+    record {
+      filed = elim known.if-len-len.branch [
+        | inl way ↦ subst (Filed known.borrow-push.new) (sym way.self-buckets-is) way.sorted-buckets.ensures.value
+        | inr way ↦
+            let same_b : way.bucket.result ≡ hash name % length buckets =
+                  way.bucket.is ∙ λ i. way.hash.ensures.value i % way.len-else-len-len.ensures.value i in
+            let one_less : way.len-else-len-len-2.result - 1 ≡ length names =
+                  omega only (way.len-else-len-len-2.ensures.value, ap length longer, length-append names [ name ]) in
+            let here = at_hash {name = name} way.deref_mut.ensures.before same_b way.element-value.is in
+            let now = way.self-buckets-is
+                  ∙ written {name = name} way.deref_mut.ensures.before way.deref_mut.ensures.after way.end-value
+                      way.push-else-len-len.ensures.value one_less same_b in
+            subst (λ it. Filed it known.if-len-len.self-buckets) (sym longer)
+              (subst (Filed (names ++ [ name ])) (sym now)
+                (files_added names buckets name way.element-value.value here known.ranges.self-invariant.filed))
+      ];
+    }
+
+pub names-sorted-loop-i-preserved {𝓁} : names-sorted-loop-i-preserved-goal {𝓁}
+names-sorted-loop-i-preserved known =
+    let names = known.args.names.now in
+    let buckets = known.loop-i.buckets in
+    let n = known.loop-i.i in
+    let next = counted known.loop-i-test.is known.len-2.range in
+    elim known.if-len-gt0.branch [
+      | inl way ↦
+          let name = way.element-value.value in
+          let is_name = way.deref-then-len-gt0.ensures.value in
+          let same_b : way.bucket.result ≡ hash name % length buckets =
+                way.bucket.is ∙ λ i. (way.hash.ensures.value ∙ ap hash is_name) i % way.len-then-len-gt0.ensures.value i in
+          let here = at_hash {name = name} way.deref_mut.ensures.before same_b way.element-value-2.is in
+          let now = way.buckets-is
+                ∙ written {name = name} {n = n} way.deref_mut.ensures.before way.deref_mut.ensures.after way.end-value
+                    way.push-then-len-gt0.ensures.value refl same_b in
+          let wide : length names ≤ length known.if-len-gt0.buckets =
+                omega only (known.loop-i.invariant.0, ap length now, length-set buckets (hash name % length buckets) (way.element-value-2.value ++ [ n ])) in
+          let all = files_next n names buckets name way.element-value-2.value (found_in way.deref.ensures.value way.element-value.is) here
+                known.loop-i.invariant.1 in
+          (wide,
+            λ j other below found. subst (λ it. IsFiled it j other) (sym now)
+              (all j other (subst (λ m. j < m) (sym next) below) found))
+      | inr way ↦
+          absurd (omega only (known.loop-i.invariant.0, known.loop-i-test.is, known.len-2.ensures.value, known.len-3.ensures.value, way.if-len-gt0.is))
+    ]
+
+pub names-sorted-returns {𝓁} : names-sorted-returns-goal {𝓁}
+names-sorted-returns known i name found =
+    known.loop-i.invariant.1 i name
+      (omega only (at_bound known.args.names.now i found, known.len-2.ensures.value, known.loop-i-test.is)) found
+
+pub names-impl-Names-find-loop-i-preserved {𝓁} : names-impl-Names-find-loop-i-preserved-goal {𝓁}
+names-impl-Names-find-loop-i-preserved known =
+    let names = known.args.self.now.names in
+    let i = known.in-Some.field-0.now in
+    let is_next : known.loop-i.i-iterator ≡ i ∷ known.borrow-next.new = grind (known.next.ensures.value, known.in-Some.is) in
+    search_on {names = names} known.loop-i.invariant is_next (λ found.
+      elim known.not-then-i-len.branch [
+        | inl way ↦ absurd (omega only (at_bound names i found, known.len-3.ensures.value, way.if-i-len.is))
+        | inr way ↦
+            let there = found_in way.deref.ensures.value way.element-value-2.is in
+            let is_it : way.element-value-2.value ≡ known.args.name.now = cc only (sym there ∙ found) in
+            absurd (cc only (sym way.if-same.is ∙ way.same.ensures.value.1 (way.deref-then-i-len.ensures.value ∙ is_it)))
+      ])

@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.xml.crate.given use document-read_all-given, escape-escape-given, escape-unescape-given, tag-read_tag-given
+from Rattle.xml.specs.Private use added, state
+from Rattle.xml.specs.Text use escape, read, read_on
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub document-read_all {𝓁} : document-read_all-given {𝓁, _}
+document-read_all = record {
+  loop-at = λ now. now.at ≤ length now.bytes.now;
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
+
+abbrev pub tag-read_tag {𝓁} : tag-read_tag-given {𝓁, _}
+tag-read_tag = record {
+  loop-at = λ now. (now.from < now.at) × (now.at ≤ length now.bytes.now);
+  loop-at-measure = λ now. length now.bytes - now.at;
+  loop-other = λ now. ⊤;
+}
+
+abbrev pub escape-escape {𝓁} : escape-escape-given {𝓁, _}
+escape-escape = record {
+  loop-c = λ now. now.out ++ escape now.c-iterator ≡ escape now.text.now;
+}
+
+-- For texts that the specification covers, what is read and what is left add up to the whole.
+abbrev pub escape-unescape {𝓁} : escape-unescape-given {𝓁, _}
+escape-unescape = record {
+  loop-c = λ now. (text : List ℕ) → read now.raw.now ≡ Some text
+      → (added now.out (read_on now.after_return (state now.inside now.code) now.c-iterator) ≡ Some text) × (now.inside ≡ true → now.after_return ≡ false)
+      × (now.inside ≡ false → now.code ≡ 0);
+}

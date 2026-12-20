@@ -1,0 +1,51 @@
+# text.rt
+src/text.rt | a == b\n} | a.len() == b.len()\n}
+src/text.rt | to.extend_from_slice(more); | to.extend_from_slice(more);\n    to.push(0);
+src/text.rt | out.extend_from_slice(from);\n    out\n | out.extend_from_slice(from);\n    out.push(0);\n    out\n
+src/text.rt | while from < text.len() && is_space(text[from]) | while from <= text.len() && is_space(text[from])
+src/text.rt | i + 1 < template.len() && template[i + 1] >= b'1' | template[i + 1] >= b'1'
+# names.rt
+src/names.rt | self.names.len()\n    }\n\n    pub fn find | self.buckets.len()\n    }\n\n    pub fn find
+src/names.rt | same(&self.names[i], name) | self.names[i].len() == name.len()
+src/names.rt | return Some(i); | return Some(0);
+src/names.rt | self.find(name).is_some() | self.names.len() > 0
+src/names.rt | self.names.push(text(name)); | self.names.push(Vec::new());
+src/names.rt | self.names.truncate(count); | if count > 0 { self.names.truncate(count - 1); }
+src/names.rt | if self.buckets.len() == 0 {\n            return None;\n        }\n | 
+# is_digit and digits
+src/number.rt | c >= 48 && c <= 57\n | c >= 48 && c < 57\n
+src/number.rt | digits(n / 10) | digits(n / 100)
+src/number.rt | out.push(48 + (n % 10) as u8); | out.push(48 + (n % 9) as u8);
+src/number.rt | if n < 10 { | if n < 11 {
+# read_natural
+src/number.rt | if text.len() == 0 {\n        return None;\n    }\n    let mut value = 0;\n    for &c in text {\n        if !is_digit(c) | if text.len() == 0 {\n        return Some(0);\n    }\n    let mut value = 0;\n    for &c in text {\n        if !is_digit(c)
+src/number.rt | value = value * 10 + (c - 48) as u64;\n        if | value = value * 10 + (c - 47) as u64;\n        if
+src/number.rt | if value > 10000000000 { | if value > 1000000000 {
+src/number.rt | if !is_digit(c) {\n            return None;\n        }\n        value = | if c > 57 {\n            return None;\n        }\n        value =
+# write_int, plain_int and read_int
+src/number.rt | out.push(b'-');\n        let size | out.push(b'+');\n        let size
+src/number.rt | digits((0 - n as i64) as u64) | digits((1 - n as i64) as u64)
+src/number.rt | if n <= 2147483648 { | if n < 2147483648 {
+src/number.rt | if n <= 2147483647 { | if n < 2147483647 {
+src/number.rt | return n;\n    }\n    let inside | return 0;\n    }\n    let inside
+# write_weight and fraction
+src/number.rt | if rest > 0 {\n        let after | if rest > 1 {\n        let after
+src/number.rt | fraction(rest, 100000) | fraction(rest, 1000000)
+src/number.rt | out.push(b'.');\n        add(&mut out, &after); | add(&mut out, &after);
+src/number.rt | fraction(rest % scale, scale / 10) | fraction(rest / scale, scale / 10)
+src/number.rt | 48 + (rest / scale) as u8 | 49 + (rest / scale) as u8
+# plain_weight and read_weight
+src/number.rt | value = value + (c - 48) as u64 * scale; | value = (c - 48) as u64 * scale;
+src/number.rt | if value > 1000 { | if value > 99 {
+src/number.rt | if !is_digit(c) || scale == 0 { | if !is_digit(c) {
+src/number.rt | Some(if scale == MILLION { value * MILLION } else { value }) | Some(value)
+src/number.rt | if n <= FULL_WEIGHT as u64 { Weight::Fine | if n < FULL_WEIGHT as u64 { Weight::Fine
+# level 1: an index and a cast
+src/number.rt | Some(if rounded < 1048576000000 { rounded as u64 } else { 1048576 * MILLION }) | Some(rounded as u64)
+src/number.rt | while i < text.len() && (is_digit(text[i]) | while i <= text.len() && (is_digit(text[i])
+# Names keeps each name in the bucket for its hash, so that `find` misses none
+src/names.rt | push(self.names.len() - 1); | push(self.names.len());
+src/names.rt | buckets[bucket].push(i); | buckets[bucket].push(0);
+src/names.rt | let bucket = hash(&names[i]) % buckets.len(); | let bucket = i % buckets.len();
+src/names.rt | wrapping_mul(1099511628211) | wrapping_mul(1099511628212)
+src/names.rt | let bucket = &self.buckets[hash(name) % self.buckets.len()];\n | let bucket = &self.buckets[hash(name) % self.buckets.len()];\n        if bucket.len() > 8 {\n            return None;\n        }\n

@@ -1,0 +1,72 @@
+//! Texts that stay as they are in a file.
+
+use model::rules::{Entity, Time};
+use model::text::Text;
+
+ghost { use Rattle.model_check.specs.Lists as lists };
+
+fn is_fine(c: u8) -> bool
+    ensures { result ≡ true → (32 ≤ c) ⊎ (c ≡ 9) ⊎ (c ≡ 10) }
+{
+    c >= 32 || c == 9 || c == 10
+}
+
+pub fn is_plain(text: &[u8]) -> bool
+    ensures { result ≡ true → lists.IsPlain text.now }
+{
+    for &c in text {
+        if !is_fine(c) {
+            return false;
+        }
+    }
+    std::str::from_utf8(text).is_ok() && !has_forbidden(text)
+}
+
+/// U+FFFE or U+FFFF.
+fn has_forbidden(text: &[u8]) -> bool {
+    for i in 0..text.len() {
+        if i >= 2 && text[i - 2] == 239 && text[i - 1] == 191 && text[i] >= 190 {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn all_plain(list: &Vec<Text>) -> bool
+    ensures { result ≡ true → lists.All lists.IsPlain list.now }
+{
+    for text in list {
+        if !is_plain(text) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_lists_plain(list: &Vec<Vec<Text>>) -> bool
+    ensures { result ≡ true → lists.All (lists.All lists.IsPlain) list.now }
+{
+    for texts in list {
+        if !all_plain(texts) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_times(list: &Vec<Time>) -> bool
+    ensures { result ≡ true → lists.All specs.TimeFits list.now }
+{
+    for time in list {
+        if !(is_plain(&time.name) && is_plain(&time.long_name)) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn entity_fits(it: &Entity) -> bool
+    ensures { result ≡ true → specs.EntityFits it.now }
+{
+    is_plain(&it.name) && is_plain(&it.long_name) && is_plain(&it.code) && is_plain(&it.comments)
+}

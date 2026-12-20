@@ -1,0 +1,53 @@
+-- What digits mean when more of them follow. The code builds numbers from the left, and the specification reads them from the left.
+from Rattle.model.specs.Numbers use after_point, before_point, digits_from, integer, is_digit, natural, weight
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub digits_then : (before : ℕ) (xs : List ℕ) (c v : ℕ)
+    → digits_from before xs ≡ Some v → is_digit c ≡ true → digits_from before (xs ++ [ c ]) ≡ Some (v * 10 + (c - 48))
+digits_then before [] c v known digit = grind_qf (known, digit)
+digits_then before (x ∷ xs) c v known digit = grind_qf (digits_then (before * 10 + (x - 48)) xs c v, known, digit)
+
+pub natural_then : (xs : List ℕ) (c v : ℕ)
+    → natural xs ≡ Some v → is_digit c ≡ true → natural (xs ++ [ c ]) ≡ Some (v * 10 + (c - 48))
+natural_then [] c v known digit = grind_qf (known)
+natural_then (x ∷ xs) c v known digit = digits_then 0 (x ∷ xs) c v known digit
+
+pub natural_one : (c : ℕ) → is_digit c ≡ true → natural [ c ] ≡ Some (c - 48)
+natural_one c digit = grind_qf (digit)
+
+pub digits_grow : (before : ℕ) (xs : List ℕ) (n : ℕ) → digits_from before xs ≡ Some n → before ≤ n
+digits_grow before [] n known = grind_qf (known)
+digits_grow before (x ∷ xs) n known = grind_qf (digits_grow (before * 10 + (x - 48)) xs n, known)
+
+pub after_grows : (scale before : ℕ) (xs : List ℕ) (n : ℕ) → after_point scale before xs ≡ Some n → before ≤ n
+after_grows scale before [] n known = grind_qf (known)
+after_grows scale before (x ∷ xs) n known = grind_qf (after_grows (scale / 10) (before + (x - 48) * scale) xs n, known)
+
+pub before_grows : (before : ℕ) (xs : List ℕ) (n : ℕ) → before_point before xs ≡ Some n → before * 1000000 ≤ n
+before_grows before [] n known = grind_qf (known)
+before_grows before (x ∷ xs) n known =
+    grind_qf (before_grows (before * 10 + (x - 48)) xs n, after_grows 100000 (before * 1000000) xs n, known)
+
+pub digits_before : (before : ℕ) (xs ys : List ℕ) (v : ℕ)
+    → digits_from before xs ≡ Some v → before_point before (xs ++ ys) ≡ before_point v ys
+digits_before before [] ys v known = grind_qf (known)
+digits_before before (x ∷ xs) ys v known = grind_qf (digits_before (before * 10 + (x - 48)) xs ys v, known)
+
+pub weight_from : (xs ys : List ℕ) (v : ℕ) → natural xs ≡ Some v → weight (xs ++ ys) ≡ before_point v ys
+weight_from [] ys v known = grind_qf (known)
+weight_from (x ∷ xs) ys v known = grind_qf (digits_before 0 (x ∷ xs) ys v known, known)
+
+-- The first byte of a number is a digit, so it isn't a minus.
+pub natural_int : (xs : List ℕ) (v : ℕ) → natural xs ≡ Some v → integer xs ≡ Some (pos v)
+natural_int [] v known = grind_qf (known)
+natural_int (x ∷ xs) v known = grind_qf (known)
+
+pub weight_whole : (xs : List ℕ) (v : ℕ) → natural xs ≡ Some v → weight xs ≡ Some (v * 1000000)
+weight_whole xs v known = subst (λ all. weight all ≡ Some (v * 1000000)) (append-nil xs) (weight_from xs [] v known)

@@ -1,0 +1,189 @@
+//! How each XML element that holds a constraint is read, as a table. `tools/schema/README.md` explains the operations and the checks.
+//!
+//! The rows are made by `python3 tools/schema/rattle_tables.py` from `tools/schema/reading.json`, which comes from the C++ source.
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model_schema::{Limit, Start};
+
+mod elements;
+mod rows_0;
+mod rows_1;
+mod rows_2;
+mod rows_3;
+mod rows_4;
+mod rows_5;
+mod rows_6;
+
+/// How many rows each `rows_` file has, but the last.
+const ROWS: usize = 60;
+
+#[derive(Clone, Copy)]
+pub struct Element {
+    pub tag: &'static [u8],
+    pub when: When,
+    /// The place of its reader. Nothing if it is deprecated.
+    pub reader: usize,
+    /// Shown each time, if it isn't empty.
+    pub message: &'static [u8],
+}
+
+#[derive(Clone, Copy)]
+pub enum When {
+    Always,
+    /// Not in a version 5 file of the Morocco, Algeria or MA editions.
+    New,
+    /// Only in one of those.
+    Old,
+    Deprecated,
+}
+
+#[derive(Clone, Copy)]
+pub struct Reader {
+    pub special: Option<Special>,
+    /// The place of a type in `model_schema`. Fields below are places in its list of fields.
+    pub creates: usize,
+    /// Values that differ from the type's own.
+    pub starts: &'static [(usize, Start)],
+    pub counters: [i32; 3],
+    pub steps: &'static [Step],
+    /// Made in this order after the last child.
+    pub checks: &'static [Check],
+}
+
+/// A reader that isn't data.
+#[derive(Clone, Copy)]
+pub enum Special {
+    TeacherNotAvailable,
+    StudentsSetNotAvailable,
+    Break,
+    RoomNotAvailable,
+    ActivityPreferredTime,
+    ActivityPreferredStartingTime,
+    ActivityPreferredRoom,
+}
+
+/// What to do with a child element that has one of these tags.
+#[derive(Clone, Copy)]
+pub struct Step {
+    pub tags: &'static [&'static [u8]],
+    pub op: Op,
+}
+
+/// The first number is the field, and weights are in millionths of a percent.
+#[derive(Clone, Copy)]
+pub enum Op {
+    Weight,
+    FixedWeight(u32),
+    /// The weight for `yes`, and a field that becomes true for it.
+    Compulsory(u32, Option<usize>),
+    Active,
+    Comments,
+    FalseOnly(usize),
+    TrueOnly(usize),
+    TrueFalse(usize),
+    /// With the warning for other texts.
+    YesNo(usize, &'static [u8]),
+    Int(usize),
+    IntPlusOne(usize),
+    /// The least, the most, and whether reading goes on after the error.
+    IntRange(usize, i32, Limit, bool),
+    MinActivities(usize, i32, i32),
+    /// The most, the field with a name for the message, and the message.
+    IntInform(usize, Limit, Option<usize>, &'static [u8]),
+    IntNotZero(usize, &'static [u8]),
+    Duration(usize),
+    /// Into a counter.
+    Count(usize),
+    EmptyDays(usize),
+    /// Whether the name may be empty.
+    Name(usize, NameOf, bool),
+    /// With the error if the activity already has such a constraint.
+    ActivityId(usize, Option<&'static [u8]>),
+    ActivityIds(usize),
+    /// The counter, and the errors for an empty list and for a repeated id.
+    ActivityIdSet(usize, usize, &'static [u8], &'static [u8]),
+    TagCount(usize, &'static [u8]),
+    /// Whether the tag has to exist, and the error for a repeated one.
+    Tags(usize, bool, &'static [u8]),
+    RoomCount(usize),
+    Rooms(usize),
+    Day(usize),
+    IntervalStart(usize),
+    IntervalEnd(usize),
+    /// Morning or afternoon, of the interval's end if true.
+    HalfDay(bool),
+    /// The tags for the day and for the hour, and what the error for an unknown hour calls it.
+    Slots(usize, &'static [&'static [u8]], &'static [&'static [u8]], &'static [u8]),
+    SlotsLast(usize),
+    Slot(usize),
+    /// The counter.
+    SlotSets(usize, usize),
+}
+
+#[derive(Clone, Copy)]
+pub enum NameOf {
+    Teacher,
+    Students,
+    Subject,
+    ActivityTag,
+    Room,
+    Building,
+}
+
+/// Which part of a slot.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Whole,
+    Day,
+    Hour,
+}
+
+/// The first number is the field.
+#[derive(Clone, Copy)]
+pub enum Check {
+    Weight,
+    Range(usize, Limit, Limit),
+    /// The counter, its tag, and the tag that was counted.
+    Count(usize, usize, &'static [u8], &'static [u8]),
+    Name(usize, NameOf, &'static [u8]),
+    Found(usize, Part, &'static [u8]),
+    Required(&'static [u8]),
+    ActivityId(usize),
+    SomeIds(usize),
+    MoreThanOneId(usize),
+    NoRepeatedIds(usize),
+    DifferentIds(&'static [usize]),
+    /// Of a counter.
+    SomeRooms(usize, &'static [u8]),
+    /// Of the interval's end if true.
+    AddHalfDay(usize, bool),
+}
+
+/// The elements that can be in the list of time or of space constraints. A tag can be there twice, once for old files.
+pub fn elements(space: bool) -> &'static [Element] {
+    if space { &elements::SPACE } else { &elements::TIME }
+}
+
+pub fn reader(place: usize) -> Option<&'static Reader> {
+    let row = place % ROWS;
+    match place / ROWS {
+        0 => row_of(&rows_0::ROWS, row),
+        1 => row_of(&rows_1::ROWS, row),
+        2 => row_of(&rows_2::ROWS, row),
+        3 => row_of(&rows_3::ROWS, row),
+        4 => row_of(&rows_4::ROWS, row),
+        5 => row_of(&rows_5::ROWS, row),
+        6 => row_of(&rows_6::ROWS, row),
+        _ => None,
+    }
+}
+
+fn row_of(rows: &'static [Reader], row: usize) -> Option<&'static Reader>
+    ensures finds { row < length rows.now → result ≢ None }
+    ensures ends { length rows.now ≤ row → result ≡ None }
+{
+    if row < rows.len() { Some(&rows[row]) } else { None }
+}

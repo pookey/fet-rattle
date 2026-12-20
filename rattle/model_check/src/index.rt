@@ -1,0 +1,263 @@
+//! The names of each kind, to look them up.
+
+use crate::Fault;
+use model::names::Names;
+use model::rules::{Activity, ActivityTag, Entity, Group, Room, Rules, StudentsSet, Teacher, Year};
+use model::text::{Text, text};
+
+ghost { use Rattle.model_check.specs.Lists as lists };
+ghost { use Rattle.model_check.specs.Private as private };
+ghost { from std.List use map };
+
+#[derive(Drop)]
+pub struct Index {
+    pub subjects: Names,
+    pub tags: Names,
+    pub teachers: Names,
+    pub students: Names,
+    pub buildings: Names,
+    pub rooms: Names,
+    /// Each id as its key.
+    pub ids: Names,
+}
+
+/// A number as four bytes, to look it up like a name.
+fn key(n: usize) -> Text
+    ensures { result ≡ private.key n }
+{
+    let mut out = Vec::new();
+    out.push((n / 16777216 % 256) as u8);
+    out.push((n / 65536 % 256) as u8);
+    out.push((n / 256 % 256) as u8);
+    out.push((n % 256) as u8);
+    out
+}
+
+/// `None` if a name is there twice.
+fn unique(names: &Vec<Text>) -> Option<Names>
+    ensures { (it : _) → result ≡ Some it → (it.names ≡ names.now) × lists.Unique names.now }
+{
+    let mut seen = Names::new();
+    for name in names {
+        if seen.has(name) {
+            return None;
+        }
+        seen.add(name);
+    }
+    Some(seen)
+}
+
+pub fn unique_texts(list: &Vec<Text>) -> bool
+    ensures { result ≡ true → lists.Unique list.now }
+{
+    unique(list).is_some()
+}
+
+fn place_keys(list: &Vec<usize>) -> Vec<Text>
+    ensures { result ≡ map private.key list.now }
+{
+    let mut keys = Vec::new();
+    for &n in list {
+        keys.push(key(n));
+    }
+    keys
+}
+
+pub fn unique_places(list: &Vec<usize>) -> bool
+    ensures { result ≡ true → lists.Unique list.now }
+{
+    unique_texts(&place_keys(list))
+}
+
+/// `None` if one is under 0.
+fn int_keys(list: &Vec<i32>) -> Option<Vec<Text>>
+    ensures { (keys : _) → result ≡ Some keys → keys ≡ map private.id_key list.now }
+{
+    let mut keys = Vec::new();
+    for &n in list {
+        if n < 0 {
+            return None;
+        }
+        keys.push(key(n as usize));
+    }
+    Some(keys)
+}
+
+/// Also says that none is under 0.
+pub fn unique_ids(list: &Vec<i32>) -> bool
+    ensures { result ≡ true → lists.Unique list.now }
+{
+    match int_keys(list) {
+        Some(keys) => unique_texts(&keys),
+        None => false,
+    }
+}
+
+fn entity_names(list: &Vec<Entity>) -> Vec<Text>
+    ensures { result ≡ map (λ it. it.name) list.now }
+{
+    let mut out = Vec::new();
+    for it in list {
+        out.push(text(&it.name));
+    }
+    out
+}
+
+fn tag_names(list: &Vec<ActivityTag>) -> Vec<Text>
+    ensures { result ≡ map (λ it. it.entity.name) list.now }
+{
+    let mut out = Vec::new();
+    for it in list {
+        out.push(text(&it.entity.name));
+    }
+    out
+}
+
+fn teacher_names(list: &Vec<Teacher>) -> Vec<Text>
+    ensures { result ≡ map (λ it. it.entity.name) list.now }
+{
+    let mut out = Vec::new();
+    for it in list {
+        out.push(text(&it.entity.name));
+    }
+    out
+}
+
+fn room_names(list: &Vec<Room>) -> Vec<Text>
+    ensures { result ≡ map (λ it. it.entity.name) list.now }
+{
+    let mut out = Vec::new();
+    for it in list {
+        out.push(text(&it.entity.name));
+    }
+    out
+}
+
+fn add_years(out: &mut Vec<Text>, list: &Vec<Year>)
+    ensures { out.new ≡ out.old ++ map (λ it. it.set.entity.name) list.now }
+{
+    for it in list {
+        out.push(text(&it.set.entity.name));
+    }
+}
+
+fn add_groups(out: &mut Vec<Text>, list: &Vec<Group>)
+    ensures { out.new ≡ out.old ++ map (λ it. it.set.entity.name) list.now }
+{
+    for it in list {
+        out.push(text(&it.set.entity.name));
+    }
+}
+
+fn add_subgroups(out: &mut Vec<Text>, list: &Vec<StudentsSet>)
+    ensures { out.new ≡ out.old ++ map (λ it. it.entity.name) list.now }
+{
+    for it in list {
+        out.push(text(&it.entity.name));
+    }
+}
+
+/// `None` if an id is under 0.
+fn id_keys(list: &Vec<Activity>) -> Option<Vec<Text>>
+    ensures { (keys : _) → result ≡ Some keys → (keys ≡ map private.id_key (map (λ it. it.id) list.now)) × lists.All private.IsId (map (λ it. it.id) list.now) }
+{
+    let mut out = Vec::new();
+    for it in list {
+        if it.id < 0 {
+            return None;
+        }
+        out.push(key(it.id as usize));
+    }
+    Some(out)
+}
+
+pub fn index_of(rules: &Rules) -> Result<Index, Fault>
+    ensures { (it : _) → result ≡ Ok it → private.Indexes it (lists.lists rules.now) × private.NoneTwice (lists.lists rules.now) }
+{
+    let Some(subjects) = unique(&entity_names(&rules.subjects)) else { return Err(Fault::Subjects) };
+    let Some(tags) = unique(&tag_names(&rules.tags)) else { return Err(Fault::ActivityTags) };
+    let Some(teachers) = unique(&teacher_names(&rules.teachers)) else { return Err(Fault::Teachers) };
+    let Some(buildings) = unique(&entity_names(&rules.buildings)) else { return Err(Fault::Buildings) };
+    let Some(rooms) = unique(&room_names(&rules.rooms)) else { return Err(Fault::Rooms) };
+    let mut sets = Vec::new();
+    add_years(&mut sets, &rules.years);
+    add_groups(&mut sets, &rules.groups);
+    add_subgroups(&mut sets, &rules.subgroups);
+    let Some(students) = unique(&sets) else { return Err(Fault::Students) };
+    let Some(keys) = id_keys(&rules.activities) else { return Err(Fault::Activities) };
+    let Some(ids) = unique(&keys) else { return Err(Fault::Activities) };
+    Ok(Index { subjects, tags, teachers, students, buildings, rooms, ids })
+}
+
+pub fn has_all(names: &Names, list: &Vec<Text>) -> bool
+    ensures { result ≡ true → lists.All (lists.Has names.now.names) list.now }
+{
+    for name in list {
+        if !names.has(name) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether an activity has this id, which is at least 1.
+pub fn knows_id(rules: &Rules, index: &Index, id: i32) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → (pos 1 ≤ℤ id) × lists.Has (lists.lists rules.now).ids id }
+{
+    id >= 1 && index.ids.has(&key(id as usize))
+}
+
+pub fn all_ids(rules: &Rules, index: &Index, list: &Vec<i32>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → lists.All (λ id. (pos 1 ≤ℤ id) × lists.Has (lists.lists rules.now).ids id) list.now }
+{
+    for &id in list {
+        if !knows_id(rules, index, id) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Goes on with the count of places that were named. `None` if one is left out.
+fn number_on(next: usize, places: &Vec<usize>) -> Option<usize>
+    ensures { (n : ℕ) → result ≡ Some n → lists.number_on next places.now ≡ Some n }
+{
+    let mut next = next;
+    for &place in places {
+        if place > next || next == usize::MAX {
+            return None;
+        }
+        if place == next {
+            next = next + 1;
+        }
+    }
+    Some(next)
+}
+
+pub fn numbered_groups(years: &Vec<Year>, count: usize) -> bool
+    ensures { result ≡ true → lists.numbered (λ it. it.groups) 0 years.now ≡ Some count }
+{
+    let mut next = 0;
+    for year in years {
+        match number_on(next, &year.groups) {
+            Some(n) => next = n,
+            None => return false,
+        }
+    }
+    next == count
+}
+
+pub fn numbered_subgroups(groups: &Vec<Group>, count: usize) -> bool
+    ensures { result ≡ true → lists.numbered (λ it. it.subgroups) 0 groups.now ≡ Some count }
+{
+    let mut next = 0;
+    for group in groups {
+        match number_on(next, &group.subgroups) {
+            Some(n) => next = n,
+            None => return false,
+        }
+    }
+    next == count
+}

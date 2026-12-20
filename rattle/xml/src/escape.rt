@@ -1,0 +1,160 @@
+//! The text of an element, and how it stands in the file.
+
+use model::text::{Text, add};
+
+ghost { use Rattle.xml.specs.Text as texts };
+
+/// What is wrong with a text. Both messages are Qt's.
+#[derive(Drop)]
+pub enum TextError {
+    UnknownEntity(Text),
+    BadReference,
+    /// `&` without a `;`.
+    Open,
+}
+
+/// `protect` in `timetable_defs.cpp`.
+pub fn escape(text: &[u8]) -> Text
+    ensures value { result ≡ texts.escape text.now }
+    ensures reads_back { texts.HasNoReturn text.now → texts.read result ≡ Some text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        if c == 38 {
+            add(&mut out, b"&amp;");
+        } else if c == 34 {
+            add(&mut out, b"&quot;");
+        } else if c == 62 {
+            add(&mut out, b"&gt;");
+        } else if c == 60 {
+            add(&mut out, b"&lt;");
+        } else if c == 39 {
+            add(&mut out, b"&apos;");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Replaces references, and makes one line feed of each `\r\n` and `\r`, also if it is written as a reference.
+pub fn unescape(raw: &[u8]) -> Result<Text, TextError>
+    ensures reads { (text : List ℕ) → texts.read raw.now ≡ Some text → result ≡ Ok text }
+{
+    let mut out = Vec::new();
+    // After a `&`: the name so far, also as a number in base 256.
+    let mut inside = false;
+    let mut name = Vec::new();
+    let mut code: u64 = 0;
+    let mut after_return = false;
+    for &c in raw {
+        if inside {
+            if c == 59 {
+                inside = false;
+                match named(code) {
+                    Some(known) => out.push(known),
+                    None => push_reference(&mut out, &name)?,
+                }
+                name = Vec::new();
+                code = 0;
+            } else {
+                name.push(c);
+                if code < 4294967296 {
+                    code = code * 256 + c as u64;
+                }
+            }
+        } else if c == 38 {
+            inside = true;
+            after_return = false;
+        } else if c == 13 {
+            out.push(10);
+            after_return = true;
+        } else {
+            if !(after_return && c == 10) {
+                out.push(c);
+            }
+            after_return = false;
+        }
+    }
+    if inside { Err(TextError::Open) } else { Ok(out) }
+}
+
+/// `amp`, `quot`, `gt`, `lt` and `apos`.
+fn named(code: u64) -> Option<u8>
+    ensures { result ≡ texts.named code }
+{
+    if code == 6385008 {
+        Some(38)
+    } else if code == 1903521652 {
+        Some(34)
+    } else if code == 26484 {
+        Some(62)
+    } else if code == 27764 {
+        Some(60)
+    } else if code == 1634758515 {
+        Some(39)
+    } else {
+        None
+    }
+}
+
+/// `#65` or `#x41`.
+fn push_reference(out: &mut Text, name: &[u8]) -> Result<(), TextError> {
+    if name.len() == 0 || name[0] != b'#' {
+        return Err(TextError::UnknownEntity(model::text::text(name)));
+    }
+    let hex = name.len() > 1 && name[1] == b'x';
+    let digits = if hex { &name[2..] } else { &name[1..] };
+    if digits.len() == 0 {
+        return Err(TextError::BadReference);
+    }
+    let mut code: u32 = 0;
+    for &c in digits {
+        if code > 1114111 {
+            return Err(TextError::BadReference);
+        }
+        let digit = if c >= b'0' && c <= b'9' {
+            c - b'0'
+        } else if hex && c >= b'a' && c <= b'f' {
+            c - b'a' + 10
+        } else if hex && c >= b'A' && c <= b'F' {
+            c - b'A' + 10
+        } else {
+            return Err(TextError::BadReference);
+        };
+        code = if hex { code * 16 + digit as u32 } else { code * 10 + digit as u32 };
+    }
+    if !is_allowed(code) {
+        return Err(TextError::BadReference);
+    }
+    push_character(out, if code == 13 { 10 } else { code });
+    Ok(())
+}
+
+/// XML 1.0's characters.
+fn is_allowed(code: u32) -> bool
+    ensures { result ≡ true → code ≤ 1114111 }
+{
+    code == 9 || code == 10 || code == 13 || (code >= 32 && code < 55296) || (code >= 57344 && code < 65534) || (code >= 65536 && code <= 1114111)
+}
+
+/// In UTF-8.
+fn push_character(out: &mut Text, code: u32)
+    requires { code ≤ 1114111 }
+{
+    if code < 128 {
+        out.push(code as u8);
+    } else if code < 2048 {
+        out.push((192 + code / 64) as u8);
+        out.push((128 + code % 64) as u8);
+    } else if code < 65536 {
+        out.push((224 + code / 4096) as u8);
+        out.push((128 + code / 64 % 64) as u8);
+        out.push((128 + code % 64) as u8);
+    } else {
+        out.push((240 + code / 262144) as u8);
+        out.push((128 + code / 4096 % 64) as u8);
+        out.push((128 + code / 64 % 64) as u8);
+        out.push((128 + code % 64) as u8);
+    }
+}

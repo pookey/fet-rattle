@@ -1,0 +1,668 @@
+//! Follows one row of `xml_table`. `tools/schema/README.md` says what each operation and check does.
+
+use crate::values::{check_complete, check_weight, fields, first_value, int, limit, located, narrow, new, set, stop, stop_with};
+use model::names::Names;
+use model::number::{Weight, read_int, read_weight, write_int};
+use model::rules::{Constraint, Slot, Value};
+use model::text::{add, fill, same, text};
+use model_schema::Limit;
+use xml_lists::activities::has_repeated_id;
+use xml_state::{Reader, Stop};
+use xml_state::data::{Data, NameKind};
+use xml_table::{Check, NameOf, Op, Part, Step};
+
+/// A constraint while it is read.
+#[derive(Drop)]
+struct Draft {
+    constraint: Constraint,
+    weight: Weight,
+    counters: [i32; 3],
+    /// Whether the interval starts and ends in the afternoon, if the file said so.
+    start_half: Option<bool>,
+    end_half: Option<bool>,
+    /// The tags that were there.
+    met: Names,
+    /// Activity tags, to find repeated ones.
+    tags: Names,
+}
+
+pub fn read(r: &mut Reader, d: &Data, element: usize, reader: &'static xml_table::Reader) -> Result<Option<Constraint>, Stop> {
+    let constraint = new(d, reader.creates);
+    let mut draft = Draft {
+        weight: Weight::Fine(constraint.weight),
+        constraint,
+        counters: reader.counters,
+        start_half: None,
+        end_half: None,
+        met: Names::new(),
+        tags: Names::new(),
+    };
+    let fields = fields(reader.creates);
+    for start in reader.starts {
+        let (field, value) = *start;
+        if field < fields.len() {
+            set(&mut draft.constraint.values, field, first_value(d, fields[field].kind, value));
+        }
+    }
+    for x in r.children(element) {
+        if !r.enter(x) {
+            break;
+        }
+        match find(reader.steps, r.name(x)) {
+            Some(step) => {
+                draft.met.add(r.name(x));
+                follow(r, d, x, step.op, &mut draft)?;
+            }
+            None => r.other(x),
+        }
+    }
+    r.leave(element);
+    for check in reader.checks {
+        verify(r, d, *check, &mut draft)?;
+    }
+    if r.has_failed() {
+        return Ok(None);
+    }
+    draft.constraint.weight = check_weight(r, draft.weight);
+    check_complete(r, d, &draft.constraint)?;
+    let Draft { constraint, .. } = draft;
+    Ok(Some(constraint))
+}
+
+fn find(steps: &'static [Step], name: &[u8]) -> Option<&'static Step> {
+    for step in steps {
+        for tag in step.tags {
+            if same(tag, name) {
+                return Some(step);
+            }
+        }
+    }
+    None
+}
+
+pub fn name_kind(of: NameOf) -> NameKind {
+    match of {
+        NameOf::Teacher => NameKind::Teacher,
+        NameOf::Students => NameKind::Students,
+        NameOf::Subject => NameKind::Subject,
+        NameOf::ActivityTag => NameKind::ActivityTag,
+        NameOf::Room => NameKind::Room,
+        NameOf::Building => NameKind::Building,
+    }
+}
+
+fn counter(draft: &Draft, i: usize) -> i32 {
+    if i < 3 { draft.counters[i] } else { 0 }
+}
+
+fn set_counter(draft: &mut Draft, i: usize, n: i32) {
+    if i < 3 {
+        draft.counters[i] = n;
+    }
+}
+
+fn set_int(draft: &mut Draft, field: usize, n: i32) {
+    set(&mut draft.constraint.values, field, Value::Int(n));
+}
+
+fn set_bool(draft: &mut Draft, field: usize, is: bool) {
+    set(&mut draft.constraint.values, field, Value::Bool(is));
+}
+
+fn push_int(draft: &mut Draft, field: usize, n: i32) {
+    if field < draft.constraint.values.len() {
+        if let Value::Ints(list) = &mut draft.constraint.values[field] {
+            list.push(n);
+        }
+    }
+}
+
+fn push_text(draft: &mut Draft, field: usize, it: &[u8]) {
+    if field < draft.constraint.values.len() {
+        if let Value::Texts(list) = &mut draft.constraint.values[field] {
+            list.push(text(it));
+        }
+    }
+}
+
+/// How many items a list has.
+fn length(draft: &Draft, field: usize) -> usize {
+    if field >= draft.constraint.values.len() {
+        return 0;
+    }
+    match &draft.constraint.values[field] {
+        Value::Ints(list) => list.len(),
+        Value::Texts(list) => list.len(),
+        Value::Slots(list) => list.len(),
+        Value::SlotSets(list) => list.len(),
+        _ => 0,
+    }
+}
+
+fn is_count(n: i32, count: usize) -> bool {
+    n >= 0 && n as usize == count
+}
+
+/// Reads a child element. Those with others inside, or whose text doesn't matter, are handled here.
+fn follow(r: &mut Reader, d: &Data, x: usize, op: Op, draft: &mut Draft) -> Result<(), Stop> {
+    match op {
+        Op::FixedWeight(weight) => {
+            r.leave(x);
+            draft.weight = Weight::Fine(weight);
+        }
+        Op::Slots(field, days, hours, bad_hour) => {
+            let (day, hour) = read_slot(r, d, x, days, hours, bad_hour)?;
+            if day.len() != 1 || hour.len() != 1 {
+                return Err(stop_with(r, b"%1 is incorrect", r.name(x)));
+            }
+            push_slot(draft, field, &day, &hour);
+        }
+        Op::SlotsLast(field) => {
+            let (day, hour) = read_slot(r, d, x, &[b"Day"], &[b"Hour"], b"Hour")?;
+            if day.len() == 0 || hour.len() == 0 {
+                return Err(stop_with(r, b"%1 is incorrect", r.name(x)));
+            }
+            push_slot(draft, field, &day, &hour);
+        }
+        Op::Slot(field) => {
+            let (day, hour) = read_slot(r, d, x, &[b"Day"], &[b"Hour"], b"Hour")?;
+            if field < draft.constraint.values.len() {
+                if let Value::Slot(slot) = &mut draft.constraint.values[field] {
+                    slot.day = last(&day, slot.day);
+                    slot.hour = last(&hour, slot.hour);
+                }
+            }
+        }
+        Op::ActivityIdSet(field, at, empty, repeated) => read_id_set(r, d, x, draft, field, at, empty, repeated)?,
+        Op::SlotSets(field, at) => read_slot_set(r, d, x, draft, field, at)?,
+        _ => {
+            let it = r.text(x);
+            follow_text(r, d, x, op, &it, draft)?;
+        }
+    }
+    Ok(())
+}
+
+fn last(list: &Vec<i32>, otherwise: i32) -> i32 {
+    if list.len() > 0 { list[list.len() - 1] } else { otherwise }
+}
+
+fn push_slot(draft: &mut Draft, field: usize, day: &Vec<i32>, hour: &Vec<i32>) {
+    let slot = Slot { day: last(day, -1), hour: last(hour, -1) };
+    if field < draft.constraint.values.len() {
+        if let Value::Slots(list) = &mut draft.constraint.values[field] {
+            list.push(slot);
+        }
+    }
+}
+
+fn is_one_of(name: &[u8], tags: &[&[u8]]) -> bool {
+    for tag in tags {
+        if same(tag, name) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The days and the hours in an element, in the order of the file.
+fn read_slot(
+    r: &mut Reader,
+    d: &Data,
+    element: usize,
+    days: &[&[u8]],
+    hours: &[&[u8]],
+    bad_hour: &[u8],
+) -> Result<(Vec<i32>, Vec<i32>), Stop> {
+    let mut day = Vec::new();
+    let mut hour = Vec::new();
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if is_one_of(r.name(y), days) {
+            let name = r.text(y);
+            match d.day(&name) {
+                Some(i) => day.push(i),
+                None => return Err(stop_with(r, b"Day %1 is nonexistent", &name)),
+            }
+        } else if is_one_of(r.name(y), hours) {
+            let name = r.text(y);
+            match d.hour(&name) {
+                Some(i) => hour.push(i),
+                None => {
+                    let message = fill(b"%1 %2 is nonexistent", &[bad_hour, &name]);
+                    return Err(stop(r, &message));
+                }
+            }
+        } else {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    Ok((day, hour))
+}
+
+pub fn read_id(r: &mut Reader, d: &Data, it: &[u8]) -> Result<i32, Stop> {
+    let id = read_int(it);
+    if d.knows_id(id) { Ok(id) } else { Err(stop_with(r, b"Activity with id %1 does not exist", it)) }
+}
+
+fn read_id_set(r: &mut Reader, d: &Data, x: usize, draft: &mut Draft, field: usize, at: usize, empty: &[u8], repeated: &[u8]) -> Result<(), Stop> {
+    for y in r.children(x) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Number_of_Activities") {
+            let n = r.int(y);
+            set_counter(draft, at, n);
+        } else if r.is(y, b"Activity_Id") {
+            let it = r.text(y);
+            let id = read_id(r, d, &it)?;
+            push_int(draft, field, id);
+        } else {
+            r.other(y);
+        }
+    }
+    r.leave(x);
+    let count = counter(draft, at);
+    if count == -1 {
+        return Err(stop(r, b"Field Number_of_Activities not met"));
+    }
+    if !is_count(count, length(draft, field)) {
+        return Err(stop(r, b"The value in field Number_of_Activities is not equal to the number of Activity_Id fields which were read"));
+    }
+    if count == 0 {
+        return Err(stop(r, empty));
+    }
+    if repeats(draft, field) {
+        return Err(stop(r, repeated));
+    }
+    Ok(())
+}
+
+fn repeats(draft: &Draft, field: usize) -> bool {
+    if field >= draft.constraint.values.len() {
+        return false;
+    }
+    match &draft.constraint.values[field] {
+        Value::Ints(ids) => has_repeated_id(ids),
+        _ => false,
+    }
+}
+
+/// The counter keeps its value for the next set, as in the original.
+fn read_slot_set(r: &mut Reader, d: &Data, x: usize, draft: &mut Draft, field: usize, at: usize) -> Result<(), Stop> {
+    let mut days = Vec::new();
+    let mut hours = Vec::new();
+    for y in r.children(x) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Number_of_Selected_Time_Slots") {
+            let n = r.int(y);
+            set_counter(draft, at, n);
+        } else if r.is(y, b"Selected_Time_Slot") {
+            let (mut day, mut hour) = read_slot(r, d, y, &[b"Day"], &[b"Hour"], b"Hour")?;
+            days.append(&mut day);
+            hours.append(&mut hour);
+        } else {
+            r.other(y);
+        }
+    }
+    r.leave(x);
+    if days.len() != hours.len() {
+        return Err(stop(r, b"The number of Day which were read is not equal to the number of Hour which were read"));
+    }
+    if !is_count(counter(draft, at), days.len()) {
+        return Err(stop(r, b"Number_of_Selected_Time_Slots does not coincide with the number of Selected_Time_Slot which were read"));
+    }
+    let mut set = Vec::new();
+    for i in 0..days.len() {
+        if i < hours.len() {
+            set.push(Slot { day: days[i], hour: hours[i] });
+        }
+    }
+    if field < draft.constraint.values.len() {
+        if let Value::SlotSets(sets) = &mut draft.constraint.values[field] {
+            sets.push(set);
+        }
+    }
+    Ok(())
+}
+
+/// An operation on an element's text.
+fn follow_text(r: &mut Reader, d: &Data, x: usize, op: Op, it: &[u8], draft: &mut Draft) -> Result<(), Stop> {
+    match op {
+        Op::Weight => draft.weight = read_weight(it),
+        Op::Compulsory(weight, field) => {
+            let is = same(it, b"yes");
+            draft.weight = Weight::Fine(if is { weight } else { 0 });
+            if let Some(field) = field {
+                set_bool(draft, field, is);
+            }
+        }
+        Op::Active => {
+            if same(it, b"false") {
+                draft.constraint.active = false;
+            }
+        }
+        Op::Comments => draft.constraint.comments = text(it),
+        Op::FalseOnly(field) => {
+            if same(it, b"false") {
+                set_bool(draft, field, false);
+            }
+        }
+        Op::TrueOnly(field) => {
+            if same(it, b"true") {
+                set_bool(draft, field, true);
+            }
+        }
+        Op::TrueFalse(field) => set_bool(draft, field, same(it, b"true")),
+        Op::YesNo(field, message) => {
+            let is = same(it, b"yes") || same(it, b"true") || same(it, b"1");
+            set_bool(draft, field, is);
+            if !is && !same(it, b"no") && !same(it, b"false") && !same(it, b"0") {
+                let message = fill(message, &[r.name(x)]);
+                r.warn(&message);
+            }
+        }
+        Op::ActivityId(field, once) => {
+            let id = read_id(r, d, it)?;
+            set_int(draft, field, id);
+            if let Some(message) = once {
+                if has_one(d, draft.constraint.kind, field, id) {
+                    let digits = write_int(id);
+                    return Err(stop_with(r, message, &digits));
+                }
+            }
+        }
+        Op::ActivityIds(field) => {
+            let id = read_id(r, d, it)?;
+            push_int(draft, field, id);
+        }
+        Op::Name(field, of, may_be_empty) => {
+            if !(it.len() == 0 && may_be_empty) && !d.knows(name_kind(of), it) {
+                let message = unknown_name(of, it);
+                return Err(stop(r, &message));
+            }
+            set(&mut draft.constraint.values, field, Value::Text(text(it)));
+        }
+        Op::Tags(field, has_to_exist, message) => {
+            if has_to_exist && !d.knows(NameKind::ActivityTag, it) {
+                return Err(stop_with(r, b"Activity tag %1 does not exist", it));
+            }
+            if draft.tags.has(it) {
+                return Err(stop_with(r, message, it));
+            }
+            draft.tags.add(it);
+            push_text(draft, field, it);
+        }
+        Op::Rooms(field) => {
+            if !d.knows(NameKind::Room, it) {
+                return Err(stop_with(r, b"Room %1 does not exist", it));
+            }
+            push_text(draft, field, it);
+        }
+        Op::Day(field) => match d.day(it) {
+            Some(i) => set_int(draft, field, i),
+            None => return Err(stop_with(r, b"Day %1 is nonexistent", it)),
+        },
+        Op::IntervalStart(field) => match d.hour(it) {
+            Some(i) => set_int(draft, field, i),
+            None => return Err(stop_with(r, b"Hour %1 is nonexistent", it)),
+        },
+        Op::IntervalEnd(field) => {
+            if it.len() == 0 {
+                set_int(draft, field, d.hours());
+            } else {
+                match d.hour(it) {
+                    Some(i) => set_int(draft, field, i),
+                    None => return Err(stop_with(r, b"Hour %1 is nonexistent (it is also not void, to specify end of the day)", it)),
+                }
+            }
+        }
+        Op::HalfDay(is_end) => {
+            let afternoon = same(it, b"Afternoon");
+            if !afternoon && !same(it, b"Morning") {
+                let message = fill(b"'Interval_%1_Day' %2 is neither 'Morning' nor 'Afternoon'", &[if is_end { b"End" } else { b"Start" }, it]);
+                return Err(stop(r, &message));
+            }
+            if is_end {
+                draft.end_half = Some(afternoon);
+            } else {
+                draft.start_half = Some(afternoon);
+            }
+        }
+        _ => follow_number(r, d, x, op, it, draft)?,
+    }
+    Ok(())
+}
+
+pub fn unknown_name(of: NameOf, name: &[u8]) -> model::text::Text {
+    let what: &[u8] = match of {
+        NameOf::Teacher => b"Teacher",
+        NameOf::Students => b"Students set",
+        NameOf::Subject => b"Subject",
+        NameOf::ActivityTag => b"Activity tag",
+        NameOf::Room => b"Room",
+        NameOf::Building => b"Building",
+    };
+    fill(b"%1 %2 does not exist", &[what, name])
+}
+
+/// Whether there is already a time constraint of this type with this number in this field.
+fn has_one(d: &Data, kind: usize, field: usize, n: i32) -> bool {
+    for other in &d.rules.time_constraints {
+        if other.kind == kind && int(&other.values, field) == n {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_over(d: &Data, n: i32, most: Limit) -> bool {
+    match limit(d, most) {
+        Some(most) => n as i64 > most,
+        None => false,
+    }
+}
+
+/// An operation on an element's number.
+fn follow_number(r: &mut Reader, d: &Data, x: usize, op: Op, it: &[u8], draft: &mut Draft) -> Result<(), Stop> {
+    let n = read_int(it);
+    match op {
+        Op::Int(field) => set_int(draft, field, n),
+        Op::IntPlusOne(field) => set_int(draft, field, n.saturating_add(1)),
+        Op::IntRange(field, least, most, goes_on) => {
+            set_int(draft, field, n);
+            if n < least || is_over(d, n, most) {
+                let error = stop_with(r, b"%1 is incorrect", r.name(x));
+                if !goes_on {
+                    return Err(error);
+                }
+            }
+        }
+        Op::MinActivities(field, least, most) => {
+            set_int(draft, field, n);
+            if n < least || n > most {
+                let most = write_int(most);
+                return Err(stop_with(r, b"The minimum number of activities must be greater than or equal to 1 and less than or equal to %1.", &most));
+            }
+        }
+        Op::IntInform(field, most, name, message) => {
+            set_int(draft, field, n);
+            if is_over(d, n, most) {
+                let message = match name {
+                    Some(name) => {
+                        let name = text_of(&draft.constraint, name);
+                        fill(message, &[&name, it])
+                    }
+                    None => fill(message, &[it]),
+                };
+                r.inform(&message);
+            }
+        }
+        Op::IntNotZero(field, message) => {
+            set_int(draft, field, if n == 0 { 1 } else { n });
+            if n == 0 {
+                r.inform(message);
+            }
+        }
+        Op::Duration(field) => set_int(draft, field, if it.len() == 0 { -1 } else { n }),
+        Op::EmptyDays(field) => set_int(draft, field, if same(it, b"true") { 0 } else { d.days() }),
+        Op::Count(at) => set_counter(draft, at, n),
+        Op::TagCount(at, message) => {
+            set_counter(draft, at, n);
+            if n < 2 {
+                return Err(stop(r, message));
+            }
+        }
+        Op::RoomCount(at) => {
+            set_counter(draft, at, n);
+            if n <= 0 {
+                return Err(stop_with(r, b"%1 is incorrect (should be greater than or equal to 1)", r.name(x)));
+            }
+        }
+        _ => return Err(stop(r, b"Internal error: an operation isn't known")),
+    }
+    Ok(())
+}
+
+fn text_of(constraint: &Constraint, field: usize) -> model::text::Text {
+    if field < constraint.values.len() {
+        if let Value::Text(it) = &constraint.values[field] {
+            return text(it);
+        }
+    }
+    Vec::new()
+}
+
+fn verify(r: &mut Reader, d: &Data, check: Check, draft: &mut Draft) -> Result<(), Stop> {
+    match check {
+        Check::Weight => {
+            let weight = check_weight(r, draft.weight);
+            draft.weight = Weight::Fine(weight);
+        }
+        Check::Range(field, least, most) => {
+            let n = check_range(r, int(&draft.constraint.values, field), limit(d, least), limit(d, most));
+            set_int(draft, field, n);
+        }
+        Check::Count(field, at, count_tag, tag) => {
+            if !is_count(counter(draft, at), length(draft, field)) {
+                let message = fill(b"%1 does not coincide with the number of %2 which were read", &[count_tag, tag]);
+                return Err(stop(r, &message));
+            }
+        }
+        Check::Name(field, of, label) => {
+            let name = text_of(&draft.constraint, field);
+            if !d.knows(name_kind(of), &name) {
+                return Err(stop_with(r, b"%1 name is missing or is not valid in the constraint", label));
+            }
+        }
+        Check::Found(field, part, label) => {
+            if !is_found(&draft.constraint, field, part) {
+                return Err(stop_with(r, b"%1 not found", label));
+            }
+        }
+        Check::Required(tag) => {
+            if !draft.met.has(tag) {
+                return Err(stop_with(r, b"%1 not found", tag));
+            }
+        }
+        Check::ActivityId(field) => {
+            let id = int(&draft.constraint.values, field);
+            check_id(r, d, id)?;
+        }
+        Check::SomeIds(field) => {
+            if length(draft, field) == 0 {
+                return Err(stop(r, b"Empty list of activity id-s in the constraint"));
+            }
+        }
+        Check::MoreThanOneId(field) => {
+            if length(draft, field) == 1 {
+                return Err(stop(r, b"Only one activity id in the constraint"));
+            }
+        }
+        Check::NoRepeatedIds(field) => {
+            if repeats(draft, field) {
+                return Err(stop(r, b"Incorrect list of activity id-s in the constraint - it contains duplicates"));
+            }
+        }
+        Check::DifferentIds(fields) => {
+            let mut ids = Vec::new();
+            for &field in fields {
+                ids.push(int(&draft.constraint.values, field));
+            }
+            if has_repeated_id(&ids) {
+                return Err(stop(r, b"Incorrect list of activity id-s in the constraint - it contains duplicates"));
+            }
+        }
+        Check::SomeRooms(at, message) => {
+            if counter(draft, at) <= 0 {
+                return Err(stop(r, message));
+            }
+        }
+        Check::AddHalfDay(field, is_end) => {
+            let half = if is_end { draft.end_half } else { draft.start_half };
+            match half {
+                Some(afternoon) => {
+                    if afternoon {
+                        let hour = int(&draft.constraint.values, field);
+                        set_int(draft, field, hour.saturating_add(d.hours()));
+                    }
+                }
+                None => return Err(stop_with(r, b"Tag 'Interval_%1_Day' not met", if is_end { b"End" } else { b"Start" })),
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn check_id(r: &mut Reader, d: &Data, id: i32) -> Result<(), Stop> {
+    if d.knows_id(id) {
+        return Ok(());
+    }
+    let digits = write_int(id);
+    Err(stop_with(r, b"Activity with id %1 does not exist", &digits))
+}
+
+fn is_found(constraint: &Constraint, field: usize, part: Part) -> bool {
+    if field >= constraint.values.len() {
+        return false;
+    }
+    match &constraint.values[field] {
+        Value::Int(n) => *n >= 0,
+        Value::Slot(slot) => match part {
+            Part::Day => slot.day >= 0,
+            Part::Hour => slot.hour >= 0,
+            Part::Whole => slot.day >= 0 && slot.hour >= 0,
+        },
+        _ => false,
+    }
+}
+
+/// `verifyIntValue`. If the upper limit is under the lower one, only the lower one can be right.
+fn check_range(r: &mut Reader, n: i32, least: Option<i64>, most: Option<i64>) -> i32 {
+    let (Some(least), Some(most)) = (least, most) else { return n };
+    let is_impossible = least > most;
+    let most = if is_impossible { least } else { most };
+    let value = n as i64;
+    if value >= least && value <= most {
+        if is_impossible {
+            let message = located(r, b"The value of type 'int' (integer number) is invalid.");
+            r.warn(&message);
+        }
+        return n;
+    }
+    let is_small = value < least;
+    let made = narrow(if is_small { least } else { most });
+    let digits = write_int(made);
+    let mut message = located(r, b"The value of type 'int' (integer number) is too ");
+    add(&mut message, if is_small { b"small" } else { b"large" });
+    add(&mut message, b", invalid, or missing - it will be made ");
+    add(&mut message, &digits);
+    add(&mut message, b".");
+    r.warn(&message);
+    made
+}

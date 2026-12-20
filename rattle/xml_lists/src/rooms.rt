@@ -1,0 +1,117 @@
+//! Rooms. A virtual room has sets of real rooms, whose names aren't checked here.
+
+use crate::{check_first, duplicate, read_entity, with};
+use model::number::digits;
+use model::rules::{DEFAULT_CAPACITY, Entity, Room};
+use model::text::{fill, same};
+use xml_state::Reader;
+use xml_state::data::Data;
+
+pub fn read(r: &mut Reader, d: &mut Data, list: usize) {
+    let mut added: usize = 0;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, b"Room") {
+            r.other(x);
+            continue;
+        }
+        if let Some(room) = read_room(r, x) {
+            if d.rooms.has(&room.entity.name) {
+                duplicate(r, b"room", &room.entity.name);
+            } else {
+                d.rooms.add(&room.entity.name);
+                d.rules.rooms.push(room);
+                added = added.saturating_add(1);
+            }
+        }
+    }
+    r.leave(list);
+    check_first(r, list, added, d.rooms.len());
+}
+
+/// `None` if its sets are wrong.
+fn read_room(r: &mut Reader, element: usize) -> Option<Room> {
+    let mut room = Room { entity: Entity::new(), building: Vec::new(), capacity: DEFAULT_CAPACITY, is_virtual: false, sets: Vec::new() };
+    let mut count = -1;
+    let mut met: usize = 0;
+    let mut is_bad = false;
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Type") || r.is(y, b"Equipment") {
+            r.leave(y);
+        } else if r.is(y, b"Capacity") {
+            room.capacity = r.int(y);
+        } else if r.is(y, b"Virtual") {
+            let text = r.text(y);
+            if same(&text, b"true") {
+                room.is_virtual = true;
+            }
+        } else if r.is(y, b"Building") {
+            room.building = r.text(y);
+        } else if r.is(y, b"Number_of_Sets_of_Real_Rooms") {
+            count = r.int(y);
+        } else if r.is(y, b"Set_of_Real_Rooms") {
+            met = met.saturating_add(1);
+            if !read_set(r, y, &mut room, met) {
+                is_bad = true;
+            }
+        } else if !read_entity(r, y, &mut room.entity, true) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    if !room.is_virtual {
+        // They aren't written (`room.cpp`), so they would be gone when the file is read again.
+        room.sets = Vec::new();
+    }
+    if !is_bad && room.is_virtual && (count < 0 || count as usize != met) {
+        is_bad = true;
+        let message = if count == -1 {
+            with(b"The specified number of sets of real rooms was not found in the input file for the virtual room ", &room.entity.name)
+        } else {
+            with(b"The specified number of sets of real rooms is not equal to the met number of sets of real rooms for the virtual room ", &room.entity.name)
+        };
+        r.fail(&message);
+    }
+    if is_bad { None } else { Some(room) }
+}
+
+/// Whether the number of rooms is right.
+fn read_set(r: &mut Reader, element: usize, room: &mut Room, place: usize) -> bool {
+    let mut count = -1;
+    let mut set = Vec::new();
+    for z in r.children(element) {
+        if !r.enter(z) {
+            break;
+        }
+        if r.is(z, b"Number_of_Real_Rooms") {
+            count = r.int(z);
+        } else if r.is(z, b"Real_Room") {
+            let name = r.text(z);
+            set.push(name);
+        } else {
+            r.other(z);
+        }
+    }
+    r.leave(element);
+    if count == -1 {
+        let place = digits(place as u64);
+        let message = fill(
+            b"The specified number of real rooms was not found in the input file for the virtual room %1, for the set of real rooms number %2",
+            &[&room.entity.name, &place],
+        );
+        r.fail(&message);
+        return false;
+    }
+    if count < 0 || count as usize != set.len() {
+        let message = with(b"The specified number of real rooms is not equal to the met number of real rooms for the virtual room ", &room.entity.name);
+        r.fail(&message);
+        return false;
+    }
+    room.sets.push(set);
+    true
+}

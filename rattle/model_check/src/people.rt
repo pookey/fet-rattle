@@ -1,0 +1,178 @@
+//! Everything but times and constraints.
+
+use crate::index::{Index, has_all, unique_places, unique_texts};
+use crate::plain::{all_lists_plain, entity_fits, is_plain};
+use model::rules::{Activity, ActivityTag, Behaviour, Entity, Group, Mode, Room, Rules, StudentsSet, Teacher, Year};
+use model::text::Text;
+
+ghost { use Rattle.model_check.specs.Lists as lists };
+ghost { use Rattle.model_check.specs.Private as private };
+ghost { use Rattle.model.types as model_types };
+
+pub fn all_entities(list: &Vec<Entity>) -> bool
+    ensures { result ≡ true → lists.All specs.EntityFits list.now }
+{
+    for it in list {
+        if !entity_fits(it) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_tags(list: &Vec<ActivityTag>) -> bool
+    ensures { result ≡ true → lists.All specs.TagFits list.now }
+{
+    for it in list {
+        if !entity_fits(&it.entity) {
+            return false;
+        }
+    }
+    true
+}
+
+fn behaviour_fits(behaviour: Option<Behaviour>) -> bool
+    ensures { result ≡ true → specs.BehaviourFits behaviour }
+{
+    match behaviour {
+        Some(Behaviour::Exception(days)) => days >= 1 && days <= 5,
+        _ => true,
+    }
+}
+
+/// Whether a behaviour is there if the mode needs one.
+fn has_behaviour(mode: Mode, behaviour: Option<Behaviour>) -> bool
+    ensures { result ≡ true → mode ≡ model_types.MorningsAfternoons → behaviour ≢ None }
+{
+    match mode {
+        Mode::MorningsAfternoons => behaviour.is_some(),
+        _ => true,
+    }
+}
+
+fn teacher_fits(rules: &Rules, index: &Index, it: &Teacher) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → specs.TeacherFits rules.now it.now }
+{
+    entity_fits(&it.entity)
+        && behaviour_fits(it.behaviour)
+        && has_behaviour(rules.mode, it.behaviour)
+        && has_all(&index.subjects, &it.qualified)
+        && unique_texts(&it.qualified)
+}
+
+pub fn all_teachers(rules: &Rules, index: &Index, list: &Vec<Teacher>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → lists.All (specs.TeacherFits rules.now) list.now }
+{
+    for it in list {
+        if !teacher_fits(rules, index, it) {
+            return false;
+        }
+    }
+    true
+}
+
+fn set_fits(it: &StudentsSet) -> bool
+    ensures { result ≡ true → specs.SetFits it.now }
+{
+    entity_fits(&it.entity) && it.students >= 0
+}
+
+pub fn all_sets(list: &Vec<StudentsSet>) -> bool
+    ensures { result ≡ true → lists.All specs.SetFits list.now }
+{
+    for it in list {
+        if !set_fits(it) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_years(list: &Vec<Year>) -> bool
+    ensures { result ≡ true → lists.All specs.YearFits list.now }
+{
+    for it in list {
+        if !(set_fits(&it.set) && is_plain(&it.separator) && all_lists_plain(&it.categories) && unique_places(&it.groups)) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_groups(list: &Vec<Group>) -> bool
+    ensures { result ≡ true → lists.All specs.GroupFits list.now }
+{
+    for it in list {
+        if !(set_fits(&it.set) && unique_places(&it.subgroups)) {
+            return false;
+        }
+    }
+    true
+}
+
+fn number_fits(number: Option<i32>) -> bool
+    ensures { result ≡ true → specs.NumberFits number }
+{
+    match number {
+        Some(n) => n >= 0,
+        None => true,
+    }
+}
+
+fn none_empty(list: &Vec<Text>) -> bool
+    ensures { result ≡ true → lists.All (λ tag. tag ≢ []) list.now }
+{
+    for it in list {
+        if it.len() == 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn numbers_fit(it: &Activity) -> bool
+    ensures { result ≡ true → private.NumbersFit it.now }
+{
+    it.id >= 0 && it.group >= 0 && it.duration >= 1 && it.total_duration >= 0 && number_fits(it.number)
+}
+
+fn activity_fits(rules: &Rules, index: &Index, it: &Activity) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → specs.ActivityFits (lists.lists rules.now) it.now }
+{
+    numbers_fit(it)
+        && is_plain(&it.comments)
+        && index.subjects.has(&it.subject)
+        && has_all(&index.teachers, &it.teachers)
+        && has_all(&index.tags, &it.tags)
+        && none_empty(&it.tags)
+        && has_all(&index.students, &it.students)
+        && unique_texts(&it.teachers)
+        && unique_texts(&it.tags)
+        && unique_texts(&it.students)
+}
+
+pub fn all_activities(rules: &Rules, index: &Index, list: &Vec<Activity>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → lists.All (specs.ActivityFits (lists.lists rules.now)) list.now }
+{
+    for it in list {
+        if !activity_fits(rules, index, it) {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn all_rooms(list: &Vec<Room>) -> bool
+    ensures { result ≡ true → lists.All specs.RoomFits list.now }
+{
+    for it in list {
+        if !(entity_fits(&it.entity) && is_plain(&it.building) && all_lists_plain(&it.sets) && (it.is_virtual || it.sets.len() == 0)) {
+            return false;
+        }
+    }
+    true
+}

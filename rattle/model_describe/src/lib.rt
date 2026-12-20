@@ -1,0 +1,362 @@
+//! Constraints and activities as sentences for people: `getDescription` and `getDetailedDescription` of the original.
+//! The sentences are data in `model_schema`.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model::number::{digits, write_int, write_weight};
+use model::rules::{Activity, Constraint, Rules, Slot, Time, Value};
+use model::text::{Text, add};
+use model_schema::{FieldKind, Kind, Part, Show, Source, Test};
+
+/// How deep parts can be inside each other. The table's have at most 3 levels.
+const DEPTH: usize = 8;
+const CROSS: &[u8] = b"\xe2\x9c\x97";
+
+/// A value of a field, or an item of one.
+#[derive(Clone, Copy)]
+enum View<'a> {
+    None,
+    Int(i32),
+    Bool(bool),
+    Text(&'a [u8]),
+    Ints(&'a [i32]),
+    Texts(&'a [Text]),
+    Slot(Slot),
+    /// With its place in the list of sets, from 1.
+    Slots(&'a [Slot], usize),
+    Sets(&'a [Vec<Slot>]),
+}
+
+#[derive(Clone, Copy)]
+struct Scene<'a> {
+    rules: &'a Rules,
+    constraint: &'a Constraint,
+    kind: &'static Kind,
+    parts: &'static [Part],
+}
+
+/// One line. `✗` marks an inactive constraint.
+pub fn short(rules: &Rules, constraint: &Constraint) -> Text {
+    let mut out = Vec::new();
+    let Some(kind) = model_schema::kind(constraint.kind) else { return out };
+    if !constraint.active {
+        add(&mut out, CROSS);
+        add(&mut out, b" - ");
+    }
+    let parts = kind.short_description;
+    run(Scene { rules, constraint, kind, parts }, 0, parts.len(), View::None, DEPTH, &mut out);
+    if constraint.comments.len() > 0 {
+        add(&mut out, b", C: ");
+        add(&mut out, &constraint.comments);
+    }
+    out
+}
+
+/// Several lines, each with its line feed.
+pub fn long(rules: &Rules, constraint: &Constraint) -> Text {
+    let mut out = Vec::new();
+    let Some(kind) = model_schema::kind(constraint.kind) else { return out };
+    let parts = kind.long_description;
+    run(Scene { rules, constraint, kind, parts }, 0, parts.len(), View::None, DEPTH, &mut out);
+    if !constraint.active {
+        add(&mut out, if kind.space { b"Active space constraint=no\n" } else { b"Active time constraint=no\n" });
+    }
+    if constraint.comments.len() > 0 {
+        add(&mut out, b"Comments=");
+        add(&mut out, &constraint.comments);
+        add(&mut out, b"\n");
+    }
+    out
+}
+
+/// The parts from `from` up to `to`.
+fn run(scene: Scene, from: usize, to: usize, item: View, depth: usize, out: &mut Text) {
+    let mut i = from;
+    while i < to && i < scene.parts.len() {
+        let mut next = i + 1;
+        match scene.parts[i] {
+            Part::Text(it) => add(out, it),
+            Part::Weight => {
+                let weight = write_weight(scene.constraint.weight);
+                add(out, &weight);
+            }
+            Part::Show(source, how) => show(scene.rules, view_of(scene, source, item), how, out),
+            Part::Each(source, between, end) => {
+                let list = view_of(scene, source, item);
+                for k in 0..count(list) {
+                    if k > 0 {
+                        add(out, between);
+                    }
+                    if depth > 0 {
+                        run(scene, next, end, item_of(list, k), depth - 1, out);
+                    }
+                }
+                if end > next {
+                    next = end;
+                }
+            }
+            Part::Choose(source, test, ends) => {
+                let choice = choose(scene, source, test, item);
+                let (start, end) = if choice == 0 {
+                    (next, ends[0])
+                } else if choice == 1 {
+                    (ends[0], ends[1])
+                } else {
+                    (ends[1], ends[2])
+                };
+                if depth > 0 {
+                    run(scene, start, end, item, depth - 1, out);
+                }
+                if ends[2] > next {
+                    next = ends[2];
+                }
+            }
+        }
+        i = next;
+    }
+}
+
+fn view(value: &Value) -> View<'_> {
+    match value {
+        Value::Int(n) => View::Int(*n),
+        Value::Bool(is) => View::Bool(*is),
+        Value::Text(it) => View::Text(it),
+        Value::Ints(list) => View::Ints(list),
+        Value::Texts(list) => View::Texts(list),
+        Value::Slot(slot) => View::Slot(*slot),
+        Value::Slots(list) => View::Slots(list, 0),
+        Value::SlotSets(sets) => View::Sets(sets),
+    }
+}
+
+fn view_of<'a>(scene: Scene<'a>, source: Source, item: View<'a>) -> View<'a> {
+    match source {
+        Source::Item => item,
+        Source::Field(field) => {
+            if field < scene.constraint.values.len() { view(&scene.constraint.values[field]) } else { View::None }
+        }
+    }
+}
+
+fn count(list: View) -> usize {
+    match list {
+        View::Ints(list) => list.len(),
+        View::Texts(list) => list.len(),
+        View::Slots(list, _) => list.len(),
+        View::Sets(list) => list.len(),
+        _ => 0,
+    }
+}
+
+fn item_of<'a>(list: View<'a>, k: usize) -> View<'a> {
+    match list {
+        View::Ints(list) => if k < list.len() { View::Int(list[k]) } else { View::None },
+        View::Texts(list) => if k < list.len() { View::Text(&list[k]) } else { View::None },
+        View::Slots(list, _) => if k < list.len() { View::Slot(list[k]) } else { View::None },
+        View::Sets(list) => if k < list.len() { View::Slots(&list[k], k + 1) } else { View::None },
+        _ => View::None,
+    }
+}
+
+/// Which of the three alternatives applies, from 0.
+fn choose(scene: Scene, source: Source, test: Test, item: View) -> usize {
+    let hours = scene.rules.hours.len();
+    let value = view_of(scene, source, item);
+    match test {
+        Test::IsSet => {
+            let is_set = match value {
+                View::Int(n) => if is_end(scene, source) { before(n, hours) } else { n >= 1 },
+                View::Bool(is) => is,
+                View::Text(it) => it.len() > 0,
+                _ => count(value) > 0,
+            };
+            if is_set { 0 } else { 1 }
+        }
+        Test::HalfOfStart => match value {
+            View::Int(n) => if before(n, hours) { 0 } else { 1 },
+            _ => 0,
+        },
+        Test::HalfOfEnd => match value {
+            View::Int(n) => if before(n, hours) { 0 } else if before(n, hours.saturating_mul(2)) { 1 } else { 2 },
+            _ => 0,
+        },
+    }
+}
+
+fn before(n: i32, limit: usize) -> bool
+    ensures { result ≡ false → pos limit ≤ℤ n }
+{
+    n < 0 || (n as usize) < limit
+}
+
+fn is_end(scene: Scene, source: Source) -> bool {
+    match source {
+        Source::Field(field) => {
+            if field >= scene.kind.fields.len() {
+                return false;
+            }
+            match scene.kind.fields[field].kind {
+                FieldKind::IntervalEnd => true,
+                _ => false,
+            }
+        }
+        Source::Item => false,
+    }
+}
+
+fn add_name(names: &[Time], i: i32, out: &mut Text) {
+    if i >= 0 && (i as usize) < names.len() {
+        add(out, &names[i as usize].name);
+    }
+}
+
+fn add_int(n: i32, out: &mut Text) {
+    let digits = write_int(n);
+    add(out, &digits);
+}
+
+fn show(rules: &Rules, value: View, how: Show, out: &mut Text) {
+    match how {
+        Show::Int => match value {
+            View::Int(n) => add_int(n, out),
+            View::Slots(_, place) => {
+                let digits = digits(place as u64);
+                add(out, &digits);
+            }
+            _ => {}
+        },
+        Show::Text => match value {
+            View::Text(it) => add(out, it),
+            _ => {}
+        },
+        Show::YesNo => match value {
+            View::Bool(is) => add(out, if is { b"yes" } else { b"no" }),
+            _ => {}
+        },
+        Show::Count => {
+            let digits = digits(count(value) as u64);
+            add(out, &digits);
+        }
+        Show::Day => match value {
+            View::Int(n) => add_name(&rules.days, n, out),
+            View::Slot(slot) => add_name(&rules.days, slot.day, out),
+            _ => {}
+        },
+        Show::Hour => match value {
+            View::Int(n) => {
+                let hours = rules.hours.len();
+                // An afternoon hour of a real interval has the name of the morning's.
+                if before(n, hours) {
+                    add_name(&rules.hours, n, out);
+                } else if n as usize - hours < hours {
+                    add(out, &rules.hours[n as usize - hours].name);
+                }
+            }
+            View::Slot(slot) => add_name(&rules.hours, slot.hour, out),
+            _ => {}
+        },
+        Show::DayThen => match value {
+            View::Slot(slot) => {
+                if slot.day >= 0 {
+                    add_name(&rules.days, slot.day, out);
+                    add(out, b" ");
+                }
+            }
+            _ => {}
+        },
+        Show::Activity => match value {
+            View::Int(id) => add_activity(rules, id, out),
+            _ => {}
+        },
+        Show::ActivityInFull => match value {
+            View::Int(id) => add_activity_in_full(rules, id, out),
+            _ => {}
+        },
+    }
+}
+
+fn find(rules: &Rules, id: i32) -> Option<&Activity> {
+    for activity in &rules.activities {
+        if activity.id == id {
+            return Some(activity);
+        }
+    }
+    None
+}
+
+/// Its id, with `✗-` in front if it is inactive, or `?`.
+fn add_activity(rules: &Rules, id: i32, out: &mut Text) {
+    match find(rules, id) {
+        Some(activity) => {
+            if !activity.active {
+                add(out, CROSS);
+                add(out, b"-");
+            }
+            add_int(id, out);
+        }
+        None => add(out, b"?"),
+    }
+}
+
+fn add_list(list: &[Text], out: &mut Text) {
+    for i in 0..list.len() {
+        if i > 0 {
+            add(out, b",");
+        }
+        add(out, &list[i]);
+    }
+}
+
+/// `Activity::getDescription`.
+fn add_activity_in_full(rules: &Rules, id: i32, out: &mut Text) {
+    let Some(activity) = find(rules, id) else {
+        add(out, b"Invalid (nonexistent) id for activity");
+        return;
+    };
+    let is_split = activity.duration != activity.total_duration;
+    let is_first = activity.group == id;
+    if is_split && !is_first {
+        add(out, b"    ");
+    }
+    if !activity.active {
+        add(out, CROSS);
+        add(out, b" - ");
+    }
+    add_int(activity.duration, out);
+    if is_split {
+        add(out, b"/");
+        add_int(activity.total_duration, out);
+    }
+    add(out, b" - ");
+    if is_split && is_first {
+        add(out, b"    ");
+    }
+    if activity.teachers.len() > 0 {
+        add_list(&activity.teachers, out);
+    } else {
+        add(out, b"no teachers");
+    }
+    add(out, b" - ");
+    add(out, &activity.subject);
+    add(out, b" - ");
+    if activity.tags.len() > 0 {
+        add_list(&activity.tags, out);
+        add(out, b" - ");
+    }
+    if activity.students.len() > 0 {
+        add_list(&activity.students, out);
+    } else {
+        add(out, b"no students");
+    }
+    if let Some(number) = activity.number {
+        add(out, b" - ");
+        add_int(number, out);
+    }
+    if activity.comments.len() > 0 {
+        add(out, b" - ");
+        add(out, &activity.comments);
+    }
+}

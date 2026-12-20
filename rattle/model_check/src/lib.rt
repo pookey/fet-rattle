@@ -1,0 +1,180 @@
+//! Checks that timetable data can be written to a file and read again: `Writable` in `specs/Lib.antt`.
+//! The readers and every edit go through `CheckedRules`, so that nothing can be saved that can't be opened.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { use Rattle.model_check.specs.Lists as lists };
+ghost { use Rattle.model_check.specs.Private as private };
+
+mod constraints;
+mod index;
+mod people;
+mod plain;
+
+use constraints::all_constraints;
+use index::{Index, index_of, numbered_groups, numbered_subgroups, unique_ids};
+use model::rules::{InitialOrder, Mode, Rules};
+use model::text::{Text, fill, text};
+use model_schema::{Table, table};
+
+/// What can't be saved.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    General,
+    Times,
+    Subjects,
+    ActivityTags,
+    Teachers,
+    Students,
+    Activities,
+    Buildings,
+    Rooms,
+    TimeConstraints,
+    SpaceConstraints,
+    InitialOrder,
+}
+
+/// Data that can be written and read again.
+#[derive(Drop)]
+pub struct CheckedRules {
+    rules: Rules,
+    ghost writable: { (table : _) × specs.Writable table rules },
+}
+
+impl CheckedRules {
+    pub fn new(rules: Rules) -> Result<CheckedRules, Fault>
+        ensures { (it : types.CheckedRules) → result ≡ Ok it → it.rules ≡ rules }
+    {
+        match check(&rules, &table()) {
+            Ok(()) => Ok(CheckedRules { rules }),
+            Err(fault) => Err(fault),
+        }
+    }
+
+    pub fn get(&self) -> &Rules
+        ensures is { result.now ≡ self.now.rules }
+        ensures writable { (table : _) × specs.Writable table result.now }
+    {
+        &self.rules
+    }
+
+    /// To change it. What comes out has to be checked again.
+    pub fn take(self) -> Rules
+        ensures { result ≡ self.rules }
+    {
+        let CheckedRules { rules } = self;
+        rules
+    }
+}
+
+pub fn message(fault: Fault) -> Text {
+    let what: &[u8] = match fault {
+        Fault::General => b"the general data",
+        Fault::Times => b"the days or the hours",
+        Fault::Subjects => b"the subjects",
+        Fault::ActivityTags => b"the activity tags",
+        Fault::Teachers => b"the teachers",
+        Fault::Students => b"the students sets",
+        Fault::Activities => b"the activities",
+        Fault::Buildings => b"the buildings",
+        Fault::Rooms => b"the rooms",
+        Fault::TimeConstraints => b"the time constraints",
+        Fault::SpaceConstraints => b"the space constraints",
+        Fault::InitialOrder => b"the timetable generation options",
+    };
+    fill(b"There is something in %1 that could be saved, but not opened again", &[what])
+}
+
+pub fn check(rules: &Rules, table: &Table) -> Result<(), Fault>
+    ensures { result ≡ Ok tt → specs.Writable table.now rules.now }
+{
+    if !general(rules) {
+        return Err(Fault::General);
+    }
+    if !times(rules) {
+        return Err(Fault::Times);
+    }
+    let index = index_of(rules)?;
+    if !people::all_entities(&rules.subjects) {
+        return Err(Fault::Subjects);
+    }
+    if !people::all_tags(&rules.tags) {
+        return Err(Fault::ActivityTags);
+    }
+    if !people::all_teachers(rules, &index, &rules.teachers) {
+        return Err(Fault::Teachers);
+    }
+    if !(people::all_years(&rules.years) && people::all_groups(&rules.groups) && people::all_sets(&rules.subgroups)) {
+        return Err(Fault::Students);
+    }
+    if !(numbered_groups(&rules.years, rules.groups.len()) && numbered_subgroups(&rules.groups, rules.subgroups.len())) {
+        return Err(Fault::Students);
+    }
+    if !people::all_activities(rules, &index, &rules.activities) {
+        return Err(Fault::Activities);
+    }
+    if !people::all_entities(&rules.buildings) {
+        return Err(Fault::Buildings);
+    }
+    if !people::all_rooms(&rules.rooms) {
+        return Err(Fault::Rooms);
+    }
+    if !all_constraints(rules, &index, table, false, &rules.time_constraints) {
+        return Err(Fault::TimeConstraints);
+    }
+    if !all_constraints(rules, &index, table, true, &rules.space_constraints) {
+        return Err(Fault::SpaceConstraints);
+    }
+    if !all_orders(rules, &index, &rules.initial_order) {
+        return Err(Fault::InitialOrder);
+    }
+    Ok(())
+}
+
+fn general(rules: &Rules) -> bool
+    ensures { result ≡ true → private.General rules.now }
+{
+    plain::is_plain(&rules.institution)
+        && plain::is_plain(&rules.comments)
+        && rules.terms >= 1
+        && rules.terms <= 1000
+        && rules.days_per_term >= 1
+        && rules.days_per_term <= 1000
+}
+
+fn times(rules: &Rules) -> bool
+    ensures { result ≡ true → private.Times rules.now }
+{
+    let days = rules.days.len();
+    let hours = rules.hours.len();
+    if days < 1 || days > 1000 || hours < 1 || hours > 1440 {
+        return false;
+    }
+    let fits = match rules.mode {
+        Mode::MorningsAfternoons => rules.real_days.len() == days / 2 && rules.real_hours.len() == 2 * hours,
+        _ => rules.real_days.len() == 0 && rules.real_hours.len() == 0,
+    };
+    fits && plain::all_times(&rules.days)
+        && plain::all_times(&rules.hours)
+        && plain::all_times(&rules.real_days)
+        && plain::all_times(&rules.real_hours)
+}
+
+fn all_orders(rules: &Rules, index: &Index, list: &Vec<InitialOrder>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → lists.All (specs.OrderFits (lists.lists rules.now)) list.now }
+{
+    for order in list {
+        if !(plain::is_plain(&order.comments)
+            && order.activities.len() >= 2
+            && unique_ids(&order.activities)
+            && index::all_ids(rules, index, &order.activities))
+        {
+            return false;
+        }
+    }
+    true
+}

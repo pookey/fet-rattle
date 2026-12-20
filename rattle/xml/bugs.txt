@@ -1,0 +1,45 @@
+# escape
+src/escape.rt | b"&amp;" | b"&"
+src/escape.rt | b"&quot;" | b"&apos;"
+src/escape.rt | b"&gt;" | b"&lt;"
+src/escape.rt | } else if c == 39 { | } else if c == 40 {
+src/escape.rt | } else {\n            out.push(c);\n        }\n    }\n    out\n | }\n    }\n    out\n
+# unescape and named
+src/escape.rt | if c == 59 { | if c == 58 {
+src/escape.rt | code = code * 256 + c as u64; | code = code * 255 + c as u64;
+src/escape.rt | Some(known) => out.push(known), | Some(known) => out.push(known / 2),
+src/escape.rt | if !(after_return && c == 10) { | if c != 10 {
+src/escape.rt | after_return = true;\n | after_return = true;\n            inside = true;\n
+src/escape.rt | if code == 6385008 { | if code == 6385009 {
+src/escape.rt | Some(60) | Some(61)
+src/escape.rt | if inside { Err(TextError::Open) } else { Ok(out) } | if out.len() > 1000 { Err(TextError::Open) } else { Ok(out) }
+# References
+src/escape.rt | code <= 1114111)\n} | code <= 1114112)\n}
+src/escape.rt | if code > 1114111 { | if code > 1111111111 {
+src/escape.rt | let digits = if hex { &name[2..] } | let digits = if hex { &name[3..] }
+src/escape.rt | (240 + code / 262144) as u8 | (252 + code / 262144) as u8
+# tag.rt: places stay inside the file, and each step gets further
+src/tag.rt | { bytes[at] } else { 0 } | { bytes[at] } else { 1 }
+src/tag.rt | c == 95 || c >= 128 | c == 95 || c >= 128 || c == 0
+src/tag.rt | (c >= 48 && c <= 58) | c <= 58
+src/tag.rt | if !is_space(bytes[i]) {\n            return i; | if !is_space(bytes[i]) {\n            return i + 2;
+src/tag.rt | if !is_name_part(bytes[i]) {\n            return i; | if !is_name_part(bytes[i]) {\n            return i + 2;
+src/tag.rt | bytes.len() - mark.len() + 1 | bytes.len() - mark.len() + 2
+src/tag.rt | return Some(i + mark.len()); | return Some(i);
+src/tag.rt | bytes.len() - at >= mark.len() && same | same
+src/tag.rt | end: next + 2 });\n        }\n        if !is_declaration && c == b'>' | end: next + 3 });\n        }\n        if !is_declaration && c == b'>'
+src/tag.rt | is_empty: true, end: next + 2 | is_empty: true, end: next + 3
+src/tag.rt | &name[..colon - 1] | &name[..colon + 1]
+src/tag.rt | Attribute { name, value }, i + 1 | Attribute { name, value }, i + 2
+src/tag.rt | at = end;\n | at = name_end;\n
+# document.rt
+src/document.rt | Ok(tag.end)\n | Ok(tag.end + 1)\n
+src/document.rt | return Ok(end + 1);\n                }\n                return Err(unexpected(bytes, end)); | return Ok(end + 2);\n                }\n                return Err(unexpected(bytes, end));
+src/document.rt | if end >= at + 12 { | if end >= at + 10 {
+src/document.rt | after(bytes, at + 2, b"?>") | after(bytes, at + 3, b"?>")
+src/document.rt | return Ok(i + 1);\n        }\n    }\n    Err | return Ok(i + 2);\n        }\n    }\n    Err
+src/document.rt | build.close(place);\n    Ok(close + 1) | build.close(place);\n    Ok(close + 2)
+src/document.rt | if c == b'<' && i > at { | if c == b'<' {
+src/document.rt | i > 0 && raw[i - 1] == 13 | raw[i - 1] == 13
+src/escape.rt | out.push(10);\n            after_return = true; | out.push(13);\n            after_return = true;
+src/escape.rt | if !(after_return && c == 10) { | if c > 0 {

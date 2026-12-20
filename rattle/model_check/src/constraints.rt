@@ -1,0 +1,267 @@
+//! Constraints: whether their values fit what the table says of their fields.
+
+use crate::index::{Index, all_ids, knows_id, unique_ids, unique_texts};
+use crate::plain::is_plain;
+use model::names::Names;
+use model::number::FULL_WEIGHT;
+use model::rules::{Constraint, Mode, Rules, Slot, Value};
+use model::text::Text;
+use model_schema::{Field, FieldKind, Limit, Table, kind_in};
+
+ghost { use Rattle.model_check.specs.Constraints as fits };
+ghost { use Rattle.model_check.specs.Lists as lists };
+ghost { use Rattle.model_check.specs.Private as private };
+ghost { use Rattle.model.types as model_types };
+
+/// A number under 0 counts as 0.
+fn natural(n: i32) -> usize
+    ensures { result ≡ fits.natural n }
+{
+    if n >= 0 { n as usize } else { 0 }
+}
+
+fn by_mode(mode: Mode, days: usize) -> usize
+    ensures { result ≡ fits.by_mode mode days }
+{
+    match mode {
+        Mode::MorningsAfternoons => (days / 2).saturating_sub(1),
+        _ => days.saturating_sub(1),
+    }
+}
+
+fn bound(rules: &Rules, limit: Limit) -> Option<usize>
+    requires { private.IsSized rules.now }
+    ensures { result ≡ fits.bound rules.now limit }
+{
+    let days = rules.days.len();
+    let hours = rules.hours.len();
+    match limit {
+        Limit::None => None,
+        Limit::Number(n) => Some(natural(n)),
+        Limit::Days => Some(days),
+        Limit::DaysLessOne => Some(days.saturating_sub(1)),
+        Limit::HalfDays => Some(days / 2),
+        Limit::DaysByMode => Some(by_mode(rules.mode, days)),
+        Limit::Hours => Some(hours),
+        Limit::TwiceHours => Some(hours * 2),
+        Limit::Slots => Some(days * hours),
+        Limit::HalfSlots => Some(days * hours / 2),
+        Limit::SlotsPerTerm => Some(natural(rules.days_per_term) * hours),
+        Limit::Terms => Some(natural(rules.terms)),
+        Limit::TermsLessOne => Some(natural(rules.terms).saturating_sub(1)),
+    }
+}
+
+fn is_between(least: Option<usize>, most: Option<usize>, n: i32) -> bool
+    ensures { result ≡ true → fits.IsBetween least most n }
+{
+    match least {
+        None => true,
+        Some(least) => match most {
+            None => true,
+            Some(most) => n >= 0 && n as usize >= least && (n as usize <= most || n as usize == least),
+        },
+    }
+}
+
+fn is_place(i: i32, count: usize) -> bool
+    ensures { result ≡ true → fits.IsPlace i count }
+{
+    i >= 0 && (i as usize) < count
+}
+
+fn int_fits(rules: &Rules, index: &Index, field: &Field, n: i32) -> bool
+    requires { private.IsSized rules.now × private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.IntFits rules.now field.now field.now.kind n }
+{
+    let hours = rules.hours.len();
+    match field.kind {
+        FieldKind::Int => is_between(bound(rules, field.reads.least), bound(rules, field.reads.most), n),
+        FieldKind::Duration => true,
+        FieldKind::ActivityId => knows_id(rules, index, n),
+        FieldKind::Day => is_place(n, rules.days.len()),
+        FieldKind::Hour => is_place(n, hours),
+        FieldKind::IntervalStart => is_place(n, hours),
+        FieldKind::IntervalEnd => is_place(n, hours + 1),
+        FieldKind::RealIntervalStart => is_place(n, hours * 2),
+        FieldKind::RealIntervalEnd => is_place(n, hours * 2 + 1),
+        _ => false,
+    }
+}
+
+/// The names that a field of this kind can have.
+fn names_for(index: &Index, kind: FieldKind) -> Option<&Names>
+    ensures { (names : _) → result ≡ Some names → private.AreFor index.now kind names.now.names }
+{
+    match kind {
+        FieldKind::Teacher => Some(&index.teachers),
+        FieldKind::Students => Some(&index.students),
+        FieldKind::Subject => Some(&index.subjects),
+        FieldKind::ActivityTag => Some(&index.tags),
+        FieldKind::ActivityTags => Some(&index.tags),
+        FieldKind::Room => Some(&index.rooms),
+        FieldKind::Rooms => Some(&index.rooms),
+        FieldKind::RealRooms => Some(&index.rooms),
+        FieldKind::Building => Some(&index.buildings),
+        _ => None,
+    }
+}
+
+fn name_fits(field: &Field, names: &Names, name: &Text) -> bool
+    ensures { result ≡ true → fits.NameFits field.now (Some names.now.names) name.now }
+{
+    if name.len() == 0 {
+        return field.optional || !field.reads.known;
+    }
+    is_plain(name) && (!field.reads.known || names.has(name))
+}
+
+fn all_names_fit(field: &Field, names: &Names, list: &Vec<Text>) -> bool
+    ensures { result ≡ true → lists.All (fits.NameFits field.now (Some names.now.names)) list.now }
+{
+    for name in list {
+        if !name_fits(field, names, name) {
+            return false;
+        }
+    }
+    true
+}
+
+fn text_fits(rules: &Rules, index: &Index, field: &Field, name: &Text) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ValueFits rules.now field.now (model_types.Text name.now) }
+{
+    let is_one = match field.kind {
+        FieldKind::Teacher | FieldKind::Students | FieldKind::Subject | FieldKind::ActivityTag | FieldKind::Room | FieldKind::Building => true,
+        _ => false,
+    };
+    match names_for(index, field.kind) {
+        Some(names) => is_one && name_fits(field, names, name),
+        None => false,
+    }
+}
+
+fn texts_fit(rules: &Rules, index: &Index, field: &Field, list: &Vec<Text>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ValueFits rules.now field.now (model_types.Texts list.now) }
+{
+    let is_list = match field.kind {
+        FieldKind::ActivityTags | FieldKind::Rooms | FieldKind::RealRooms => true,
+        _ => false,
+    };
+    if !is_list || list.len() < field.reads.items || (field.reads.distinct && !unique_texts(list)) {
+        return false;
+    }
+    match names_for(index, field.kind) {
+        Some(names) => all_names_fit(field, names, list),
+        None => false,
+    }
+}
+
+fn ints_fit(rules: &Rules, index: &Index, field: &Field, ids: &Vec<i32>) -> bool
+    requires { private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ValueFits rules.now field.now (model_types.Ints ids.now) }
+{
+    let is_list = match field.kind {
+        FieldKind::ActivityIds | FieldKind::ActivityIdSet => true,
+        _ => false,
+    };
+    is_list && ids.len() >= field.reads.items && (!field.reads.distinct || unique_ids(ids)) && all_ids(rules, index, ids)
+}
+
+fn slots_fit(rules: &Rules, slots: &Vec<Slot>) -> bool
+    ensures { result ≡ true → lists.All (fits.SlotFits rules.now) slots.now }
+{
+    for slot in slots {
+        if !(is_place(slot.day, rules.days.len()) && is_place(slot.hour, rules.hours.len())) {
+            return false;
+        }
+    }
+    true
+}
+
+fn slot_sets_fit(rules: &Rules, sets: &Vec<Vec<Slot>>) -> bool
+    ensures { result ≡ true → lists.All (lists.All (fits.SlotFits rules.now)) sets.now }
+{
+    for slots in sets {
+        if !slots_fit(rules, slots) {
+            return false;
+        }
+    }
+    true
+}
+
+fn part_fits(is_needed: bool, i: i32, count: usize) -> bool
+    ensures { result ≡ true → fits.PartFits is_needed i count }
+{
+    if i < 0 { !is_needed } else { (i as usize) < count }
+}
+
+fn value_fits(rules: &Rules, index: &Index, field: &Field, value: &Value) -> bool
+    requires { private.IsSized rules.now × private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ValueFits rules.now field.now value.now }
+{
+    match value {
+        Value::Int(n) => int_fits(rules, index, field, *n),
+        Value::Bool(_) => match field.kind {
+            FieldKind::Bool => true,
+            _ => false,
+        },
+        Value::Text(name) => text_fits(rules, index, field, name),
+        Value::Texts(names) => texts_fit(rules, index, field, names),
+        Value::Ints(ids) => ints_fit(rules, index, field, ids),
+        Value::Slot(slot) => match field.kind {
+            FieldKind::Slot => {
+                part_fits(field.reads.day, slot.day, rules.days.len()) && part_fits(field.reads.hour, slot.hour, rules.hours.len())
+            }
+            _ => false,
+        },
+        Value::Slots(slots) => match field.kind {
+            FieldKind::Slots => slots_fit(rules, slots),
+            _ => false,
+        },
+        Value::SlotSets(sets) => match field.kind {
+            FieldKind::SlotSets => slot_sets_fit(rules, sets),
+            _ => false,
+        },
+    }
+}
+
+fn values_fit(rules: &Rules, index: &Index, fields: &[Field], values: &Vec<Value>) -> bool
+    requires { private.IsSized rules.now × private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ValuesFit rules.now fields.now values.now }
+{
+    if fields.len() != values.len() {
+        return false;
+    }
+    for i in 0..fields.len() {
+        if !value_fits(rules, index, &fields[i], &values[i]) {
+            return false;
+        }
+    }
+    true
+}
+
+fn constraint_fits(rules: &Rules, index: &Index, table: &Table, space: bool, it: &Constraint) -> bool
+    requires { private.IsSized rules.now × private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → fits.ConstraintFits table.now rules.now space it.now }
+{
+    let Some(kind) = kind_in(table, it.kind) else { return false };
+    it.weight <= FULL_WEIGHT
+        && is_plain(&it.comments)
+        && kind.space == space
+        && ((kind.number != 1 && kind.number != 1001) || it.weight == FULL_WEIGHT)
+        && values_fit(rules, index, kind.fields, &it.values)
+}
+
+pub fn all_constraints(rules: &Rules, index: &Index, table: &Table, space: bool, list: &Vec<Constraint>) -> bool
+    requires { private.IsSized rules.now × private.Indexes index.now (lists.lists rules.now) }
+    ensures { result ≡ true → lists.All (fits.ConstraintFits table.now rules.now space) list.now }
+{
+    for it in list {
+        if !constraint_fits(rules, index, table, space, it) {
+            return false;
+        }
+    }
+    true
+}

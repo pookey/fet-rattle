@@ -1,0 +1,70 @@
+//! Texts are lists of bytes in UTF-8, so that a contract sees them as plain lists.
+
+pub type Text = Vec<u8>;
+
+pub fn same(a: &[u8], b: &[u8]) -> bool
+    ensures { result ≡ true ↔ a.now ≡ b.now }
+{
+    a == b
+}
+
+pub fn add(to: &mut Text, more: &[u8])
+    ensures { to.new ≡ to.old ++ more.now }
+{
+    to.extend_from_slice(more);
+}
+
+pub fn text(from: &[u8]) -> Text
+    ensures { result ≡ from.now }
+{
+    let mut out = Vec::new();
+    out.extend_from_slice(from);
+    out
+}
+
+pub fn contains(list: &[Text], item: &[u8]) -> bool {
+    for x in list {
+        if same(x, item) {
+            return true;
+        }
+    }
+    false
+}
+
+/// What Qt and C count as white space.
+fn is_space(c: u8) -> bool {
+    c == 32 || (c >= 9 && c <= 13)
+}
+
+/// Without white space at both ends.
+pub fn trim(text: &[u8]) -> &[u8] {
+    let mut from = 0;
+    while from < text.len() && is_space(text[from]) {
+        from += 1;
+    }
+    let mut to = text.len();
+    while to > from && is_space(text[to - 1]) {
+        to -= 1;
+    }
+    &text[from..to]
+}
+
+/// Fills in `%1` to `%9`. The original fills one after the other, so it also replaces a `%2` that a name brings in. This doesn't.
+pub fn fill(template: &[u8], values: &[&[u8]]) -> Text {
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < template.len() {
+        let c = template[i];
+        if c == b'%' && i + 1 < template.len() && template[i + 1] >= b'1' && template[i + 1] <= b'9' {
+            let which = (template[i + 1] - b'1') as usize;
+            if which < values.len() {
+                add(&mut out, values[which]);
+                i += 2;
+                continue;
+            }
+        }
+        out.push(c);
+        i += 1;
+    }
+    out
+}

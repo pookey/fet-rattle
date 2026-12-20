@@ -1,0 +1,25 @@
+-- Escaping and reading back, on lists.
+from Rattle.xml.specs.Private use added
+from Rattle.xml.specs.Text use HasNoReturn, escape, escape_one, named, read, read_on, then
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- None of the five names has more than four letters.
+pub too_long : (returned : Bool) (name : ℕ) (xs : List ℕ) → 4294967296 ≤ name → read_on returned (Some name) xs ≡ None
+too_long returned name [] long = refl
+too_long returned name (c ∷ xs) long = grind_qf (too_long false (name * 256 + c) xs, long)
+
+pub read_escape : (text : List ℕ) → HasNoReturn text → read (escape text) ≡ Some text
+read_escape [] fine = refl
+read_escape (c ∷ text) fine = grind_qf (read_escape text fine.1, fine.0)
+
+-- A character that was read moves from what is left to the output.
+pub added_then : (out : List ℕ) (c : ℕ) (rest : Option (List ℕ)) → added out (then (Some c) rest) ≡ added (out ++ [ c ]) rest
+added_then out c None = refl
+added_then out c (Some rest) = ap Some (sym (append_assoc out [ c ] rest))

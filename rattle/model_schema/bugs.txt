@@ -1,0 +1,2 @@
+src/lib.rt | if file < 6 { row_of(table[file], place % ROWS) } else { None } | if file < 6 { row_of(table[file], place % ROWS + 1) } else { None }
+src/lib.rt | if row < rows.len() { Some(&rows[row]) } else { None } | if row + 1 < rows.len() { Some(&rows[row + 1]) } else { None }

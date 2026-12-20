@@ -1,0 +1,121 @@
+-- The names stay filed when one is added or some are taken away, and a search through a bucket misses none.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_end, at_front, at_set_other, at_set_same, at_take, same_or_not
+from Rattle.model.specs.Filing use Filed, Has, IsFiled, hash
+from RattleGenerated.Prelude use List, Some, [], length, take, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌⊎◌, inl, inr
+from native.List use get_elem?, length-append, length-set, set
+from native.Nat use mod-eq_of_lt
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+pub first_or_later : {A : Type 0} {x y : A} {rest : List A} → Has (x ∷ rest) y → (x ≡ y) ⊎ Has rest y
+first_or_later (zero, found) = inl (cc only found)
+first_or_later (suc i, found) = inr (i, found)
+
+pub none_there : {A : Type 0} {x : A} → ¬ Has [] x
+none_there (i, found) = cc only found
+
+pub has_more : {A : Type 0} {list : List A} {x y : A} → Has list x → Has (list ++ [ y ]) x
+has_more {list = list} {y = y} (i, found) = (i, at_front list [ y ] i (at_bound list i found) ∙ found)
+
+pub has_last : {A : Type 0} (list : List A) (x : A) → Has (list ++ [ x ]) x
+has_last list x = (length list, at_end list x)
+
+-- Place `n` joins bucket `b`: what was filed still is.
+pub still_filed : (buckets : List (List ℕ)) (b n i : ℕ) (name bucket : List ℕ) → get_elem? buckets b ≡ Some bucket
+    → IsFiled buckets i name → IsFiled (set buckets b (bucket ++ [ n ])) i name
+still_filed buckets b n i name bucket here (old, there, has) =
+    let k = hash name % length buckets in
+    let same_length : length (set buckets b (bucket ++ [ n ])) ≡ length buckets = length-set buckets b (bucket ++ [ n ]) in
+    subst (λ count. (it : List ℕ) × (get_elem? (set buckets b (bucket ++ [ n ])) (hash name % count) ≡ Some it) × Has it i) (sym same_length)
+      (elim (same_or_not k b) [
+        | inl same ↦
+            let one : old ≡ bucket = cc only (sym there ∙ ap (get_elem? buckets) same ∙ here) in
+            (bucket ++ [ n ],
+              ap (get_elem? (set buckets b (bucket ++ [ n ]))) same ∙ at_set_same buckets b (bucket ++ [ n ]) (at_bound buckets b here),
+              has_more (subst (λ it. Has it i) one has))
+        | inr differ ↦ (old, at_set_other buckets b k (bucket ++ [ n ]) differ ∙ there, has)
+      ])
+
+-- And `n` itself is, if this is the bucket for its name.
+pub now_filed : (buckets : List (List ℕ)) (n : ℕ) (name bucket : List ℕ) → get_elem? buckets (hash name % length buckets) ≡ Some bucket
+    → IsFiled (set buckets (hash name % length buckets) (bucket ++ [ n ])) n name
+now_filed buckets n name bucket here =
+    let b = hash name % length buckets in
+    subst (λ count. (it : List ℕ) × (get_elem? (set buckets b (bucket ++ [ n ])) (hash name % count) ≡ Some it) × Has it n)
+      (sym (length-set buckets b (bucket ++ [ n ])))
+      (bucket ++ [ n ], at_set_same buckets b (bucket ++ [ n ]) (at_bound buckets b here), has_last bucket n)
+
+-- The names before place `n`.
+abbrev pub FiledBefore : ℕ → List (List ℕ) → List (List ℕ) → Type 0
+FiledBefore n names buckets = (i : ℕ) (name : List ℕ) → i < n → get_elem? names i ≡ Some name → IsFiled buckets i name
+
+pub files_next : (n : ℕ) (names buckets : List (List ℕ)) (name bucket : List ℕ) → get_elem? names n ≡ Some name
+    → get_elem? buckets (hash name % length buckets) ≡ Some bucket
+    → FiledBefore n names buckets → FiledBefore (suc n) names (set buckets (hash name % length buckets) (bucket ++ [ n ]))
+files_next n names buckets name bucket this here filed i other below found = elim (same_or_not i n) [
+    | inl same ↦
+        let is_this : name ≡ other = cc only (sym this ∙ ap (get_elem? names) (sym same) ∙ found) in
+        subst (λ j. IsFiled (set buckets (hash name % length buckets) (bucket ++ [ n ])) j other) (sym same)
+          (subst (λ it. IsFiled (set buckets (hash name % length buckets) (bucket ++ [ n ])) n it) is_this (now_filed buckets n name bucket here))
+    | inr differ ↦
+        still_filed buckets (hash name % length buckets) n i other bucket here (filed i other (omega only (below, differ)) found)
+    ]
+
+pub files_all : (names buckets : List (List ℕ)) → FiledBefore (length names) names buckets → Filed names buckets
+files_all names buckets filed i name found = filed i name (at_bound names i found) found
+
+-- A name at the end. The buckets have the old names already.
+pub files_added : (names buckets : List (List ℕ)) (name bucket : List ℕ)
+    → get_elem? buckets (hash name % length buckets) ≡ Some bucket
+    → Filed names buckets → Filed (names ++ [ name ]) (set buckets (hash name % length buckets) (bucket ++ [ length names ]))
+files_added names buckets name bucket here filed =
+    let all = files_next (length names) (names ++ [ name ]) buckets name bucket (at_end names name) here
+          (λ i other below found. filed i other (sym (at_front names [ name ] i below) ∙ found)) in
+    let longer : suc (length names) ≡ length (names ++ [ name ]) = omega (length-append names [ name ]) in
+    files_all (names ++ [ name ]) (set buckets (hash name % length buckets) (bucket ++ [ length names ]))
+      (subst (λ n. FiledBefore n (names ++ [ name ]) (set buckets (hash name % length buckets) (bucket ++ [ length names ]))) longer all)
+
+pub files_fewer : (names buckets : List (List ℕ)) (count : ℕ) → Filed names buckets → Filed (take count names) buckets
+files_fewer names buckets count filed i name found =
+    filed i name (sym (at_take names count i (at_bound_take names count i found)) ∙ found)
+  where
+    at_bound_take : (list : List (List ℕ)) (n i : ℕ) {x : List ℕ} → get_elem? (take n list) i ≡ Some x → i < n
+    at_bound_take [] zero i found = absurd (omega only (at_bound [] i found))
+    at_bound_take [] (suc _) i found = absurd (omega only (at_bound [] i found))
+    at_bound_take (_ ∷ _) zero i found = absurd (omega only (at_bound [] i found))
+    at_bound_take (_ ∷ _) (suc n) zero found = omega
+    at_bound_take (_ ∷ rest) (suc n) (suc i) found = omega only (at_bound_take rest n i found)
+
+-- ---- The same, with the equations that the compiler gives
+
+pub found_in : {A : Type 0} {list slice : List A} {i : ℕ} {x : A} → slice ≡ list → get_elem? slice i ≡ Some x → get_elem? list i ≡ Some x
+found_in {i = i} same found = ap (λ it. get_elem? it i) (sym same) ∙ found
+
+-- The buckets after a push to the one for this name.
+pub written : {buckets slice new after : List (List ℕ)} {name bucket more : List ℕ} {b n m : ℕ}
+    → slice ≡ buckets → after ≡ new → after ≡ set slice b more → more ≡ bucket ++ [ m ] → m ≡ n → b ≡ hash name % length buckets
+    → new ≡ set buckets (hash name % length buckets) (bucket ++ [ n ])
+written {bucket = bucket} before ends set_it pushed same_n same_b =
+    sym ends ∙ set_it ∙ (λ i. set (before i) (same_b i) (pushed i)) ∙ ap (λ it. set _ _ (bucket ++ [ it ])) same_n
+
+pub at_hash : {buckets slice : List (List ℕ)} {name bucket : List ℕ} {b : ℕ}
+    → slice ≡ buckets → b ≡ hash name % length buckets → get_elem? slice b ≡ Some bucket
+    → get_elem? buckets (hash name % length buckets) ≡ Some bucket
+at_hash {buckets = buckets} before same_b here = ap (get_elem? buckets) (sym same_b) ∙ found_in before here
+
+-- One step of the search: place `j` isn't the one just looked at.
+pub search_on : {names : List (List ℕ)} {name : List ℕ} {bucket iterator rest : List ℕ} {i : ℕ}
+    → ((j : ℕ) → Has bucket j → get_elem? names j ≡ Some name → Has iterator j)
+    → iterator ≡ i ∷ rest → ¬ (get_elem? names i ≡ Some name)
+    → (j : ℕ) → Has bucket j → get_elem? names j ≡ Some name → Has rest j
+search_on {names = names} {name = name} so_far is_next not_this j has found =
+    elim (first_or_later (subst (λ it. Has it j) is_next (so_far j has found))) [
+      | inl same ↦ absurd (not_this (ap (get_elem? names) same ∙ found))
+      | inr later ↦ later
+    ]
+
+-- The next value of a loop's counter, which the compiler states with a wrapping sum.
+pub counted : {i end space : ℕ} → i < end → end < space → suc i ≡ (i + 1) % space
+counted {i} {end} {space} below small =
+    let more : suc i ≡ i + 1 = omega in more ∙ sym (mod-eq_of_lt {n = i + 1} {m = space} (omega only (below, small)))

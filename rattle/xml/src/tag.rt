@@ -1,0 +1,200 @@
+//! One piece of markup. Places are counted in bytes from the start of the file.
+
+use model::text::{Text, same, text};
+
+/// Where the parser stopped, and why.
+#[derive(Drop)]
+pub struct Syntax {
+    pub at: usize,
+    pub text: Text,
+}
+
+pub fn wrong(at: usize, message: &[u8]) -> Syntax {
+    Syntax { at, text: text(message) }
+}
+
+/// The byte at this place, or 0 after the end. The caller has checked that no byte of the file is 0.
+pub fn byte(bytes: &[u8], at: usize) -> u8
+    ensures inside { result ≢ 0 → at < length bytes.now }
+{
+    if at < bytes.len() { bytes[at] } else { 0 }
+}
+
+pub fn is_space(c: u8) -> bool {
+    c == 32 || c == 9 || c == 10 || c == 13
+}
+
+fn is_name_start(c: u8) -> bool
+    ensures { result ≡ true → c ≢ 0 }
+{
+    (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || c == 95 || c >= 128
+}
+
+fn is_name_part(c: u8) -> bool
+    ensures { result ≡ true → c ≢ 0 }
+{
+    is_name_start(c) || (c >= 48 && c <= 58) || c == 45 || c == 46
+}
+
+pub fn after_spaces(bytes: &[u8], from: usize) -> usize
+    requires { from ≤ length bytes.now }
+    ensures { from ≤ result × result ≤ length bytes.now }
+{
+    for i in from..bytes.len() {
+        if !is_space(bytes[i]) {
+            return i;
+        }
+    }
+    bytes.len()
+}
+
+/// The end of the name that starts here, or `from` if there is none.
+pub fn after_name(bytes: &[u8], from: usize) -> usize
+    requires { from ≤ length bytes.now }
+    ensures { from ≤ result × result ≤ length bytes.now }
+{
+    if !is_name_start(byte(bytes, from)) {
+        return from;
+    }
+    for i in from..bytes.len() {
+        if !is_name_part(bytes[i]) {
+            return i;
+        }
+    }
+    bytes.len()
+}
+
+/// The place after the next `mark`, from `from` on.
+pub fn after(bytes: &[u8], from: usize, mark: &[u8]) -> Option<usize>
+    requires { from ≤ length bytes.now × 0 < length mark.now }
+    ensures { (end : ℕ) → result ≡ Some end → from < end × end ≤ length bytes.now }
+{
+    if mark.len() > bytes.len() {
+        return None;
+    }
+    for i in from..bytes.len() - mark.len() + 1 {
+        if bytes[i] == mark[0] && same(&bytes[i..i + mark.len()], mark) {
+            return Some(i + mark.len());
+        }
+    }
+    None
+}
+
+/// Whether `mark` stands at this place.
+pub fn starts(bytes: &[u8], at: usize, mark: &[u8]) -> bool
+    ensures { result ≡ true → at + length mark.now ≤ length bytes.now }
+{
+    at <= bytes.len() && bytes.len() - at >= mark.len() && same(&bytes[at..at + mark.len()], mark)
+}
+
+#[derive(Drop)]
+pub struct Attribute {
+    pub name: Text,
+    /// Between the quotes, as it stands in the file.
+    pub value: Text,
+}
+
+#[derive(Drop)]
+pub struct Tag {
+    pub name: Text,
+    pub attributes: Vec<Attribute>,
+    /// Whether it ends with `/>`.
+    pub is_empty: bool,
+    /// The place after it.
+    pub end: usize,
+}
+
+/// A start tag, or `<?xml ..?>` from its name on. `from` is the place of its name.
+pub fn read_tag(bytes: &[u8], from: usize, is_declaration: bool) -> Result<Tag, Syntax>
+    requires { from ≤ length bytes.now }
+    ensures { (tag : types.tag-Tag) → result ≡ Ok tag → from < tag.end × tag.end ≤ length bytes.now }
+{
+    let name_end = after_name(bytes, from);
+    if name_end == from {
+        return Err(unexpected(bytes, from));
+    }
+    let name = text(&bytes[from..name_end]);
+    if let Some(colon) = after(&name, 0, b":") {
+        return Err(wrong(name_end, &undeclared(&name, colon)));
+    }
+    let mut attributes: Vec<Attribute> = Vec::new();
+    let mut at = name_end;
+    while at < bytes.len() {
+        let next = after_spaces(bytes, at);
+        let c = byte(bytes, next);
+        if is_declaration && c == b'?' && byte(bytes, next + 1) == b'>' {
+            return Ok(Tag { name, attributes, is_empty: false, end: next + 2 });
+        }
+        if !is_declaration && c == b'>' {
+            return Ok(Tag { name, attributes, is_empty: false, end: next + 1 });
+        }
+        if !is_declaration && c == b'/' {
+            if byte(bytes, next + 1) != b'>' {
+                return Err(unexpected(bytes, next + 1));
+            }
+            return Ok(Tag { name, attributes, is_empty: true, end: next + 2 });
+        }
+        if next == at {
+            return Err(unexpected(bytes, next));
+        }
+        let (attribute, end) = read_attribute(bytes, next)?;
+        for other in &attributes {
+            if same(&other.name, &attribute.name) {
+                return Err(wrong(end, b"Attribute redefined."));
+            }
+        }
+        attributes.push(attribute);
+        at = end;
+    }
+    Err(wrong(bytes.len(), b"Premature end of document."))
+}
+
+fn undeclared(name: &[u8], colon: usize) -> Text
+    requires { 0 < colon × colon ≤ length name.now }
+{
+    let mut out = text(b"Namespace prefix '");
+    out.extend_from_slice(&name[..colon - 1]);
+    out.extend_from_slice(b"' not declared");
+    out
+}
+
+/// `name="value"`, and the place after it.
+fn read_attribute(bytes: &[u8], from: usize) -> Result<(Attribute, usize), Syntax>
+    requires { from ≤ length bytes.now }
+    ensures { (it : _) → result ≡ Ok it → from < it.1 × it.1 ≤ length bytes.now }
+{
+    let name_end = after_name(bytes, from);
+    if name_end == from {
+        return Err(unexpected(bytes, from));
+    }
+    let equals = after_spaces(bytes, name_end);
+    if byte(bytes, equals) != b'=' {
+        return Err(unexpected(bytes, equals));
+    }
+    let open = after_spaces(bytes, equals + 1);
+    let quote = byte(bytes, open);
+    if quote != b'"' && quote != b'\'' {
+        return Err(unexpected(bytes, open));
+    }
+    for i in open + 1..bytes.len() {
+        if bytes[i] == quote {
+            let name = text(&bytes[from..name_end]);
+            let value = text(&bytes[open + 1..i]);
+            return Ok((Attribute { name, value }, i + 1));
+        }
+        if bytes[i] == b'<' {
+            return Err(unexpected(bytes, i));
+        }
+    }
+    Err(wrong(bytes.len(), b"Premature end of document."))
+}
+
+pub fn unexpected(bytes: &[u8], at: usize) -> Syntax {
+    if at >= bytes.len() {
+        return wrong(bytes.len(), b"Premature end of document.");
+    }
+    let mut message = text(b"Unexpected '");
+    message.push(bytes[at]);
+    message.extend_from_slice(b"'.");
+    wrong(at, &message)
+}

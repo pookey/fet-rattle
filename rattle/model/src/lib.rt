@@ -1,0 +1,11 @@
+//! The data of a timetable: people, rooms, activities and constraints, and the numbers in them.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. See `docs/design/model.md`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod names;
+pub mod number;
+pub mod rules;
+pub mod text;

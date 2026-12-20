@@ -1,0 +1,150 @@
+//! `Days_List`, `Real_Days_List`, `Hours_List` and `Real_Hours_List`.
+
+use crate::with;
+use model::number::write_int;
+use model::rules::Time;
+use model::text::{Text, fill};
+use xml_state::Reader;
+
+#[derive(Clone, Copy)]
+pub enum Which {
+    Days,
+    RealDays,
+    Hours,
+    RealHours,
+}
+
+/// What differs between the four lists.
+#[derive(Clone, Copy)]
+struct Shape {
+    count: &'static [u8],
+    item: &'static [u8],
+    least: i32,
+    most: i32,
+    /// What the error for too large a number calls it. For hours, the original always says `Number`.
+    says_number: bool,
+    /// Whether old files can have `Name` outside an item.
+    bare: bool,
+    /// The original limits the long names of real days and hours by the count of names.
+    long_by_names: bool,
+}
+
+fn shape(which: Which) -> Shape {
+    match which {
+        Which::Days => {
+            Shape { count: b"Number_of_Days", item: b"Day", least: 1, most: 1000, says_number: false, bare: true, long_by_names: false }
+        }
+        Which::RealDays => {
+            Shape { count: b"Number_of_Real_Days", item: b"Real_Day", least: 0, most: 500, says_number: false, bare: false, long_by_names: true }
+        }
+        Which::Hours => {
+            Shape { count: b"Number_of_Hours", item: b"Hour", least: 1, most: 1440, says_number: true, bare: true, long_by_names: false }
+        }
+        Which::RealHours => {
+            Shape { count: b"Number_of_Real_Hours", item: b"Real_Hour", least: 0, most: 2880, says_number: true, bare: false, long_by_names: true }
+        }
+    }
+}
+
+fn add(r: &mut Reader, element: usize, to: &mut Vec<Text>, so_far: usize, most: i32) {
+    if most >= 0 && so_far >= most as usize {
+        let digits = write_int(most);
+        let message = fill(b"Too many %1 items. Maximum allowed is %2.", &[r.name(element), &digits]);
+        r.fail(&message);
+    } else {
+        let name = r.text(element);
+        to.push(name);
+    }
+}
+
+pub fn read(r: &mut Reader, list: usize, which: Which) -> Vec<Time> {
+    let shape = shape(which);
+    let mut names = Vec::new();
+    let mut long_names = Vec::new();
+    let mut count = None;
+    let mut is_old = false;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        let is_number = r.is(x, b"Number");
+        if is_number || r.is(x, shape.count) {
+            is_old = is_number;
+            let n = r.int(x);
+            count = Some(n);
+            check_count(r, n, shape, if is_number { b"Number" } else { shape.count });
+        } else if shape.bare && r.is(x, b"Name") {
+            let so_far = names.len();
+            add(r, x, &mut names, so_far, shape.most);
+        } else if r.is(x, shape.item) {
+            for y in r.children(x) {
+                if !r.enter(y) {
+                    break;
+                }
+                let so_far = names.len();
+                if r.is(y, b"Name") {
+                    add(r, y, &mut names, so_far, shape.most);
+                } else if r.is(y, b"Long_Name") {
+                    let long_so_far = long_names.len();
+                    add(r, y, &mut long_names, if shape.long_by_names { so_far } else { long_so_far }, shape.most);
+                } else {
+                    r.other(y);
+                }
+            }
+            r.leave(x);
+        } else {
+            r.other(x);
+        }
+    }
+    r.leave(list);
+    if r.has_failed() {
+        return Vec::new();
+    }
+    let tag: &[u8] = if is_old { b"Number" } else { shape.count };
+    let Some(count) = count else {
+        let message = with(tag, b" not found");
+        r.fail(&message);
+        return Vec::new();
+    };
+    let count = if count < 0 { 0 } else { count as usize };
+    let is_hours = match which {
+        Which::Hours => true,
+        _ => false,
+    };
+    if is_old && is_hours {
+        // With one name more, the last is the end of the last hour.
+        if names.len() != count && names.len() != count + 1 {
+            differ(r, list, tag, b"Name");
+        }
+    } else if names.len() != count {
+        differ(r, list, tag, b"Name");
+    } else if long_names.len() > 0 && long_names.len() != count {
+        differ(r, list, tag, b"Long_Name");
+    }
+    if r.has_failed() {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    for i in 0..count {
+        let name = if i < names.len() { names[i].clone() } else { Vec::new() };
+        let long_name = if i < long_names.len() { long_names[i].clone() } else { Vec::new() };
+        out.push(Time { name, long_name });
+    }
+    out
+}
+
+fn check_count(r: &mut Reader, n: i32, shape: Shape, tag: &[u8]) {
+    if n < shape.least {
+        let message = with(tag, b" is incorrect");
+        r.fail(&message);
+    } else if n > shape.most {
+        let most = write_int(shape.most);
+        let message = fill(b"%1 is too large. Maximum allowed is %2.", &[if shape.says_number { b"Number" } else { tag }, &most]);
+        r.fail(&message);
+    }
+}
+
+fn differ(r: &mut Reader, list: usize, tag: &[u8], what: &[u8]) {
+    let message = fill(b"%1: %2 and the number of %3 read do not correspond", &[r.name(list), tag, what]);
+    r.fail(&message);
+}

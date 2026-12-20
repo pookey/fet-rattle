@@ -1,0 +1,58 @@
+-- What the other two files say about lists and names. Left out: anything about what a name means; they are only bytes.
+
+from Prim.Native.Nat use suc, ℕ, ◌≤◌
+from Rattle.model.types use rules-Rules as Rules
+from RattleGenerated.Prelude use List, None, Option, Some, [], cond, eqb, ltb, ℤ, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from native.List use get_elem?
+from std.List use map
+
+-- The list has `x` somewhere.
+abbrev pub Has : {A : Type 0} → List A → A → Type 0
+Has list x = (i : ℕ) × (get_elem? list i ≡ Some x)
+
+abbrev pub All : {A : Type 0} → (A → Type 0) → List A → Type 0
+All P [] = ⊤
+All P (x ∷ rest) = P x × All P rest
+
+-- No item is at two places.
+abbrev pub Unique : {A : Type 0} → List A → Type 0
+Unique {A} list = (i j : ℕ) (x : A) → get_elem? list i ≡ Some x → get_elem? list j ≡ Some x → i ≡ j
+
+-- A text without control characters, but for tabs and line feeds. So it has no carriage return.
+abbrev pub IsPlain : List ℕ → Type 0
+IsPlain = All (λ c. (32 ≤ c) ⊎ (c ≡ 9) ⊎ (c ≡ 10))
+
+-- The names of what there is, and the ids of the activities.
+pub record Known : Type 0 where
+  pub subjects : List (List ℕ)
+  pub tags : List (List ℕ)
+  pub teachers : List (List ℕ)
+  pub students : List (List ℕ)
+  pub buildings : List (List ℕ)
+  pub rooms : List (List ℕ)
+  pub ids : List ℤ
+
+abbrev pub lists : Rules → Known
+lists rules = record {
+  subjects = map (λ it. it.name) rules.subjects;
+  tags = map (λ it. it.entity.name) rules.tags;
+  teachers = map (λ it. it.entity.name) rules.teachers;
+  students = map (λ it. it.set.entity.name) rules.years ++ map (λ it. it.set.entity.name) rules.groups ++ map (λ it. it.entity.name) rules.subgroups;
+  buildings = map (λ it. it.name) rules.buildings;
+  rooms = map (λ it. it.entity.name) rules.rooms;
+  ids = map (λ it. it.id) rules.activities;
+}
+
+-- Goes through places in the order in which they are named. `next` is how many there were: a place is one of those, or the next one.
+-- `None` if one was left out.
+abbrev pub number_on : (next : ℕ) → List ℕ → Option ℕ
+number_on next [] = Some next
+number_on next (place ∷ rest) = cond (ltb place next) (number_on next rest) (cond (eqb place next) (number_on (suc next) rest) None)
+
+-- The places that all items of a list name.
+abbrev pub places_of : {A : Type 0} → (A → List ℕ) → List A → List ℕ
+places_of places [] = []
+places_of places (it ∷ rest) = places it ++ places_of places rest
+
+abbrev pub numbered : {A : Type 0} → (A → List ℕ) → (next : ℕ) → List A → Option ℕ
+numbered places next list = number_on next (places_of places list)

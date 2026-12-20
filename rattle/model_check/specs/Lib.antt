@@ -1,0 +1,132 @@
+-- Timetable data that can be written and read again. This is the file to review: `check` accepts only data that is `Writable`.
+-- The rules are those of the original's reader (`Rules::read` in `rules.cpp`), and two of ours: see `docs/design/model.md`, Writing.
+--
+-- Texts are lists of bytes. `All P list` says that each item of a list is `P`, `Has list x` that `x` is in it, `×` is "and", `⊎` is "or".
+--
+-- Left out:
+-- - That texts are UTF-8 and don't have the two characters that XML forbids, U+FFFE and U+FFFF.
+-- - Constraints that the reader drops as duplicates of others, and those that an activity can have only once.
+-- - The five types whose activities have to differ from each other.
+-- - That two days with the same name are read back as the first of them. The same holds for hours. The original does that too.
+-- - That `Writable` is enough for a file to be read back the same: that would be level 3, which isn't proved.
+-- - That the table of types given is `model_schema::table()`: a contract can't name the generated statics.
+
+pub mod Lists
+pub mod Constraints
+pub mod Private
+
+from Constraints use ConstraintFits
+from Lists use All, Has, IsPlain, Known, Unique, lists, numbered
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.model.types use
+    Exception, MorningsAfternoons, rules-Activity as Activity, rules-ActivityTag as ActivityTag, rules-Behaviour as Behaviour,
+    rules-Entity as Entity, rules-Group as Group, rules-InitialOrder as InitialOrder, rules-Room as Room, rules-Rules as Rules,
+    rules-StudentsSet as StudentsSet, rules-Teacher as Teacher, rules-Time as Time, rules-Year as Year
+from Rattle.model_schema.types use Kind
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use List, None, Option, Some, [], length, pos, false, true, ℤ, ⊤, ◌≡◌, ◌≢◌, ◌≤ℤ◌, ◌⊎◌
+
+-- ---- What every thing needs
+
+abbrev pub TimeFits : Time → Type 0
+TimeFits it = IsPlain it.name × IsPlain it.long_name
+
+abbrev pub EntityFits : Entity → Type 0
+EntityFits it = IsPlain it.name × IsPlain it.long_name × IsPlain it.code × IsPlain it.comments
+
+abbrev pub TagFits : ActivityTag → Type 0
+TagFits it = EntityFits it.entity
+
+-- A teacher's behaviour counts only in the mornings-afternoons mode, where it has to be there.
+abbrev pub BehaviourFits : Option Behaviour → Type 0
+BehaviourFits None = ⊤
+BehaviourFits (Some (Exception days)) = (1 ≤ days) × (days ≤ 5)
+BehaviourFits (Some _) = ⊤
+
+abbrev pub TeacherFits : Rules → Teacher → Type 0
+TeacherFits rules it =
+    EntityFits it.entity × BehaviourFits it.behaviour × (rules.mode ≡ MorningsAfternoons → it.behaviour ≢ None)
+    × All (Has (lists rules).subjects) it.qualified × Unique it.qualified
+
+abbrev pub SetFits : StudentsSet → Type 0
+SetFits it = EntityFits it.entity × (pos 0 ≤ℤ it.students)
+
+abbrev pub YearFits : Year → Type 0
+YearFits it = SetFits it.set × IsPlain it.separator × All (All IsPlain) it.categories × Unique it.groups
+
+abbrev pub GroupFits : Group → Type 0
+GroupFits it = SetFits it.set × Unique it.subgroups
+
+abbrev pub NumberFits : Option ℤ → Type 0
+NumberFits None = ⊤
+NumberFits (Some n) = pos 0 ≤ℤ n
+
+pub record ActivityFits (known : Known) (it : Activity) : Type 0 where
+  pub id : pos 0 ≤ℤ it.id
+  pub group : pos 0 ≤ℤ it.group
+  pub duration : pos 1 ≤ℤ it.duration
+  pub total : pos 0 ≤ℤ it.total_duration
+  pub number : NumberFits it.number
+  pub comments : IsPlain it.comments
+  pub subject : Has known.subjects it.subject
+  pub teachers : All (Has known.teachers) it.teachers
+  pub tags : All (Has known.tags) it.tags
+  pub some_tags : All (λ tag. tag ≢ []) it.tags
+  pub students : All (Has known.students) it.students
+  pub no_teacher_twice : Unique it.teachers
+  pub no_tag_twice : Unique it.tags
+  pub no_students_twice : Unique it.students
+
+-- Only a virtual room has sets of real rooms. Their names aren't checked when a file is read.
+abbrev pub RoomFits : Room → Type 0
+RoomFits it = EntityFits it.entity × IsPlain it.building × All (All IsPlain) it.sets × (it.is_virtual ≡ false → it.sets ≡ [])
+
+abbrev pub OrderFits : Known → InitialOrder → Type 0
+OrderFits known it =
+    IsPlain it.comments × (2 ≤ length it.activities) × Unique it.activities
+    × All (λ id. (pos 1 ≤ℤ id) × Has known.ids id) it.activities
+
+-- ---- The whole
+
+-- Real days and hours are only written in the mornings-afternoons mode, where two half days make one.
+abbrev pub HalvesFit : Rules → Type 0
+HalvesFit rules =
+    (rules.mode ≡ MorningsAfternoons → (length rules.real_days ≡ length rules.days / 2) × (length rules.real_hours ≡ 2 * length rules.hours))
+    × (rules.mode ≢ MorningsAfternoons → (rules.real_days ≡ []) × (rules.real_hours ≡ []))
+
+-- `table` is the table of constraint types, `model_schema::table()`. A contract can't name that one, so it isn't proved that it is.
+pub record Writable (table : List (RefValue (List Kind))) (rules : Rules) : Type 0 where
+  pub institution : IsPlain rules.institution
+  pub comments : IsPlain rules.comments
+  pub terms : (pos 1 ≤ℤ rules.terms) × (rules.terms ≤ℤ pos 1000)
+  pub days_per_term : (pos 1 ≤ℤ rules.days_per_term) × (rules.days_per_term ≤ℤ pos 1000)
+  pub count_days : (1 ≤ length rules.days) × (length rules.days ≤ 1000)
+  pub count_hours : (1 ≤ length rules.hours) × (length rules.hours ≤ 1440)
+  pub halves : HalvesFit rules
+  pub days : All TimeFits rules.days
+  pub hours : All TimeFits rules.hours
+  pub real_days : All TimeFits rules.real_days
+  pub real_hours : All TimeFits rules.real_hours
+  pub subjects : All EntityFits rules.subjects
+  pub tags : All TagFits rules.tags
+  pub teachers : All (TeacherFits rules) rules.teachers
+  pub years : All YearFits rules.years
+  pub groups : All GroupFits rules.groups
+  pub subgroups : All SetFits rules.subgroups
+  pub activities : All (ActivityFits (lists rules)) rules.activities
+  pub buildings : All EntityFits rules.buildings
+  pub rooms : All RoomFits rules.rooms
+  -- No name is there twice in a list. Years, groups and subgroups share theirs.
+  pub unique_subjects : Unique (lists rules).subjects
+  pub unique_tags : Unique (lists rules).tags
+  pub unique_teachers : Unique (lists rules).teachers
+  pub unique_students : Unique (lists rules).students
+  pub unique_ids : Unique (lists rules).ids
+  pub unique_buildings : Unique (lists rules).buildings
+  pub unique_rooms : Unique (lists rules).rooms
+  -- Groups are in the order in which the years name them first, and none is left out. The same for the subgroups of the groups.
+  pub order_of_groups : numbered (λ it. it.groups) 0 rules.years ≡ Some (length rules.groups)
+  pub order_of_subgroups : numbered (λ it. it.subgroups) 0 rules.groups ≡ Some (length rules.subgroups)
+  pub time_constraints : All (ConstraintFits table rules false) rules.time_constraints
+  pub space_constraints : All (ConstraintFits table rules true) rules.space_constraints
+  pub initial_order : All (OrderFits (lists rules)) rules.initial_order

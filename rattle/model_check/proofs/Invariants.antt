@@ -1,0 +1,139 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.model_check.crate.given use
+    plain-is_plain-given, plain-all_plain-given, plain-all_lists_plain-given, plain-all_times-given,
+    index-has_all-given, index-all_ids-given, people-all_entities-given, people-all_tags-given,
+    people-all_teachers-given, people-all_sets-given, people-all_years-given, people-all_groups-given,
+    people-none_empty-given, people-all_activities-given, people-all_rooms-given, constraints-all_names_fit-given,
+    constraints-slots_fit-given, constraints-slot_sets_fit-given, constraints-all_constraints-given, all_orders-given,
+    index-entity_names-given, index-tag_names-given, index-teacher_names-given, index-room_names-given,
+    index-add_years-given, index-add_groups-given, index-add_subgroups-given, index-unique-given,
+    index-place_keys-given, index-int_keys-given, index-id_keys-given, index-number_on-given,
+    index-numbered_groups-given, index-numbered_subgroups-given, constraints-values_fit-given
+from Rattle.model_check.specs use ActivityFits, EntityFits, GroupFits, OrderFits, RoomFits, SetFits, TagFits, TeacherFits, TimeFits, YearFits
+from Rattle.model_check.specs.Constraints use ConstraintFits, NameFits, SlotFits, ValuesFit
+from Rattle.model_check.specs.Lists use All, Has, IsPlain, Unique, lists, number_on, places_of
+from Rattle.model_check.specs.Private use IsId, id_key, key
+from RattleGenerated.Prelude use List, None, Option, Some, [], drop, length, pos, ℤ, ⊤, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤ℤ◌, ◌⊎◌
+from std.List use map
+
+-- ---- If what is left of the list fits, then all of it does.
+
+abbrev pub plain-is_plain {𝓁} : plain-is_plain-given {𝓁, _}
+plain-is_plain = record { loop-c = λ now. All (λ c. (32 ≤ c) ⊎ (c ≡ 9) ⊎ (c ≡ 10)) now.c-iterator → All (λ c. (32 ≤ c) ⊎ (c ≡ 9) ⊎ (c ≡ 10)) now.text.now; }
+
+abbrev pub plain-all_plain {𝓁} : plain-all_plain-given {𝓁, _}
+plain-all_plain = record { loop-text = λ now. All IsPlain now.text-iterator → All IsPlain now.list.now; }
+
+abbrev pub plain-all_lists_plain {𝓁} : plain-all_lists_plain-given {𝓁, _}
+plain-all_lists_plain = record { loop-texts = λ now. All (All IsPlain) now.texts-iterator → All (All IsPlain) now.list.now; }
+
+abbrev pub plain-all_times {𝓁} : plain-all_times-given {𝓁, _}
+plain-all_times = record { loop-time = λ now. All TimeFits now.time-iterator → All TimeFits now.list.now; }
+
+abbrev pub index-has_all {𝓁} : index-has_all-given {𝓁, _}
+index-has_all = record { loop-name = λ now. All (Has now.names.now.names) now.name-iterator → All (Has now.names.now.names) now.list.now; }
+
+abbrev pub index-all_ids {𝓁} : index-all_ids-given {𝓁, _}
+index-all_ids = record { loop-id = λ now. All (λ id. (pos 1 ≤ℤ id) × Has (lists now.rules.now).ids id) now.id-iterator → All (λ id. (pos 1 ≤ℤ id) × Has (lists now.rules.now).ids id) now.list.now; }
+
+abbrev pub people-all_entities {𝓁} : people-all_entities-given {𝓁, _}
+people-all_entities = record { loop-it = λ now. All EntityFits now.it-iterator → All EntityFits now.list.now; }
+
+abbrev pub people-all_tags {𝓁} : people-all_tags-given {𝓁, _}
+people-all_tags = record { loop-it = λ now. All TagFits now.it-iterator → All TagFits now.list.now; }
+
+abbrev pub people-all_teachers {𝓁} : people-all_teachers-given {𝓁, _}
+people-all_teachers = record { loop-it = λ now. All (TeacherFits now.rules.now) now.it-iterator → All (TeacherFits now.rules.now) now.list.now; }
+
+abbrev pub people-all_sets {𝓁} : people-all_sets-given {𝓁, _}
+people-all_sets = record { loop-it = λ now. All SetFits now.it-iterator → All SetFits now.list.now; }
+
+abbrev pub people-all_years {𝓁} : people-all_years-given {𝓁, _}
+people-all_years = record { loop-it = λ now. All YearFits now.it-iterator → All YearFits now.list.now; }
+
+abbrev pub people-all_groups {𝓁} : people-all_groups-given {𝓁, _}
+people-all_groups = record { loop-it = λ now. All GroupFits now.it-iterator → All GroupFits now.list.now; }
+
+abbrev pub people-none_empty {𝓁} : people-none_empty-given {𝓁, _}
+people-none_empty = record { loop-it = λ now. All (λ tag. tag ≢ []) now.it-iterator → All (λ tag. tag ≢ []) now.list.now; }
+
+abbrev pub people-all_activities {𝓁} : people-all_activities-given {𝓁, _}
+people-all_activities = record { loop-it = λ now. All (ActivityFits (lists now.rules.now)) now.it-iterator → All (ActivityFits (lists now.rules.now)) now.list.now; }
+
+abbrev pub people-all_rooms {𝓁} : people-all_rooms-given {𝓁, _}
+people-all_rooms = record { loop-it = λ now. All RoomFits now.it-iterator → All RoomFits now.list.now; }
+
+abbrev pub constraints-all_names_fit {𝓁} : constraints-all_names_fit-given {𝓁, _}
+constraints-all_names_fit = record { loop-name = λ now. All (NameFits now.field.now (Some now.names.now.names)) now.name-iterator → All (NameFits now.field.now (Some now.names.now.names)) now.list.now; }
+
+abbrev pub constraints-slots_fit {𝓁} : constraints-slots_fit-given {𝓁, _}
+constraints-slots_fit = record { loop-slot = λ now. All (SlotFits now.rules.now) now.slot-iterator → All (SlotFits now.rules.now) now.slots.now; }
+
+abbrev pub constraints-slot_sets_fit {𝓁} : constraints-slot_sets_fit-given {𝓁, _}
+constraints-slot_sets_fit = record { loop-slots = λ now. All (All (SlotFits now.rules.now)) now.slots-iterator → All (All (SlotFits now.rules.now)) now.sets.now; }
+
+abbrev pub constraints-all_constraints {𝓁} : constraints-all_constraints-given {𝓁, _}
+constraints-all_constraints = record { loop-it = λ now. All (ConstraintFits now.table.now now.rules.now now.space) now.it-iterator → All (ConstraintFits now.table.now now.rules.now now.space) now.list.now; }
+
+abbrev pub all_orders {𝓁} : all_orders-given {𝓁, _}
+all_orders = record { loop-order = λ now. All (OrderFits (lists now.rules.now)) now.order-iterator → All (OrderFits (lists now.rules.now)) now.list.now; }
+
+-- ---- What was collected and what is still to come make the whole.
+
+abbrev pub index-entity_names {𝓁} : index-entity_names-given {𝓁, _}
+index-entity_names = record { loop-it = λ now. now.out ++ map (λ it. it.name) now.it-iterator ≡ map (λ it. it.name) now.list.now; }
+
+abbrev pub index-tag_names {𝓁} : index-tag_names-given {𝓁, _}
+index-tag_names = record { loop-it = λ now. now.out ++ map (λ it. it.entity.name) now.it-iterator ≡ map (λ it. it.entity.name) now.list.now; }
+
+abbrev pub index-teacher_names {𝓁} : index-teacher_names-given {𝓁, _}
+index-teacher_names = record { loop-it = λ now. now.out ++ map (λ it. it.entity.name) now.it-iterator ≡ map (λ it. it.entity.name) now.list.now; }
+
+abbrev pub index-room_names {𝓁} : index-room_names-given {𝓁, _}
+index-room_names = record { loop-it = λ now. now.out ++ map (λ it. it.entity.name) now.it-iterator ≡ map (λ it. it.entity.name) now.list.now; }
+
+abbrev pub index-add_years {𝓁} : index-add_years-given {𝓁, _}
+index-add_years = record { loop-it = λ now. now.out.old ++ map (λ it. it.set.entity.name) now.it-iterator ≡ now.args.out.old ++ map (λ it. it.set.entity.name) now.list.now; }
+
+abbrev pub index-add_groups {𝓁} : index-add_groups-given {𝓁, _}
+index-add_groups = record { loop-it = λ now. now.out.old ++ map (λ it. it.set.entity.name) now.it-iterator ≡ now.args.out.old ++ map (λ it. it.set.entity.name) now.list.now; }
+
+abbrev pub index-add_subgroups {𝓁} : index-add_subgroups-given {𝓁, _}
+index-add_subgroups = record { loop-it = λ now. now.out.old ++ map (λ it. it.entity.name) now.it-iterator ≡ now.args.out.old ++ map (λ it. it.entity.name) now.list.now; }
+
+abbrev pub index-unique {𝓁} : index-unique-given {𝓁, _}
+index-unique = record { loop-name = λ now. (now.seen.names ++ now.name-iterator ≡ now.names.now) × Unique now.seen.names; }
+
+abbrev pub index-place_keys {𝓁} : index-place_keys-given {𝓁, _}
+index-place_keys = record { loop-n = λ now. now.keys ++ map key now.n-iterator ≡ map key now.list.now; }
+
+abbrev pub index-int_keys {𝓁} : index-int_keys-given {𝓁, _}
+index-int_keys = record { loop-n = λ now. now.keys ++ map id_key now.n-iterator ≡ map id_key now.list.now; }
+
+abbrev pub index-id_keys {𝓁} : index-id_keys-given {𝓁, _}
+index-id_keys = record {
+  loop-it = λ now.
+      (now.out ++ map id_key (map (λ it. it.id) now.it-iterator) ≡ map id_key (map (λ it. it.id) now.list.now))
+      × (All IsId (map (λ it. it.id) now.it-iterator) → All IsId (map (λ it. it.id) now.list.now));
+}
+
+abbrev pub index-number_on {𝓁} : index-number_on-given {𝓁, _}
+index-number_on = record { loop-place = λ now. number_on now.next now.place-iterator ≡ number_on now.args.next now.places.now; }
+
+abbrev pub index-numbered_groups {𝓁} : index-numbered_groups-given {𝓁, _}
+index-numbered_groups = record {
+  loop-year = λ now. number_on now.next (places_of (λ it. it.groups) now.year-iterator) ≡ number_on 0 (places_of (λ it. it.groups) now.years.now);
+}
+
+abbrev pub index-numbered_subgroups {𝓁} : index-numbered_subgroups-given {𝓁, _}
+index-numbered_subgroups = record {
+  loop-group = λ now. number_on now.next (places_of (λ it. it.subgroups) now.group-iterator) ≡ number_on 0 (places_of (λ it. it.subgroups) now.groups.now);
+}
+
+abbrev pub constraints-values_fit {𝓁} : constraints-values_fit-given {𝓁, _}
+constraints-values_fit = record {
+  loop-i = λ now. ValuesFit now.rules.now (drop now.i now.fields.now) (drop now.i now.values.now) → ValuesFit now.rules.now now.fields.now now.values.now;
+}

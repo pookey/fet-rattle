@@ -1,0 +1,2 @@
+src/lib.rt | n < 0 || (n as usize) < limit | n < 0
+src/lib.rt | n < 0 || (n as usize) < limit | (n as usize) < limit

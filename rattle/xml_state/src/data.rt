@@ -1,0 +1,144 @@
+//! The data read so far, with an index of the names of each kind.
+
+use model::names::Names;
+use model::rules::{Activity, Mode, Rules, Time};
+use model::text::{Text, same};
+
+/// The edition that wrote a file of version 5.
+#[derive(Clone, Copy)]
+pub enum Edition {
+    Common,
+    Ma,
+    Morocco,
+    Algeria,
+    BlockPlanning,
+    Terms,
+}
+
+/// A year, group or subgroup, by its place in its list.
+#[derive(Clone, Copy)]
+pub enum SetPlace {
+    Year(usize),
+    Group(usize),
+    Subgroup(usize),
+}
+
+#[derive(Clone, Copy)]
+pub enum NameKind {
+    Teacher,
+    Students,
+    Subject,
+    ActivityTag,
+    Room,
+    Building,
+}
+
+#[derive(Drop)]
+pub struct Data {
+    pub rules: Rules,
+    pub edition: Edition,
+    pub subjects: Names,
+    pub tags: Names,
+    pub teachers: Names,
+    pub students: Names,
+    /// What each name in `students` is.
+    pub sets: Vec<SetPlace>,
+    pub buildings: Names,
+    pub rooms: Names,
+    /// Activity ids, as their four bytes.
+    ids: Names,
+}
+
+impl Data {
+    pub fn new(mode: Mode, edition: Edition) -> Data {
+        Data {
+            rules: Rules::new(mode),
+            edition,
+            subjects: Names::new(),
+            tags: Names::new(),
+            teachers: Names::new(),
+            students: Names::new(),
+            sets: Vec::new(),
+            buildings: Names::new(),
+            rooms: Names::new(),
+            ids: Names::new(),
+        }
+    }
+
+    /// Whether the name can be used. An empty one can't.
+    pub fn knows(&self, kind: NameKind, name: &[u8]) -> bool {
+        name.len() > 0
+            && match kind {
+                NameKind::Teacher => self.teachers.has(name),
+                NameKind::Students => self.students.has(name),
+                NameKind::Subject => self.subjects.has(name),
+                NameKind::ActivityTag => self.tags.has(name),
+                NameKind::Room => self.rooms.has(name),
+                NameKind::Building => self.buildings.has(name),
+            }
+    }
+
+    /// Whether an activity has this id, also if it is 0.
+    pub fn has_id(&self, id: i32) -> bool {
+        let key = id.to_le_bytes();
+        self.ids.has(&key)
+    }
+
+    /// Constraints can only refer to ids from 1.
+    pub fn knows_id(&self, id: i32) -> bool {
+        id > 0 && self.has_id(id)
+    }
+
+    pub fn add_activity(&mut self, activity: Activity) {
+        let key = activity.id.to_le_bytes();
+        self.ids.add(&key);
+        self.rules.activities.push(activity);
+    }
+
+    /// The first day with this name.
+    pub fn day(&self, name: &[u8]) -> Option<i32> {
+        time(&self.rules.days, name)
+    }
+
+    pub fn hour(&self, name: &[u8]) -> Option<i32> {
+        time(&self.rules.hours, name)
+    }
+
+    pub fn days(&self) -> i32 {
+        small(self.rules.days.len())
+    }
+
+    pub fn hours(&self) -> i32 {
+        small(self.rules.hours.len())
+    }
+}
+
+fn time(times: &[Time], name: &[u8]) -> Option<i32> {
+    for i in 0..times.len() {
+        if same(&times[i].name, name) {
+            return Some(small(i));
+        }
+    }
+    None
+}
+
+/// Days and hours are at most 1440, so this changes nothing there.
+pub fn small(n: usize) -> i32
+    ensures { n < 1000000 → result ≡ pos n }
+{
+    if n < 1000000 { n as i32 } else { 1000000 }
+}
+
+/// How many texts of a list are there for the second time or more.
+pub fn repeats(list: &[Text]) -> usize {
+    let mut seen = Names::new();
+    let mut count: usize = 0;
+    for it in list {
+        if seen.has(it) {
+            count = count.saturating_add(1);
+        } else {
+            seen.add(it);
+        }
+    }
+    count
+}

@@ -1,0 +1,3 @@
+src/lib.rt | hour >= 0 && hour as usize >= hours\n | hour >= 0\n
+src/lib.rt | hour >= 0 && hour as usize >= hours\n | hour as usize >= hours\n
+src/lib.rt | if i >= 0 && (i as usize) < times.len() { | if i >= 0 && (i as usize) <= times.len() {

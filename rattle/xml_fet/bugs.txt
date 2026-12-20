@@ -1,0 +1,5 @@
+src/version.rt | return i;\n        }\n    }\n    text.len()\n | return i + 1;\n        }\n    }\n    text.len() + 1\n
+src/version.rt | Some((n, end)) | Some((n, end + 1))
+src/version.rt | Some(Numbers { first, second, third, end }) | Some(Numbers { first, second, third, end: end + 1 })
+src/version.rt | if rest.len() <= suffix.len() {\n        return true;\n    }\n | 
+src/lib.rt | document.nodes.len() == 0 || | 

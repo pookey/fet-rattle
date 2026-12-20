@@ -1,0 +1,433 @@
+//! The seven readers that aren't data. `docs/design/model.md` describes them under Reading constraints.
+
+use crate::program::{check_id, read_id, unknown_name};
+use crate::values::{check_weight, incomplete, new, place, set, stop, stop_with};
+use model::number::{FULL_WEIGHT, Weight, read_int, read_weight};
+use model::rules::{Constraint, Slot, Value};
+use model::text::{Text, fill, same, text};
+use model_schema::names;
+use xml_state::{Reader, Stop};
+use xml_state::data::{Data, NameKind};
+use xml_table::NameOf;
+
+/// Whom a "not available" is about. A break has nobody.
+#[derive(Clone, Copy)]
+pub enum Who {
+    Teacher,
+    Students,
+    Room,
+    Nobody,
+}
+
+/// What an element of an old "not available" says.
+#[derive(Drop)]
+struct Interval {
+    name: Text,
+    weight: Weight,
+    active: bool,
+    comments: Text,
+    day: i32,
+    start: i32,
+    end: i32,
+}
+
+fn kind_of(who: Who) -> usize {
+    match who {
+        Who::Teacher => names::TEACHER_NOT_AVAILABLE_TIMES,
+        Who::Students => names::STUDENTS_SET_NOT_AVAILABLE_TIMES,
+        Who::Room => names::ROOM_NOT_AVAILABLE_TIMES,
+        Who::Nobody => names::BREAK_TIMES,
+    }
+}
+
+/// The name of the field in the new type, what messages call it, and how to look it up.
+fn about(who: Who) -> Option<(&'static [u8], &'static [u8], NameKind, NameOf)> {
+    match who {
+        Who::Teacher => Some((b"Teacher", b"Teacher", NameKind::Teacher, NameOf::Teacher)),
+        Who::Students => Some((b"Students", b"Students set", NameKind::Students, NameOf::Students)),
+        Who::Room => Some((b"Room", b"Room", NameKind::Room, NameOf::Room)),
+        Who::Nobody => None,
+    }
+}
+
+fn is_name_tag(r: &Reader, element: usize, who: Who) -> bool {
+    match who {
+        Who::Teacher => r.is(element, b"Teacher_Name") || r.is(element, b"Teacher"),
+        Who::Students => r.is(element, b"Students"),
+        Who::Room => r.is(element, b"Room_Name") || r.is(element, b"Room"),
+        Who::Nobody => false,
+    }
+}
+
+/// One interval of one day, from version 4. It joins the constraint that already has the slots of this person or room, if there is one.
+pub fn read_not_available(r: &mut Reader, d: &mut Data, element: usize, who: Who) -> Result<Option<Constraint>, Stop> {
+    let mut it = Interval {
+        name: Vec::new(),
+        weight: Weight::Fine(FULL_WEIGHT),
+        active: true,
+        comments: Vec::new(),
+        day: -1,
+        start: -1,
+        end: -1,
+    };
+    for x in r.children(element) {
+        if !r.enter(x) {
+            break;
+        }
+        if is_name_tag(r, x, who) {
+            let name = r.text(x);
+            if let Some((_, _, kind, of)) = about(who) {
+                if !d.knows(kind, &name) {
+                    let message = unknown_name(of, &name);
+                    return Err(stop(r, &message));
+                }
+            }
+            it.name = name;
+        } else if !read_interval(r, d, x, who, &mut it)? {
+            r.other(x);
+        }
+    }
+    r.leave(element);
+    if it.day < 0 {
+        return Err(stop(r, b"Field missing: Day"));
+    }
+    if it.start < 0 {
+        return Err(stop(r, b"Field missing: Start_Hour"));
+    }
+    if it.end < 0 {
+        return Err(stop(r, b"Field missing: End_Hour"));
+    }
+    if let Some((_, what, kind, _)) = about(who) {
+        if !d.knows(kind, &it.name) {
+            return Err(stop_with(r, b"%1 name is missing or is not valid in the constraint", what));
+        }
+    }
+    let weight = check_weight(r, it.weight);
+    let mut slots = Vec::new();
+    for hour in it.start..it.end {
+        slots.push(Slot { day: it.day, hour });
+    }
+    let constraint = build(d, who, &it, weight, &slots);
+    let is_room = match who {
+        Who::Room => true,
+        _ => false,
+    };
+    let all = if is_room { &mut d.rules.space_constraints } else { &mut d.rules.time_constraints };
+    if join(all, &constraint, &slots) { Ok(None) } else { Ok(Some(constraint)) }
+}
+
+fn build(d: &Data, who: Who, it: &Interval, weight: u32, slots: &Vec<Slot>) -> Constraint {
+    let kind = kind_of(who);
+    let mut constraint = new(d, kind);
+    constraint.weight = weight;
+    constraint.active = it.active;
+    constraint.comments = text(&it.comments);
+    if let Some((field, _, _, _)) = about(who) {
+        if let Some(field) = place(kind, field) {
+            set(&mut constraint.values, field, Value::Text(text(&it.name)));
+        }
+    }
+    if let Some(field) = place(kind, b"Slots") {
+        set(&mut constraint.values, field, Value::Slots(slots.clone()));
+    }
+    constraint
+}
+
+/// Adds the slots to those constraints of the same type and name that lack them. False if there are none.
+fn join(all: &mut Vec<Constraint>, like: &Constraint, slots: &Vec<Slot>) -> bool {
+    let mut is_joined = false;
+    for i in 0..all.len() {
+        if i >= all.len() || all[i].kind != like.kind || !same_names(&all[i], like) {
+            continue;
+        }
+        is_joined = true;
+        for value in &mut all[i].values {
+            if let Value::Slots(list) = value {
+                for &slot in slots {
+                    if !has_slot(list, slot) {
+                        list.push(slot);
+                    }
+                }
+            }
+        }
+    }
+    is_joined
+}
+
+/// Whether all their fields with a text agree.
+fn same_names(a: &Constraint, b: &Constraint) -> bool {
+    for i in 0..a.values.len() {
+        if i < b.values.len() {
+            if let Value::Text(x) = &a.values[i] {
+                if let Value::Text(y) = &b.values[i] {
+                    if !same(x, y) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+fn has_slot(list: &Vec<Slot>, slot: Slot) -> bool {
+    for other in list {
+        if other.day == slot.day && other.hour == slot.hour {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether the element is one that all four have.
+fn read_interval(r: &mut Reader, d: &Data, x: usize, who: Who, it: &mut Interval) -> Result<bool, Stop> {
+    if r.is(x, b"Weight_Percentage") {
+        let text = r.text(x);
+        it.weight = read_weight(&text);
+        let is_negative = match it.weight {
+            Weight::Negative => true,
+            Weight::NotFinite(is_negative) => is_negative,
+            _ => false,
+        };
+        // The original aborts for a room.
+        if is_negative {
+            return Err(stop(r, b"Weight percentage incorrect"));
+        }
+    } else if r.is(x, b"Active") {
+        let text = r.text(x);
+        if same(&text, b"false") {
+            it.active = false;
+        }
+    } else if r.is(x, b"Comments") {
+        it.comments = r.text(x);
+    } else if r.is(x, b"Day") {
+        let name = r.text(x);
+        match d.day(&name) {
+            Some(day) => it.day = day,
+            None => return Err(stop_with(r, b"Day %1 is nonexistent", &name)),
+        }
+    } else if r.is(x, b"Start_Hour") {
+        let name = r.text(x);
+        match d.hour(&name) {
+            Some(hour) => it.start = hour,
+            None => return Err(stop_with(r, b"Hour %1 is the last hour - impossible", &name)),
+        }
+    } else if r.is(x, b"End_Hour") {
+        // An hour that isn't known is the end of the day.
+        let name = r.text(x);
+        it.end = match d.hour(&name) {
+            Some(hour) => hour,
+            None => d.hours(),
+        };
+        if it.end == 0 {
+            return Err(stop_with(r, b"Hour %1 is the first hour - impossible", &name));
+        }
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// What the readers of a preferred starting time and of a preferred room have in common.
+#[derive(Drop)]
+struct Preferred {
+    weight: Weight,
+    active: bool,
+    comments: Text,
+    activity: i32,
+    is_locked: bool,
+    /// Whether the file said if it is locked.
+    says_locked: bool,
+}
+
+fn new_preferred() -> Preferred {
+    // The type's activity id starts at 0 in the original, which no activity has.
+    Preferred { weight: Weight::Fine(0), active: true, comments: Vec::new(), activity: 0, is_locked: false, says_locked: false }
+}
+
+fn read_preferred(r: &mut Reader, d: &Data, x: usize, it: &mut Preferred, what: &[u8]) -> Result<bool, Stop> {
+    if r.is(x, b"Weight") {
+        r.leave(x);
+        it.weight = Weight::Fine(FULL_WEIGHT);
+    } else if r.is(x, b"Weight_Percentage") {
+        let text = r.text(x);
+        it.weight = read_weight(&text);
+    } else if r.is(x, b"Compulsory") {
+        let text = r.text(x);
+        it.weight = Weight::Fine(if same(&text, b"yes") { FULL_WEIGHT } else { 0 });
+    } else if r.is(x, b"Active") {
+        let text = r.text(x);
+        if same(&text, b"false") {
+            it.active = false;
+        }
+    } else if r.is(x, b"Comments") {
+        it.comments = r.text(x);
+    } else if r.is(x, b"Permanently_Locked") {
+        let text = r.text(x);
+        it.is_locked = same(&text, b"true") || same(&text, b"1") || same(&text, b"yes");
+        it.says_locked = true;
+        if !it.is_locked && !same(&text, b"no") && !same(&text, b"false") && !same(&text, b"0") {
+            let message = fill(
+                b"Found constraint activity preferred %1 with tag permanently locked which is not 'true', 'false', 'yes', 'no', '1' or '0'. The tag will be considered false",
+                &[what],
+            );
+            r.warn(&message);
+        }
+    } else if r.is(x, b"Activity_Id") {
+        let text = r.text(x);
+        it.activity = read_id(r, d, &text)?;
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn tell_unlocked(r: &mut Reader, what: &[u8]) {
+    let message = fill(
+        b"Found constraint activity preferred %1, with unspecified tag 'permanently locked' - this tag will be set to 'false' by default. You can always modify it by editing the constraint in the 'Data' menu\n\nExplanation: starting with version 5.8.0 (January 2009), the constraint activity preferred %1 has a new tag, 'permanently locked' (true or false). It is recommended to make the tag 'permanently locked' true for the constraints you need to be not modifiable from the 'Timetable' menu and leave this tag false for the constraints you need to be modifiable from the 'Timetable' menu (the 'permanently locked' tag can be modified by editing the constraint from the 'Data' menu). This way, when viewing the timetable and locking/unlocking some activities, you will not unlock the constraints which need to be locked all the time.",
+        &[what],
+    );
+    r.inform(&message);
+}
+
+/// The constraint with what both readers share. The weight is still to be set.
+fn finish(d: &Data, kind: usize, it: &Preferred) -> Constraint {
+    let mut constraint = new(d, kind);
+    constraint.active = it.active;
+    constraint.comments = text(&it.comments);
+    set_named(&mut constraint, b"ActivityId", Value::Int(it.activity));
+    set_named(&mut constraint, b"PermanentlyLocked", Value::Bool(it.is_locked));
+    constraint
+}
+
+fn set_named(constraint: &mut Constraint, name: &[u8], value: Value) {
+    if let Some(field) = place(constraint.kind, name) {
+        set(&mut constraint.values, field, value);
+    }
+}
+
+/// Both `ActivityPreferredTime` and `ActivityPreferredStartingTime`.
+pub fn read_preferred_time(r: &mut Reader, d: &Data, element: usize) -> Result<Option<Constraint>, Stop> {
+    let mut it = new_preferred();
+    let mut day = -1;
+    let mut hour = -1;
+    for x in r.children(element) {
+        if !r.enter(x) {
+            break;
+        }
+        if r.is(x, b"Preferred_Day") || r.is(x, b"Day") {
+            let name = r.text(x);
+            match d.day(&name) {
+                Some(i) => day = i,
+                None => return Err(stop_with(r, b"Day %1 is nonexistent", &name)),
+            }
+        } else if r.is(x, b"Preferred_Hour") || r.is(x, b"Hour") {
+            let name = r.text(x);
+            match d.hour(&name) {
+                Some(i) => hour = i,
+                None => return Err(stop_with(r, b"Hour %1 is nonexistent", &name)),
+            }
+        } else if !read_preferred(r, d, x, &mut it, b"starting time")? {
+            r.other(x);
+        }
+    }
+    r.leave(element);
+    if day < 0 || hour < 0 {
+        return convert(r, d, &it, day, hour);
+    }
+    if !it.says_locked {
+        tell_unlocked(r, b"starting time");
+    }
+    check_id(r, d, it.activity)?;
+    let mut constraint = finish(d, names::ACTIVITY_PREFERRED_STARTING_TIME, &it);
+    constraint.weight = check_weight(r, it.weight);
+    set_named(&mut constraint, b"Day", Value::Int(day));
+    set_named(&mut constraint, b"Hour", Value::Int(hour));
+    Ok(Some(constraint))
+}
+
+/// Without a day or an hour it becomes a set of times, and loses `Active` and the comments, as in the original.
+/// Unlike the original, this checks the activity and the weight, and refuses one with neither a day nor an hour: those couldn't be opened again.
+fn convert(r: &mut Reader, d: &Data, it: &Preferred, day: i32, hour: i32) -> Result<Option<Constraint>, Stop> {
+    r.inform(b"Found constraint activity preferred starting time, with unspecified day or hour. This constraint will be transformed into constraint activity preferred starting times (a set of times, not only one). This change is done in FET versions 5.8.1 and higher.");
+    if r.has_failed() {
+        return Err(Stop);
+    }
+    if day < 0 && hour < 0 {
+        return Err(incomplete(r, names::ACTIVITY_PREFERRED_STARTING_TIME, b"Preferred_Hour"));
+    }
+    check_id(r, d, it.activity)?;
+    let mut constraint = new(d, names::ACTIVITY_PREFERRED_STARTING_TIMES);
+    constraint.weight = check_weight(r, it.weight);
+    let mut slots = Vec::new();
+    if day < 0 {
+        for day in 0..d.days() {
+            slots.push(Slot { day, hour });
+        }
+    } else {
+        for hour in 0..d.hours() {
+            slots.push(Slot { day, hour });
+        }
+    }
+    set_named(&mut constraint, b"ActivityId", Value::Int(it.activity));
+    set_named(&mut constraint, b"Slots", Value::Slots(slots));
+    Ok(Some(constraint))
+}
+
+pub fn read_preferred_room(r: &mut Reader, d: &Data, element: usize) -> Result<Option<Constraint>, Stop> {
+    let mut it = new_preferred();
+    let mut room = Vec::new();
+    let mut real_rooms = Vec::new();
+    let mut count = 0;
+    for x in r.children(element) {
+        if !r.enter(x) {
+            break;
+        }
+        if r.is(x, b"Room") {
+            room = r.text(x);
+            if !d.knows(NameKind::Room, &room) {
+                return Err(stop_with(r, b"Room %1 does not exist", &room));
+            }
+        } else if r.is(x, b"Number_of_Real_Rooms") {
+            let text = r.text(x);
+            count = read_int(&text);
+            if count <= 0 {
+                return Err(stop(r, b"Number_of_Real_Rooms is incorrect (should be greater than or equal to 1)"));
+            }
+        } else if r.is(x, b"Real_Room") {
+            let name = r.text(x);
+            if !is_real_room(d, &name) {
+                return Err(stop_with(r, b"Real room %1 does not exist", &name));
+            }
+            real_rooms.push(name);
+        } else if !read_preferred(r, d, x, &mut it, b"room")? {
+            r.other(x);
+        }
+    }
+    r.leave(element);
+    if count < 0 || count as usize != real_rooms.len() {
+        return Err(stop(r, b"The specified number of real rooms is not equal to the read number of real rooms in constraint."));
+    }
+    if !it.says_locked {
+        tell_unlocked(r, b"room");
+    }
+    check_id(r, d, it.activity)?;
+    if !d.knows(NameKind::Room, &room) {
+        return Err(stop(r, b"Room name is missing or is not valid in the constraint"));
+    }
+    let mut constraint = finish(d, names::ACTIVITY_PREFERRED_ROOM, &it);
+    constraint.weight = check_weight(r, it.weight);
+    set_named(&mut constraint, b"Room", Value::Text(room));
+    set_named(&mut constraint, b"RealRooms", Value::Texts(real_rooms));
+    Ok(Some(constraint))
+}
+
+fn is_real_room(d: &Data, name: &[u8]) -> bool {
+    if name.len() == 0 {
+        return false;
+    }
+    match d.rooms.find(name) {
+        Some(place) => place < d.rules.rooms.len() && !d.rules.rooms[place].is_virtual,
+        None => false,
+    }
+}

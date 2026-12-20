@@ -1,0 +1,45 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.xml.crate.needs use escape-unescape-loop-c-preserved-goal
+from Rattle.xml.specs.Text use read_on
+from Texts use added_then, read_escape, too_long
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub mod Texts
+
+pub ruleset default_tactic = (with_elements, append-nil, append_assoc, read_escape, too_long, added_then)
+
+pub escape-unescape-loop-c-preserved {𝓁} : escape-unescape-loop-c-preserved-goal {𝓁}
+escape-unescape-loop-c-preserved known text whole =
+    let before = known.loop-c.invariant text whole in
+    elim known.if-inside.branch [
+        inl way ↦ elim way.if-c-eq59.branch [
+            inl end ↦ elim end.match-named.branch [
+                inl found ↦ grind (before, added_then)
+                | inr none ↦ grind_qf (before)
+                ]
+            | inr more ↦ elim more.if-code-lt4294967296.branch [
+                inl short ↦ grind_qf (before)
+                | inr long ↦ grind_qf (before, too_long false (known.loop-c.code * 256 + known.in-Some.field-0.now) known.borrow-next.new)
+                ]
+            ]
+        | inr way ↦ elim way.if-c-eq38.branch [
+            inl start ↦ grind_qf (before)
+            | inr plain ↦ elim plain.if-c-eq13.branch [
+                inl return ↦ grind_qf (before, added_then known.loop-c.out 10 (read_on true None known.borrow-next.new))
+                | inr other ↦ elim other.after-if-after_return.branch [
+                    inl pushed ↦ grind_qf (before, added_then known.loop-c.out known.in-Some.field-0.now (read_on false None known.borrow-next.new))
+                    | inr skipped ↦ grind_qf (before)
+                    ]
+                ]
+            ]
+        ]

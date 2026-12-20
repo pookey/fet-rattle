@@ -1,0 +1,124 @@
+-- A constraint that can be written and read again. What its type asks for is in the table of `model_schema`, in `Field::reads`.
+-- Left out: rules that only the generator checks (`computeInternalStructure`), and an empty name in a single field whose names aren't checked is allowed.
+
+from Rattle.model_check.specs.Lists use All, Has, IsPlain, Known, Unique, lists
+from Prim.Native.Nat use max, ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.model.types use
+    Bool as IsTruth, Int, Ints, MorningsAfternoons, Slot as OneSlot, SlotSets as ManySets, Slots as ManySlots, Text, Texts,
+    rules-Constraint as Constraint, rules-Mode as Mode, rules-Rules as Rules, rules-Slot as Place, rules-Value as Value
+from Rattle.model_schema.types use
+    ActivityId, ActivityIdSet, ActivityIds, ActivityTag, ActivityTags, Bool as Truth, Building, Day, Days, DaysByMode, DaysLessOne, Duration,
+    FieldKind, HalfDays, HalfSlots, Hour, Hours, Int as Whole, IntervalEnd, IntervalStart, Kind, Limit, None as NoLimit, Number,
+    RealIntervalEnd, RealIntervalStart, RealRooms, Room, Rooms, Slot, SlotSets, Slots, SlotsPerTerm, Students, Subject, Teacher,
+    Terms, TermsLessOne, TwiceHours
+from Rattle.model_schema.contracts use Field-Value as Field
+from Rattle.model_schema.specs use at
+from RattleOwnership.References use RefValue
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], length, pos, true, false, ℤ, ⊤, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤ℤ◌, ◌<ℤ◌, ◌⊎◌
+
+-- A number under 0 counts as 0.
+abbrev pub natural : ℤ → ℕ
+natural (pos n) = n
+natural _ = 0
+
+abbrev pub by_mode : Mode → ℕ → ℕ
+by_mode MorningsAfternoons days = days / 2 - 1
+by_mode _ days = days - 1
+
+-- What a limit of the table stands for. No limit here is under 0, and `-` stops at 0.
+abbrev pub bound : Rules → Limit → Option ℕ
+bound rules NoLimit = None
+bound rules (Number n) = Some (natural n)
+bound rules Days = Some (length rules.days)
+bound rules DaysLessOne = Some (length rules.days - 1)
+bound rules HalfDays = Some (length rules.days / 2)
+bound rules DaysByMode = Some (by_mode rules.mode (length rules.days))
+bound rules Hours = Some (length rules.hours)
+bound rules TwiceHours = Some (length rules.hours * 2)
+bound rules Slots = Some (length rules.days * length rules.hours)
+bound rules HalfSlots = Some (length rules.days * length rules.hours / 2)
+bound rules SlotsPerTerm = Some (natural rules.days_per_term * length rules.hours)
+bound rules Terms = Some (natural rules.terms)
+bound rules TermsLessOne = Some (natural rules.terms - 1)
+
+abbrev pub IsBetween : Option ℕ → Option ℕ → ℤ → Type 0
+IsBetween (Some least) (Some most) n = (pos least ≤ℤ n) × (n ≤ℤ pos (max least most))
+IsBetween _ _ _ = ⊤
+
+-- A place in a list with so many items.
+abbrev pub IsPlace : ℤ → ℕ → Type 0
+IsPlace i count = (pos 0 ≤ℤ i) × (i <ℤ pos count)
+
+abbrev pub IntFits : Rules → Field → FieldKind → ℤ → Type 0
+IntFits rules field Whole n = IsBetween (bound rules field.reads.least) (bound rules field.reads.most) n
+IntFits rules field Duration n = ⊤
+IntFits rules field ActivityId n = (pos 1 ≤ℤ n) × Has (lists rules).ids n
+IntFits rules field Day n = IsPlace n (length rules.days)
+IntFits rules field Hour n = IsPlace n (length rules.hours)
+IntFits rules field IntervalStart n = IsPlace n (length rules.hours)
+IntFits rules field IntervalEnd n = IsPlace n (length rules.hours + 1)
+IntFits rules field RealIntervalStart n = IsPlace n (length rules.hours * 2)
+IntFits rules field RealIntervalEnd n = IsPlace n (length rules.hours * 2 + 1)
+IntFits _ _ _ _ = ⊥
+
+-- The names that a field of this kind can have.
+abbrev pub names_for : Known → FieldKind → Option (List (List ℕ))
+names_for known Teacher = Some known.teachers
+names_for known Students = Some known.students
+names_for known Subject = Some known.subjects
+names_for known ActivityTag = Some known.tags
+names_for known Room = Some known.rooms
+names_for known Building = Some known.buildings
+names_for known ActivityTags = Some known.tags
+names_for known Rooms = Some known.rooms
+names_for known RealRooms = Some known.rooms
+names_for _ _ = None
+
+-- An empty name means any, where that is allowed. In some lists, names don't have to exist, and then an empty one is read as it is.
+abbrev pub NameFits : Field → Option (List (List ℕ)) → List ℕ → Type 0
+NameFits field None name = ⊥
+NameFits field (Some names) [] = (field.optional ≡ true) ⊎ (field.reads.known ≡ false)
+NameFits field (Some names) (c ∷ rest) = IsPlain (c ∷ rest) × (field.reads.known ≡ true → Has names (c ∷ rest))
+
+abbrev pub ListFits : {A : Type 0} → Field → List A → Type 0
+ListFits field list = (field.reads.items ≤ length list) × (field.reads.distinct ≡ true → Unique list)
+
+-- A slot of a list has both its day and its hour.
+abbrev pub SlotFits : Rules → Place → Type 0
+SlotFits rules it = IsPlace it.day (length rules.days) × IsPlace it.hour (length rules.hours)
+
+-- A single slot can lack one of them, where the type doesn't need it.
+abbrev pub PartFits : Bool → ℤ → ℕ → Type 0
+PartFits is_needed i count = (i <ℤ pos count) × (is_needed ≡ true → pos 0 ≤ℤ i)
+
+abbrev pub IsKind : List FieldKind → FieldKind → Type 0
+IsKind [] _ = ⊥
+IsKind (kind ∷ rest) it = (it ≡ kind) ⊎ IsKind rest it
+
+abbrev pub ValueFits : Rules → Field → Value → Type 0
+ValueFits rules field (Int n) = IntFits rules field field.kind n
+ValueFits rules field (IsTruth _) = field.kind ≡ Truth
+ValueFits rules field (Text name) = IsKind [ Teacher, Students, Subject, ActivityTag, Room, Building ] field.kind × NameFits field (names_for (lists rules) field.kind) name
+ValueFits rules field (Texts names) =
+    IsKind [ ActivityTags, Rooms, RealRooms ] field.kind × ListFits field names
+    × All (NameFits field (names_for (lists rules) field.kind)) names
+ValueFits rules field (Ints ids) =
+    IsKind [ ActivityIds, ActivityIdSet ] field.kind × ListFits field ids × All (λ id. (pos 1 ≤ℤ id) × Has (lists rules).ids id) ids
+ValueFits rules field (OneSlot it) =
+    (field.kind ≡ Slot) × PartFits field.reads.day it.day (length rules.days) × PartFits field.reads.hour it.hour (length rules.hours)
+ValueFits rules field (ManySlots slots) = (field.kind ≡ Slots) × All (SlotFits rules) slots
+ValueFits rules field (ManySets sets) = (field.kind ≡ SlotSets) × All (All (SlotFits rules)) sets
+
+-- One value for each field.
+abbrev pub ValuesFit : Rules → List Field → List Value → Type 0
+ValuesFit rules [] [] = ⊤
+ValuesFit rules (field ∷ fields) (value ∷ values) = ValueFits rules field value × ValuesFit rules fields values
+ValuesFit _ _ _ = ⊥
+
+-- `space` is whether it is in the list of space constraints. Both basic constraints (types 1 and 1001) have the weight 100%.
+-- `table` is the table of types.
+abbrev pub ConstraintFits : List (RefValue (List Kind)) → Rules → (space : Bool) → Constraint → Type 0
+ConstraintFits table rules space it =
+    (it.weight ≤ 100000000) × IsPlain it.comments
+    × ((kind : Kind) × (at table it.kind ≡ Some kind) × (kind.space ≡ space) × ValuesFit rules kind.fields.now it.values
+        × ((kind.number ≡ pos 1) ⊎ (kind.number ≡ pos 1001) → it.weight ≡ 100000000))

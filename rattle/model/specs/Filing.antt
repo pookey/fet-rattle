@@ -1,0 +1,24 @@
+-- How `Names` files its names: the place of each one is in the bucket that its hash chooses. So a name that isn't found isn't there.
+
+from Prim.Native.Nat use bit_xor, ℕ, ◌%◌, ◌*◌, ◌^◌
+from RattleGenerated.Prelude use List, Some, [], length, ◌∷◌, ◌≡◌
+from native.List use get_elem?
+
+-- The list has `x` somewhere.
+abbrev pub Has : {A : Type 0} → List A → A → Type 0
+Has list x = (i : ℕ) × (get_elem? list i ≡ Some x)
+
+-- FNV-1a, from the hash of what came before.
+abbrev pub hash_from : ℕ → List ℕ → ℕ
+hash_from so_far [] = so_far
+hash_from so_far (c ∷ rest) = hash_from ((bit_xor so_far c * 1099511628211) % 2 ^ 64) rest
+
+abbrev pub hash : List ℕ → ℕ
+hash = hash_from 14695981039346656037
+
+-- Place `i` is in the bucket for this name.
+abbrev pub IsFiled : List (List ℕ) → ℕ → List ℕ → Type 0
+IsFiled buckets i name = (bucket : List ℕ) × (get_elem? buckets (hash name % length buckets) ≡ Some bucket) × Has bucket i
+
+abbrev pub Filed : List (List ℕ) → List (List ℕ) → Type 0
+Filed names buckets = (i : ℕ) (name : List ℕ) → get_elem? names i ≡ Some name → IsFiled buckets i name

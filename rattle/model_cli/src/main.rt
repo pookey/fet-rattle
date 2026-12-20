@@ -1,0 +1,99 @@
+//! Reads a `.fet` file, prints the messages and writes it again. For comparing with the original: `tools/schema/verify_port.py`.
+//!
+//!     model_cli IN OUT [DESCRIPTIONS]
+//!
+//! Ends with 0, or with 1 if the file is refused, or with 2 if a file can't be opened or written.
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+
+use model::rules::Rules;
+use model::text::{Text, add};
+use std::fs::File;
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn load(path: &str) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[unconfined]
+fn save(path: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+
+/// The short and the long description of each constraint.
+#[never_panics]
+fn describe(rules: &Rules) -> Text {
+    let mut out = Vec::new();
+    for list in [&rules.time_constraints, &rules.space_constraints] {
+        for constraint in list {
+            let short = model_describe::short(rules, constraint);
+            add(&mut out, &short);
+            add(&mut out, b"\n");
+            let long = model_describe::long(rules, constraint);
+            add(&mut out, &long);
+            add(&mut out, b"\n");
+        }
+    }
+    out
+}
+
+/// What is to be printed, and what is to be written if the file is accepted.
+#[never_panics]
+fn convert(data: &[u8]) -> (Text, Option<(Text, Rules)>) {
+    let outcome = xml_fet::read(data);
+    let mut shown = Vec::new();
+    for message in &outcome.messages {
+        add(&mut shown, if message.is_warning { b"Title: FET warning\nMessage: " } else { b"Title: FET information\nMessage: " });
+        add(&mut shown, &message.text);
+        add(&mut shown, b"\n");
+    }
+    let Some(checked) = outcome.rules else { return (shown, None) };
+    let rules = checked.take();
+    match xml_write::write(&rules) {
+        Ok(out) => (shown, Some((out, rules))),
+        Err(_) => {
+            add(&mut shown, b"Title: Internal error\nMessage: A constraint doesn't fit its type\n");
+            (shown, None)
+        }
+    }
+}
+
+#[unconfined]
+fn run(input: &str, output: &str, descriptions: Option<&str>) -> io::Result<bool> {
+    let data = load(input)?;
+    let (shown, result) = convert(&data);
+    let mut out = io::stdout();
+    out.write_all(&shown)?;
+    out.flush()?;
+    let Some((text, rules)) = result else { return Ok(false) };
+    save(output, &text)?;
+    if let Some(path) = descriptions {
+        let text = describe(&rules);
+        save(path, &text)?;
+    }
+    Ok(true)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = Vec::new();
+    for arg in std::env::args() {
+        args.push(arg);
+    }
+    if args.len() != 3 && args.len() != 4 {
+        return 2;
+    }
+    let descriptions = if args.len() == 4 { Some(args[3].as_str()) } else { None };
+    match run(&args[1], &args[2], descriptions) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}

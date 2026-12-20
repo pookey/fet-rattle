@@ -1,0 +1,152 @@
+-- The goals that the tactic doesn't answer by itself.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Goals ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.model_check.crate.needs use
+    constraints-values_fit-loop-i-preserved-goal, constraints-values_fit-returns-goal,
+    index-unique-loop-name-preserved-goal, index-unique_places-returns-goal, index-unique_ids-returns-goal,
+    index-index_of-returns-goal, index-knows_id-returns-goal,
+    index-numbered_groups-loop-year-preserved-goal, index-numbered_subgroups-loop-group-preserved-goal
+from Rattle.model_check.crate.proofs.Keys use counted, drop_all, found_in, ok_same, has_id, number_append, unique_push, unique_under
+from Rattle.core.specs.Lemmas.Unsafe.Elements use drop_at
+from Rattle.model_check.specs.Constraints use ValuesFit
+from Rattle.model_check.specs.Lists use Has, Unique, lists, number_on, places_of
+from Rattle.model_check.specs.Private use Indexes, NoneTwice, id_key, key
+from RattleGenerated.Prelude use List, Ok, Result, Some, [], drop, inl, inr, length, ◌++◌, ◌∷◌, ◌≡◌
+from std.List use append_assoc, map
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+-- ---- values_fit: what is left after place `i` fits.
+
+pub constraints-values_fit-loop-i-preserved {𝓁} : constraints-values_fit-loop-i-preserved-goal {𝓁}
+constraints-values_fit-loop-i-preserved known later =
+    let rules = known.args.rules.now in
+    let fields = known.args.fields.now in
+    let values = known.args.values.now in
+    let i = known.loop-i.i in
+    let step : suc i ≡ (i + 1) % _ = counted known.loop-i-test.is known.len-3.range in
+    let rest = subst (λ k. ValuesFit rules (drop k fields) (drop k values)) (sym step) later in
+    let here = known.value_fits.ensures.value known.if-not-value_fits.is in
+    let at_f = drop_at fields i known.element-fields.is in
+    let at_v = drop_at values i (found_in known.deref.ensures.value known.element-value.is) in
+    known.loop-i.invariant
+      (subst (λ a. ValuesFit rules a (drop i values)) (sym at_f)
+        (subst (λ b. ValuesFit rules (known.element-fields.value ∷ drop (suc i) fields) b) (sym at_v) (here, rest)))
+
+pub constraints-values_fit-returns {𝓁} : constraints-values_fit-returns-goal {𝓁}
+constraints-values_fit-returns known _ =
+    let rules = known.args.rules.now in
+    let fields = known.args.fields.now in
+    let values = known.args.values.now in
+    let i = known.loop-i.i in
+    let no_f = drop_all fields i (omega only (known.loop-i-test.is, known.len-3.ensures.value)) in
+    let no_v = drop_all values i
+          (omega only (known.loop-i-test.is, known.len-3.ensures.value, known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is)) in
+    known.loop-i.invariant
+      (subst (λ a. ValuesFit rules a (drop i values)) (sym no_f) (subst (λ b. ValuesFit rules [] b) (sym no_v) tt))
+
+-- ---- unique
+
+pub index-unique-loop-name-preserved {𝓁} : index-unique-loop-name-preserved-goal {𝓁}
+index-unique-loop-name-preserved known =
+    let seen = known.loop-name.seen.names in
+    let x = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let is_next : known.loop-name.name-iterator ≡ x ∷ rest = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let same : known.deref-2.result.now ≡ x = known.deref-2.ensures.value in
+    let added : known.borrow-add.new.names ≡ seen ++ [ x ] = known.add.ensures.value ∙ ap (λ it. seen ++ [ it ]) same in
+    let fresh : Has seen x → _ = λ found.
+          absurd (cc only (known.if-has.is, known.has.ensures.value.1 (subst (Has seen) (sym known.deref.ensures.value) found))) in
+    (ap (λ it. it ++ rest) added ∙ append_assoc seen [ x ] rest ∙ ap (λ it. seen ++ it) (sym is_next) ∙ known.loop-name.invariant.0,
+     subst Unique (sym added) (unique_push seen x known.loop-name.invariant.1 fresh))
+
+pub index-unique_places-returns {𝓁} : index-unique_places-returns-goal {𝓁}
+index-unique_places-returns known ok =
+    unique_under key known.args.list.now (subst Unique known.place_keys.ensures.value (known.unique_texts.ensures.value ok))
+
+pub index-unique_ids-returns {𝓁} : index-unique_ids-returns-goal {𝓁}
+index-unique_ids-returns known ok = elim known.match-int_keys.branch [
+    | inl way ↦ unique_under id_key known.args.list.now
+          (subst Unique (known.int_keys.ensures.value way.in-Some.field-0 way.in-Some.is) (way.unique_texts.ensures.value (sym way.value-is ∙ ok)))
+    | inr way ↦ absurd (cc only (ok, way.value-is))
+    ]
+
+-- ---- The index
+
+pub index-index_of-returns {𝓁} : index-index_of-returns-goal {𝓁}
+index-index_of-returns known it same =
+    let rules = known.args.rules.now in
+    let subjects = known.unique-subjects.ensures.value known.in-Some.field-0 known.in-Some.is in
+    let tags = known.unique-tags.ensures.value known.in-Some-unique.field-0 known.in-Some-unique.is in
+    let teachers = known.unique-teachers.ensures.value known.in-Some-unique-2.field-0 known.in-Some-unique-2.is in
+    let buildings = known.unique-buildings.ensures.value known.in-Some-unique-3.field-0 known.in-Some-unique-3.is in
+    let rooms = known.unique-rooms.ensures.value known.in-Some-unique-4.field-0 known.in-Some-unique-4.is in
+    let students = known.unique-students.ensures.value known.in-Some-unique-5.field-0 known.in-Some-unique-5.is in
+    let keys = known.id_keys-keys.ensures.value known.in-Some-id_keys.field-0 known.in-Some-id_keys.is in
+    let ids = known.unique-ids.ensures.value known.in-Some-unique-6.field-0 known.in-Some-unique-6.is in
+    let sets : known.borrow-add_subgroups.new ≡ (lists rules).students =
+          grind_qf (known.new-sets.ensures.value, known.add_years.ensures.value, known.add_groups.ensures.value, known.add_subgroups.ensures.value) in
+    let names_s = known.entity_names.ensures.value in
+    let names_t = known.tag_names.ensures.value in
+    let names_c = known.teacher_names.ensures.value in
+    let names_b = known.entity_names-2.ensures.value in
+    let names_r = known.room_names.ensures.value in
+    let made = ok_same refl same in
+    subst (λ index. Indexes index (lists rules) × NoneTwice (lists rules)) made
+      (record {
+         subjects = subjects.0 ∙ names_s;
+         tags = tags.0 ∙ names_t;
+         teachers = teachers.0 ∙ names_c;
+         students = students.0 ∙ sets;
+         buildings = buildings.0 ∙ names_b;
+         rooms = rooms.0 ∙ names_r;
+         ids = ids.0 ∙ keys.0;
+         small = keys.1;
+       },
+       record {
+         subjects = subst Unique names_s subjects.1;
+         tags = subst Unique names_t tags.1;
+         teachers = subst Unique names_c teachers.1;
+         students = subst Unique sets students.1;
+         buildings = subst Unique names_b buildings.1;
+         rooms = subst Unique names_r rooms.1;
+         ids = unique_under id_key (lists rules).ids (subst Unique keys.0 ids.1);
+       })
+
+pub index-knows_id-returns {𝓁} : index-knows_id-returns-goal {𝓁}
+index-knows_id-returns known ok = elim known.after-if-id-ge1.branch [
+    | inl way ↦
+        let index = known.requires in
+        let id = known.args.id in
+        let found = way.has.ensures.value.0 way.if-has.is in
+        let name : way.deref.result.now ≡ id_key id = way.deref.ensures.value ∙ way.key.ensures.value in
+        let in_keys : Has (map id_key (lists known.args.rules.now).ids) (id_key id) =
+              subst (λ names. Has names (id_key id)) index.ids (subst (Has known.args.index.now.ids.names) name found) in
+        (way.if-id-ge1.is,
+          has_id (lists known.args.rules.now).ids id index.small (omega only (way.if-id-ge1.is, known.ranges.id)) in_keys)
+    | inr way ↦ absurd (cc only (ok, way.value-is))
+    ]
+
+-- ---- Numbering
+
+pub index-numbered_groups-loop-year-preserved {𝓁} : index-numbered_groups-loop-year-preserved-goal {𝓁}
+index-numbered_groups-loop-year-preserved known =
+    let year = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let is_next : known.loop-year.year-iterator ≡ year ∷ rest = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let done = known.number_on.ensures.value known.in-Some-number_on.field-0 known.in-Some-number_on.is in
+    sym (number_append known.loop-year.next year.groups (places_of (λ it. it.groups) rest) known.in-Some-number_on.field-0 done)
+      ∙ ap (λ list. number_on known.loop-year.next (places_of (λ it. it.groups) list)) (sym is_next)
+      ∙ known.loop-year.invariant
+
+pub index-numbered_subgroups-loop-group-preserved {𝓁} : index-numbered_subgroups-loop-group-preserved-goal {𝓁}
+index-numbered_subgroups-loop-group-preserved known =
+    let group = known.in-Some.field-0.now in
+    let rest = known.borrow-next.new in
+    let is_next : known.loop-group.group-iterator ≡ group ∷ rest = (rw known.in-Some.is at known.next.ensures.value).lower in
+    let done = known.number_on.ensures.value known.in-Some-number_on.field-0 known.in-Some-number_on.is in
+    sym (number_append known.loop-group.next group.subgroups (places_of (λ it. it.subgroups) rest) known.in-Some-number_on.field-0 done)
+      ∙ ap (λ list. number_on known.loop-group.next (places_of (λ it. it.subgroups) list)) (sym is_next)
+      ∙ known.loop-group.invariant

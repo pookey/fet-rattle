@@ -1,0 +1,2 @@
+src/data.rt | if n < 1000000 { n as i32 } else { 1000000 } | if n < 100000 { n as i32 } else { 1000000 }
+src/data.rt | if n < 1000000 { n as i32 } else { 1000000 } | n as i32

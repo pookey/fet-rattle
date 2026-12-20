@@ -1,0 +1,106 @@
+-- Lists without repeats, keys of numbers, and the numbering of places.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.model_check.specs.Constraints use natural
+from Rattle.model_check.specs.Lists use All, Has, Unique, number_on
+from Rattle.model_check.specs.Private use IsId, id_key, key
+from RattleGenerated.Prelude use List, None, Ok, Option, Result, Some, [], cond, eqb, inl, inr, length, ltb, pos, ℤ, ◌++◌, ◌∷◌, ◌≡◌, ◌≤ℤ◌, ◌⊎◌
+from native.List use drop, get_elem?, length-append
+from native.Nat use mod-eq_of_lt
+from RattleIntegers.Integer use negsuc
+from std.List use append_assoc, map
+from std.Path use ap, refl, subst, sym, ◌∙◌
+
+mod _ {A : Type 0} where
+  pub unique_nil : Unique {A = A} []
+  unique_nil i j x found _ = absurd (omega only (at_bound [] i found))
+
+  -- A place in `list ++ [ last ]` is one in the list, or the last.
+  split : (list : List A) (last x : A) (i : ℕ) → get_elem? (list ++ [ last ]) i ≡ Some x
+      → (get_elem? list i ≡ Some x) ⊎ ((i ≡ length list) × (last ≡ x))
+  split [] last x zero found = inr (refl, cc only found)
+  split [] last x (suc i) found = absurd (omega only (at_bound [] i found))
+  split (first ∷ rest) last x zero found = inl found
+  split (first ∷ rest) last x (suc i) found = elim (split rest last x i found) [
+      | inl before ↦ inl before
+      | inr (same, is) ↦ inr (ap suc same, is)
+      ]
+
+  pub unique_push : (list : List A) (last : A) → Unique list → ¬ Has list last → Unique (list ++ [ last ])
+  unique_push list last unique fresh i j x at_i at_j = elim (split list last x i at_i) [
+      | inl before_i ↦ elim (split list last x j at_j) [
+          | inl before_j ↦ unique i j x before_i before_j
+          | inr (_, is) ↦ absurd (fresh (i, before_i ∙ ap Some (sym is)))
+          ]
+      | inr (end_i, is) ↦ elim (split list last x j at_j) [
+          | inl before_j ↦ absurd (fresh (j, before_j ∙ ap Some (sym is)))
+          | inr (end_j, _) ↦ end_i ∙ sym end_j
+          ]
+      ]
+
+mod _ {A B : Type 0} (f : A → B) where
+  pub at_map : (list : List A) (i : ℕ) (x : A) → get_elem? list i ≡ Some x → get_elem? (map f list) i ≡ Some (f x)
+  at_map [] i x found = absurd (omega only (at_bound [] i found))
+  at_map (first ∷ rest) zero x found = ap (λ it. Some (f it)) (cc only found)
+  at_map (first ∷ rest) (suc i) x found = at_map rest i x found
+
+  pub under_map : (list : List A) (i : ℕ) (y : B) → get_elem? (map f list) i ≡ Some y → (x : A) × (get_elem? list i ≡ Some x) × (f x ≡ y)
+  under_map [] i y found = absurd (omega only (at_bound [] i found))
+  under_map (first ∷ rest) zero y found = (first, refl, cc only found)
+  under_map (first ∷ rest) (suc i) y found = under_map rest i y found
+
+  -- If the keys differ, so do the items.
+  pub unique_under : (list : List A) → Unique (map f list) → Unique list
+  unique_under list unique i j x at_i at_j = unique i j (f x) (at_map list i x at_i) (at_map list j x at_j)
+
+pub all_at : {A : Type 0} {P : A → Type 0} (list : List A) (i : ℕ) (x : A) → All P list → get_elem? list i ≡ Some x → P x
+all_at [] i x _ found = absurd (omega only (at_bound [] i found))
+all_at {P = P} (first ∷ rest) zero x (here, _) found = subst P (cc only found) here
+all_at (first ∷ rest) (suc i) x (_, there) found = all_at rest i x there found
+
+pub found_in : {A : Type 0} {list slice : List A} {i : ℕ} {x : A} → slice ≡ list → get_elem? slice i ≡ Some x → get_elem? list i ≡ Some x
+found_in {i = i} same found = ap (λ it. get_elem? it i) (sym same) ∙ found
+
+pub ok_same : {A B : Type 0} {x y : A} {r : Result A B} → r ≡ Ok x → r ≡ Ok y → x ≡ y
+ok_same one two = cc only (one, two)
+
+-- ---- Keys
+
+pub drop_all : {A : Type 0} (list : List A) (i : ℕ) → length list ≤ i → drop i list ≡ []
+drop_all [] zero _ = refl
+drop_all [] (suc i) _ = refl
+drop_all (x ∷ rest) zero long = absurd (omega only long)
+drop_all (x ∷ rest) (suc i) long = drop_all rest i (omega only long)
+
+pub counted : {i end space : ℕ} → i < end → end < space → suc i ≡ (i + 1) % space
+counted {i} {end} {space} below small =
+    let more : suc i ≡ i + 1 = omega in more ∙ sym (mod-eq_of_lt {n = i + 1} {m = space} (omega only (below, small)))
+
+digits : (n : ℕ) → n < 4294967296 → n ≡ n / 16777216 % 256 * 16777216 + n / 65536 % 256 * 65536 + n / 256 % 256 * 256 + n % 256
+digits n small = omega
+
+pub key_same : (a b : ℕ) → a < 4294967296 → b < 4294967296 → key a ≡ key b → a ≡ b
+key_same a b small_a small_b same =
+    let first : a / 16777216 % 256 ≡ b / 16777216 % 256 = cc only same in
+    let second : a / 65536 % 256 ≡ b / 65536 % 256 = cc only same in
+    let third : a / 256 % 256 ≡ b / 256 % 256 = cc only same in
+    let last : a % 256 ≡ b % 256 = cc only same in
+    omega only (digits a small_a, digits b small_b, first, second, third, last)
+
+pub has_id : (ids : List ℤ) (id : ℤ) → All IsId ids → IsId id → Has (map id_key ids) (id_key id) → Has ids id
+has_id ids id all small (i, found) =
+    let (other, there, same) = under_map id_key ids i (id_key id) found in
+    let fine = all_at ids i other all there in
+    (i, there ∙ ap Some (same_id other id fine small same))
+  where
+    same_id : (a b : ℤ) → IsId a → IsId b → id_key a ≡ id_key b → a ≡ b
+    same_id (pos a) (pos b) (_, small_a) (_, small_b) same = ap pos (key_same a b (omega only small_a) (omega only small_b) same)
+    same_id (negsuc a) b (below, _) _ _ = absurd (omega only below)
+    same_id (pos a) (negsuc b) _ (below, _) _ = absurd (omega only below)
+
+-- ---- Numbering
+
+pub number_append : (next : ℕ) (one more : List ℕ) (n : ℕ) → number_on next one ≡ Some n → number_on next (one ++ more) ≡ number_on n more
+number_append next [] more n done = ap (λ it. number_on it more) (cc only done)
+number_append next (place ∷ rest) more n done = grind_qf (number_append next rest more n, number_append (suc next) rest more n, done)

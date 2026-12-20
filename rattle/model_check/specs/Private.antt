@@ -1,0 +1,81 @@
+-- For the contracts of private functions.
+
+from Rattle.model_check.specs.Constraints use natural, names_for
+from Rattle.model_check.specs.Lists use All, Has, IsPlain, Known, Unique, lists
+from Prim.Native.Nat use ℕ, ◌%◌, ◌/◌, ◌≤◌
+from Rattle.model.types use rules-Activity as Activity, rules-Rules as Rules
+from Rattle.model_check.types use index-Index as Index
+from Rattle.model_schema.types use FieldKind
+from Rattle.model_check.specs use HalvesFit, NumberFits, TimeFits
+from RattleGenerated.Prelude use List, Some, [], length, pos, ℤ, ◌∷◌, ◌≡◌, ◌≤ℤ◌
+from RattleIntegers.Integer use positive_part
+from std.List use map
+
+abbrev pub key : ℕ → List ℕ
+key n = [ n / 16777216 % 256, n / 65536 % 256, n / 256 % 256, n % 256 ]
+
+abbrev pub id_key : ℤ → List ℕ
+id_key id = key (positive_part id)
+
+-- The ids that fit in a key.
+abbrev pub IsId : ℤ → Type 0
+IsId id = (pos 0 ≤ℤ id) × (id ≤ℤ pos 2147483647)
+
+pub record Indexes (index : Index) (known : Known) : Type 0 where
+  pub subjects : index.subjects.names ≡ known.subjects
+  pub tags : index.tags.names ≡ known.tags
+  pub teachers : index.teachers.names ≡ known.teachers
+  pub students : index.students.names ≡ known.students
+  pub buildings : index.buildings.names ≡ known.buildings
+  pub rooms : index.rooms.names ≡ known.rooms
+  pub ids : index.ids.names ≡ map id_key known.ids
+  pub small : All IsId known.ids
+
+pub record NoneTwice (known : Known) : Type 0 where
+  pub subjects : Unique known.subjects
+  pub tags : Unique known.tags
+  pub teachers : Unique known.teachers
+  pub students : Unique known.students
+  pub buildings : Unique known.buildings
+  pub rooms : Unique known.rooms
+  pub ids : Unique known.ids
+
+-- The lists that an index has.
+abbrev pub of : Index → Known
+of index = record {
+  subjects = index.subjects.names;
+  tags = index.tags.names;
+  teachers = index.teachers.names;
+  students = index.students.names;
+  buildings = index.buildings.names;
+  rooms = index.rooms.names;
+  ids = [];
+}
+
+abbrev pub AreFor : Index → FieldKind → List (List ℕ) → Type 0
+AreFor index kind names = names_for (of index) kind ≡ Some names
+
+abbrev pub IsSized : Rules → Type 0
+IsSized rules = (length rules.days ≤ 1000) × (length rules.hours ≤ 1440) × (rules.days_per_term ≤ℤ pos 1000)
+
+pub record General (rules : Rules) : Type 0 where
+  pub institution : IsPlain rules.institution
+  pub comments : IsPlain rules.comments
+  pub terms : (pos 1 ≤ℤ rules.terms) × (rules.terms ≤ℤ pos 1000)
+  pub days_per_term : (pos 1 ≤ℤ rules.days_per_term) × (rules.days_per_term ≤ℤ pos 1000)
+
+pub record Times (rules : Rules) : Type 0 where
+  pub count_days : (1 ≤ length rules.days) × (length rules.days ≤ 1000)
+  pub count_hours : (1 ≤ length rules.hours) × (length rules.hours ≤ 1440)
+  pub halves : HalvesFit rules
+  pub days : All TimeFits rules.days
+  pub hours : All TimeFits rules.hours
+  pub real_days : All TimeFits rules.real_days
+  pub real_hours : All TimeFits rules.real_hours
+
+pub record NumbersFit (it : Activity) : Type 0 where
+  pub id : pos 0 ≤ℤ it.id
+  pub group : pos 0 ≤ℤ it.group
+  pub duration : pos 1 ≤ℤ it.duration
+  pub total : pos 0 ≤ℤ it.total_duration
+  pub number : NumberFits it.number

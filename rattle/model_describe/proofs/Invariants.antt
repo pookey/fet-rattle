@@ -1,0 +1,24 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.model_describe.crate.given use run-given
+from Rattle.model_describe.contracts use Scene-Value, View-Value
+from RattleOwnership.References use MutValue
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub run {𝓁} : run-given {𝓁, _}
+run = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. now.to - now.i;
+  loop-k = λ now. ⊤;
+}
+
+abbrev pub run-size : Scene-Value → ℕ → ℕ → View-Value → ℕ → MutValue (List ℕ) → ℕ
+run-size _ _ _ _ depth _ = depth

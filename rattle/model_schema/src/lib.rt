@@ -1,0 +1,251 @@
+//! The 357 types of constraint as a table. `tools/schema/README.md` explains what each field means.
+//!
+//! The rows are made by `python3 tools/schema/rattle_tables.py` from `tools/schema/schema.json`, which comes from the C++ source.
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from native.List use get_elem? };
+
+pub mod names;
+mod rows_0;
+mod rows_1;
+mod rows_2;
+mod rows_3;
+mod rows_4;
+mod rows_5;
+
+/// How many rows each `rows_` file has, but the last.
+const ROWS: usize = 60;
+/// How many types there are. Their places in the table are 0 to `COUNT - 1`, time constraints first.
+pub const COUNT: usize = 357;
+
+#[derive(Clone, Copy)]
+pub struct Kind {
+    /// Without `Constraint`, which its XML element has in front.
+    pub name: &'static [u8],
+    pub space: bool,
+    /// The original's number for this type.
+    pub number: i32,
+    pub category: Category,
+    pub modes: Modes,
+    pub any_weight: bool,
+    pub skipped: Skipped,
+    pub fields: &'static [Field],
+    pub label: &'static [u8],
+    pub long_label: &'static [u8],
+    pub short_description: &'static [Part],
+    pub long_description: &'static [Part],
+    pub failures: &'static [Failure],
+}
+
+#[derive(Clone, Copy)]
+pub enum Category {
+    Basic,
+    Teachers,
+    Students,
+    Activities,
+    Subjects,
+    ActivityTags,
+    Rooms,
+    Buildings,
+}
+
+#[derive(Clone, Copy)]
+pub struct Modes {
+    pub official: bool,
+    pub mornings_afternoons: bool,
+    pub block_planning: bool,
+    pub terms: bool,
+}
+
+/// When a constraint is left out because of inactive activities.
+#[derive(Clone, Copy)]
+pub enum Skipped {
+    Never,
+    WhenAny,
+    WhenNoneLeft,
+    WhenOneLeft,
+    WhenOneLeftOfSeveral,
+    WhenNoMatchLeft,
+    WhenEitherSetEmpty,
+    WhenBothSetsEmpty,
+}
+
+#[derive(Clone, Copy)]
+pub struct Field {
+    pub name: &'static [u8],
+    pub kind: FieldKind,
+    pub tag: &'static [u8],
+    /// Empty if there is none.
+    pub count_tag: &'static [u8],
+    /// Whether the name may be empty, which means any.
+    pub optional: bool,
+    pub start: Start,
+    pub min: Limit,
+    pub max: Limit,
+    /// Whether a negative number isn't written.
+    pub skip_negative: bool,
+    pub reads: Reads,
+}
+
+/// What the original's reader accepts in the element that is written for this type, and leaves as it is. `min` and `max` above are
+/// what its dialogs allow, which can be less or more.
+#[derive(Clone, Copy)]
+pub struct Reads {
+    pub least: Limit,
+    /// If it is under `least`, then only `least` is accepted.
+    pub most: Limit,
+    /// How many items a list needs, and whether they have to differ.
+    pub items: usize,
+    pub distinct: bool,
+    /// Whether its names have to exist.
+    pub known: bool,
+    /// Whether a slot needs its day and its hour.
+    pub day: bool,
+    pub hour: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum FieldKind {
+    Int,
+    Duration,
+    ActivityId,
+    Day,
+    Hour,
+    IntervalStart,
+    IntervalEnd,
+    RealIntervalStart,
+    RealIntervalEnd,
+    Bool,
+    Teacher,
+    Students,
+    Subject,
+    ActivityTag,
+    Room,
+    Building,
+    ActivityTags,
+    Rooms,
+    RealRooms,
+    ActivityIds,
+    ActivityIdSet,
+    Slot,
+    Slots,
+    SlotSets,
+}
+
+/// The value of a field before anything is read.
+#[derive(Clone, Copy)]
+pub enum Start {
+    /// An empty name or list.
+    Empty,
+    Int(Limit),
+    Bool(bool),
+    Texts(&'static [&'static [u8]]),
+}
+
+/// A number that can depend on the timetable.
+#[derive(Clone, Copy)]
+pub enum Limit {
+    None,
+    Number(i32),
+    Days,
+    DaysLessOne,
+    HalfDays,
+    DaysByMode,
+    Hours,
+    TwiceHours,
+    Slots,
+    HalfSlots,
+    SlotsPerTerm,
+    Terms,
+    TermsLessOne,
+}
+
+/// A check before generating: our name for it, and the original's message.
+#[derive(Clone, Copy)]
+pub struct Failure {
+    pub name: &'static [u8],
+    pub title: &'static [u8],
+    pub text: &'static [u8],
+}
+
+/// A piece of a description. Those that have others inside say at which place in the list they end.
+#[derive(Clone, Copy)]
+pub enum Part {
+    Text(&'static [u8]),
+    Weight,
+    Show(Source, Show),
+    /// The parts up to the given place, for each item of a list, with a text between two items.
+    Each(Source, &'static [u8], usize),
+    /// One of the three runs of parts after this one, which end at the given places.
+    Choose(Source, Test, [usize; 3]),
+}
+
+#[derive(Clone, Copy)]
+pub enum Source {
+    Field(usize),
+    /// The item of the `Each` around it.
+    Item,
+}
+
+#[derive(Clone, Copy)]
+pub enum Show {
+    Int,
+    Text,
+    YesNo,
+    Count,
+    Day,
+    Hour,
+    DayThen,
+    Activity,
+    ActivityInFull,
+}
+
+#[derive(Clone, Copy)]
+pub enum Test {
+    IsSet,
+    HalfOfStart,
+    HalfOfEnd,
+}
+
+/// The rows, as they are divided over the files.
+pub type Table = [&'static [Kind]; 6];
+
+pub fn table() -> Table {
+    [&rows_0::ROWS, &rows_1::ROWS, &rows_2::ROWS, &rows_3::ROWS, &rows_4::ROWS, &rows_5::ROWS]
+}
+
+/// The type at this place of a table. A contract can't name the real table, so this one says what it finds in any.
+pub fn kind_in(table: &Table, place: usize) -> Option<&'static Kind>
+    ensures is { (kind : _) → result ≡ Some kind → specs.at table.now place ≡ Some kind.now }
+{
+    let file = place / ROWS;
+    if file < 6 { row_of(table[file], place % ROWS) } else { None }
+}
+
+/// The type at this place, or `None` from `COUNT` on.
+pub fn kind(place: usize) -> Option<&'static Kind>
+    ensures finds { place < types.COUNT → result ≢ None }
+    ensures ends { types.COUNT ≤ place → result ≡ None }
+{
+    let row = place % ROWS;
+    match place / ROWS {
+        0 => row_of(&rows_0::ROWS, row),
+        1 => row_of(&rows_1::ROWS, row),
+        2 => row_of(&rows_2::ROWS, row),
+        3 => row_of(&rows_3::ROWS, row),
+        4 => row_of(&rows_4::ROWS, row),
+        5 => row_of(&rows_5::ROWS, row),
+        _ => None,
+    }
+}
+
+fn row_of(rows: &'static [Kind], row: usize) -> Option<&'static Kind>
+    ensures finds { row < length rows.now → result ≢ None }
+    ensures ends { length rows.now ≤ row → result ≡ None }
+    ensures is { (kind : _) → result ≡ Some kind → get_elem? rows.now row ≡ Some kind.now }
+{
+    if row < rows.len() { Some(&rows[row]) } else { None }
+}

@@ -1,0 +1,52 @@
+-- How a text stands in the file. Texts are lists of bytes: `&` is 38, `;` is 59, and a carriage return is 13.
+--
+-- Left out: `read` gives `None` for texts with other references than the five below, where the original's behaviour is only tested. It also doesn't say that a raw `<` ends the text, since the caller has cut it off there.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, [], cond, eqb, true, false, ⊤, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌
+from text.TextBytes use bytes
+
+abbrev pub escape_one : ℕ → List ℕ
+escape_one c =
+    cond (eqb c 38) (bytes "&amp;")
+    (cond (eqb c 34) (bytes "&quot;")
+    (cond (eqb c 62) (bytes "&gt;")
+    (cond (eqb c 60) (bytes "&lt;")
+    (cond (eqb c 39) (bytes "&apos;") [ c ]))))
+
+abbrev pub escape : List ℕ → List ℕ
+escape [] = []
+escape (c ∷ rest) = escape_one c ++ escape rest
+
+-- The character that a name between `&` and `;` stands for. Names are numbers in base 256 here: `lt` is 108 * 256 + 116.
+abbrev pub named : ℕ → Option ℕ
+named name =
+    cond (eqb name 6385008) (Some 38)
+    (cond (eqb name 1903521652) (Some 34)
+    (cond (eqb name 26484) (Some 62)
+    (cond (eqb name 27764) (Some 60)
+    (cond (eqb name 1634758515) (Some 39) None))))
+
+abbrev pub then : Option ℕ → Option (List ℕ) → Option (List ℕ)
+then None _ = None
+then (Some c) None = None
+then (Some c) (Some rest) = Some (c ∷ rest)
+
+-- `read_on _ None` reads outside a name, and `read_on _ (Some name)` after a `&` and that much of a name. `returned` says whether
+-- a carriage return came just before. One becomes a line feed, together with a line feed right after it.
+abbrev pub read_on : (returned : Bool) → Option ℕ → List ℕ → Option (List ℕ)
+read_on _ None [] = Some []
+read_on _ (Some name) [] = None
+read_on returned None (c ∷ rest) =
+    cond (eqb c 38) (read_on false (Some 0) rest)
+    (cond (eqb c 13) (then (Some 10) (read_on true None rest))
+    (cond (returned && eqb c 10) (read_on false None rest) (then (Some c) (read_on false None rest))))
+read_on _ (Some name) (c ∷ rest) =
+    cond (eqb c 59) (then (named name) (read_on false None rest)) (read_on false (Some (name * 256 + c)) rest)
+
+abbrev pub read : List ℕ → Option (List ℕ)
+read = read_on false None
+
+abbrev pub HasNoReturn : List ℕ → Type 0
+HasNoReturn [] = ⊤
+HasNoReturn (c ∷ rest) = (c ≢ 13) × HasNoReturn rest

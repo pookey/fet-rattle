@@ -1,0 +1,186 @@
+//! Reads the two lists of constraints: the second half of `Rules::read` in `rules.cpp`, and its `read..` functions.
+//! Nearly all of them are rows of `xml_table`, which `program` follows. `special` has the other seven.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model::number::FULL_WEIGHT;
+use model::rules::{Constraint, Value};
+use model::text::{contains, fill, same};
+use model_schema::names;
+use xml_state::{Reader, Stop};
+use xml_state::data::{Data, Edition};
+use xml_table::{Element, Special, When};
+
+mod program;
+mod special;
+mod values;
+
+/// Reads `Time_Constraints_List` or `Space_Constraints_List`.
+pub fn read(r: &mut Reader, d: &mut Data, list: usize, space: bool) {
+    let is_old = match d.edition {
+        Edition::Ma | Edition::Morocco | Edition::Algeria => true,
+        _ => false,
+    };
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        let Some(row) = find(r.name(x), space, is_old) else {
+            r.other(x);
+            continue;
+        };
+        if let When::Deprecated = row.when {
+            r.warn(row.message);
+            r.leave(x);
+            continue;
+        }
+        if row.message.len() > 0 {
+            r.inform(row.message);
+        }
+        let Some(reader) = xml_table::reader(row.reader) else {
+            r.fail(b"Internal error: a constraint has no reader");
+            continue;
+        };
+        let read = match reader.special {
+            None => program::read(r, d, x, reader),
+            Some(which) => read_special(r, d, x, which),
+        };
+        if let Ok(Some(constraint)) = read {
+            add(r, d, constraint, space);
+        }
+    }
+    r.leave(list);
+}
+
+fn find(tag: &[u8], space: bool, is_old: bool) -> Option<&'static Element> {
+    for row in xml_table::elements(space) {
+        let applies = match row.when {
+            When::Always => true,
+            When::Deprecated => true,
+            When::New => !is_old,
+            When::Old => is_old,
+        };
+        if applies && same(row.tag, tag) {
+            return Some(row);
+        }
+    }
+    None
+}
+
+fn read_special(r: &mut Reader, d: &mut Data, element: usize, which: Special) -> Result<Option<Constraint>, Stop> {
+    match which {
+        Special::TeacherNotAvailable => special::read_not_available(r, d, element, special::Who::Teacher),
+        Special::StudentsSetNotAvailable => special::read_not_available(r, d, element, special::Who::Students),
+        Special::Break => special::read_not_available(r, d, element, special::Who::Nobody),
+        Special::RoomNotAvailable => special::read_not_available(r, d, element, special::Who::Room),
+        Special::ActivityPreferredTime => special::read_preferred_time(r, d, element),
+        Special::ActivityPreferredStartingTime => special::read_preferred_time(r, d, element),
+        Special::ActivityPreferredRoom => special::read_preferred_room(r, d, element),
+    }
+}
+
+/// `addTimeConstraint` and `addSpaceConstraint`: some constraints can't be there twice.
+fn add(r: &mut Reader, d: &mut Data, constraint: Constraint, space: bool) {
+    let is_there = {
+        let all = if space { &d.rules.space_constraints } else { &d.rules.time_constraints };
+        has_same(all, &constraint)
+    };
+    if is_there {
+        let description = model_describe::long(&d.rules, &constraint);
+        let message = fill(b"Constraint\n%1\nnot added - must be a duplicate", &[&description]);
+        r.inform(&message);
+    } else if values::is_basic(constraint.kind) && constraint.weight != FULL_WEIGHT {
+        // The original aborts when it writes this.
+        r.fail(b"The weight of a basic compulsory constraint has to be 100%");
+    } else if space {
+        d.rules.space_constraints.push(constraint);
+    } else {
+        d.rules.time_constraints.push(constraint);
+    }
+}
+
+fn has_same(all: &Vec<Constraint>, constraint: &Constraint) -> bool {
+    for other in all {
+        if other.kind == constraint.kind && is_same(constraint, other) {
+            return true;
+        }
+    }
+    false
+}
+
+/// For two constraints of one type.
+fn is_same(a: &Constraint, b: &Constraint) -> bool {
+    let kind = a.kind;
+    if kind == names::BASIC_COMPULSORY_TIME || kind == names::BASIC_COMPULSORY_SPACE || kind == names::BREAK_TIMES {
+        return true;
+    }
+    if kind == names::TEACHER_NOT_AVAILABLE_TIMES || kind == names::STUDENTS_SET_NOT_AVAILABLE_TIMES {
+        return same_field(a, b, b"Teacher") && same_field(a, b, b"Students");
+    }
+    if kind == names::MIN_DAYS_BETWEEN_ACTIVITIES || kind == names::MIN_HALF_DAYS_BETWEEN_ACTIVITIES {
+        return a.weight == b.weight && same_but(a, b, b"");
+    }
+    if kind == names::ACTIVITY_PREFERRED_STARTING_TIME || kind == names::ACTIVITY_PREFERRED_DAY || kind == names::ACTIVITY_PREFERRED_ROOM {
+        return a.weight == b.weight && a.active == b.active && same_but(a, b, b"PermanentlyLocked");
+    }
+    false
+}
+
+/// Whether they agree in this field, or have none with this name.
+fn same_field(a: &Constraint, b: &Constraint, name: &[u8]) -> bool {
+    match values::place(a.kind, name) {
+        Some(i) => i < a.values.len() && i < b.values.len() && same_value(&a.values[i], &b.values[i]),
+        None => true,
+    }
+}
+
+/// Whether they agree in all fields but this one.
+fn same_but(a: &Constraint, b: &Constraint, name: &[u8]) -> bool {
+    let left_out = values::place(a.kind, name);
+    for i in 0..a.values.len() {
+        let is_left_out = match left_out {
+            Some(place) => place == i,
+            None => false,
+        };
+        if !is_left_out && !(i < b.values.len() && same_value(&a.values[i], &b.values[i])) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Only for the kinds of value that the types above have. The names of real rooms are a set.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match a {
+        Value::Int(x) => if let Value::Int(y) = b { *x == *y } else { false },
+        Value::Bool(x) => if let Value::Bool(y) = b { *x == *y } else { false },
+        Value::Text(x) => if let Value::Text(y) = b { same(x, y) } else { false },
+        Value::Ints(x) => if let Value::Ints(y) = b { same_ints(x, y) } else { false },
+        Value::Texts(x) => if let Value::Texts(y) = b { has_all(x, y) && has_all(y, x) } else { false },
+        _ => false,
+    }
+}
+
+fn same_ints(a: &Vec<i32>, b: &Vec<i32>) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        if !(i < b.len() && a[i] == b[i]) {
+            return false;
+        }
+    }
+    true
+}
+
+fn has_all(a: &Vec<model::text::Text>, b: &Vec<model::text::Text>) -> bool {
+    for x in b {
+        if !contains(a, x) {
+            return false;
+        }
+    }
+    true
+}

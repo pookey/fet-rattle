@@ -1,0 +1,27 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.model.crate.needs use number-write_weight-returns-clause-reads_back-goal
+from Reading use
+    after_grows, before_grows, digits_before, digits_grow, digits_then, natural_int, natural_one, natural_then, weight_from, weight_whole
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+pub mod Reading
+pub mod Buckets
+pub mod Finding
+
+pub ruleset default_tactic = (with_elements, append-nil, natural_then, natural_one, digits_grow, after_grows, before_grows, natural_int, weight_from)
+
+pub number-write_weight-returns-clause-reads_back {𝓁} : number-write_weight-returns-clause-reads_back-goal {𝓁}
+number-write_weight-returns-clause-reads_back known = elim known.if-rest-gt0.branch [
+    inl way ↦ grind (append_assoc, weight_from)
+    | inr way ↦ grind (weight_whole)
+    ]

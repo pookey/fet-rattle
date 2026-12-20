@@ -1,0 +1,55 @@
+-- What a number in a `.fet` file means. A text is a list of bytes: `0` to `9` are 48 to 57, the point is 46 and the minus is 45.
+--
+-- Left out: that the writers don't add zeros that aren't needed, and what the readers do with other texts (white space, signs, commas,
+-- exponents, more than 6 decimals). Those follow the original and are only tested against it.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌≤◌
+from RattleGenerated.Prelude use
+    Bool, List, None, Option, Some, [], cond, eqb, leb, ltb, pos, ℤ, ◌&&◌, ◌-ℤ◌, ◌≤ℤ◌, ◌∷◌, ◌≡◌, ◌⊎◌
+
+abbrev pub is_digit : ℕ → Bool
+is_digit c = leb 48 c && leb c 57
+
+-- Only digits, after others with the given value.
+abbrev pub digits_from : ℕ → List ℕ → Option ℕ
+digits_from before [] = Some before
+digits_from before (c ∷ rest) = cond (is_digit c) (digits_from (before * 10 + (c - 48)) rest) None
+
+abbrev pub natural : List ℕ → Option ℕ
+natural [] = None
+natural (c ∷ rest) = digits_from 0 (c ∷ rest)
+
+abbrev pub positive : Option ℕ → Option ℤ
+positive None = None
+positive (Some n) = Some (pos n)
+
+abbrev pub negated : Option ℕ → Option ℤ
+negated None = None
+negated (Some n) = Some (pos 0 -ℤ pos n)
+
+abbrev pub integer : List ℕ → Option ℤ
+integer [] = None
+integer (c ∷ rest) = cond (eqb c 45) (negated (natural rest)) (positive (natural (c ∷ rest)))
+
+-- A weight in millionths: digits, then perhaps a point and at most 6 digits. The first digit after the point counts 100000.
+abbrev pub after_point : (scale before : ℕ) → List ℕ → Option ℕ
+after_point _ before [] = Some before
+after_point scale before (c ∷ rest) =
+    cond (is_digit c && ltb 0 scale) (after_point (scale / 10) (before + (c - 48) * scale) rest) None
+
+abbrev pub before_point : ℕ → List ℕ → Option ℕ
+before_point before [] = Some (before * 1000000)
+before_point before (c ∷ rest) =
+    cond (eqb c 46) (after_point 100000 (before * 1000000) rest)
+        (cond (is_digit c) (before_point (before * 10 + (c - 48)) rest) None)
+
+abbrev pub weight : List ℕ → Option ℕ
+weight [] = None
+weight (c ∷ rest) = cond (is_digit c) (before_point 0 (c ∷ rest)) None
+
+-- Fits in 32 bits with a sign.
+abbrev pub IsSmall : ℤ → Type 0
+IsSmall n = (pos 0 -ℤ pos 2147483648 ≤ℤ n) × (n ≤ℤ pos 2147483647)
+
+abbrev pub IsScale : ℕ → Type 0
+IsScale s = (s ≡ 0) ⊎ (s ≡ 1) ⊎ (s ≡ 10) ⊎ (s ≡ 100) ⊎ (s ≡ 1000) ⊎ (s ≡ 10000) ⊎ (s ≡ 100000)

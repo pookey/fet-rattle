@@ -1,0 +1,251 @@
+//! Reads a `.fet` file of any version that the original reads: the frame of `Rules::read` in `rules.cpp`.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod version;
+
+use core::mem::replace;
+use model::number::digits;
+use model::rules::{Mode, Rules, Time};
+use model_check::{CheckedRules, message};
+use model::text::{Text, add, fill, same, text};
+use xml::document::{Problem, Refusal, parse};
+use xml_lists::times::Which;
+use xml_lists::{activities, named, rooms, students, times};
+use xml_state::{Message, Reader};
+use xml_state::data::Data;
+
+/// What came out of a file.
+#[derive(Drop)]
+pub struct Outcome {
+    /// Nothing if the file is refused. The last message says why.
+    pub rules: Option<CheckedRules>,
+    /// To be shown in this order.
+    pub messages: Vec<Message>,
+}
+
+pub fn read(data: &[u8]) -> Outcome {
+    let document = match parse(data) {
+        Ok(document) => document,
+        Err(refusal) => return refuse(refusal),
+    };
+    if document.nodes.len() == 0 || !(same(&document.nodes[0].name, b"fet") || same(&document.nodes[0].name, b"FET")) {
+        return refuse(Refusal::NotXml);
+    }
+    let mut r = Reader::new(&document);
+    let mut d = match version::read(&mut r, &document.version) {
+        Some(version) => Data::new(version.mode, version.edition),
+        None => return end(r, None),
+    };
+    for x in r.children(0) {
+        if !r.enter(x) {
+            break;
+        }
+        read_section(&mut r, &mut d, x);
+    }
+    r.leave(0);
+    if !r.has_failed() {
+        tell_unknown(&mut r);
+        let mut rules = replace(&mut d.rules, Rules::new(Mode::Official));
+        complete_halves(&mut rules);
+        // The port refuses what it could save but not open again (`docs/design/model.md`, Writing); the original saves it or aborts.
+        return match CheckedRules::new(rules) {
+            Ok(checked) => end(r, Some(checked)),
+            Err(fault) => {
+                r.fail(&message(fault));
+                end(r, None)
+            }
+        };
+    }
+    end(r, None)
+}
+
+fn refuse(refusal: Refusal) -> Outcome {
+    let message = match refusal {
+        Refusal::NotXml => text(b"File is incorrect...it cannot be opened"),
+        Refusal::NotSupported(Problem { place, text }) => could_not_read(place.line, place.column, &text),
+    };
+    let mut messages = Vec::new();
+    messages.push(Message { is_warning: true, text: message });
+    Outcome { rules: None, messages }
+}
+
+fn could_not_read(line: usize, column: usize, why: &[u8]) -> Text {
+    let line = digits(line as u64);
+    let column = digits(column as u64);
+    fill(b"Could not read file - XML parse error at line %1, column %2:\n%3", &[&line, &column, why])
+}
+
+/// Adds the error, if there is one, as the last message.
+fn end(mut reader: Reader, rules: Option<CheckedRules>) -> Outcome {
+    let mut messages = replace(&mut reader.messages, Vec::new());
+    if let Some(error) = &reader.error {
+        messages.push(Message { is_warning: true, text: could_not_read(reader.place.line, reader.place.column, error) });
+        return Outcome { rules: None, messages };
+    }
+    Outcome { rules, messages }
+}
+
+fn read_section(r: &mut Reader, d: &mut Data, x: usize) {
+    if r.is(x, b"Mode") {
+        read_mode(r, d, x);
+    } else if r.is(x, b"Institution_Name") {
+        d.rules.institution = r.text(x);
+    } else if r.is(x, b"Comments") {
+        d.rules.comments = r.text(x);
+    } else if r.is(x, b"Number_of_Terms") {
+        d.rules.terms = read_small(r, x);
+    } else if r.is(x, b"Number_of_Days_Per_Term") {
+        d.rules.days_per_term = read_small(r, x);
+    } else if r.is(x, b"Days_List") {
+        d.rules.days = times::read(r, x, Which::Days);
+    } else if r.is(x, b"Real_Days_List") {
+        d.rules.real_days = times::read(r, x, Which::RealDays);
+    } else if r.is(x, b"Hours_List") {
+        d.rules.hours = times::read(r, x, Which::Hours);
+    } else if r.is(x, b"Real_Hours_List") {
+        d.rules.real_hours = times::read(r, x, Which::RealHours);
+    } else if r.is(x, b"Subjects_List") {
+        named::read_subjects(r, d, x);
+    } else if r.is(x, b"Subject_Tags_List") {
+        named::read_tags(r, d, x, true);
+    } else if r.is(x, b"Activity_Tags_List") {
+        named::read_tags(r, d, x, false);
+    } else if r.is(x, b"Teachers_List") {
+        named::read_teachers(r, d, x);
+    } else if r.is(x, b"Exception_Teachers_One_Day_List") {
+        named::read_exceptions(r, d, x, 1);
+    } else if r.is(x, b"Exception_Teachers_Two_Days_List") {
+        named::read_exceptions(r, d, x, 2);
+    } else if r.is(x, b"Exception_Teachers_Three_Days_List") {
+        named::read_exceptions(r, d, x, 3);
+    } else if r.is(x, b"Exception_Teachers_Four_Days_List") {
+        named::read_exceptions(r, d, x, 4);
+    } else if r.is(x, b"Exception_Teachers_Five_Days_List") {
+        named::read_exceptions(r, d, x, 5);
+    } else {
+        read_later_section(r, d, x);
+    }
+}
+
+fn read_later_section(r: &mut Reader, d: &mut Data, x: usize) {
+    if r.is(x, b"Students_List") {
+        if d.rules.years.len() > 0 {
+            // The original aborts here.
+            r.fail(b"Students_List is incorrect");
+        } else {
+            students::read(r, d, x);
+        }
+    } else if r.is(x, b"Activities_List") {
+        activities::read(r, d, x);
+    } else if r.is(x, b"Equipments_List") {
+        r.warn(b"File contains deprecated equipments list - will be ignored");
+        r.leave(x);
+    } else if r.is(x, b"Buildings_List") {
+        named::read_buildings(r, d, x);
+    } else if r.is(x, b"Rooms_List") {
+        rooms::read(r, d, x);
+    } else if r.is(x, b"Time_Constraints_List") {
+        xml_constraints::read(r, d, x, false);
+    } else if r.is(x, b"Space_Constraints_List") {
+        xml_constraints::read(r, d, x, true);
+    } else if r.is(x, b"Timetable_Generation_Options_List") {
+        activities::read_options(r, d, x);
+    } else {
+        r.other(x);
+    }
+}
+
+fn read_mode(r: &mut Reader, d: &mut Data, x: usize) {
+    let name = r.text(x);
+    d.rules.mode = if same(&name, b"Official") {
+        Mode::Official
+    } else if same(&name, b"Mornings_Afternoons") {
+        Mode::MorningsAfternoons
+    } else if same(&name, b"Block_Planning") {
+        Mode::BlockPlanning
+    } else if same(&name, b"Terms") {
+        Mode::Terms
+    } else {
+        r.fail(b"Incorrect mode - it has to be Official, Mornings_Afternoons, Block_Planning, or Terms.");
+        return;
+    };
+}
+
+/// From 1 to 1000.
+fn read_small(r: &mut Reader, x: usize) -> i32 {
+    let n = r.int(x);
+    if n <= 0 {
+        let message = fill(b"%1 is incorrect", &[r.name(x)]);
+        r.fail(&message);
+    } else if n > 1000 {
+        let message = fill(b"%1 is too large. Maximum allowed is 1000.", &[r.name(x)]);
+        r.fail(&message);
+    }
+    n
+}
+
+/// One message for all elements that weren't recognized.
+fn tell_unknown(r: &mut Reader) {
+    let count = r.unknown.len();
+    if count == 0 {
+        return;
+    }
+    let mut message = if count > 1 {
+        let count = digits(count as u64);
+        fill(b"There are %1 unrecognized XML tags in your input file. They are written below. Your file will be opened, but these tags will be ignored and they probably represent mistakes in your input file:\n\n", &[&count])
+    } else {
+        text(b"There is an unrecognized XML tag in your input file. It is written below. Your file will be opened, but this tag will be ignored and it probably represents a mistake in your input file:\n\n")
+    };
+    for i in 0..r.unknown.len() {
+        if i > 0 {
+            add(&mut message, b"\n");
+        }
+        add(&mut message, &r.unknown[i]);
+    }
+    r.inform(&message);
+}
+
+/// In the mornings-afternoons mode, real days and hours that are missing or have the wrong count are made from the others.
+fn complete_halves(rules: &mut Rules) {
+    let applies = match rules.mode {
+        Mode::MorningsAfternoons => true,
+        _ => false,
+    };
+    if !applies {
+        rules.real_days = Vec::new();
+        rules.real_hours = Vec::new();
+        return;
+    }
+    if rules.real_days.len() != rules.days.len() / 2 {
+        rules.real_days = every_second(&rules.days);
+    }
+    if rules.real_hours.len() / 2 != rules.hours.len() || rules.real_hours.len() % 2 != 0 {
+        let mut all = Vec::new();
+        add_hours(&mut all, &rules.hours, b" AM");
+        add_hours(&mut all, &rules.hours, b" PM");
+        rules.real_hours = all;
+    }
+}
+
+fn every_second(days: &Vec<Time>) -> Vec<Time> {
+    let mut out = Vec::new();
+    for i in 0..days.len() {
+        // The last of an odd number has no second half.
+        if i % 2 == 0 && i + 1 < days.len() {
+            out.push(Time { name: text(&days[i].name), long_name: Vec::new() });
+        }
+    }
+    out
+}
+
+fn add_hours(to: &mut Vec<Time>, hours: &Vec<Time>, half: &[u8]) {
+    for hour in hours {
+        let mut name = text(&hour.name);
+        add(&mut name, half);
+        to.push(Time { name, long_name: Vec::new() });
+    }
+}

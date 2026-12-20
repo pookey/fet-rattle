@@ -1,0 +1,229 @@
+//! What a `.fet` file holds. Lists keep the order of the file, which decides ties when generating.
+
+use crate::text::{Text, text};
+
+#[derive(Clone, Copy)]
+pub enum Mode {
+    Official,
+    MorningsAfternoons,
+    BlockPlanning,
+    Terms,
+}
+
+/// A day, an hour, a real day or a real hour.
+#[derive(Drop, Clone)]
+pub struct Time {
+    pub name: Text,
+    pub long_name: Text,
+}
+
+/// What subjects, activity tags, teachers, students sets, buildings and rooms have in common. A subject or a building has only this.
+#[derive(Drop, Clone)]
+pub struct Entity {
+    pub name: Text,
+    pub long_name: Text,
+    pub code: Text,
+    pub comments: Text,
+}
+
+#[derive(Drop, Clone)]
+pub struct ActivityTag {
+    pub entity: Entity,
+    pub printable: bool,
+}
+
+/// How a teacher's mornings and afternoons exclude each other. The number is of days that are an exception, from 1 to 5.
+#[derive(Clone, Copy)]
+pub enum Behaviour {
+    Unrestricted,
+    Exclusive,
+    Exception(u8),
+}
+
+#[derive(Drop, Clone)]
+pub struct Teacher {
+    pub entity: Entity,
+    /// Files of some old editions don't say, and only the mornings-afternoons mode needs it.
+    pub behaviour: Option<Behaviour>,
+    pub target_hours: i32,
+    pub qualified: Vec<Text>,
+}
+
+#[derive(Drop, Clone)]
+pub struct StudentsSet {
+    pub entity: Entity,
+    pub students: i32,
+}
+
+#[derive(Drop, Clone)]
+pub struct Year {
+    pub set: StudentsSet,
+    /// The divisions of each category.
+    pub categories: Vec<Vec<Text>>,
+    pub first_is_permanent: bool,
+    pub separator: Text,
+    /// Places in `Rules::groups`. A group can be in several years.
+    pub groups: Vec<usize>,
+}
+
+#[derive(Drop, Clone)]
+pub struct Group {
+    pub set: StudentsSet,
+    /// Places in `Rules::subgroups`. A subgroup can be in several groups.
+    pub subgroups: Vec<usize>,
+}
+
+#[derive(Drop, Clone)]
+pub struct Activity {
+    pub id: i32,
+    /// 0, or the id of the first part of a split activity.
+    pub group: i32,
+    pub teachers: Vec<Text>,
+    pub subject: Text,
+    pub tags: Vec<Text>,
+    pub students: Vec<Text>,
+    pub duration: i32,
+    /// Another number than `duration` means that the activity is split.
+    pub total_duration: i32,
+    /// How many students, if it isn't the sum over its sets.
+    pub number: Option<i32>,
+    pub active: bool,
+    pub comments: Text,
+}
+
+#[derive(Drop, Clone)]
+pub struct Room {
+    pub entity: Entity,
+    pub building: Text,
+    pub capacity: i32,
+    pub is_virtual: bool,
+    /// A virtual room takes one real room of each set.
+    pub sets: Vec<Vec<Text>>,
+}
+
+/// A day and an hour, or -1 for none.
+#[derive(Clone, Copy)]
+pub struct Slot {
+    pub day: i32,
+    pub hour: i32,
+}
+
+/// The value of a constraint's field.
+#[derive(Drop, Clone)]
+pub enum Value {
+    Int(i32),
+    Bool(bool),
+    Text(Text),
+    Ints(Vec<i32>),
+    Texts(Vec<Text>),
+    Slot(Slot),
+    Slots(Vec<Slot>),
+    SlotSets(Vec<Vec<Slot>>),
+}
+
+#[derive(Drop, Clone)]
+pub struct Constraint {
+    /// The place of its type in `model_schema`.
+    pub kind: usize,
+    /// In millionths of a percent.
+    pub weight: u32,
+    pub active: bool,
+    pub comments: Text,
+    /// One for each field of its type.
+    pub values: Vec<Value>,
+}
+
+/// Activities that are placed in this order when generating starts.
+#[derive(Drop, Clone)]
+pub struct InitialOrder {
+    pub activities: Vec<i32>,
+    pub active: bool,
+    pub comments: Text,
+}
+
+#[derive(Drop, Clone)]
+pub struct Rules {
+    pub mode: Mode,
+    pub institution: Text,
+    pub comments: Text,
+    pub terms: i32,
+    pub days_per_term: i32,
+    /// Half days in the mornings-afternoons mode, where two make a real day.
+    pub days: Vec<Time>,
+    pub hours: Vec<Time>,
+    /// Both empty in the other modes.
+    pub real_days: Vec<Time>,
+    pub real_hours: Vec<Time>,
+    pub subjects: Vec<Entity>,
+    pub tags: Vec<ActivityTag>,
+    pub teachers: Vec<Teacher>,
+    pub years: Vec<Year>,
+    pub groups: Vec<Group>,
+    pub subgroups: Vec<StudentsSet>,
+    pub activities: Vec<Activity>,
+    pub buildings: Vec<Entity>,
+    pub rooms: Vec<Room>,
+    pub time_constraints: Vec<Constraint>,
+    pub space_constraints: Vec<Constraint>,
+    pub initial_order: Vec<InitialOrder>,
+}
+
+pub const DEFAULT_CAPACITY: i32 = 30000;
+
+impl Entity {
+    pub fn new() -> Entity {
+        Entity { name: Vec::new(), long_name: Vec::new(), code: Vec::new(), comments: Vec::new() }
+    }
+}
+
+fn time(name: &[u8], long_name: &[u8]) -> Time {
+    Time { name: text(name), long_name: text(long_name) }
+}
+
+impl Rules {
+    /// What the original starts from before it reads a file.
+    pub fn new(mode: Mode) -> Rules {
+        let mut days = Vec::new();
+        days.push(time(b"D1", b"Monday"));
+        days.push(time(b"D2", b"Tuesday"));
+        days.push(time(b"D3", b"Wednesday"));
+        days.push(time(b"D4", b"Thursday"));
+        days.push(time(b"D5", b"Friday"));
+        let mut hours = Vec::new();
+        hours.push(time(b"H1", b"08:00"));
+        hours.push(time(b"H2", b"09:00"));
+        hours.push(time(b"H3", b"10:00"));
+        hours.push(time(b"H4", b"11:00"));
+        hours.push(time(b"H5", b"12:00"));
+        hours.push(time(b"H6", b"13:00"));
+        hours.push(time(b"H7", b"14:00"));
+        hours.push(time(b"H8", b"15:00"));
+        hours.push(time(b"H9", b"16:00"));
+        hours.push(time(b"H10", b"17:00"));
+        hours.push(time(b"H11", b"18:00"));
+        hours.push(time(b"H12", b"19:00"));
+        Rules {
+            mode,
+            institution: text(b"Default institution"),
+            comments: text(b"Default comments"),
+            terms: 5,
+            days_per_term: 5,
+            days,
+            hours,
+            real_days: Vec::new(),
+            real_hours: Vec::new(),
+            subjects: Vec::new(),
+            tags: Vec::new(),
+            teachers: Vec::new(),
+            years: Vec::new(),
+            groups: Vec::new(),
+            subgroups: Vec::new(),
+            activities: Vec::new(),
+            buildings: Vec::new(),
+            rooms: Vec::new(),
+            time_constraints: Vec::new(),
+            space_constraints: Vec::new(),
+            initial_order: Vec::new(),
+        }
+    }
+}

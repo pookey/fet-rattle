@@ -1,0 +1,52 @@
+//! Reads all lists of a `.fet` file but those of constraints: the first half of `Rules::read` in `rules.cpp`.
+//! `docs/design/model.md` has the rules of each list, with line numbers.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model::rules::Entity;
+use model::text::{Text, add, fill, text};
+use xml_state::Reader;
+
+pub mod activities;
+pub mod named;
+pub mod rooms;
+pub mod students;
+pub mod times;
+
+/// Reads a text that all kinds of things have. Old activity tags have only two of them.
+fn read_entity(r: &mut Reader, element: usize, entity: &mut Entity, all: bool) -> bool {
+    if r.is(element, b"Name") {
+        entity.name = r.text(element);
+    } else if r.is(element, b"Comments") {
+        entity.comments = r.text(element);
+    } else if all && r.is(element, b"Long_Name") {
+        entity.long_name = r.text(element);
+    } else if all && r.is(element, b"Code") {
+        entity.code = r.text(element);
+    } else {
+        return false;
+    }
+    true
+}
+
+fn duplicate(r: &mut Reader, what: &[u8], name: &[u8]) {
+    let message = fill(b"Duplicate %1 %2 found - ignoring", &[what, name]);
+    r.warn(&message);
+}
+
+/// A list that comes after another one of its kind is an error, if that one had something.
+fn check_first(r: &mut Reader, list: usize, added: usize, all: usize) {
+    if added != all {
+        let message = with(r.name(list), b" is incorrect");
+        r.fail(&message);
+    }
+}
+
+fn with(a: &[u8], b: &[u8]) -> Text {
+    let mut out = text(a);
+    add(&mut out, b);
+    out
+}

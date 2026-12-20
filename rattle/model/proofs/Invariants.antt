@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.model.crate.given use
+    names-hash-given, names-impl-Names-find-given, names-sorted-given, number-clean_number-given, number-digits-given, number-fraction-given, number-plain_weight-given, number-read_natural-given, text-fill-given,
+    text-trim-given
+from Rattle.model.specs.Filing use Has, IsFiled, hash, hash_from
+from Rattle.model.specs.Numbers use after_point, before_point, digits_from, natural, weight
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌++◌,
+    ◌+◌, ◌+ℤ◌, ◌-◌, ◌-ℤ◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌↔◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from native.List use elements, get_elem?, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub text-trim {𝓁} : text-trim-given {𝓁, _}
+text-trim = record {
+  loop-from = λ now. now.from ≤ length now.text.now;
+  loop-from-measure = λ now. length now.text - now.from;
+  loop-to = λ now. (now.from ≤ now.to) × (now.to ≤ length now.text.now);
+  loop-to-measure = λ now. now.to;
+}
+
+abbrev pub text-fill {𝓁} : text-fill-given {𝓁, _}
+text-fill = record {
+  loop-i = λ now. ⊤;
+  loop-i-measure = λ now. length now.template - now.i;
+}
+
+abbrev pub number-digits-size : ℕ → ℕ
+number-digits-size n = n
+
+abbrev pub number-fraction-size : ℕ → ℕ → ℕ
+number-fraction-size _ scale = scale
+
+abbrev pub number-read_natural {𝓁} : number-read_natural-given {𝓁, _}
+number-read_natural = record {
+  loop-c = λ now. (now.value ≤ 10000000000) × (digits_from now.value now.c-iterator ≡ digits_from 0 now.text.now);
+}
+
+-- What is left means the same as the whole, from the value and the scale so far.
+abbrev pub goes_on : (scale value : ℕ) → List ℕ → Option ℕ
+goes_on scale value rest = cond (eqb scale 1000000) (before_point value rest) (after_point scale value rest)
+
+abbrev pub number-plain_weight {𝓁} : number-plain_weight-given {𝓁, _}
+number-plain_weight = record {
+  loop-c = λ now.
+      (goes_on now.scale now.value now.c-iterator ≡ before_point 0 now.text.now)
+      × (((now.scale ≡ 1000000) × (now.value ≤ 1000))
+        ⊎ ((now.scale ≤ 100000) × (now.value + now.scale * 10 ≤ 1001000000)));
+}
+
+abbrev pub number-clean_number {𝓁} : number-clean_number-given {𝓁, _}
+number-clean_number = record {
+  loop-i = λ now. (pos 0 ≤ℤ now.group) × (now.group ≤ℤ pos 4);
+  loop-i-measure = λ now. length now.text - now.i;
+  loop-i-then-text-eq46 = λ now. ⊤;
+  loop-i-then-text-eq46-measure = λ now. length now.text - now.i;
+  loop-i-then-text-eq101 = λ now. ⊤;
+  loop-i-then-text-eq101-measure = λ now. length now.text - now.i;
+}
+
+-- If the name is at a place of this bucket, that place is still to come.
+abbrev pub names-impl-Names-find {𝓁} : names-impl-Names-find-given {𝓁, _}
+names-impl-Names-find = record {
+  loop-i = λ now. (j : ℕ) → Has now.bucket.now j → get_elem? now.self.now.names j ≡ Some now.name.now → Has now.i-iterator j;
+}
+
+abbrev pub names-hash {𝓁} : names-hash-given {𝓁, _}
+names-hash = record { loop-c = λ now. hash_from now.hash now.c-iterator ≡ hash now.name.now; }
+
+abbrev pub names-sorted {𝓁} : names-sorted-given {𝓁, _}
+names-sorted = record {
+  loop-buckets = λ now. now.for-counter ≤ length now.buckets;
+  loop-i = λ now.
+      (length now.names.now ≤ length now.buckets)
+      × ((j : ℕ) (name : List ℕ) → j < now.i → get_elem? now.names.now j ≡ Some name → IsFiled now.buckets j name);
+}

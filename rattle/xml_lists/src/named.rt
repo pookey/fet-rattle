@@ -1,0 +1,278 @@
+//! Subjects, activity tags, teachers and buildings.
+
+use crate::{check_first, duplicate, read_entity};
+use model::rules::{ActivityTag, Behaviour, Entity, Mode, Teacher};
+use model::text::{contains, fill, same, text};
+use xml_state::Reader;
+use xml_state::data::{Data, Edition};
+
+pub fn read_subjects(r: &mut Reader, d: &mut Data, list: usize) {
+    let mut added: usize = 0;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, b"Subject") {
+            r.other(x);
+            continue;
+        }
+        let entity = read_plain(r, x);
+        if d.subjects.has(&entity.name) {
+            duplicate(r, b"subject", &entity.name);
+        } else {
+            d.subjects.add(&entity.name);
+            d.rules.subjects.push(entity);
+            added = added.saturating_add(1);
+        }
+    }
+    r.leave(list);
+    check_first(r, list, added, d.subjects.len());
+}
+
+pub fn read_buildings(r: &mut Reader, d: &mut Data, list: usize) {
+    let mut added: usize = 0;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, b"Building") {
+            r.other(x);
+            continue;
+        }
+        let entity = read_plain(r, x);
+        if d.buildings.has(&entity.name) {
+            duplicate(r, b"building", &entity.name);
+        } else {
+            d.buildings.add(&entity.name);
+            d.rules.buildings.push(entity);
+            added = added.saturating_add(1);
+        }
+    }
+    r.leave(list);
+    check_first(r, list, added, d.buildings.len());
+}
+
+fn read_plain(r: &mut Reader, element: usize) -> Entity {
+    let mut entity = Entity::new();
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if !read_entity(r, y, &mut entity, true) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    entity
+}
+
+/// `Subject_Tags_List` is the old name of `Activity_Tags_List`.
+pub fn read_tags(r: &mut Reader, d: &mut Data, list: usize, is_old: bool) {
+    if is_old {
+        r.inform(b"Your file contains subject tags list, which is named in versions>=5.5.0 activity tags list");
+    }
+    let mut added: usize = 0;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, if is_old { b"Subject_Tag" } else { b"Activity_Tag" }) {
+            r.other(x);
+            continue;
+        }
+        let mut tag = ActivityTag { entity: Entity::new(), printable: true };
+        for y in r.children(x) {
+            if !r.enter(y) {
+                break;
+            }
+            if !is_old && r.is(y, b"Printable") {
+                let text = r.text(y);
+                tag.printable = same(&text, b"true");
+            } else if !read_entity(r, y, &mut tag.entity, !is_old) {
+                r.other(y);
+            }
+        }
+        r.leave(x);
+        if d.tags.has(&tag.entity.name) {
+            duplicate(r, b"activity tag", &tag.entity.name);
+        } else {
+            d.tags.add(&tag.entity.name);
+            d.rules.tags.push(tag);
+            added = added.saturating_add(1);
+        }
+    }
+    r.leave(list);
+    check_first(r, list, added, d.tags.len());
+}
+
+fn behaviour(name: &[u8]) -> Option<Behaviour> {
+    if same(name, b"Unrestricted") {
+        Some(Behaviour::Unrestricted)
+    } else if same(name, b"Exclusive") {
+        Some(Behaviour::Exclusive)
+    } else if same(name, b"One day exception") {
+        Some(Behaviour::Exception(1))
+    } else if same(name, b"Two days exception") {
+        Some(Behaviour::Exception(2))
+    } else if same(name, b"Three days exception") {
+        Some(Behaviour::Exception(3))
+    } else if same(name, b"Four days exception") {
+        Some(Behaviour::Exception(4))
+    } else if same(name, b"Five days exception") {
+        Some(Behaviour::Exception(5))
+    } else {
+        None
+    }
+}
+
+pub fn read_teachers(r: &mut Reader, d: &mut Data, list: usize) {
+    let mut added: usize = 0;
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, b"Teacher") {
+            r.other(x);
+            continue;
+        }
+        let teacher = read_teacher(r, d, x);
+        if d.teachers.has(&teacher.entity.name) {
+            duplicate(r, b"teacher", &teacher.entity.name);
+        } else {
+            d.teachers.add(&teacher.entity.name);
+            d.rules.teachers.push(teacher);
+            added = added.saturating_add(1);
+        }
+    }
+    r.leave(list);
+    check_first(r, list, added, d.teachers.len());
+}
+
+fn read_teacher(r: &mut Reader, d: &Data, element: usize) -> Teacher {
+    let start = match d.edition {
+        Edition::Morocco => Some(Behaviour::Exclusive),
+        Edition::Algeria => Some(Behaviour::Unrestricted),
+        _ => None,
+    };
+    let mut teacher = Teacher { entity: Entity::new(), behaviour: start, target_hours: 0, qualified: Vec::new() };
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Mornings_Afternoons_Behavior") {
+            let name = r.text(y);
+            if let Some(read) = behaviour(&name) {
+                teacher.behaviour = Some(read);
+            }
+        } else if r.is(y, b"Target_Number_of_Hours") {
+            teacher.target_hours = r.int(y);
+        } else if r.is(y, b"Qualified_Subjects") {
+            for z in r.children(y) {
+                if !r.enter(z) {
+                    break;
+                }
+                if r.is(z, b"Qualified_Subject") {
+                    read_qualified(r, d, z, &mut teacher);
+                } else {
+                    r.other(z);
+                }
+            }
+            r.leave(y);
+        } else if !read_entity(r, y, &mut teacher.entity, true) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    teacher
+}
+
+fn read_qualified(r: &mut Reader, d: &Data, element: usize, teacher: &mut Teacher) {
+    let name = r.text(element);
+    if contains(&teacher.qualified, &name) {
+        let message = fill(b"The teacher %1 has duplicate qualified subject %2.", &[&teacher.entity.name, &name]);
+        r.fail(&message);
+    } else if !d.subjects.has(&name) {
+        let message = fill(
+            b"The teacher %1 has attached an nonexistent qualified subject %2. Please note that starting with FET version 5.30.0 the list of subjects (tag <Subjects_List> in the .fet XML file) must appear before the list of teachers (tag <Teachers_List> in the .fet XML file)",
+            &[&teacher.entity.name, &name],
+        );
+        r.fail(&message);
+    } else {
+        teacher.qualified.push(name);
+    }
+}
+
+fn is_strict(behaviour: Option<Behaviour>) -> bool {
+    match behaviour {
+        None => false,
+        Some(Behaviour::Unrestricted) => false,
+        _ => true,
+    }
+}
+
+/// `Exception_Teachers_One_Day_List` to `Exception_Teachers_Five_Days_List`, from old files of the Morocco edition.
+pub fn read_exceptions(r: &mut Reader, d: &mut Data, list: usize, days: u8) {
+    if days == 1 {
+        d.rules.mode = Mode::MorningsAfternoons;
+        let teachers = &mut d.rules.teachers;
+        for i in 0..teachers.len() {
+            if i < teachers.len() && !is_strict(teachers[i].behaviour) {
+                teachers[i].behaviour = Some(Behaviour::Exclusive);
+            }
+        }
+        let is_morocco = match d.edition {
+            Edition::Morocco => true,
+            _ => false,
+        };
+        if !is_morocco {
+            r.inform(b"You are opening an old Morocco file. All the teachers will have mornings-afternoons behavior 'Exclusive mornings/afternoons' by default, and the exceptions will be recognized correctly. If this is a mistake and your file is not an old Morocco file, please report the bug. (The program detected this because your file contains the section 'Exception_Teachers_One_Day_List'.)\n\nPlease note that if you save now your file, you won't be able to open it correctly again later using the old version of FET Morocco.");
+        }
+    }
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if !r.is(x, b"Teacher") {
+            r.other(x);
+            continue;
+        }
+        let name = match r.first_text(x) {
+            Some(name) => {
+                r.leave(x);
+                name
+            }
+            None => read_name(r, x),
+        };
+        match d.teachers.find(&name) {
+            Some(place) => {
+                if place < d.rules.teachers.len() {
+                    d.rules.teachers[place].behaviour = Some(Behaviour::Exception(days));
+                }
+            }
+            None => {
+                // The original writes outside its list here.
+                if !r.has_failed() {
+                    let message = fill(b"Teacher %1 does not exist", &[&name]);
+                    r.fail(&message);
+                }
+            }
+        }
+    }
+    r.leave(list);
+}
+
+fn read_name(r: &mut Reader, element: usize) -> model::text::Text {
+    let mut name = text(b"");
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Name") {
+            name = r.text(y);
+        } else {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    name
+}

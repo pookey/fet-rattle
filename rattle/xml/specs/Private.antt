@@ -1,0 +1,13 @@
+-- For loop invariants. No public contract uses these.
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, List, None, Option, Some, cond, ◌++◌
+
+-- The state of `read_on`, as the loop in `unescape` has it.
+abbrev pub state : Bool → ℕ → Option ℕ
+state inside code = cond inside (Some code) None
+
+-- The output so far, before what is still to be read.
+abbrev pub added : List ℕ → Option (List ℕ) → Option (List ℕ)
+added out None = None
+added out (Some rest) = Some (out ++ rest)

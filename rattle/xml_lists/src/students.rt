@@ -1,0 +1,265 @@
+//! Years, groups and subgroups. They share their names, and one that is named again elsewhere is the same one.
+
+use crate::read_entity;
+use model::names::Names;
+use model::rules::{Entity, Group, StudentsSet, Year};
+use model::text::{Text, fill, same, text};
+use xml_state::Reader;
+use xml_state::data::{Data, SetPlace};
+
+fn new_set() -> StudentsSet {
+    StudentsSet { entity: Entity::new(), students: 0 }
+}
+
+fn level_name(place: SetPlace) -> &'static [u8] {
+    match place {
+        SetPlace::Year(_) => b"year",
+        SetPlace::Group(_) => b"group",
+        SetPlace::Subgroup(_) => b"subgroup",
+    }
+}
+
+/// What every set has, but its name.
+fn read_set_field(r: &mut Reader, element: usize, set: &mut StudentsSet) -> bool {
+    if r.is(element, b"Number_of_Students") {
+        set.students = r.int(element);
+        if set.students < 0 {
+            r.fail(b"Number_of_Students is incorrect");
+        }
+        return true;
+    }
+    read_entity(r, element, &mut set.entity, true)
+}
+
+fn fail_repeated(r: &mut Reader, level: &[u8]) {
+    let message = fill(b"The field 'Name' occurs more than once in the students %1's description.", &[level]);
+    r.fail(&message);
+}
+
+fn find(d: &Data, name: &[u8]) -> Option<SetPlace> {
+    let place = d.students.find(name)?;
+    if place < d.sets.len() { Some(d.sets[place]) } else { None }
+}
+
+fn add(d: &mut Data, name: &[u8], place: SetPlace) {
+    if !d.students.has(name) {
+        d.students.add(name);
+        d.sets.push(place);
+    }
+}
+
+pub fn read(r: &mut Reader, d: &mut Data, list: usize) {
+    for x in r.children(list) {
+        if !r.enter(x) {
+            break;
+        }
+        if r.is(x, b"Year") {
+            let year = read_year(r, d, x);
+            d.rules.years.push(year);
+        } else {
+            r.other(x);
+        }
+    }
+    r.leave(list);
+}
+
+fn read_year(r: &mut Reader, d: &mut Data, element: usize) -> Year {
+    let mut year = Year {
+        set: new_set(),
+        categories: Vec::new(),
+        first_is_permanent: false,
+        separator: text(b" "),
+        groups: Vec::new(),
+    };
+    let place = SetPlace::Year(d.rules.years.len());
+    let mut inside = Names::new();
+    let mut is_named = false;
+    let mut count = -1;
+    let mut met: usize = 0;
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Name") {
+            if is_named {
+                fail_repeated(r, b"year");
+            }
+            is_named = true;
+            let name = r.text(y);
+            if let Some(other) = find(d, &name) {
+                fail_other_level(r, place, &name, other);
+            }
+            add(d, &name, place);
+            year.set.entity.name = name;
+        } else if r.is(y, b"Group") {
+            read_group(r, d, y, &mut year, &mut inside);
+        } else if r.is(y, b"Number_of_Categories") {
+            count = r.int(y);
+        } else if r.is(y, b"Category") {
+            met = met.saturating_add(1);
+            read_category(r, y, &mut year);
+        } else if r.is(y, b"Separator") {
+            year.separator = r.text(y);
+        } else if r.is(y, b"First_Category_Is_Permanent") {
+            let text = r.text(y);
+            year.first_is_permanent = same(&text, b"true");
+        } else if !read_set_field(r, y, &mut year.set) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    if count == -1 {
+        if met > 0 {
+            r.fail(b"The specified number of categories was not found, but there were found specified the categories.");
+        }
+    } else if count < 0 || count as usize != met {
+        r.fail(b"The specified number of categories is not equal to the met number of categories.");
+    }
+    year
+}
+
+fn read_category(r: &mut Reader, element: usize, year: &mut Year) {
+    let mut count = -1;
+    let mut divisions = Vec::new();
+    for z in r.children(element) {
+        if !r.enter(z) {
+            break;
+        }
+        if r.is(z, b"Number_of_Divisions") {
+            count = r.int(z);
+        } else if r.is(z, b"Division") {
+            let division = r.text(z);
+            divisions.push(division);
+        } else {
+            r.other(z);
+        }
+    }
+    r.leave(element);
+    if count == -1 {
+        if divisions.len() > 0 {
+            r.fail(b"Divisions were specified, but their number was not specified.");
+        }
+    } else if count < 0 || count as usize != divisions.len() {
+        r.fail(b"The specified number of divisions is not equal to the met number of divisions.");
+    } else {
+        year.categories.push(divisions);
+    }
+}
+
+fn fail_other_level(r: &mut Reader, place: SetPlace, name: &[u8], other: SetPlace) {
+    let message = fill(b"Trying to add %1 %2, which is already added as another %3.", &[level_name(place), name, level_name(other)]);
+    r.fail(&message);
+}
+
+/// It joins the year when its name is read. If that was read before, the earlier group joins, and the rest of this one is skipped.
+fn read_group(r: &mut Reader, d: &mut Data, element: usize, year: &mut Year, inside: &mut Names) {
+    let mut group = Group { set: new_set(), subgroups: Vec::new() };
+    let place = d.rules.groups.len();
+    let subgroups_before = d.rules.subgroups.len();
+    let names_before = d.students.len();
+    let mut inside_group = Names::new();
+    let mut is_named = false;
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Name") {
+            if is_named {
+                fail_repeated(r, b"group");
+            }
+            let name = r.text(y);
+            let old = find(d, &name);
+            match old {
+                Some(SetPlace::Group(_)) => {
+                    if inside.has(&name) {
+                        let message = fill(b"Trying to add group %1 in year %2 but it is already added.", &[&name, &year.set.entity.name]);
+                        r.fail(&message);
+                    }
+                }
+                Some(other) => fail_other_level(r, SetPlace::Group(place), &name, other),
+                None => {}
+            }
+            add_once(inside, &name);
+            if let Some(old) = old {
+                if !is_named {
+                    // Its subgroups that came before its name are forgotten.
+                    d.rules.subgroups.truncate(subgroups_before);
+                    d.students.shorten(names_before);
+                    d.sets.truncate(names_before);
+                }
+                if let SetPlace::Group(old) = old {
+                    year.groups.push(old);
+                }
+                r.leave(element);
+                return;
+            }
+            is_named = true;
+            add(d, &name, SetPlace::Group(place));
+            group.set.entity.name = name;
+        } else if r.is(y, b"Subgroup") {
+            read_subgroup(r, d, y, &year.set.entity.name, &mut group, &mut inside_group);
+        } else if !read_set_field(r, y, &mut group.set) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    if is_named {
+        year.groups.push(place);
+        d.rules.groups.push(group);
+    }
+}
+
+fn add_once(names: &mut Names, name: &Text) {
+    if !names.has(name) {
+        names.add(name);
+    }
+}
+
+fn read_subgroup(r: &mut Reader, d: &mut Data, element: usize, year: &Text, group: &mut Group, inside: &mut Names) {
+    let mut set = new_set();
+    let place = d.rules.subgroups.len();
+    let mut is_named = false;
+    for y in r.children(element) {
+        if !r.enter(y) {
+            break;
+        }
+        if r.is(y, b"Name") {
+            if is_named {
+                fail_repeated(r, b"subgroup");
+            }
+            let name = r.text(y);
+            let old = find(d, &name);
+            match old {
+                Some(SetPlace::Subgroup(_)) => {
+                    if inside.has(&name) {
+                        let message = fill(
+                            b"Trying to add subgroup %1 in year %2, group %3 but it is already added.",
+                            &[&name, year, &group.set.entity.name],
+                        );
+                        r.fail(&message);
+                    }
+                }
+                Some(other) => fail_other_level(r, SetPlace::Subgroup(place), &name, other),
+                None => {}
+            }
+            add_once(inside, &name);
+            if let Some(old) = old {
+                if let SetPlace::Subgroup(old) = old {
+                    group.subgroups.push(old);
+                }
+                r.leave(element);
+                return;
+            }
+            is_named = true;
+            add(d, &name, SetPlace::Subgroup(place));
+            set.entity.name = name;
+        } else if !read_set_field(r, y, &mut set) {
+            r.other(y);
+        }
+    }
+    r.leave(element);
+    if is_named {
+        group.subgroups.push(place);
+        d.rules.subgroups.push(set);
+    }
+}

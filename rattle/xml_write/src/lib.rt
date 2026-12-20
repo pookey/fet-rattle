@@ -1,0 +1,456 @@
+//! Writes a timetable as a `.fet` file: `Rules::write` in `rules.cpp` and each `getXmlDescription`.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model::number::write_weight;
+use model::rules::{
+    Activity, Behaviour, Constraint, Entity, Group, InitialOrder, Mode, Room, Rules, Slot, StudentsSet, Teacher, Time, Value, Year,
+};
+use model::text::{Text, add, text};
+use model_schema::{Field, FieldKind};
+use xml::write::Writer;
+
+/// A constraint that doesn't fit its type.
+#[derive(Clone, Copy)]
+pub struct Misfit {
+    pub space: bool,
+    /// Its place in the list.
+    pub place: usize,
+}
+
+pub fn mode_name(mode: Mode) -> &'static [u8] {
+    match mode {
+        Mode::Official => b"Official",
+        Mode::MorningsAfternoons => b"Mornings_Afternoons",
+        Mode::BlockPlanning => b"Block_Planning",
+        Mode::Terms => b"Terms",
+    }
+}
+
+pub fn behaviour_name(behaviour: Option<Behaviour>) -> &'static [u8] {
+    match behaviour {
+        None => b"",
+        Some(Behaviour::Unrestricted) => b"Unrestricted",
+        Some(Behaviour::Exclusive) => b"Exclusive",
+        Some(Behaviour::Exception(days)) => {
+            if days == 1 {
+                b"One day exception"
+            } else if days == 2 {
+                b"Two days exception"
+            } else if days == 3 {
+                b"Three days exception"
+            } else if days == 4 {
+                b"Four days exception"
+            } else {
+                b"Five days exception"
+            }
+        }
+    }
+}
+
+pub fn write(rules: &Rules) -> Result<Text, Misfit> {
+    let mut w = Writer::new();
+    let halves = match rules.mode {
+        Mode::MorningsAfternoons => true,
+        _ => false,
+    };
+    add(&mut w.out, b"<fet version=\"7.14.0\">\n");
+    w.line(1, b"Mode", mode_name(rules.mode));
+    w.line(1, b"Institution_Name", &rules.institution);
+    w.line(1, b"Comments", &rules.comments);
+    if let Mode::Terms = rules.mode {
+        w.number(1, b"Number_of_Terms", rules.terms);
+        w.number(1, b"Number_of_Days_Per_Term", rules.days_per_term);
+    }
+    times(&mut w, b"Days_List", b"Number_of_Days", b"Day", &rules.days);
+    if halves {
+        times(&mut w, b"Real_Days_List", b"Number_of_Real_Days", b"Real_Day", &rules.real_days);
+    }
+    times(&mut w, b"Hours_List", b"Number_of_Hours", b"Hour", &rules.hours);
+    if halves {
+        times(&mut w, b"Real_Hours_List", b"Number_of_Real_Hours", b"Real_Hour", &rules.real_hours);
+    }
+    people(&mut w, rules, halves);
+    w.open(1, b"Activities_List");
+    for activity in &rules.activities {
+        write_activity(&mut w, activity);
+    }
+    w.close(1, b"Activities_List");
+    places(&mut w, rules);
+    constraints(&mut w, rules, false, b"Time_Constraints_List", &rules.time_constraints)?;
+    constraints(&mut w, rules, true, b"Space_Constraints_List", &rules.space_constraints)?;
+    w.open(1, b"Timetable_Generation_Options_List");
+    for order in &rules.initial_order {
+        write_order(&mut w, order);
+    }
+    w.close(1, b"Timetable_Generation_Options_List");
+    add(&mut w.out, b"</fet>\n");
+    let Writer { out } = w;
+    Ok(out)
+}
+
+fn times(w: &mut Writer, list: &[u8], count: &[u8], item: &[u8], times: &[Time]) {
+    w.open(1, list);
+    w.count(2, count, times.len());
+    for time in times {
+        w.open(2, item);
+        w.line(3, b"Name", &time.name);
+        w.line(3, b"Long_Name", &time.long_name);
+        w.close(2, item);
+    }
+    w.close(1, list);
+}
+
+fn names(w: &mut Writer, level: usize, entity: &Entity) {
+    w.line(level, b"Name", &entity.name);
+    w.line(level, b"Long_Name", &entity.long_name);
+    w.line(level, b"Code", &entity.code);
+}
+
+/// Something with only names and comments.
+fn plain(w: &mut Writer, item: &[u8], entity: &Entity) {
+    w.open(2, item);
+    names(w, 3, entity);
+    w.line(3, b"Comments", &entity.comments);
+    w.close(2, item);
+}
+
+fn people(w: &mut Writer, rules: &Rules, halves: bool) {
+    w.open(1, b"Subjects_List");
+    for subject in &rules.subjects {
+        plain(w, b"Subject", subject);
+    }
+    w.close(1, b"Subjects_List");
+    w.open(1, b"Activity_Tags_List");
+    for tag in &rules.tags {
+        w.open(2, b"Activity_Tag");
+        names(w, 3, &tag.entity);
+        w.truth(3, b"Printable", tag.printable);
+        w.line(3, b"Comments", &tag.entity.comments);
+        w.close(2, b"Activity_Tag");
+    }
+    w.close(1, b"Activity_Tags_List");
+    w.open(1, b"Teachers_List");
+    for teacher in &rules.teachers {
+        write_teacher(w, teacher, halves);
+    }
+    w.close(1, b"Teachers_List");
+    w.open(1, b"Students_List");
+    for year in &rules.years {
+        write_year(w, rules, year);
+    }
+    w.close(1, b"Students_List");
+}
+
+fn write_teacher(w: &mut Writer, teacher: &Teacher, halves: bool) {
+    w.open(2, b"Teacher");
+    names(w, 3, &teacher.entity);
+    if halves {
+        w.line(3, b"Mornings_Afternoons_Behavior", behaviour_name(teacher.behaviour));
+    }
+    w.number(3, b"Target_Number_of_Hours", teacher.target_hours);
+    w.open(3, b"Qualified_Subjects");
+    for subject in &teacher.qualified {
+        w.line(4, b"Qualified_Subject", subject);
+    }
+    w.close(3, b"Qualified_Subjects");
+    w.line(3, b"Comments", &teacher.entity.comments);
+    w.close(2, b"Teacher");
+}
+
+fn students(w: &mut Writer, level: usize, set: &StudentsSet) {
+    names(w, level, &set.entity);
+    w.number(level, b"Number_of_Students", set.students);
+    w.line(level, b"Comments", &set.entity.comments);
+}
+
+fn write_year(w: &mut Writer, rules: &Rules, year: &Year) {
+    w.open(2, b"Year");
+    students(w, 3, &year.set);
+    w.note(b"The information regarding categories, divisions of each category, and separator is only used in the divide year automatically by categories dialog.");
+    w.count(3, b"Number_of_Categories", year.categories.len());
+    for category in &year.categories {
+        w.open(3, b"Category");
+        w.count(4, b"Number_of_Divisions", category.len());
+        for division in category {
+            w.line(4, b"Division", division);
+        }
+        w.close(3, b"Category");
+    }
+    w.truth(3, b"First_Category_Is_Permanent", year.first_is_permanent);
+    w.line(3, b"Separator", &year.separator);
+    for &group in &year.groups {
+        if group < rules.groups.len() {
+            write_group(w, rules, &rules.groups[group]);
+        }
+    }
+    w.close(2, b"Year");
+}
+
+fn write_group(w: &mut Writer, rules: &Rules, group: &Group) {
+    w.open(3, b"Group");
+    students(w, 4, &group.set);
+    for &subgroup in &group.subgroups {
+        if subgroup < rules.subgroups.len() {
+            w.open(4, b"Subgroup");
+            students(w, 5, &rules.subgroups[subgroup]);
+            w.close(4, b"Subgroup");
+        }
+    }
+    w.close(3, b"Group");
+}
+
+fn texts(w: &mut Writer, tag: &[u8], list: &[Text]) {
+    for it in list {
+        w.line(3, tag, it);
+    }
+}
+
+fn write_activity(w: &mut Writer, activity: &Activity) {
+    w.open(2, b"Activity");
+    texts(w, b"Teacher", &activity.teachers);
+    w.line(3, b"Subject", &activity.subject);
+    texts(w, b"Activity_Tag", &activity.tags);
+    texts(w, b"Students", &activity.students);
+    w.number(3, b"Duration", activity.duration);
+    w.number(3, b"Total_Duration", activity.total_duration);
+    w.number(3, b"Id", activity.id);
+    w.number(3, b"Activity_Group_Id", activity.group);
+    if let Some(number) = activity.number {
+        w.number(3, b"Number_of_Students", number);
+    }
+    w.truth(3, b"Active", activity.active);
+    w.line(3, b"Comments", &activity.comments);
+    w.close(2, b"Activity");
+}
+
+fn places(w: &mut Writer, rules: &Rules) {
+    w.open(1, b"Buildings_List");
+    for building in &rules.buildings {
+        plain(w, b"Building", building);
+    }
+    w.close(1, b"Buildings_List");
+    w.open(1, b"Rooms_List");
+    for room in &rules.rooms {
+        write_room(w, room);
+    }
+    w.close(1, b"Rooms_List");
+}
+
+fn write_room(w: &mut Writer, room: &Room) {
+    w.open(2, b"Room");
+    names(w, 3, &room.entity);
+    w.line(3, b"Building", &room.building);
+    w.number(3, b"Capacity", room.capacity);
+    w.truth(3, b"Virtual", room.is_virtual);
+    if room.is_virtual {
+        w.count(3, b"Number_of_Sets_of_Real_Rooms", room.sets.len());
+        for set in &room.sets {
+            w.open(3, b"Set_of_Real_Rooms");
+            w.count(4, b"Number_of_Real_Rooms", set.len());
+            for real in set {
+                w.line(4, b"Real_Room", real);
+            }
+            w.close(3, b"Set_of_Real_Rooms");
+        }
+    }
+    w.line(3, b"Comments", &room.entity.comments);
+    w.close(2, b"Room");
+}
+
+fn write_order(w: &mut Writer, order: &InitialOrder) {
+    w.open(2, b"GroupActivitiesInInitialOrder");
+    w.count(3, b"Number_of_Activities", order.activities.len());
+    for &id in &order.activities {
+        w.number(3, b"Activity_Id", id);
+    }
+    w.truth(3, b"Active", order.active);
+    w.line(3, b"Comments", &order.comments);
+    w.close(2, b"GroupActivitiesInInitialOrder");
+}
+
+fn constraints(w: &mut Writer, rules: &Rules, space: bool, list: &[u8], all: &[Constraint]) -> Result<(), Misfit> {
+    w.open(1, list);
+    for place in 0..all.len() {
+        if !write_constraint(w, rules, space, &all[place]) {
+            return Err(Misfit { space, place });
+        }
+    }
+    w.close(1, list);
+    Ok(())
+}
+
+/// Whether the constraint fits its type.
+fn write_constraint(w: &mut Writer, rules: &Rules, space: bool, constraint: &Constraint) -> bool {
+    let Some(kind) = model_schema::kind(constraint.kind) else { return false };
+    if kind.space != space || kind.fields.len() != constraint.values.len() {
+        return false;
+    }
+    let mut tag = text(b"Constraint");
+    add(&mut tag, kind.name);
+    w.open(2, &tag);
+    let weight = write_weight(constraint.weight);
+    w.line(3, b"Weight_Percentage", &weight);
+    for i in 0..kind.fields.len() {
+        if !write_field(w, rules, &kind.fields[i], &constraint.values[i]) {
+            return false;
+        }
+    }
+    w.truth(3, b"Active", constraint.active);
+    w.line(3, b"Comments", &constraint.comments);
+    w.close(2, &tag);
+    true
+}
+
+fn name_of(times: &[Time], i: i32) -> &[u8] {
+    if i >= 0 && (i as usize) < times.len() { &times[i as usize].name } else { b"" }
+}
+
+fn write_slot(w: &mut Writer, rules: &Rules, level: usize, tag: &[u8], slot: Slot)
+    requires { level ≤ 4 }
+{
+    w.open(level, tag);
+    if slot.day >= 0 {
+        w.line(level + 1, b"Day", name_of(&rules.days, slot.day));
+    }
+    if slot.hour >= 0 {
+        w.line(level + 1, b"Hour", name_of(&rules.hours, slot.hour));
+    }
+    w.close(level, tag);
+}
+
+fn is_after(hour: i32, hours: usize) -> bool
+    ensures { result ≡ true → pos hours ≤ℤ hour }
+{
+    hour >= 0 && hour as usize >= hours
+}
+
+fn write_end(w: &mut Writer, rules: &Rules, hour: i32) {
+    w.line(3, b"Interval_End_Hour", name_of(&rules.hours, hour));
+    if is_after(hour, rules.hours.len()) {
+        w.note(b"Interval_End_Hour void means the end of the day (which has no name)");
+    }
+}
+
+/// The half of a real day, and the hour in it.
+fn write_half(w: &mut Writer, rules: &Rules, tag: &[u8], hour: i32) -> i32 {
+    let hours = rules.hours.len();
+    let afternoon = is_after(hour, hours);
+    w.line(3, tag, if afternoon { b"Afternoon" } else { b"Morning" });
+    w.note(b"Morning or Afternoon");
+    if afternoon { (hour as usize - hours) as i32 } else { hour }
+}
+
+/// Whether the value fits the field.
+fn write_field(w: &mut Writer, rules: &Rules, field: &Field, value: &Value) -> bool {
+    match value {
+        Value::Int(n) => return write_int_field(w, rules, field, *n),
+        Value::Bool(is) => match field.kind {
+            FieldKind::Bool => w.truth(3, field.tag, *is),
+            _ => return false,
+        },
+        Value::Text(name) => match field.kind {
+            FieldKind::Teacher | FieldKind::Students | FieldKind::Subject | FieldKind::ActivityTag | FieldKind::Room | FieldKind::Building => {
+                w.line(3, field.tag, name)
+            }
+            _ => return false,
+        },
+        Value::Ints(ids) => match field.kind {
+            FieldKind::ActivityIds => {
+                w.count(3, field.count_tag, ids.len());
+                for &id in ids {
+                    w.number(3, field.tag, id);
+                }
+            }
+            FieldKind::ActivityIdSet => {
+                w.open(3, field.tag);
+                w.count(4, b"Number_of_Activities", ids.len());
+                for &id in ids {
+                    w.number(4, b"Activity_Id", id);
+                }
+                w.close(3, field.tag);
+            }
+            _ => return false,
+        },
+        Value::Texts(names) => match field.kind {
+            FieldKind::RealRooms | FieldKind::Rooms | FieldKind::ActivityTags => {
+                let is_real = if let FieldKind::RealRooms = field.kind { true } else { false };
+                if !is_real || names.len() > 0 {
+                    w.count(3, field.count_tag, names.len());
+                    texts(w, field.tag, names);
+                }
+            }
+            _ => return false,
+        },
+        Value::Slot(slot) => match field.kind {
+            FieldKind::Slot => write_slot(w, rules, 3, field.tag, *slot),
+            _ => return false,
+        },
+        Value::Slots(slots) => match field.kind {
+            FieldKind::Slots => {
+                w.count(3, field.count_tag, slots.len());
+                for &slot in slots {
+                    write_slot(w, rules, 3, field.tag, slot);
+                }
+            }
+            _ => return false,
+        },
+        Value::SlotSets(sets) => match field.kind {
+            FieldKind::SlotSets => {
+                w.count(3, field.count_tag, sets.len());
+                for set in sets {
+                    w.open(3, field.tag);
+                    w.count(4, b"Number_of_Selected_Time_Slots", set.len());
+                    for &slot in set {
+                        write_slot(w, rules, 4, b"Selected_Time_Slot", slot);
+                    }
+                    w.close(3, field.tag);
+                }
+            }
+            _ => return false,
+        },
+    }
+    true
+}
+
+fn write_int_field(w: &mut Writer, rules: &Rules, field: &Field, n: i32) -> bool {
+    match field.kind {
+        FieldKind::Int | FieldKind::ActivityId => {
+            if n >= 0 || !field.skip_negative {
+                w.number(3, field.tag, n);
+            }
+        }
+        FieldKind::Duration => {
+            if n >= 1 {
+                w.number(3, field.tag, n);
+            } else {
+                w.line(3, field.tag, b"");
+            }
+        }
+        FieldKind::Day => {
+            if n >= 0 {
+                w.line(3, field.tag, name_of(&rules.days, n));
+            }
+        }
+        FieldKind::Hour => {
+            if n >= 0 {
+                w.line(3, field.tag, name_of(&rules.hours, n));
+            }
+        }
+        FieldKind::IntervalStart => w.line(3, field.tag, name_of(&rules.hours, n)),
+        FieldKind::IntervalEnd => write_end(w, rules, n),
+        FieldKind::RealIntervalStart => {
+            let hour = write_half(w, rules, b"Interval_Start_Day", n);
+            w.line(3, field.tag, name_of(&rules.hours, hour));
+        }
+        FieldKind::RealIntervalEnd => {
+            let hour = write_half(w, rules, b"Interval_End_Day", n);
+            write_end(w, rules, hour);
+        }
+        _ => return false,
+    }
+    true
+}

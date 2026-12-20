@@ -1,0 +1,146 @@
+//! What the readers of a `.fet` file share: where they are in it, the error and the messages so far, and the data with ways to find names.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod data;
+
+use model::number::{digits, read_int};
+use model::text::{Text, add, same, text};
+use xml::document::{Document, Place};
+
+/// Shown to the user, with the title `FET warning` or `FET information`.
+#[derive(Drop)]
+pub struct Message {
+    pub is_warning: bool,
+    pub text: Text,
+}
+
+/// An error was raised, and this constraint or list is given up.
+#[derive(Clone, Copy)]
+pub struct Stop;
+
+/// The original is a pull parser that stops at the first error. This follows it on a list of elements that is already there.
+#[derive(Drop)]
+pub struct Reader<'a> {
+    document: &'a Document,
+    /// After an error nothing more is read, and a later error replaces an earlier one.
+    pub error: Option<Text>,
+    /// After the last tag that was read.
+    pub place: Place,
+    pub messages: Vec<Message>,
+    /// `Line .., column ..: NAME` of each element that nobody knows.
+    pub unknown: Vec<Text>,
+}
+
+impl<'a> Reader<'a> {
+    pub fn new(document: &'a Document) -> Reader<'a> {
+        Reader { document, error: None, place: Place { line: 1, column: 0 }, messages: Vec::new(), unknown: Vec::new() }
+    }
+
+    pub fn warn(&mut self, message: &[u8]) {
+        self.messages.push(Message { is_warning: true, text: text(message) });
+    }
+
+    pub fn inform(&mut self, message: &[u8]) {
+        self.messages.push(Message { is_warning: false, text: text(message) });
+    }
+
+    /// `raiseError`
+    pub fn fail(&mut self, message: &[u8]) {
+        self.error = Some(text(message));
+    }
+
+    pub fn has_failed(&self) -> bool {
+        self.error.is_some()
+    }
+
+    pub fn children(&self, parent: usize) -> Vec<usize> {
+        self.document.children(parent)
+    }
+
+    pub fn name(&self, element: usize) -> &'a [u8] {
+        if element < self.document.nodes.len() { &self.document.nodes[element].name } else { b"" }
+    }
+
+    pub fn is(&self, element: usize, name: &[u8]) -> bool {
+        same(self.name(element), name)
+    }
+
+    /// Goes to the start of a child, unless there was an error: `readNextStartElement`.
+    pub fn enter(&mut self, element: usize) -> bool {
+        if self.has_failed() || element >= self.document.nodes.len() {
+            return false;
+        }
+        self.place = self.document.nodes[element].start;
+        true
+    }
+
+    /// Goes to the end of an element, whatever is in it. The file may be broken before that.
+    pub fn leave(&mut self, element: usize) {
+        if self.has_failed() || element >= self.document.nodes.len() {
+            return;
+        }
+        match self.document.nodes[element].end {
+            Some(place) => self.place = place,
+            None => {
+                if let Some(problem) = &self.document.problem {
+                    self.place = problem.place;
+                    self.fail(&problem.text);
+                } else {
+                    self.fail(b"Premature end of document.");
+                }
+            }
+        }
+    }
+
+    /// `readElementText`
+    pub fn text(&mut self, element: usize) -> Text {
+        if self.has_failed() || element >= self.document.nodes.len() {
+            return Vec::new();
+        }
+        let node = &self.document.nodes[element];
+        if node.has_children {
+            self.enter(element.saturating_add(1));
+            self.fail(b"Expected character data.");
+        } else {
+            self.leave(element);
+        }
+        text(&node.text)
+    }
+
+    pub fn int(&mut self, element: usize) -> i32 {
+        let text = self.text(element);
+        read_int(&text)
+    }
+
+    /// The text before its first child, if there is some.
+    pub fn first_text(&self, element: usize) -> Option<Text> {
+        if element >= self.document.nodes.len() || self.document.nodes[element].text.len() == 0 {
+            return None;
+        }
+        Some(text(&self.document.nodes[element].text))
+    }
+
+    /// Skips an element that nobody knows. A message at the end lists them.
+    pub fn other(&mut self, element: usize) {
+        let mut line = self.position(b"Line ", b", column ");
+        add(&mut line, b": ");
+        add(&mut line, self.name(element));
+        self.unknown.push(line);
+        self.leave(element);
+    }
+
+    /// The line and the column, with a text before each.
+    pub fn position(&self, before_line: &[u8], before_column: &[u8]) -> Text {
+        let mut out = text(before_line);
+        let line = digits(self.place.line as u64);
+        add(&mut out, &line);
+        add(&mut out, before_column);
+        let column = digits(self.place.column as u64);
+        add(&mut out, &column);
+        out
+    }
+}
