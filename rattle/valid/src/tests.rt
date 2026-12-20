@@ -1,0 +1,116 @@
+//! A small made-up school: 2 days of 4 hours, 2 teachers, 2 subgroups and 2 rooms.
+
+use crate::{Activity, CheckedInput, Conflict, Input, InputError, Kind, Off, Placement, Start, certify};
+
+#[partial]
+fn school() -> Input {
+    let activities = vec![
+        Activity { duration: 2, teachers: vec![0], subgroups: vec![0] },
+        Activity { duration: 1, teachers: vec![1], subgroups: vec![0] },
+        Activity { duration: 1, teachers: vec![0, 1], subgroups: vec![1] },
+    ];
+    let off = vec![
+        Off { kind: Kind::Teacher, who: 1, day: 1, hour: 3 },
+        Off { kind: Kind::Subgroup, who: 1, day: 1, hour: 0 },
+        Off { kind: Kind::Room, who: 1, day: 0, hour: 2 },
+    ];
+    Input { days: 2, hours: 4, teachers: 2, subgroups: 2, rooms: 2, activities, off }
+}
+
+#[partial]
+fn at(day: usize, hour: usize, room: usize) -> Placement {
+    Placement { start: Some(Start { day, hour }), rooms: vec![room] }
+}
+
+/// 0 if the timetable is accepted, and otherwise a number for the kind of conflict.
+#[partial]
+fn verdict(timetable: Vec<Placement>) -> u8 {
+    let input = match CheckedInput::new(school()) {
+        Ok(input) => input,
+        Err(_) => return 100,
+    };
+    match certify(&input, &timetable) {
+        Ok(_) => 0,
+        Err(Conflict::WrongLength) => 1,
+        Err(Conflict::OutsideDay(a)) => if a == 0 { 2 } else { 102 },
+        Err(Conflict::NoSuchRoom(a, room)) => if a == 1 && room == 2 { 3 } else { 103 },
+        Err(Conflict::NotAvailable(Kind::Teacher, _, _, _, _)) => 4,
+        Err(Conflict::NotAvailable(Kind::Subgroup, _, _, _, _)) => 5,
+        Err(Conflict::NotAvailable(Kind::Room, _, _, _, _)) => 6,
+        Err(Conflict::Clash(Kind::Teacher, _, _, _, _, _)) => 7,
+        Err(Conflict::Clash(Kind::Subgroup, _, _, _, _, _)) => 8,
+        Err(Conflict::Clash(Kind::Room, _, _, _, _, _)) => 9,
+    }
+}
+
+#[test]
+#[partial]
+fn accepts_valid_timetables() {
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 0), at(0, 3, 1)]) == 0);
+    // The end of a day and the start of the next one, and two rooms at once.
+    assert!(verdict(vec![at(0, 2, 0), at(1, 0, 0), at(1, 1, 1)]) == 0);
+    // Without a place, or with a place but no room.
+    let unplaced = Placement { start: None, rooms: vec![] };
+    let no_room = Placement { start: Some(Start { day: 1, hour: 2 }), rooms: vec![] };
+    assert!(verdict(vec![at(0, 0, 0), unplaced, no_room]) == 0);
+}
+
+#[test]
+#[partial]
+fn refuses_each_conflict() {
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 0)]) == 1);
+    assert!(verdict(vec![at(0, 3, 0), at(0, 2, 0), at(1, 1, 1)]) == 2);
+    assert!(verdict(vec![at(2, 0, 0), at(0, 2, 0), at(1, 1, 1)]) == 2);
+    assert!(verdict(vec![at(0, 18446744073709551615, 0), at(0, 2, 0), at(1, 1, 1)]) == 2);
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 2), at(1, 1, 1)]) == 3);
+    assert!(verdict(vec![at(0, 0, 0), at(1, 3, 0), at(1, 1, 1)]) == 4);
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 0), at(1, 0, 1)]) == 5);
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 1), at(1, 1, 1)]) == 6);
+    assert!(verdict(vec![at(0, 0, 0), at(0, 2, 0), at(0, 1, 1)]) == 7);
+    assert!(verdict(vec![at(0, 0, 0), at(0, 1, 1), at(1, 1, 1)]) == 8);
+    assert!(verdict(vec![at(0, 0, 0), at(1, 1, 1), at(0, 3, 0)]) == 0);
+    assert!(verdict(vec![at(1, 1, 1), at(0, 1, 0), at(1, 3, 1)]) == 4);
+    assert!(verdict(vec![at(0, 0, 0), at(1, 1, 0), at(1, 2, 0)]) == 0);
+}
+
+#[test]
+#[partial]
+fn refuses_room_clash() {
+    let input = Input {
+        days: 1, hours: 2, teachers: 2, subgroups: 2, rooms: 1,
+        activities: vec![
+            Activity { duration: 2, teachers: vec![0], subgroups: vec![0] },
+            Activity { duration: 1, teachers: vec![1], subgroups: vec![1] },
+        ],
+        off: vec![],
+    };
+    let input = match CheckedInput::new(input) {
+        Ok(input) => input,
+        Err(_) => panic!(),
+    };
+    let timetable = vec![at(0, 0, 0), at(0, 1, 0)];
+    let found = match certify(&input, &timetable) {
+        Err(Conflict::Clash(Kind::Room, a, b, room, day, hour)) => a == 1 && b == 0 && room == 0 && day == 0 && hour == 1,
+        _ => false,
+    };
+    assert!(found);
+}
+
+#[test]
+#[partial]
+fn refuses_unknown_numbers() {
+    let mut input = school();
+    input.activities.push(Activity { duration: 1, teachers: vec![2], subgroups: vec![] });
+    let found = match CheckedInput::new(input) {
+        Err(InputError::UnknownTeacher(a, who)) => a == 3 && who == 2,
+        _ => false,
+    };
+    assert!(found);
+    let mut input = school();
+    input.off.push(Off { kind: Kind::Room, who: 0, day: 2, hour: 0 });
+    let found = match CheckedInput::new(input) {
+        Err(InputError::UnknownOff(i)) => i == 3,
+        _ => false,
+    };
+    assert!(found);
+}

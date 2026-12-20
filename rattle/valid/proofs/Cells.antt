@@ -1,0 +1,87 @@
+-- What `take` in `table.rt` does to a list of cells. Nothing here cites a goal.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.valid.specs.Private use At, Takes
+from Rattle.valid.types use Closed, Free, Taken, table-Cell as Cell
+from native.List use length-set, set
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+pub same_item : {A : Type 0} {x y : A} → some x ≡ some y → x ≡ y
+same_item same = cc only same
+
+pub same_taken : {a b : ℕ} → Taken a ≡ Taken b → a ≡ b
+same_taken same = cc only same
+
+pub closed_not_taken : {a : ℕ} → Closed ≢ Taken a
+closed_not_taken same = absurd (cc only same)
+
+pub closed_not_free : Closed ≢ Free
+closed_not_free same = absurd (cc only same)
+
+pub taken_not_free : {a : ℕ} → Taken a ≢ Free
+taken_not_free same = absurd (cc only same)
+
+pub one_cell : (cells : List Cell) (i : ℕ) {x y : Cell} → At cells i x → At cells i y → x ≡ y
+one_cell cells i first second = same_item (sym first ∙ second)
+
+-- ---- Taking cells
+
+pub takes_none : (a first : ℕ) (cells : List Cell) → Takes a first first cells cells
+takes_none a first cells = record {
+  same_size = refl;
+  keeps = λ _ _ at _. at;
+  fills = λ i from below. absurd (omega only (from, below));
+  only = λ _ _ at. inl at;
+}
+
+pub takes_free : (a first n : ℕ) (before now : List Cell)
+    → first ≤ n → Takes a first n before now → At now n Free
+    → Takes a first (suc n) before (set now n (Taken a))
+takes_free a first n before now from takes free = record {
+  same_size = length-set now n (Taken a) ∙ takes.same_size;
+  keeps = λ i cell at filled.
+      elim (same_or_not i n) [
+        | inl same ↦ absurd (filled (one_cell now n (subst (λ it. At now it cell) same (takes.keeps i cell at filled)) free))
+        | inr differs ↦ at_set_other now n i (Taken a) differs ∙ takes.keeps i cell at filled
+      ];
+  fills = λ i above below.
+      elim (same_or_not i n) [
+        | inl same ↦ subst (λ it. At (set now n (Taken a)) it (Taken a)) (sym same) (at_set_same now n (Taken a) (at_bound now n free))
+        | inr differs ↦ at_set_other now n i (Taken a) differs ∙ takes.fills i above (omega only (below, differs))
+      ];
+  only = λ i cell at.
+      elim (at_set now n i (Taken a) at) [
+        | inl written ↦ inr (written.1, omega only (from, written.0), omega only written.0)
+        | inr kept ↦ elim (takes.only i cell kept.1) [
+            | inl old ↦ inl old
+            | inr new ↦ inr (new.0, new.1, omega only new.2)
+          ]
+      ];
+}
+
+pub takes_own : (a first n : ℕ) (before now : List Cell)
+    → first ≤ n → Takes a first n before now → At now n (Taken a)
+    → Takes a first (suc n) before now
+takes_own a first n before now from takes own = record {
+  same_size = takes.same_size;
+  keeps = takes.keeps;
+  fills = λ i above below.
+      let cases : (i < n) ⊎ (i ≡ n) = omega only below in elim cases [
+        | inl less ↦ takes.fills i above less
+        | inr same ↦ subst (λ it. At now it (Taken a)) (sym same) own
+      ];
+  only = λ i cell at. elim (takes.only i cell at) [
+    | inl old ↦ inl old
+    | inr new ↦ inr (new.0, new.1, omega only new.2)
+  ];
+}
+
+-- The next cell is still as it was before.
+pub takes_next : (a first n : ℕ) (before now : List Cell) (cell : Cell)
+    → Takes a first n before now → At now n cell → At before n cell
+takes_next a first n before now cell takes at =
+    elim (takes.only n cell at) [ inl old ↦ old | inr new ↦ absurd (omega only new.2) ]

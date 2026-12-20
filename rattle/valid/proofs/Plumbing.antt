@@ -1,0 +1,75 @@
+-- Small lemmas that fit the compiler's goals to the lemmas of the other files. Nothing here cites a goal.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_back, at_bound, at_front
+from Rattle.valid.crate.proofs.Bookings use uses_listed, used_known
+from Rattle.valid.crate.proofs.Cells use same_item
+from Rattle.valid.crate.proofs.Places use place_small
+from Rattle.valid.specs use Has, Starts, WellFormed, count
+from Rattle.valid.specs.Private use At, IsPlaced, place, size, users
+from Rattle.valid.types use
+    Free, Placement, Start, input-Activity as Activity, input-Input as Input, input-Kind as Kind, table-Cell as Cell
+from native.List use get_elem?, length, length-append
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use Option, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- The next value of a loop's counter, which the compiler states with a wrapping sum.
+pub counted : {i end space : ℕ} → i < end → end < space → suc i ≡ (i + 1) % space
+counted {i} {end} {space} below small =
+    let more : suc i ≡ i + 1 = omega in more ∙ sym (mod-eq_of_lt {n = i + 1} {m = space} (omega only (below, small)))
+
+-- Indexing a `Vec` goes through a slice with the same elements.
+pub found_in : {A : Type 0} {list slice : List A} {i : ℕ} {x : A} → slice ≡ list → get_elem? slice i ≡ some x → get_elem? list i ≡ some x
+found_in {i = i} same found = ap (λ it. get_elem? it i) (sym same) ∙ found
+
+pub pushed_free : (cells : List Cell) (n : ℕ) → length cells ≡ n → ((i : ℕ) (cell : Cell) → At cells i cell → cell ≡ Free)
+    → (length (cells ++ [ Free ]) ≡ suc n) × ((i : ℕ) (cell : Cell) → At (cells ++ [ Free ]) i cell → cell ≡ Free)
+pushed_free cells n sized free = (omega (length-append cells [ Free ], sized), each)
+  where
+    last : (j : ℕ) (cell : Cell) → At [ Free ] j cell → cell ≡ Free
+    last zero cell at = same_item (sym at)
+    last (suc j) cell at = absurd (cc only at)
+    each : (i : ℕ) (cell : Cell) → At (cells ++ [ Free ]) i cell → cell ≡ Free
+    each i cell at =
+        let cases : (i < length cells) ⊎ (i ≡ length cells + (i - length cells)) = omega in elim cases [
+          | inl less ↦ free i cell (sym (at_front cells [ Free ] i less) ∙ at)
+          | inr more ↦ last (i - length cells) cell (sym (at_back cells [ Free ] i (i - length cells) more) ∙ at)
+        ]
+
+-- What `book` knows of activity `a` once it has read it.
+pub record Read (input : Input) (timetable : List Placement) (a : ℕ) (start : Start) (activity : Activity) (placement : Placement) : Type 0 where
+  pub is_activity : get_elem? input.activities a ≡ some activity
+  pub is_placement : get_elem? timetable a ≡ some placement
+  pub is_start : placement.start ≡ some start
+  pub fits : (start.day < input.days) × (start.hour + activity.duration ≤ input.hours)
+
+pub read : {input : Input} {timetable : List Placement} {a : ℕ} {start : Start} {activity : Activity} {placement : Placement}
+    → IsPlaced input timetable → Starts timetable a start
+    → get_elem? input.activities a ≡ some activity → get_elem? timetable a ≡ some placement
+    → Read input timetable a start activity placement
+read {a = a} {start = start} {activity = activity} placed starts is_activity is_placement = record {
+  is_activity = is_activity;
+  is_placement = is_placement;
+  is_start = ap (λ it. it.start) (same_item (sym is_placement ∙ starts.1)) ∙ starts.2;
+  fits = placed.fits a start activity starts is_activity;
+}
+
+mod _ {input : Input} {timetable : List Placement} {kind : Kind} {a : ℕ} {start : Start} {activity : Activity} {placement : Placement}
+    (formed : WellFormed input) (placed : IsPlaced input timetable) (it : Read input timetable a start activity placement)
+    {i who : ℕ} (found : get_elem? (users kind activity placement) i ≡ some who) (some_time : 0 < activity.duration) where
+
+  pub first_inside : (who < count input kind) × (start.day < input.days) × (start.hour < input.hours)
+  first_inside =
+      (used_known input timetable kind a who formed placed
+            (uses_listed input timetable a activity placement it.is_activity it.is_placement kind who (i, found)),
+        it.fits.0, omega only (it.fits.1, some_time))
+
+  pub run_inside : place input who start.day start.hour + activity.duration ≤ size input kind
+  run_inside =
+      let last = start.hour + activity.duration - 1 in
+      let small = place_small (count input kind) input.days input.hours who start.day last first_inside.0 it.fits.0
+            (omega only (it.fits.1, some_time)) in
+      omega only (small, some_time)

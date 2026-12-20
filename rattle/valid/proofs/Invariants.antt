@@ -1,0 +1,68 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.valid.crate.given use
+    check_places-given, input-check_activities-given, input-check_off-given, input-first_unknown-given,
+    table-book-given, table-check-given, table-close_cells-given, table-open_cells-given, table-take-given
+from Rattle.valid.specs use Has, Starts, Uses
+from Rattle.valid.specs.Private use At, BookedSoFar, CheckedSoFar, ClosedSoFar, IsKnown, Takes
+from Rattle.valid.types use
+    Free, Room, Start, input-Activity as Activity, input-Off as Off, table-Cell as Cell
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub input-first_unknown {𝓁} : input-first_unknown-given {𝓁, _}
+input-first_unknown = record {
+  loop-i = λ now. (j x : ℕ) → j < now.i → get_elem? now.list.now j ≡ some x → x < now.count;
+}
+
+abbrev pub input-check_activities {𝓁} : input-check_activities-given {𝓁, _}
+input-check_activities = record {
+  loop-a = λ now. (b who : ℕ) (it : Activity) → b < now.a → get_elem? now.input.now.activities b ≡ some it
+      → (Has it.teachers who → who < now.input.now.teachers) × (Has it.subgroups who → who < now.input.now.subgroups);
+}
+
+abbrev pub input-check_off {𝓁} : input-check_off-given {𝓁, _}
+input-check_off = record {
+  loop-i = λ now. (j : ℕ) (off : Off) → j < now.i → get_elem? now.input.now.off j ≡ some off → IsKnown now.input.now off;
+}
+
+abbrev pub check_places {𝓁} : check_places-given {𝓁, _}
+check_places = record {
+  loop-a = λ now.
+      ((b : ℕ) (start : Start) (it : Activity)
+        → b < now.a
+        → Starts now.timetable.now b start
+        → get_elem? now.input.now.activities b ≡ some it
+        → (start.day < now.input.now.days) × (start.hour + it.duration ≤ now.input.now.hours))
+      × ((b room : ℕ) → b < now.a → Uses now.input.now now.timetable.now Room b room → room < now.input.now.rooms);
+}
+
+abbrev pub table-open_cells {𝓁} : table-open_cells-given {𝓁, _}
+table-open_cells = record {
+  loop-n = λ now. (length now.cells ≡ now.n) × ((i : ℕ) (cell : Cell) → At now.cells i cell → cell ≡ Free);
+}
+
+abbrev pub table-close_cells {𝓁} : table-close_cells-given {𝓁, _}
+table-close_cells = record {
+  loop-i = λ now. ClosedSoFar now.input.now now.kind now.i now.cells.old;
+}
+
+abbrev pub table-take {𝓁} : table-take-given {𝓁, _}
+table-take = record {
+  loop-after = λ now. Takes now.a now.first (now.first + now.after) now.args.cells.old now.cells.old;
+}
+
+abbrev pub table-book {𝓁} : table-book-given {𝓁, _}
+table-book = record {
+  loop-i = λ now.
+      BookedSoFar now.input.now now.timetable.now now.kind now.a now.start now.activity.now.duration now.list.now now.i
+        now.args.cells.old now.cells.old;
+}
+
+abbrev pub table-check {𝓁} : table-check-given {𝓁, _}
+table-check = record {
+  loop-a = λ now. CheckedSoFar now.input.now now.timetable.now now.kind now.a now.cells;
+}

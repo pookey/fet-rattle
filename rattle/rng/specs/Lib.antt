@@ -1,0 +1,59 @@
+-- The random number generator MRG32k3a, as in P. L'Ecuyer, "Good parameters and implementations for combined multiple
+-- recursive random number generators", Operations Research 47(1), 1999. For n = 1, 2, ..:
+--
+--   x(n) = (1403580 x(n-2) -  810728 x(n-3)) mod m1      with m1 = 2^32 - 209
+--   y(n) = ( 527612 y(n-1) - 1370589 y(n-3)) mod m2      with m2 = 2^32 - 22853
+--   z(n) = (x(n) - y(n)) mod m1
+--
+-- `pos` makes an integer of a natural number, and `modulo a m` is the remainder from 0 to m - 1, also for a negative a.
+--
+-- Left out: that the numbers are random in any sense, and the paper's last step, which divides z(n) to get a real number
+-- between 0 and 1. The original doesn't use that either: see `below`.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.rng.types use FirstAllZero, SecondAllZero, SeedError, State, TooLarge
+from RattleIntegers.Integer use modulo, pos, ◌*ℤ◌, ◌-ℤ◌
+from std.Path use ◌≡◌
+
+abbrev pub m1 : ℕ
+m1 = 2 ^ 32 - 209
+
+abbrev pub m2 : ℕ
+m2 = 2 ^ 32 - 22853
+
+-- The next term of each recurrence, from the terms that it uses.
+abbrev pub next_x : (two_before three_before : ℕ) → ℕ
+next_x two_before three_before = modulo (pos 1403580 *ℤ pos two_before -ℤ pos 810728 *ℤ pos three_before) m1
+
+abbrev pub next_y : (one_before three_before : ℕ) → ℕ
+next_y one_before three_before = modulo (pos 527612 *ℤ pos one_before -ℤ pos 1370589 *ℤ pos three_before) m2
+
+-- A state is the last three terms of each recurrence, the oldest first: s10, s11, s12 of x and s20, s21, s22 of y.
+abbrev pub next : State → State
+next s = record {
+  s10 = s.s11; s11 = s.s12; s12 = next_x s.s11 s.s10;
+  s20 = s.s21; s21 = s.s22; s22 = next_y s.s22 s.s20;
+}
+
+-- z(n), from the state that has x(n) and y(n) as its newest terms.
+abbrev pub output : State → ℕ
+output s = modulo (pos s.s12 -ℤ pos s.s22) m1
+
+-- A draw from 0 to k - 1, from the same state: the whole part of k * z(n) / m1.
+abbrev pub below : ℕ → State → ℕ
+below k s = output s * k / m1
+
+-- What a state has to be: each term is a remainder, and neither recurrence is stuck at 0, 0, 0.
+abbrev pub IsState : State → Type 0
+IsState s =
+    (s.s10 < m1) × (s.s11 < m1) × (s.s12 < m1) × (s.s20 < m2) × (s.s21 < m2) × (s.s22 < m2)
+    × (0 < s.s10 + s.s11 + s.s12) × (0 < s.s20 + s.s21 + s.s22)
+
+-- An error is true of the seeds. `TooLarge` counts them from 0, in the order above.
+abbrev pub IsWrong : State → SeedError → Type 0
+IsWrong s (TooLarge i) =
+    (i ≤ 5)
+    × (i ≡ 0 → m1 ≤ s.s10) × (i ≡ 1 → m1 ≤ s.s11) × (i ≡ 2 → m1 ≤ s.s12)
+    × (i ≡ 3 → m2 ≤ s.s20) × (i ≡ 4 → m2 ≤ s.s21) × (i ≡ 5 → m2 ≤ s.s22)
+IsWrong s FirstAllZero = s.s10 + s.s11 + s.s12 ≡ 0
+IsWrong s SecondAllZero = s.s20 + s.s21 + s.s22 ≡ 0

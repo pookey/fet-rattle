@@ -57,14 +57,21 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | 2 | **Proof pilot**: `rng` at level 3, then one thin slice of `valid` (no teacher, student or room clash, and not-available times) | Both build verified, planted bugs are refused, and cost per proved function is measured. **Gate** | Opus, xhigh |
 | 3 | `model`, `xml` | Every example file read and rewritten like the original. Levels 1 and 2 | Opus, high |
 | 4 | `valid`: every hard constraint, school-relevant ones first | Level 3 for each. Accepts every golden timetable, refuses damaged ones | Opus, high, several |
+| 5a | **Generator trial**: the recursion with the basic constraints and one hard one | Level 1 cost, speed against the original, and sameness of results are measured. **Gate** | Opus, xhigh |
 | 5 | `precompute`, `generate` | Golden cases match the original, and every result is certified | Opus, xhigh |
 | 6 | `export`, `cli` | Same output files | Sonnet, medium |
 | 7 | `web` | A made-up secondary school built, generated and viewed in a browser | Opus, high |
 | 8 | Remaining desktop features: CSV import, statistics, activity planning, advanced locking, print, translations | Checklist in `docs/parity.md` is complete | Sonnet, medium, several |
 | 9 | Independent review of the specifications, then speed (`o3`) | No open serious findings | Opus, high |
 
-Nothing after phase 2 starts until its gate has passed. It tells us what proofs cost, so it decides how much of the original's
-25,000-line generator can reach level 1 in a reasonable time, and what to tell the user if the answer is "not all of it".
+**The gate of phase 2 has passed** (`docs/status/2.md`). `rng` and the slice of `valid` are proved, and a clean rebuild agrees. 81 bugs planted by the agent
+and 6 by the lead are refused. Estimate for the rest of `valid`: 20 to 40 agent hours, within a factor of 3.
+
+The pilot says little about `generate.cpp`. It has 40,137 lines (about 25,500 without blanks, comments and lone braces), and one function, `randomSwap`, has 29,907 of
+them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
+
+People need to review `rattle/valid/specs/Lib.antt` before phase 4 builds on it: the proofs are only as good as that file. `Valid` allows activities
+without a place, so a finished timetable needs a second claim, `Complete`.
 
 ## Open questions for the school
 To confirm before any real use: bell times, periods a day,

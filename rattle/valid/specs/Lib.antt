@@ -1,0 +1,129 @@
+-- What a valid timetable is. This is the file to review: the proofs show that `certify` accepts a timetable exactly when
+-- it is `Valid` as defined here, so a mistake here is a mistake in what we promise.
+--
+-- Everything is numbered from 0: days, hours of a day, activities, and who or what an activity uses. `get_elem? list i` is
+-- `some` item, or `none` if the list is too short. `×` is "and", `→` is "implies", and `(x : T) × P` is "there is an x with P".
+--
+-- Left out: every other constraint of FET (this is the pilot's slice), and activities that have no place, which are allowed.
+-- So `Valid` doesn't say that a timetable is complete.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌, ◌≤◌
+from Rattle.valid.types use
+    Clash, Conflict, NoSuchRoom, NotAvailable, OutsideDay, Placement, Room, Start, Subgroup, Teacher, TooMany, TooManyDays,
+    TooManyHours, UnknownOff, UnknownSubgroup, UnknownTeacher, WrongLength, input-Activity as Activity, input-Input as Input,
+    input-InputError as InputError, input-Kind as Kind, input-Off as Off
+from native.List use get_elem?, length
+from std.List use List
+from std.Logic use ◌≢◌
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- For the contracts of private functions.
+pub mod Private
+
+-- The list has `x` somewhere.
+abbrev pub Has : {A : Type 0} → List A → A → Type 0
+Has list x = (i : ℕ) × (get_elem? list i ≡ some x)
+
+-- ---- What the input and the timetable say
+
+-- How many there are of a kind: teachers, subgroups of students, or rooms.
+abbrev pub count : Input → Kind → ℕ
+count input Teacher = input.teachers
+count input Subgroup = input.subgroups
+count input Room = input.rooms
+
+-- Activity `a` needs `who`: one of its teachers or subgroups, or a room that the timetable gives it.
+abbrev pub Uses : Input → List Placement → Kind → (a who : ℕ) → Type 0
+Uses input _ Teacher a who = (it : Activity) × (get_elem? input.activities a ≡ some it) × Has it.teachers who
+Uses input _ Subgroup a who = (it : Activity) × (get_elem? input.activities a ≡ some it) × Has it.subgroups who
+Uses _ timetable Room a who = (it : Placement) × (get_elem? timetable a ≡ some it) × Has it.rooms who
+
+-- The timetable starts activity `a` at this day and hour.
+abbrev pub Starts : List Placement → (a : ℕ) → Start → Type 0
+Starts timetable a start = (it : Placement) × (get_elem? timetable a ≡ some it) × (it.start ≡ some start)
+
+-- Activity `a` is going on in this hour of this day.
+abbrev pub Runs : Input → List Placement → (a day hour : ℕ) → Type 0
+Runs input timetable a day hour =
+    (start : Start) × (it : Activity) × Starts timetable a start × (get_elem? input.activities a ≡ some it)
+    × (start.day ≡ day) × (start.hour ≤ hour) × (hour < start.hour + it.duration)
+
+-- This teacher, subgroup or room is not available in this hour of this day.
+abbrev pub IsOff : Input → Kind → (who day hour : ℕ) → Type 0
+IsOff input kind who day hour = Has input.off (record { kind = kind; who = who; day = day; hour = hour })
+
+-- ---- A valid timetable
+
+pub record Valid (input : Input) (timetable : List Placement) : Type 0 where
+  -- Each activity has an entry in the timetable, which may be empty.
+  pub complete : length timetable ≡ length input.activities
+  -- An activity is within one day.
+  pub fits : (a : ℕ) (start : Start) (it : Activity)
+      → Starts timetable a start
+      → get_elem? input.activities a ≡ some it
+      → (start.day < input.days) × (start.hour + it.duration ≤ input.hours)
+  -- Its rooms are ones that exist.
+  pub rooms_exist : (a room : ℕ) → Uses input timetable Room a room → room < input.rooms
+  -- No teacher, subgroup or room is used twice at a time: two activities that are, are one activity.
+  pub no_clash : (kind : Kind) (a b who day hour : ℕ)
+      → Uses input timetable kind a who
+      → Uses input timetable kind b who
+      → Runs input timetable a day hour
+      → Runs input timetable b day hour
+      → a ≡ b
+  -- Nor is it used when it isn't available.
+  pub all_available : (kind : Kind) (a who day hour : ℕ)
+      → Uses input timetable kind a who
+      → Runs input timetable a day hour
+      → ¬ IsOff input kind who day hour
+
+-- ---- What a refusal says
+
+-- A conflict is true of the timetable. Each one contradicts `Valid`, which the contract of `certify` also says.
+abbrev pub Real : Input → List Placement → Conflict → Type 0
+Real input timetable WrongLength = length timetable ≢ length input.activities
+Real input timetable (OutsideDay a) =
+    (start : Start) × (it : Activity) × Starts timetable a start × (get_elem? input.activities a ≡ some it)
+    × ¬ ((start.day < input.days) × (start.hour + it.duration ≤ input.hours))
+Real input timetable (NoSuchRoom a room) = Uses input timetable Room a room × (input.rooms ≤ room)
+Real input timetable (NotAvailable kind a who day hour) =
+    Uses input timetable kind a who × Runs input timetable a day hour × IsOff input kind who day hour
+Real input timetable (Clash kind a b who day hour) =
+    (a ≢ b) × Uses input timetable kind a who × Uses input timetable kind b who
+    × Runs input timetable a day hour × Runs input timetable b day hour
+
+-- ---- An input that makes sense
+
+-- The original's limits (`timetable_defs.h`). It has none for teachers, so that one is ours. It only has to be small enough
+-- that the number of hours of all teachers fits in 64 bits.
+abbrev pub limit : Kind → ℕ
+limit Teacher = 2 ^ 32
+limit Subgroup = 30000
+limit Room = 30000
+
+-- Its sizes are within the limits, and it names only what exists. An input that isn't so is refused before any timetable
+-- is checked. Not asked here, although the original does: a duration of at least 1, and no teacher twice in one activity.
+pub record WellFormed (input : Input) : Type 0 where
+  pub days_limit : input.days ≤ 1000
+  pub hours_limit : input.hours ≤ 1440
+  pub count_limit : (kind : Kind) → count input kind ≤ limit kind
+  pub known_teachers : (a who : ℕ) (it : Activity)
+      → get_elem? input.activities a ≡ some it → Has it.teachers who → who < input.teachers
+  pub known_subgroups : (a who : ℕ) (it : Activity)
+      → get_elem? input.activities a ≡ some it → Has it.subgroups who → who < input.subgroups
+  pub known_off : (off : Off) → Has input.off off
+      → (off.who < count input off.kind) × (off.day < input.days) × (off.hour < input.hours)
+
+-- An error is true of the input. Each one contradicts `WellFormed`, which the contract of `CheckedInput::new` also says.
+abbrev pub IsWrong : Input → InputError → Type 0
+IsWrong input TooManyDays = 1000 < input.days
+IsWrong input TooManyHours = 1440 < input.hours
+IsWrong input (TooMany kind) = limit kind < count input kind
+IsWrong input (UnknownTeacher a who) =
+    (it : Activity) × (get_elem? input.activities a ≡ some it) × Has it.teachers who × (input.teachers ≤ who)
+IsWrong input (UnknownSubgroup a who) =
+    (it : Activity) × (get_elem? input.activities a ≡ some it) × Has it.subgroups who × (input.subgroups ≤ who)
+IsWrong input (UnknownOff i) =
+    (off : Off) × (get_elem? input.off i ≡ some off)
+    × ¬ ((off.who < count input off.kind) × (off.day < input.days) × (off.hour < input.hours))

@@ -1,0 +1,74 @@
+# certify: a kind that isn't checked, places that aren't, and a conflict that isn't the one found.
+src/lib.rt | table::check(input, timetable, Kind::Room) | table::check(input, timetable, Kind::Teacher)
+src/lib.rt | table::check(input, timetable, Kind::Subgroup) | table::check(input, timetable, Kind::Room)
+src/lib.rt | check_places(input, timetable) {\n        return Err(conflict); | check_places(input, timetable) {\n        let other = conflict;
+src/lib.rt | check_places(input, timetable) {\n        return Err(conflict); | check_places(input, timetable) {\n        return Err(Conflict::WrongLength);
+# check_places
+src/lib.rt | timetable.len() != input.activities.len() | timetable.len() < input.activities.len()
+src/lib.rt | for a in 0..timetable.len() | for a in 1..timetable.len()
+src/lib.rt | for a in 0..timetable.len() | for a in 0..timetable.len() + 1
+src/lib.rt | input.activities[a].duration) | 0)
+src/lib.rt | Conflict::OutsideDay(a)) | Conflict::OutsideDay(0))
+src/lib.rt | Conflict::NoSuchRoom(a, room)) | Conflict::NoSuchRoom(room, a))
+# is_within: both directions, and an underflow.
+src/lib.rt | start.day >= input.days | start.day > input.days
+src/lib.rt | start.hour > input.hours | start.hour >= input.hours
+src/lib.rt | duration <= input.hours - start.hour | duration < input.hours - start.hour
+src/lib.rt | if start.hour > input.hours | if start.day > input.hours
+# CheckedInput::new and count
+src/input.rt | Ok(CheckedInput { input }) | Ok(CheckedInput { input: Input { rooms: 0, ..input } })
+src/input.rt | Ok(CheckedInput { input }) | Err(InputError::TooManyDays)
+src/input.rt | check_off(&input) {\n            return Err(error); | check_off(&input) {\n            let other = error;
+src/input.rt | Kind::Subgroup => input.subgroups | Kind::Subgroup => input.rooms
+# check_sizes
+src/input.rt | input.days > MAX_DAYS | input.hours > MAX_DAYS
+src/input.rt | input.hours > MAX_HOURS | input.hours >= MAX_HOURS
+src/input.rt | MAX_TEACHERS: usize = 4294967296 | MAX_TEACHERS: usize = 4294967297
+src/input.rt | MAX_ROOMS: usize = 30000 | MAX_ROOMS: usize = 20000
+# first_unknown, check_activities and check_off
+src/input.rt | if x >= count | if x > count
+src/input.rt | return Some(x); | return Some(i);
+src/input.rt | for i in 0..list.len() | for i in 1..list.len()
+src/input.rt | first_unknown(&activity.subgroups, input.subgroups) | first_unknown(&activity.subgroups, input.teachers)
+src/input.rt | InputError::UnknownTeacher(a, who) | InputError::TooManyDays
+src/input.rt | for a in 0..input.activities.len() | for a in 1..input.activities.len()
+src/input.rt | off.day >= input.days | off.day > input.days
+src/input.rt | off.hour >= input.hours | off.hour >= input.days
+# table::check and open_cells
+src/table.rt | for a in 0..timetable.len() | for a in 1..timetable.len()
+src/table.rt | return Some(conflict); | return Some(Conflict::WrongLength);
+src/table.rt | close_cells(&mut cells, input, kind); | let closed = 0;
+src/table.rt | for n in 0..size | for n in 1..size
+src/table.rt | cells.push(Cell::Free) | cells.push(Cell::Closed)
+# close_cells, is_same and place
+src/table.rt | if is_same(off.kind, kind) | if is_same(kind, kind)
+src/table.rt | cells[place] = Cell::Closed | cells[place] = Cell::Taken(0)
+src/table.rt | for i in 0..input.off.len() | for i in 1..input.off.len()
+src/table.rt | off.who, off.day, off.hour | off.who, off.hour, off.day
+src/table.rt | _ => false | _ => true
+src/table.rt | (Kind::Room, Kind::Room) => true | (Kind::Room, Kind::Room) => false
+src/table.rt | (who * input.days + day) * input.hours + hour | (who * input.hours + day) * input.days + hour
+src/table.rt | (who * input.days + day) * input.hours + hour | (who * input.days + day) * input.hours
+# book and users
+src/table.rt | for i in 0..list.len() | for i in 1..list.len()
+src/table.rt | activity.duration > 0 | activity.duration > 1
+src/table.rt | take(cells, first, activity.duration, a) | take(cells, first, 1, a)
+src/table.rt | take(cells, first, activity.duration, a) | take(cells, first, activity.duration, 0)
+src/table.rt | who, start.day, start.hour); | who, start.day, 0);
+src/table.rt | start.hour + blocked.after | start.hour
+src/table.rt | Conflict::Clash(kind, a, b, who | Conflict::Clash(kind, a, a, who
+src/table.rt | None => Conflict::NotAvailable(kind, a, who, start.day, hour) | None => Conflict::Clash(kind, a, a, who, start.day, hour)
+src/table.rt | Kind::Subgroup => &activity.subgroups | Kind::Subgroup => &activity.teachers
+# take
+src/table.rt | Cell::Free => cells[first + after] = Cell::Taken(a) | Cell::Free => {}
+src/table.rt | Cell::Closed => return Some(Blocked { after, by: None }) | Cell::Closed => {}
+src/table.rt | Blocked { after, by: None } | Blocked { after: 0, by: None }
+src/table.rt | Blocked { after, by: Some(b) } | Blocked { after, by: Some(a) }
+src/table.rt | if b != a | if b == a
+src/table.rt | return Some(Blocked { after, by: Some(b) }); | cells[first + after] = Cell::Taken(a);
+src/table.rt | for after in 0..count | for after in 1..count
+# An error that is refused rightly but says the wrong thing.
+src/input.rt | InputError::UnknownTeacher(a, who) | InputError::UnknownTeacher(who, a)
+src/input.rt | InputError::UnknownOff(i) | InputError::UnknownOff(0)
+src/input.rt | InputError::TooMany(Kind::Room) | InputError::TooMany(Kind::Subgroup)
+src/input.rt | return Some(InputError::TooManyHours) | return Some(InputError::TooManyDays)

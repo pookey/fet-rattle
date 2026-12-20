@@ -1,0 +1,96 @@
+//! Compares with values that the original printed. The proofs say that the code follows the specification, and these say
+//! that the specification is the original's.
+
+mod vectors;
+
+use crate::{Rng, State};
+use vectors::{BELOW, BOUNDS, DRAWS, LATE, MIXED, SEEDS, STATES};
+
+#[partial]
+fn state(numbers: &[u64; 6]) -> State {
+    State { s10: numbers[0], s11: numbers[1], s12: numbers[2], s20: numbers[3], s21: numbers[4], s22: numbers[5] }
+}
+
+#[partial]
+fn start(numbers: &[u64; 6]) -> Rng {
+    match Rng::new(state(numbers)) {
+        Ok(rng) => rng,
+        Err(_) => panic!(),
+    }
+}
+
+#[partial]
+fn is_refused(numbers: &[u64; 6]) -> bool {
+    match Rng::new(state(numbers)) {
+        Ok(_) => false,
+        Err(_) => true,
+    }
+}
+
+#[test]
+#[partial]
+fn draws() {
+    for seed in 0..8 {
+        let mut rng = start(&SEEDS[seed]);
+        for i in 0..20 {
+            assert!(rng.draw() == DRAWS[seed][i]);
+        }
+        let end = rng.state();
+        let expected = state(&STATES[seed]);
+        assert!(end.s10 == expected.s10 && end.s11 == expected.s11 && end.s12 == expected.s12);
+        assert!(end.s20 == expected.s20 && end.s21 == expected.s21 && end.s22 == expected.s22);
+    }
+}
+
+#[test]
+#[partial]
+fn draws_below() {
+    for seed in 0..8 {
+        for bound in 0..BOUNDS.len() {
+            let mut rng = start(&SEEDS[seed]);
+            let k = BOUNDS[bound];
+            assert!(0 < k);
+            for i in 0..12 {
+                assert!(rng.below(k) == BELOW[seed][bound][i]);
+            }
+        }
+    }
+}
+
+#[test]
+#[partial]
+fn mixed_draws() {
+    for seed in 0..8 {
+        let mut rng = start(&SEEDS[seed]);
+        for i in 0..10 {
+            assert!(rng.draw() == MIXED[seed][2 * i]);
+            assert!(rng.below(6) == MIXED[seed][2 * i + 1]);
+        }
+    }
+}
+
+#[test]
+#[partial]
+fn after_a_million() {
+    for seed in 0..8 {
+        let mut rng = start(&SEEDS[seed]);
+        for _ in 0..1000000 {
+            rng.draw();
+        }
+        for i in 0..5 {
+            assert!(rng.draw() == LATE[seed][i]);
+        }
+    }
+}
+
+#[test]
+#[partial]
+fn refuses_bad_seeds() {
+    assert!(is_refused(&[0, 0, 0, 1, 1, 1]));
+    assert!(is_refused(&[1, 1, 1, 0, 0, 0]));
+    assert!(is_refused(&[4294967087, 1, 1, 1, 1, 1]));
+    // The original's command line lets this one through and then aborts.
+    assert!(is_refused(&[1, 1, 1, 4294944443, 1, 1]));
+    assert!(is_refused(&[1, 1, 1, 1, 1, 18446744073709551615]));
+    assert!(!is_refused(&[1, 1, 1, 4294944442, 1, 1]));
+}

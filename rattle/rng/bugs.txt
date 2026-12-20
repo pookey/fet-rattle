@@ -1,0 +1,22 @@
+# A seed limit that is the original command line's mistake, then one that is too strict, then a missing check.
+src/lib.rt | seeds.s20 >= M2 | seeds.s20 >= M1
+src/lib.rt | seeds.s10 >= M1 | seeds.s10 >= M1 - 1
+src/lib.rt | seeds.s20 + seeds.s21 + seeds.s22 == 0 | seeds.s20 + seeds.s21 + seeds.s22 == 1
+src/lib.rt | Ok(Rng { state: seeds }) | Ok(Rng { state: State { s10: 1, ..seeds } })
+src/lib.rt |         self.state\n |         State { s10: 0, ..self.state }\n
+# The wrong term, constant or order in a draw.
+src/lib.rt | next_x(old.s11, old.s10) | next_x(old.s12, old.s10)
+src/lib.rt | s10: old.s11, s11: old.s12 | s10: old.s11, s11: old.s11
+src/lib.rt | combine(x, y) | combine(y, y)
+src/lib.rt | 1403580 * two_before | 1403581 * two_before
+src/lib.rt | (M2 - three_before)) % M2 | (M2 - three_before)) % M1
+src/lib.rt | if x < y { | if x <= y {
+src/lib.rt | x + M1 - y | x + M2 - y
+# Off by one, two draws instead of one, and a lost high half.
+src/lib.rt | as u64 / M1 | as u64 / (M1 - 1)
+src/lib.rt | let drawn = self.draw(); | self.draw(); let drawn = self.draw();
+src/lib.rt | drawn as u64 * k as u64 / M1 | drawn.wrapping_mul(k) as u64 / M1
+# An error that is refused rightly but says the wrong thing.
+src/lib.rt | SeedError::TooLarge(0) | SeedError::TooLarge(1)
+src/lib.rt | SeedError::TooLarge(5) | SeedError::TooLarge(6)
+src/lib.rt | Err(SeedError::FirstAllZero) | Err(SeedError::SecondAllZero)

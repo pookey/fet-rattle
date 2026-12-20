@@ -1,0 +1,9 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Remainders use x_goes_on, x_is, y_goes_on, y_is
+
+pub mod Remainders
+
+pub ruleset default_tactic = (auto, x_is, y_is, x_goes_on, y_goes_on)

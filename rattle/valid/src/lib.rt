@@ -1,0 +1,133 @@
+//! Checks that a timetable is valid. `specs/Lib.antt` says what that means, and is the file to review.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the clashes of `getTeachersMatrix`,
+//! `getSubgroupsMatrix` and `getRoomsMatrix` (`src/engine/solution.cpp`), and the not-available times.
+//! This is a pilot with a few constraints. FET's other constraints aren't here, so it is no check of a whole `.fet` file.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { use Rattle.valid.specs.Private as private };
+
+mod input;
+mod table;
+#[cfg(test)]
+mod tests;
+
+pub use input::{Activity, CheckedInput, Input, InputError, Kind, Off};
+
+/// When an activity starts.
+#[derive(Clone, Copy)]
+pub struct Start {
+    pub day: usize,
+    pub hour: usize,
+}
+
+/// Where the timetable puts an activity.
+#[derive(Drop)]
+pub struct Placement {
+    pub start: Option<Start>,
+    /// None, one, or the real rooms that were chosen for a virtual room. As in the original, a virtual room itself can't clash.
+    pub rooms: Vec<usize>,
+}
+
+/// Why a timetable isn't valid. Activities and the rest are given by number.
+#[derive(Clone, Copy)]
+pub enum Conflict {
+    /// It doesn't have one entry for each activity.
+    WrongLength,
+    /// The activity ends after its day does, or its day doesn't exist.
+    OutsideDay(usize),
+    /// The activity has a room that doesn't exist.
+    NoSuchRoom(usize, usize),
+    /// The kind, the activity, who or what isn't available, and the day and hour.
+    NotAvailable(Kind, usize, usize, usize, usize),
+    /// The kind, the two activities, who or what both use, and the day and hour.
+    Clash(Kind, usize, usize, usize, usize, usize),
+}
+
+/// A timetable that is valid for an input. Only `certify` makes one, so who has one needn't check it.
+#[derive(Clone, Copy)]
+pub struct Certified<'a> {
+    input: &'a CheckedInput,
+    timetable: &'a Vec<Placement>,
+    ghost valid: { specs.Valid input.now.input timetable.now },
+}
+
+impl<'a> Certified<'a> {
+    pub fn input(&self) -> &'a CheckedInput
+        ensures { result ≡ self.now.input }
+    {
+        self.input
+    }
+
+    pub fn timetable(&self) -> &'a Vec<Placement>
+        ensures is { result ≡ self.now.timetable }
+        ensures valid { specs.Valid self.now.input.now.input result.now }
+    {
+        self.timetable
+    }
+}
+
+/// Accepts exactly the valid timetables. Otherwise it returns the first conflict that it finds, which is a real one.
+pub fn certify<'a>(input: &'a CheckedInput, timetable: &'a Vec<Placement>) -> Result<Certified<'a>, Conflict>
+    ensures accepts {
+        (it : types.Certified) → result ≡ Ok it
+        → specs.Valid input.now.input timetable.now × (it.input ≡ input) × (it.timetable ≡ timetable)
+    }
+    ensures refuses {
+        (conflict : types.Conflict) → result ≡ Err conflict
+        → specs.Real input.now.input timetable.now conflict × ¬ specs.Valid input.now.input timetable.now
+    }
+{
+    if let Some(conflict) = check_places(input, timetable) {
+        return Err(conflict);
+    }
+    if let Some(conflict) = table::check(input, timetable, Kind::Teacher) {
+        return Err(conflict);
+    }
+    if let Some(conflict) = table::check(input, timetable, Kind::Subgroup) {
+        return Err(conflict);
+    }
+    if let Some(conflict) = table::check(input, timetable, Kind::Room) {
+        return Err(conflict);
+    }
+    Ok(Certified { input, timetable })
+}
+
+/// Everything but the clashes and the not-available times.
+fn check_places(input: &CheckedInput, timetable: &Vec<Placement>) -> Option<Conflict>
+    ensures accepts { result ≡ None → private.IsPlaced input.now.input timetable.now }
+    ensures refuses { (conflict : types.Conflict) → result ≡ Some conflict → specs.Real input.now.input timetable.now conflict }
+{
+    let input = input.get();
+    if timetable.len() != input.activities.len() {
+        return Some(Conflict::WrongLength);
+    }
+    for a in 0..timetable.len() {
+        let placement = &timetable[a];
+        if let Some(start) = placement.start {
+            if !is_within(input, start, input.activities[a].duration) {
+                return Some(Conflict::OutsideDay(a));
+            }
+        }
+        if let Some(room) = input::first_unknown(&placement.rooms, input.rooms) {
+            return Some(Conflict::NoSuchRoom(a, room));
+        }
+    }
+    None
+}
+
+/// Written so that nothing overflows, whatever the numbers are.
+fn is_within(input: &Input, start: Start, duration: usize) -> bool
+    ensures yes { result ≡ true → (start.day < input.now.days) × (start.hour + duration ≤ input.now.hours) }
+    ensures no { result ≡ false → ¬ ((start.day < input.now.days) × (start.hour + duration ≤ input.now.hours)) }
+{
+    if start.day >= input.days {
+        return false;
+    }
+    if start.hour > input.hours {
+        return false;
+    }
+    duration <= input.hours - start.hour
+}

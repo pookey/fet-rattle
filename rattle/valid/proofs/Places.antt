@@ -1,0 +1,31 @@
+-- Different hours have different cells, and each is inside the table.
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌<◌, ◌≤◌
+from native.Nat use div-eq_of_lt, mod-eq_of_lt, mul-add-div, mul-add-mod_self_left, mul-le-mul_right
+from std.Path use ap, sym, ◌∙◌, ◌≡◌
+
+same_parts : (m a b c d : ℕ) → b < m → d < m → m * a + b ≡ m * c + d → (a ≡ c) × (b ≡ d)
+same_parts m a b c d small_b small_d same = (omega (quotient a b small_b, quotient c d small_d, ap (◌/ m) same), rest)
+  where
+    quotient : (q r : ℕ) → r < m → (m * q + r) / m ≡ q
+    quotient q r small = let positive : 0 < m = omega only small in omega (mul-add-div {m = m} positive q r, div-eq_of_lt {n = r} {m = m} small)
+    rest : b ≡ d
+    rest =
+        sym (mod-eq_of_lt {n = b} {m = m} small_b) ∙ sym (mul-add-mod_self_left m a b) ∙ ap (◌% m) same
+        ∙ mul-add-mod_self_left m c d ∙ mod-eq_of_lt {n = d} {m = m} small_d
+
+pub place_same : (days hours who day hour who' day' hour' : ℕ)
+    → day < days → hour < hours → day' < days → hour' < hours
+    → (who * days + day) * hours + hour ≡ (who' * days + day') * hours + hour'
+    → (who ≡ who') × (day ≡ day') × (hour ≡ hour')
+place_same days hours who day hour who' day' hour' d h d' h' same =
+    let outer = same_parts hours (who * days + day) hour (who' * days + day') hour' h h' (omega only same) in
+    let inner = same_parts days who day who' day' d d' (omega only outer.0) in
+    (inner.0, inner.1, outer.1)
+
+pub place_small : (count days hours who day hour : ℕ)
+    → who < count → day < days → hour < hours
+    → (who * days + day) * hours + hour < count * days * hours
+place_small count days hours who day hour w d h =
+    let whole : who * days + day + 1 ≤ count * days = omega (mul-le-mul_right {m = suc who} {n = count} days w) in
+    omega (mul-le-mul_right {m = who * days + day + 1} {n = count * days} hours whole)

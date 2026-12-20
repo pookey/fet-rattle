@@ -1,0 +1,66 @@
+-- Each conflict contradicts `Valid`, and what the functions check adds up to `Valid`.
+
+from Rattle.valid.specs use IsWrong, Real, Valid, WellFormed
+from Rattle.valid.specs.Private use IsFree, IsPlaced
+from Rattle.valid.types use
+    Clash, Conflict, NoSuchRoom, NotAvailable, OutsideDay, Placement, Room, Subgroup, Teacher, TooMany, TooManyDays,
+    TooManyHours, UnknownOff, UnknownSubgroup, UnknownTeacher, WrongLength, input-Input as Input,
+    input-InputError as InputError, input-Kind as Kind
+from RattleGenerated.Prelude use Err, Result
+from std.List use List
+from std.Path use subst, ◌≡◌
+
+pub refuted : (input : Input) (timetable : List Placement) (conflict : Conflict)
+    → Real input timetable conflict → ¬ Valid input timetable
+refuted _ _ WrongLength real valid = real valid.complete
+refuted _ _ (OutsideDay a) (start, it, starts, found, outside) valid = outside (valid.fits a start it starts found)
+refuted _ _ (NoSuchRoom a room) (uses, beyond) valid = absurd (omega (valid.rooms_exist a room uses, beyond))
+refuted _ _ (NotAvailable kind a who day hour) (uses, runs, off) valid =
+    valid.all_available kind a who day hour uses runs off
+refuted _ _ (Clash kind a b who day hour) (differ, uses_a, uses_b, runs_a, runs_b) valid =
+    differ (valid.no_clash kind a b who day hour uses_a uses_b runs_a runs_b)
+
+pub all_of : (input : Input) (timetable : List Placement)
+    → IsPlaced input timetable
+    → IsFree input timetable Teacher → IsFree input timetable Subgroup → IsFree input timetable Room
+    → Valid input timetable
+all_of input timetable placed teachers subgroups rooms = record {
+  complete = placed.complete;
+  fits = placed.fits;
+  rooms_exist = placed.rooms_exist;
+  no_clash = λ kind. (free kind).no_clash;
+  all_available = λ kind. (free kind).all_available;
+}
+  where
+    free : (kind : Kind) → IsFree input timetable kind
+    free Teacher = teachers
+    free Subgroup = subgroups
+    free Room = rooms
+
+-- The answer of a function that found a conflict.
+pub refusal : {T : Type 0} (input : Input) (timetable : List Placement) (found : Conflict) → Real input timetable found
+    → (conflict : Conflict) → ◌≡◌ {A = Result T Conflict} (Err found) (Err conflict)
+    → Real input timetable conflict × ¬ Valid input timetable
+refusal input timetable found real conflict same =
+    let same_one : found ≡ conflict = cc only same in
+    let real_one = subst (Real input timetable) same_one real in
+    (real_one, refuted input timetable conflict real_one)
+
+pub not_formed : (input : Input) (error : InputError) → IsWrong input error → ¬ WellFormed input
+not_formed _ TooManyDays wrong formed = absurd (omega only (formed.days_limit, wrong))
+not_formed _ TooManyHours wrong formed = absurd (omega only (formed.hours_limit, wrong))
+not_formed _ (TooMany kind) wrong formed = absurd (omega only (formed.count_limit kind, wrong))
+not_formed _ (UnknownTeacher a who) (it, found, has, beyond) formed =
+    absurd (omega only (formed.known_teachers a who it found has, beyond))
+not_formed _ (UnknownSubgroup a who) (it, found, has, beyond) formed =
+    absurd (omega only (formed.known_subgroups a who it found has, beyond))
+not_formed _ (UnknownOff i) (off, found, outside) formed = outside (formed.known_off off (i, found))
+
+-- The answer of `CheckedInput::new` when one of its checks found an error.
+pub input_refusal : {T : Type 0} (input : Input) (found : InputError) → IsWrong input found
+    → (error : InputError) → ◌≡◌ {A = Result T InputError} (Err found) (Err error)
+    → IsWrong input error × ¬ WellFormed input
+input_refusal input found wrong error same =
+    let same_one : found ≡ error = cc only same in
+    let wrong_one = subst (IsWrong input) same_one wrong in
+    (wrong_one, not_formed input error wrong_one)

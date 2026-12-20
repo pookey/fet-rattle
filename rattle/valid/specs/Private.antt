@@ -1,0 +1,116 @@
+-- Only contracts of private functions use this, so it isn't part of what we promise, and needs no review.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.valid.specs use Has, IsOff, Runs, Starts, Uses, count
+from Rattle.valid.types use
+    Closed, Free, Placement, Room, Start, Subgroup, Taken, Teacher, input-Activity as Activity, input-Input as Input,
+    input-Kind as Kind, input-Off as Off, table-Cell as Cell
+from native.List use get_elem?, length
+from std.List use List
+from std.Logic use ◌≢◌, ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- ---- The parts of `WellFormed` and `Valid` that each function checks
+
+pub record KnowsActivities (input : Input) : Type 0 where
+  pub teachers : (a who : ℕ) (it : Activity)
+      → get_elem? input.activities a ≡ some it → Has it.teachers who → who < input.teachers
+  pub subgroups : (a who : ℕ) (it : Activity)
+      → get_elem? input.activities a ≡ some it → Has it.subgroups who → who < input.subgroups
+
+abbrev pub IsKnown : Input → Off → Type 0
+IsKnown input off = (off.who < count input off.kind) × (off.day < input.days) × (off.hour < input.hours)
+
+abbrev pub KnowsOff : Input → Type 0
+KnowsOff input = (off : Off) → Has input.off off → IsKnown input off
+
+pub record IsPlaced (input : Input) (timetable : List Placement) : Type 0 where
+  pub complete : length timetable ≡ length input.activities
+  pub fits : (a : ℕ) (start : Start) (it : Activity)
+      → Starts timetable a start
+      → get_elem? input.activities a ≡ some it
+      → (start.day < input.days) × (start.hour + it.duration ≤ input.hours)
+  pub rooms_exist : (a room : ℕ) → Uses input timetable Room a room → room < input.rooms
+
+-- What `certify` still has to know of each kind.
+pub record IsFree (input : Input) (timetable : List Placement) (kind : Kind) : Type 0 where
+  pub no_clash : (a b who day hour : ℕ)
+      → Uses input timetable kind a who
+      → Uses input timetable kind b who
+      → Runs input timetable a day hour
+      → Runs input timetable b day hour
+      → a ≡ b
+  pub all_available : (a who day hour : ℕ)
+      → Uses input timetable kind a who
+      → Runs input timetable a day hour
+      → ¬ IsOff input kind who day hour
+
+-- ---- The table
+
+-- One cell for each teacher, subgroup or room in each hour of each day.
+abbrev pub place : Input → (who day hour : ℕ) → ℕ
+place input who day hour = (who * input.days + day) * input.hours + hour
+
+abbrev pub size : Input → Kind → ℕ
+size input kind = count input kind * input.days * input.hours
+
+abbrev pub At : List Cell → ℕ → Cell → Type 0
+At cells i cell = get_elem? cells i ≡ some cell
+
+abbrev pub users : Kind → Activity → Placement → List ℕ
+users Teacher activity _ = activity.teachers
+users Subgroup activity _ = activity.subgroups
+users Room _ placement = placement.rooms
+
+-- What is written in the table is so, and all that isn't available is closed.
+pub record Sound (input : Input) (timetable : List Placement) (kind : Kind) (cells : List Cell) : Type 0 where
+  pub sized : length cells ≡ size input kind
+  pub closed : (who day hour : ℕ) → IsOff input kind who day hour → At cells (place input who day hour) Closed
+  pub closed_is_off : (who day hour : ℕ) → day < input.days → hour < input.hours
+      → At cells (place input who day hour) Closed → IsOff input kind who day hour
+  pub taken_is_used : (a who day hour : ℕ) → day < input.days → hour < input.hours
+      → At cells (place input who day hour) (Taken a)
+      → Uses input timetable kind a who × Runs input timetable a day hour
+
+-- All that activity `a` uses is taken by it.
+abbrev pub Booked : Input → List Placement → Kind → List Cell → (a : ℕ) → Type 0
+Booked input timetable kind cells a =
+    (who day hour : ℕ) → Uses input timetable kind a who → Runs input timetable a day hour
+    → At cells (place input who day hour) (Taken a)
+
+-- What taking the cells from `first` up to `last` for `a` does to the table.
+pub record Takes (a first last : ℕ) (before after : List Cell) : Type 0 where
+  pub same_size : length after ≡ length before
+  pub keeps : (i : ℕ) (cell : Cell) → At before i cell → cell ≢ Free → At after i cell
+  pub fills : (i : ℕ) → first ≤ i → i < last → At after i (Taken a)
+  pub only : (i : ℕ) (cell : Cell) → At after i cell
+      → At before i cell ⊎ ((cell ≡ Taken a) × (first ≤ i) × (i < last))
+
+-- Why a cell can't be taken for `a`: another activity has it, or else it is closed.
+abbrev pub IsBlocked : List Cell → (i a : ℕ) → Option ℕ → Type 0
+IsBlocked cells i a (some b) = At cells i (Taken b) × (a ≢ b)
+IsBlocked cells i _ none = At cells i Closed
+
+-- ---- What the loops keep
+
+-- The first `n` entries of `off` are closed, and nothing else is written.
+pub record ClosedSoFar (input : Input) (kind : Kind) (n : ℕ) (cells : List Cell) : Type 0 where
+  pub sized : length cells ≡ size input kind
+  pub marked : (j : ℕ) (off : Off) → j < n → get_elem? input.off j ≡ some off → off.kind ≡ kind
+      → At cells (place input off.who off.day off.hour) Closed
+  pub only_marked : (i : ℕ) (cell : Cell) → At cells i cell → cell ≢ Free
+      → (off : Off) × (cell ≡ Closed) × Has input.off off × (off.kind ≡ kind) × (i ≡ place input off.who off.day off.hour)
+
+-- The first `n` of those that activity `a` uses are taken by it, from `start` for `duration` hours.
+pub record BookedSoFar (input : Input) (timetable : List Placement) (kind : Kind) (a : ℕ) (start : Start) (duration : ℕ)
+    (list : List ℕ) (n : ℕ) (before cells : List Cell) : Type 0 where
+  pub sound : Sound input timetable kind cells
+  pub taken : (j who hour : ℕ) → j < n → get_elem? list j ≡ some who
+      → start.hour ≤ hour → hour < start.hour + duration → At cells (place input who start.day hour) (Taken a)
+  pub keeps : (b : ℕ) → Booked input timetable kind before b → Booked input timetable kind cells b
+
+-- The first `n` activities are booked.
+pub record CheckedSoFar (input : Input) (timetable : List Placement) (kind : Kind) (n : ℕ) (cells : List Cell) : Type 0 where
+  pub sound : Sound input timetable kind cells
+  pub booked : (a : ℕ) → a < n → Booked input timetable kind cells a

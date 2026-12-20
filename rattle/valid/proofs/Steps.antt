@@ -1,0 +1,215 @@
+-- One lemma for each step of the loops in `table.rt`. Nothing here cites a goal.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound, at_set, at_set_other, at_set_same, same_or_not
+from Rattle.valid.crate.proofs.Bookings use
+    all_booked, booked_takes, listed_uses, never_runs, run_filled, runs_from, runs_within, sound_takes, used_known,
+    uses_listed
+from Rattle.valid.crate.proofs.Cells use closed_not_free, closed_not_taken, same_item, taken_not_free
+from Rattle.valid.crate.proofs.Places use place_same, place_small
+from Rattle.valid.specs use Has, IsOff, Real, Runs, Uses, WellFormed
+from Rattle.valid.specs.Private use
+    At, Booked, BookedSoFar, CheckedSoFar, ClosedSoFar, IsBlocked, IsFree, IsPlaced, Sound, Takes, place, size, users
+from Rattle.valid.types use
+    Clash, Closed, Free, NotAvailable, Placement, Start, Taken, input-Activity as Activity, input-Input as Input,
+    input-Kind as Kind, input-Off as Off, table-Cell as Cell
+from native.List use get_elem?, length, length-set, set
+from std.List use List
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- Closing
+
+pub closing_starts : (input : Input) (kind : Kind) (cells : List Cell)
+    → length cells ≡ size input kind → ((i : ℕ) (cell : Cell) → At cells i cell → cell ≡ Free)
+    → ClosedSoFar input kind 0 cells
+closing_starts input kind cells sized free = record {
+  sized = sized;
+  marked = λ j off below. absurd (omega only below);
+  only_marked = λ i cell at filled. absurd (filled (free i cell at));
+}
+
+pub closing_skips : (input : Input) (kind : Kind) (n : ℕ) (cells : List Cell) (off : Off)
+    → get_elem? input.off n ≡ some off → off.kind ≢ kind
+    → ClosedSoFar input kind n cells → ClosedSoFar input kind (suc n) cells
+closing_skips input kind n cells off found differs sofar = record {
+  sized = sofar.sized;
+  only_marked = sofar.only_marked;
+  marked = λ j it below found_it is_kind.
+      let cases : (j < n) ⊎ (j ≡ n) = omega only below in elim cases [
+        | inl less ↦ sofar.marked j it less found_it is_kind
+        | inr same ↦
+            let same_off : off ≡ it = same_item (sym found ∙ ap (get_elem? input.off) (sym same) ∙ found_it) in
+            absurd (differs (ap (λ it. it.kind) same_off ∙ is_kind))
+      ];
+}
+
+pub closing_closes : (input : Input) (kind : Kind) (n : ℕ) (cells : List Cell) (off : Off)
+    → get_elem? input.off n ≡ some off → off.kind ≡ kind → place input off.who off.day off.hour < size input kind
+    → ClosedSoFar input kind n cells
+    → ClosedSoFar input kind (suc n) (set cells (place input off.who off.day off.hour) Closed)
+closing_closes input kind n cells off found is_kind small sofar = record {
+  sized = length-set cells here Closed ∙ sofar.sized;
+  marked = λ j it below found_it it_is_kind.
+      let there = place input it.who it.day it.hour in
+      elim (same_or_not there here) [
+        | inl same ↦ subst (λ p. At (set cells here Closed) p Closed) (sym same) written
+        | inr differs ↦
+            let cases : (j < n) ⊎ (j ≡ n) = omega only below in elim cases [
+              | inl less ↦ at_set_other cells here there Closed differs ∙ sofar.marked j it less found_it it_is_kind
+              | inr same ↦
+                  let same_off : off ≡ it = same_item (sym found ∙ ap (get_elem? input.off) (sym same) ∙ found_it) in
+                  absurd (differs (ap (λ it. place input it.who it.day it.hour) (sym same_off)))
+            ]
+      ];
+  only_marked = λ i cell at filled.
+      elim (at_set cells here i Closed at) [
+        | inl new ↦ (off, new.1, (n, found), is_kind, new.0)
+        | inr old ↦ sofar.only_marked i cell old.1 filled
+      ];
+}
+  where
+    here : ℕ
+    here = place input off.who off.day off.hour
+    written : At (set cells here Closed) here Closed
+    written = at_set_same cells here Closed (omega only (small, sofar.sized))
+
+pub closing_ends : (input : Input) (timetable : List Placement) (kind : Kind) (cells : List Cell)
+    → WellFormed input → ClosedSoFar input kind (length input.off) cells → Sound input timetable kind cells
+closing_ends input timetable kind cells formed sofar = record {
+  sized = sofar.sized;
+  closed = λ who day hour off. sofar.marked off.0 _ (at_bound input.off off.0 off.1) off.1 refl;
+  closed_is_off = λ who day hour d h at. back who day hour d h (sofar.only_marked (place input who day hour) Closed at closed_not_free);
+  taken_is_used = λ a who day hour d h at.
+      let it = sofar.only_marked (place input who day hour) (Taken a) at taken_not_free in
+      absurd (closed_not_taken (sym it.1));
+}
+  where
+    back : (who day hour : ℕ) → day < input.days → hour < input.hours
+        → (off : Off) × (Closed ≡ Closed) × Has input.off off × (off.kind ≡ kind)
+          × (place input who day hour ≡ place input off.who off.day off.hour)
+        → IsOff input kind who day hour
+    back who day hour d h (off, _, has, is_kind, here) =
+        let known = formed.known_off off has in
+        let same = place_same input.days input.hours who day hour off.who off.day off.hour d h known.1 known.2 here in
+        let same_off : off ≡ record { kind = kind; who = who; day = day; hour = hour } =
+              λ i. record { kind = is_kind i; who = sym same.0 i; day = sym same.1 i; hour = sym same.2 i } in
+        subst (Has input.off) same_off has
+
+-- ---- Booking
+
+mod _ (input : Input) (timetable : List Placement) (kind : Kind) (a : ℕ) (start : Start)
+    (activity : Activity) (placement : Placement)
+    (is_activity : get_elem? input.activities a ≡ some activity) (is_placement : get_elem? timetable a ≡ some placement)
+    (is_start : placement.start ≡ some start) where
+
+  abbrev SoFar : ℕ → (before cells : List Cell) → Type 0
+  SoFar = BookedSoFar input timetable kind a start activity.duration (users kind activity placement)
+
+  pub booking_starts : (cells : List Cell) → Sound input timetable kind cells → SoFar 0 cells cells
+  booking_starts cells sound = record {
+    sound = sound;
+    taken = λ j who hour below. absurd (omega only below);
+    keeps = λ b booked. booked;
+  }
+
+  -- An activity that takes no time uses no cells.
+  pub booking_skips : (n : ℕ) (before cells : List Cell) → activity.duration ≡ 0 → SoFar n before cells → SoFar (suc n) before cells
+  booking_skips n before cells empty sofar = record {
+    sound = sofar.sound;
+    keeps = sofar.keeps;
+    taken = λ j who hour below found from until. absurd (omega only (empty, from, until));
+  }
+
+  pub booking_takes : (n who : ℕ) (before cells after : List Cell)
+      → (start.day < input.days) × (start.hour + activity.duration ≤ input.hours)
+      → get_elem? (users kind activity placement) n ≡ some who
+      → Takes a (place input who start.day start.hour) (place input who start.day start.hour + activity.duration) cells after
+      → SoFar n before cells → SoFar (suc n) before after
+  booking_takes n who before cells after fits found takes sofar = record {
+    sound = sound_takes input timetable kind a who start.day start.hour activity.duration cells after fits.0 fits.1 takes
+        (uses_listed input timetable a activity placement is_activity is_placement kind who (n, found))
+        (λ hour from until. runs_from input timetable a activity placement is_activity is_placement start hour is_start from until)
+        sofar.sound;
+    taken = λ j it hour below found_it from until.
+        let cases : (j < n) ⊎ (j ≡ n) = omega only below in elim cases [
+          | inl less ↦
+              takes.keeps (place input it start.day hour) (Taken a) (sofar.taken j it hour less found_it from until) taken_not_free
+          | inr same ↦
+              let same_who : who ≡ it = same_item (sym found ∙ ap (get_elem? (users kind activity placement)) (sym same) ∙ found_it) in
+              subst (λ it. At after (place input it start.day hour) (Taken a)) same_who
+                (run_filled input timetable kind a who start.day start.hour activity.duration cells after fits.0 fits.1 takes hour from until)
+        ];
+    keeps = λ b booked.
+        booked_takes input timetable kind a who start.day start.hour activity.duration cells after fits.0 fits.1 takes b
+          (sofar.keeps b booked);
+  }
+
+  pub booking_ends : (before cells : List Cell) → SoFar (length (users kind activity placement)) before cells
+      → Booked input timetable kind cells a
+  booking_ends before cells sofar who day hour uses runs =
+      let listed = listed_uses input timetable a activity placement is_activity is_placement kind who uses in
+      let within = runs_within input timetable a activity placement is_activity is_placement start day hour is_start runs in
+      subst (λ day. At cells (place input who day hour) (Taken a)) within.0
+        (sofar.taken listed.0 who hour (at_bound (users kind activity placement) listed.0 listed.1) listed.1 within.1 within.2)
+
+  -- A cell that can't be taken shows a conflict.
+  mod _ (cells : List Cell) (sound : Sound input timetable kind cells) (who after : ℕ)
+      (listed : Has (users kind activity placement) who)
+      (fits : (start.day < input.days) × (start.hour + activity.duration ≤ input.hours)) (early : after < activity.duration) where
+
+    uses_it : Uses input timetable kind a who
+    uses_it = uses_listed input timetable a activity placement is_activity is_placement kind who listed
+
+    runs_then : Runs input timetable a start.day (start.hour + after)
+    runs_then = runs_from input timetable a activity placement is_activity is_placement start (start.hour + after) is_start omega omega
+
+    pub blocked_clash : (b : ℕ) → IsBlocked cells (place input who start.day start.hour + after) a (some b)
+        → Real input timetable (Clash kind a b who start.day (start.hour + after))
+    blocked_clash b blocked =
+        let here : place input who start.day start.hour + after ≡ place input who start.day (start.hour + after) = omega in
+        let other = sound.taken_is_used b who start.day (start.hour + after) fits.0 (omega only (fits.1, early))
+              (subst (λ p. At cells p (Taken b)) here blocked.0) in
+        (blocked.1, uses_it, other.0, runs_then, other.1)
+
+    pub blocked_off : IsBlocked cells (place input who start.day start.hour + after) a none
+        → Real input timetable (NotAvailable kind a who start.day (start.hour + after))
+    blocked_off blocked =
+        let here : place input who start.day start.hour + after ≡ place input who start.day (start.hour + after) = omega in
+        (uses_it, runs_then, sound.closed_is_off who start.day (start.hour + after) fits.0 (omega only (fits.1, early))
+          (subst (λ p. At cells p Closed) here blocked))
+
+-- ---- All activities
+
+pub checking_starts : (input : Input) (timetable : List Placement) (kind : Kind) (cells : List Cell)
+    → Sound input timetable kind cells → CheckedSoFar input timetable kind 0 cells
+checking_starts input timetable kind cells sound = record { sound = sound; booked = λ a below. absurd (omega only below) }
+
+pub checking_books : (input : Input) (timetable : List Placement) (kind : Kind) (n : ℕ) (before cells : List Cell)
+    → CheckedSoFar input timetable kind n before
+    → Sound input timetable kind cells → Booked input timetable kind cells n
+    → ((b : ℕ) → Booked input timetable kind before b → Booked input timetable kind cells b)
+    → CheckedSoFar input timetable kind (suc n) cells
+checking_books input timetable kind n before cells sofar sound booked keeps = record {
+  sound = sound;
+  booked = λ a below.
+      let cases : (a < n) ⊎ (a ≡ n) = omega only below in elim cases [
+        | inl less ↦ keeps a (sofar.booked a less)
+        | inr same ↦ subst (Booked input timetable kind cells) (sym same) booked
+      ];
+}
+
+-- An activity with no start uses nothing.
+pub checking_skips : (input : Input) (timetable : List Placement) (kind : Kind) (n : ℕ) (cells : List Cell) (placement : Placement)
+    → get_elem? timetable n ≡ some placement → placement.start ≡ none
+    → CheckedSoFar input timetable kind n cells → CheckedSoFar input timetable kind (suc n) cells
+checking_skips input timetable kind n cells placement found nowhere sofar =
+    checking_books input timetable kind n cells cells sofar sofar.sound
+      (λ who day hour uses runs.
+          absurd (never_runs input timetable n runs.1 placement runs.3 found day hour nowhere runs))
+      (λ b booked. booked)
+
+pub checking_ends : (input : Input) (timetable : List Placement) (kind : Kind) (cells : List Cell)
+    → CheckedSoFar input timetable kind (length timetable) cells → IsFree input timetable kind
+checking_ends input timetable kind cells sofar = all_booked input timetable kind cells sofar.sound sofar.booked

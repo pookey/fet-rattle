@@ -1,0 +1,160 @@
+//! Looks for clashes with a table that has a cell for each teacher, subgroup or room in each hour of each day.
+
+use crate::input::{self, Activity, CheckedInput, Input, Kind};
+use crate::{Conflict, Placement, Start};
+
+ghost { use Rattle.valid.specs.Private as private };
+
+#[derive(Clone, Copy)]
+enum Cell {
+    Free,
+    /// Not available.
+    Closed,
+    /// By this activity.
+    Taken(usize),
+}
+
+/// Looks for a clash, or a use of what isn't available, in one kind.
+pub(crate) fn check(input: &CheckedInput, timetable: &Vec<Placement>, kind: Kind) -> Option<Conflict>
+    requires { private.IsPlaced input.now.input timetable.now }
+    ensures accepts { result ≡ None → private.IsFree input.now.input timetable.now kind }
+    ensures refuses { (conflict : types.Conflict) → result ≡ Some conflict → specs.Real input.now.input timetable.now conflict }
+{
+    let input = input.get();
+    let mut cells = open_cells(input, kind);
+    close_cells(&mut cells, input, kind);
+    for a in 0..timetable.len() {
+        let placement = &timetable[a];
+        if let Some(start) = placement.start {
+            if let Some(conflict) = book(&mut cells, input, timetable, kind, a, start) {
+                return Some(conflict);
+            }
+        }
+    }
+    None
+}
+
+fn open_cells(input: &Input, kind: Kind) -> Vec<Cell>
+    requires { specs.WellFormed input.now }
+    ensures sized { length result ≡ private.size input.now kind }
+    ensures free { (i : ℕ) (cell : types.table-Cell) → private.At result i cell → cell ≡ types.Free }
+{
+    let size = input::count(input, kind) * input.days * input.hours;
+    let mut cells = Vec::new();
+    for n in 0..size {
+        cells.push(Cell::Free);
+    }
+    cells
+}
+
+/// Closes the cells of what isn't available.
+fn close_cells(cells: &mut Vec<Cell>, input: &Input, kind: Kind)
+    requires well_formed { specs.WellFormed input.now }
+    requires sized { length cells.old ≡ private.size input.now kind }
+    requires free { (i : ℕ) (cell : types.table-Cell) → private.At cells.old i cell → cell ≡ types.Free }
+    ensures { (timetable : _) → private.Sound input.now timetable kind cells.new }
+{
+    for i in 0..input.off.len() {
+        let off = input.off[i];
+        if is_same(off.kind, kind) {
+            let place = place(input, kind, off.who, off.day, off.hour);
+            cells[place] = Cell::Closed;
+        }
+    }
+}
+
+fn is_same(a: Kind, b: Kind) -> bool
+    ensures yes { result ≡ true → a ≡ b }
+    ensures no { result ≡ false → a ≢ b }
+{
+    match (a, b) {
+        (Kind::Teacher, Kind::Teacher) => true,
+        (Kind::Subgroup, Kind::Subgroup) => true,
+        (Kind::Room, Kind::Room) => true,
+        _ => false,
+    }
+}
+
+/// The number of a cell.
+fn place(input: &Input, kind: Kind, who: usize, day: usize, hour: usize) -> usize
+    requires well_formed { specs.WellFormed input.now }
+    requires inside { (who < specs.count input.now kind) × (day < input.now.days) × (hour < input.now.hours) }
+    ensures is { result ≡ private.place input.now who day hour }
+    ensures small { result < private.size input.now kind }
+{
+    (who * input.days + day) * input.hours + hour
+}
+
+/// Takes the cells of all that activity `a` uses.
+fn book(cells: &mut Vec<Cell>, input: &Input, timetable: &Vec<Placement>, kind: Kind, a: usize, start: Start) -> Option<Conflict>
+    requires well_formed { specs.WellFormed input.now }
+    requires placed { private.IsPlaced input.now timetable.now }
+    requires starts { specs.Starts timetable.now a start }
+    requires sound { private.Sound input.now timetable.now kind cells.old }
+    ensures sound { result ≡ None → private.Sound input.now timetable.now kind cells.new }
+    ensures booked { result ≡ None → private.Booked input.now timetable.now kind cells.new a }
+    ensures keeps {
+        result ≡ None
+        → (b : ℕ) → private.Booked input.now timetable.now kind cells.old b → private.Booked input.now timetable.now kind cells.new b
+    }
+    ensures refuses { (conflict : types.Conflict) → result ≡ Some conflict → specs.Real input.now timetable.now conflict }
+{
+    let activity = &input.activities[a];
+    let list = users(kind, activity, &timetable[a]);
+    for i in 0..list.len() {
+        let who = list[i];
+        if activity.duration > 0 {
+            let first = place(input, kind, who, start.day, start.hour);
+            if let Some(blocked) = take(cells, first, activity.duration, a) {
+                let hour = start.hour + blocked.after;
+                return Some(match blocked.by {
+                    Some(b) => Conflict::Clash(kind, a, b, who, start.day, hour),
+                    None => Conflict::NotAvailable(kind, a, who, start.day, hour),
+                });
+            }
+        }
+    }
+    None
+}
+
+fn users<'a>(kind: Kind, activity: &'a Activity, placement: &'a Placement) -> &'a Vec<usize>
+    ensures { result.now ≡ private.users kind activity.now placement.now }
+{
+    match kind {
+        Kind::Teacher => &activity.teachers,
+        Kind::Subgroup => &activity.subgroups,
+        Kind::Room => &placement.rooms,
+    }
+}
+
+/// A cell that can't be taken.
+#[derive(Clone, Copy)]
+struct Blocked {
+    /// How many cells it is after the first.
+    after: usize,
+    /// The activity that has it, or `None` if it is closed.
+    by: Option<usize>,
+}
+
+/// Takes `count` cells in a row for activity `a`, which are hours of one day.
+fn take(cells: &mut Vec<Cell>, first: usize, count: usize, a: usize) -> Option<Blocked>
+    requires { first + count ≤ length cells.old }
+    ensures takes { result ≡ None → private.Takes a first (first + count) cells.old cells.new }
+    ensures blocked {
+        (it : types.table-Blocked) → result ≡ Some it
+        → (it.after < count) × private.IsBlocked cells.old (first + it.after) a it.by
+    }
+{
+    for after in 0..count {
+        match cells[first + after] {
+            Cell::Free => cells[first + after] = Cell::Taken(a),
+            Cell::Closed => return Some(Blocked { after, by: None }),
+            Cell::Taken(b) => {
+                if b != a {
+                    return Some(Blocked { after, by: Some(b) });
+                }
+            }
+        }
+    }
+    None
+}

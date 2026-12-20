@@ -1,0 +1,321 @@
+-- The goals that the default tactic leaves, each from the lemmas of the other files.
+
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.valid.crate.needs use
+    certify-returns-in-Some-2-clause-refuses-goal, certify-returns-in-Some-3-clause-refuses-goal,
+    certify-returns-in-Some-4-clause-refuses-goal, certify-returns-in-Some-clause-refuses-goal,
+    check_places-returns-clause-accepts-goal, input-check_activities-returns-clause-accepts-goal,
+    input-check_off-returns-clause-accepts-goal, input-first_unknown-returns-clause-none-goal,
+    input-impl-CheckedInput-new-returns-in-Some-2-clause-refuses-goal,
+    input-impl-CheckedInput-new-returns-in-Some-3-clause-refuses-goal,
+    input-impl-CheckedInput-new-returns-in-Some-clause-refuses-goal, table-book-in_bounds-value-2-goal,
+    table-book-in_bounds-value-goal, table-book-loop-i-preserved-goal, table-book-overflow_add-hour-goal,
+    table-book-place-first-requires-clause-inside-goal, table-book-returns-clause-booked-goal,
+    table-book-returns-in-Some-clause-refuses-goal, table-book-take-requires-goal, table-check-loop-a-init-goal,
+    table-check-returns-clause-accepts-goal, table-close_cells-loop-i-preserved-goal, table-close_cells-returns-goal,
+    table-open_cells-loop-n-preserved-goal, table-take-loop-after-preserved-goal
+from Rattle.valid.crate.proofs.Cells use takes_free, takes_own
+from Rattle.valid.crate.proofs.Plumbing use counted, first_inside, found_in, pushed_free, read, run_inside
+from Rattle.valid.crate.proofs.Refusals use input_refusal, refusal
+from Rattle.valid.crate.proofs.Steps use
+    blocked_clash, blocked_off, booking_ends, booking_skips, booking_takes, checking_ends, checking_starts,
+    closing_closes, closing_ends, closing_skips
+from Rattle.valid.specs use Has, Real
+from Rattle.valid.specs.Private use
+    Booked, BookedSoFar, CheckedSoFar, ClosedSoFar, IsBlocked, IsFree, IsPlaced, Sound, Takes, place, users
+from Rattle.valid.types use
+    Clash, Closed, Conflict, Free, NotAvailable, Taken, input-Activity as Activity
+from native.List use get_elem?, length, set
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- lib.rt
+
+pub certify-returns-in-Some-clause-refuses {𝓁} : certify-returns-in-Some-clause-refuses-goal {𝓁}
+certify-returns-in-Some-clause-refuses known =
+    refusal known.args.input.now.input known.args.timetable.now known.in-Some.field-0
+      (known.check_places.ensures.refuses known.in-Some.field-0 known.in-Some.is)
+
+pub certify-returns-in-Some-2-clause-refuses {𝓁} : certify-returns-in-Some-2-clause-refuses-goal {𝓁}
+certify-returns-in-Some-2-clause-refuses known =
+    refusal known.args.input.now.input known.args.timetable.now known.in-Some-check.field-0
+      (known.check.ensures.refuses known.in-Some-check.field-0 known.in-Some-check.is)
+
+pub certify-returns-in-Some-3-clause-refuses {𝓁} : certify-returns-in-Some-3-clause-refuses-goal {𝓁}
+certify-returns-in-Some-3-clause-refuses known =
+    refusal known.args.input.now.input known.args.timetable.now known.in-Some-check-2.field-0
+      (known.check-2.ensures.refuses known.in-Some-check-2.field-0 known.in-Some-check-2.is)
+
+pub certify-returns-in-Some-4-clause-refuses {𝓁} : certify-returns-in-Some-4-clause-refuses-goal {𝓁}
+certify-returns-in-Some-4-clause-refuses known =
+    refusal known.args.input.now.input known.args.timetable.now known.in-Some-check-3.field-0
+      (known.check-3.ensures.refuses known.in-Some-check-3.field-0 known.in-Some-check-3.is)
+
+pub check_places-returns-clause-accepts {𝓁} : check_places-returns-clause-accepts-goal {𝓁}
+check_places-returns-clause-accepts known _ =
+    let timetable = known.args.timetable.now in
+    subst (λ it. IsPlaced it timetable) known.get-input.ensures.is (record {
+      complete = omega only (known.len.ensures.value, known.len-2.ensures.value, known.if-len-len.is);
+      fits = λ b start it starts found.
+          known.loop-a.invariant.0 b start it
+            (omega only (at_bound timetable b starts.1, known.len-3.ensures.value, known.loop-a-test.is)) starts found;
+      rooms_exist = λ b room uses.
+          known.loop-a.invariant.1 b room
+            (omega only (at_bound timetable b uses.1, known.len-3.ensures.value, known.loop-a-test.is)) uses;
+    })
+
+-- ---- input.rt
+
+pub input-impl-CheckedInput-new-returns-in-Some-clause-refuses {𝓁} : input-impl-CheckedInput-new-returns-in-Some-clause-refuses-goal {𝓁}
+input-impl-CheckedInput-new-returns-in-Some-clause-refuses known =
+    input_refusal known.args.input known.in-Some.field-0 (known.check_sizes.ensures.refuses known.in-Some.field-0 known.in-Some.is)
+
+pub input-impl-CheckedInput-new-returns-in-Some-2-clause-refuses {𝓁} : input-impl-CheckedInput-new-returns-in-Some-2-clause-refuses-goal {𝓁}
+input-impl-CheckedInput-new-returns-in-Some-2-clause-refuses known =
+    input_refusal known.args.input known.in-Some-check_activities.field-0
+      (known.check_activities.ensures.refuses known.in-Some-check_activities.field-0 known.in-Some-check_activities.is)
+
+pub input-impl-CheckedInput-new-returns-in-Some-3-clause-refuses {𝓁} : input-impl-CheckedInput-new-returns-in-Some-3-clause-refuses-goal {𝓁}
+input-impl-CheckedInput-new-returns-in-Some-3-clause-refuses known =
+    input_refusal known.args.input known.in-Some-check_off.field-0
+      (known.check_off.ensures.refuses known.in-Some-check_off.field-0 known.in-Some-check_off.is)
+
+pub input-first_unknown-returns-clause-none {𝓁} : input-first_unknown-returns-clause-none-goal {𝓁}
+input-first_unknown-returns-clause-none known _ x has =
+    known.loop-i.invariant has.0 x
+      (omega only (at_bound known.args.list.now has.0 has.1, known.len.ensures.value, known.loop-i-test.is)) has.1
+
+pub input-check_activities-returns-clause-accepts {𝓁} : input-check_activities-returns-clause-accepts-goal {𝓁}
+input-check_activities-returns-clause-accepts known _ = record {
+  teachers = λ a who it found has. (known.loop-a.invariant a who it (early a it found) found).0 has;
+  subgroups = λ a who it found has. (known.loop-a.invariant a who it (early a it found) found).1 has;
+}
+  where
+    early : (a : ℕ) (it : Activity) → get_elem? known.args.input.now.activities a ≡ some it → a < known.loop-a.a
+    early a it found =
+        omega only (at_bound known.args.input.now.activities a found, known.len.ensures.value, known.loop-a-test.is)
+
+pub input-check_off-returns-clause-accepts {𝓁} : input-check_off-returns-clause-accepts-goal {𝓁}
+input-check_off-returns-clause-accepts known _ off has =
+    known.loop-i.invariant has.0 off
+      (omega only (at_bound known.args.input.now.off has.0 has.1, known.len.ensures.value, known.loop-i-test.is)) has.1
+
+-- ---- table.rt
+
+pub table-check-loop-a-init {𝓁} : table-check-loop-a-init-goal {𝓁}
+table-check-loop-a-init known =
+    checking_starts known.get-input.result.now known.args.timetable.now known.args.kind known.borrow-close_cells.new
+      (known.close_cells.ensures.value known.args.timetable.now)
+
+pub table-check-returns-clause-accepts {𝓁} : table-check-returns-clause-accepts-goal {𝓁}
+table-check-returns-clause-accepts known _ =
+    let input = known.get-input.result.now in
+    let timetable = known.args.timetable.now in
+    let kind = known.args.kind in
+    let all : known.loop-a.a ≡ length timetable = omega only (known.len.ensures.value, known.loop-a-test.is, known.loop-a.is-between) in
+    subst (λ it. IsFree it timetable kind) known.get-input.ensures.is
+      (checking_ends input timetable kind known.loop-a.cells
+        (subst (λ n. CheckedSoFar input timetable kind n known.loop-a.cells) all known.loop-a.invariant))
+
+pub table-open_cells-loop-n-preserved {𝓁} : table-open_cells-loop-n-preserved-goal {𝓁}
+table-open_cells-loop-n-preserved known =
+    let next = counted known.loop-n-test.is known.size.range in
+    let pushed = pushed_free known.loop-n.cells known.loop-n.n known.loop-n.invariant.0 known.loop-n.invariant.1 in
+    let same = sym known.push.ensures.value in
+    (ap length (sym same) ∙ pushed.0 ∙ next,
+      λ i cell at. pushed.1 i cell (ap (λ it. get_elem? it i) same ∙ at))
+
+pub table-close_cells-loop-i-preserved {𝓁} : table-close_cells-loop-i-preserved-goal {𝓁}
+table-close_cells-loop-i-preserved known =
+    let input = known.args.input.now in
+    let kind = known.args.kind in
+    let off = known.element-value.value in
+    let found = found_in known.deref-off.ensures.value known.element-value.is in
+    let next = counted known.loop-i-test.is known.len.range in
+    subst (λ n. ClosedSoFar input kind n known.if-is_same.cells) next
+      (elim known.if-is_same.branch [
+        | inl way ↦
+            let here = way.place-place.ensures.is in
+            let written =
+                  way.cells-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value
+                  ∙ λ i. set (way.deref_mut.ensures.before i) (here i) Closed in
+            subst (ClosedSoFar input kind (suc known.loop-i.i)) (sym written)
+              (closing_closes input kind known.loop-i.i known.loop-i.cells off found
+                (known.is_same.ensures.yes way.if-is_same.is)
+                (omega only (here, way.place-place.ensures.small)) known.loop-i.invariant)
+        | inr way ↦
+            subst (ClosedSoFar input kind (suc known.loop-i.i)) (sym way.cells-is)
+              (closing_skips input kind known.loop-i.i known.loop-i.cells off found
+                (known.is_same.ensures.no way.if-is_same.is) known.loop-i.invariant)
+      ])
+
+pub table-close_cells-returns {𝓁} : table-close_cells-returns-goal {𝓁}
+table-close_cells-returns known timetable =
+    let input = known.args.input.now in
+    let kind = known.args.kind in
+    let all : known.loop-i.i ≡ length input.off = omega only (known.len.ensures.value, known.loop-i-test.is, known.loop-i.is-between) in
+    subst (Sound input timetable kind) (sym known.end-cells)
+      (closing_ends input timetable kind known.loop-i.cells known.requires.well_formed
+        (subst (λ n. ClosedSoFar input kind n known.loop-i.cells) all known.loop-i.invariant))
+
+pub table-take-loop-after-preserved {𝓁} : table-take-loop-after-preserved-goal {𝓁}
+table-take-loop-after-preserved known =
+    let n = known.args.first + known.loop-after.after in
+    let before = known.args.cells.old in
+    let a = known.args.a in
+    let from : known.args.first ≤ n = omega in
+    let next : suc n ≡ known.args.first + (known.loop-after.after + 1) % _ =
+          omega only (counted known.loop-after-test.is known.ranges.count) in
+    let found = found_in known.deref.ensures.value known.element-value.is in
+    subst (λ last. Takes a known.args.first last before known.match-deref.cells) next
+      (elim known.match-deref.branch [
+        | inl way ↦
+            let written =
+                  way.cells-is ∙ sym way.deref_mut.ensures.after ∙ way.end-value
+                  ∙ ap (λ it. set it n (Taken a)) way.deref_mut.ensures.before in
+            subst (Takes a known.args.first (suc n) before) (sym written)
+              (takes_free a known.args.first n before known.loop-after.cells from known.loop-after.invariant (found ∙ ap some way.in-Free.is))
+        | inr way ↦
+            subst (Takes a known.args.first (suc n) before) (sym way.cells-is)
+              (takes_own a known.args.first n before known.loop-after.cells from known.loop-after.invariant
+                (found ∙ ap some way.in-Taken.is ∙ ap (λ b. some (Taken b)) way.if-b-a.is))
+      ])
+
+pub table-book-in_bounds-value {𝓁} : table-book-in_bounds-value-goal {𝓁}
+table-book-in_bounds-value known =
+    omega only (at_bound known.args.timetable.now known.args.a known.requires.starts.1, known.requires.placed.complete,
+      ap length known.deref-activity.ensures.value)
+
+pub table-book-in_bounds-value-2 {𝓁} : table-book-in_bounds-value-2-goal {𝓁}
+table-book-in_bounds-value-2 known =
+    omega only (at_bound known.args.timetable.now known.args.a known.requires.starts.1, ap length known.deref.ensures.value)
+
+pub table-book-place-first-requires-clause-inside {𝓁} : table-book-place-first-requires-clause-inside-goal {𝓁}
+table-book-place-first-requires-clause-inside known =
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    first_inside {kind = known.args.kind} known.requires.well_formed known.requires.placed it
+      (found_in (known.deref-who.ensures.value ∙ known.users-list.ensures.value) known.element-value-3.is) known.if-duration-gt0.is
+
+pub table-book-take-requires {𝓁} : table-book-take-requires-goal {𝓁}
+table-book-take-requires known =
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    omega only (known.place-first.ensures.is, known.loop-i.invariant.sound.sized,
+      run_inside {kind = known.args.kind} known.requires.well_formed known.requires.placed it
+        (found_in (known.deref-who.ensures.value ∙ known.users-list.ensures.value) known.element-value-3.is) known.if-duration-gt0.is)
+
+pub table-book-overflow_add-hour {𝓁} : table-book-overflow_add-hour-goal {𝓁}
+table-book-overflow_add-hour known =
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    let blocked = known.take.ensures.blocked known.in-Some.field-0 known.in-Some.is in
+    omega only (it.fits.1, blocked.0, known.requires.well_formed.hours_limit, known.wide_words.address_space)
+
+pub table-book-returns-in-Some-clause-refuses {𝓁} : table-book-returns-in-Some-clause-refuses-goal {𝓁}
+table-book-returns-in-Some-clause-refuses known conflict same =
+    let input = known.args.input.now in
+    let timetable = known.args.timetable.now in
+    let kind = known.args.kind in
+    let a = known.args.a in
+    let start = known.args.start in
+    let who = known.element-value-3.value in
+    let after = known.in-Some.field-0.after in
+    let cells = known.loop-i.cells in
+    let activity = known.element-value.value in
+    let placement = known.element-value-2.value in
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    let listed : Has (users kind activity placement) who =
+          (known.loop-i.i, found_in (known.deref-who.ensures.value ∙ known.users-list.ensures.value) known.element-value-3.is) in
+    let blocked = known.take.ensures.blocked known.in-Some.field-0 known.in-Some.is in
+    let here : IsBlocked cells (place input who start.day start.hour + after) a known.in-Some.field-0.by =
+          subst (λ first. IsBlocked cells (first + after) a known.in-Some.field-0.by) known.place-first.ensures.is blocked.1 in
+    let real : Real input timetable known.match-by.value = elim known.match-by.branch [
+          | inl way ↦
+              let b = way.in-Some-by.field-0 in
+              let named = way.value-is ∙ ap (λ hour. Clash kind a b who start.day hour) known.hour.is in
+              subst (Real input timetable) (sym named)
+                (blocked_clash input timetable kind a start activity placement it.is_activity it.is_placement it.is_start
+                  cells known.loop-i.invariant.sound who after listed it.fits blocked.0 b
+                  (subst (IsBlocked cells (place input who start.day start.hour + after) a) way.in-Some-by.is here))
+          | inr way ↦
+              let named = way.value-is ∙ ap (λ hour. NotAvailable kind a who start.day hour) known.hour.is in
+              subst (Real input timetable) (sym named)
+                (blocked_off input timetable kind a start activity placement it.is_activity it.is_placement it.is_start
+                  cells known.loop-i.invariant.sound who after listed it.fits blocked.0
+                  (subst (IsBlocked cells (place input who start.day start.hour + after) a) way.in-None-by.is here))
+        ] in
+    let same_one : known.match-by.value ≡ conflict = cc only same in
+    subst (Real input timetable) same_one real
+
+pub table-book-loop-i-preserved {𝓁} : table-book-loop-i-preserved-goal {𝓁}
+table-book-loop-i-preserved known =
+    let input = known.args.input.now in
+    let timetable = known.args.timetable.now in
+    let kind = known.args.kind in
+    let a = known.args.a in
+    let start = known.args.start in
+    let who = known.element-value-3.value in
+    let before = known.args.cells.old in
+    let cells = known.loop-i.cells in
+    let n = known.loop-i.i in
+    let activity = known.element-value.value in
+    let placement = known.element-value-2.value in
+    let same_list = known.users-list.ensures.value in
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    let sofar = subst (λ list. BookedSoFar input timetable kind a start activity.duration list n before cells) same_list
+          known.loop-i.invariant in
+    let next = counted known.loop-i-test.is known.len.range in
+    let done : BookedSoFar input timetable kind a start activity.duration (users kind activity placement) (suc n) before
+            known.if-duration-gt0.cells =
+          elim known.if-duration-gt0.branch [
+            | inl way ↦
+                subst (BookedSoFar input timetable kind a start activity.duration (users kind activity placement) (suc n) before)
+                  (sym way.cells-is)
+                  (booking_takes input timetable kind a start activity placement it.is_activity it.is_placement it.is_start
+                    n who before cells way.borrow-take.new it.fits
+                    (found_in (known.deref-who.ensures.value ∙ same_list) known.element-value-3.is)
+                    (subst (λ first. Takes a first (first + activity.duration) cells way.borrow-take.new) way.place-first.ensures.is
+                      (way.take.ensures.takes way.in-None.is))
+                    sofar)
+            | inr way ↦
+                subst (BookedSoFar input timetable kind a start activity.duration (users kind activity placement) (suc n) before)
+                  (sym way.cells-is)
+                  (booking_skips input timetable kind a start activity placement it.is_activity it.is_placement it.is_start
+                    n before cells (omega only way.if-duration-gt0.is) sofar)
+          ] in
+    subst (λ m. BookedSoFar input timetable kind a start activity.duration known.users-list.result.now m before
+        known.if-duration-gt0.cells) next
+      (subst (λ list. BookedSoFar input timetable kind a start activity.duration list (suc n) before known.if-duration-gt0.cells)
+        (sym same_list) done)
+
+pub table-book-returns-clause-booked {𝓁} : table-book-returns-clause-booked-goal {𝓁}
+table-book-returns-clause-booked known _ =
+    let input = known.args.input.now in
+    let timetable = known.args.timetable.now in
+    let kind = known.args.kind in
+    let a = known.args.a in
+    let start = known.args.start in
+    let before = known.args.cells.old in
+    let cells = known.loop-i.cells in
+    let activity = known.element-value.value in
+    let placement = known.element-value-2.value in
+    let same_list = known.users-list.ensures.value in
+    let it = read known.requires.placed known.requires.starts (found_in known.deref-activity.ensures.value known.element-value.is)
+          (found_in known.deref.ensures.value known.element-value-2.is) in
+    let all : known.loop-i.i ≡ length (users kind activity placement) =
+          omega only (known.len.ensures.value, known.loop-i-test.is, known.loop-i.is-between, ap length same_list) in
+    let sofar = subst (λ list. BookedSoFar input timetable kind a start activity.duration list known.loop-i.i before cells) same_list
+          known.loop-i.invariant in
+    subst (λ it. Booked input timetable kind it a) (sym known.end-cells)
+      (booking_ends input timetable kind a start activity placement it.is_activity it.is_placement it.is_start before cells
+        (subst (λ n. BookedSoFar input timetable kind a start activity.duration (users kind activity placement) n before cells) all
+          sofar))

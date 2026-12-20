@@ -1,0 +1,172 @@
+//! What has to be timetabled, with a number in place of each name.
+
+ghost { use Rattle.valid.specs.Private as private };
+
+/// What can't be in two places at once.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Teacher,
+    Subgroup,
+    Room,
+}
+
+#[derive(Drop)]
+pub struct Activity {
+    /// In hours.
+    pub duration: usize,
+    pub teachers: Vec<usize>,
+    pub subgroups: Vec<usize>,
+}
+
+/// An hour in which a teacher, a subgroup or a room isn't available.
+#[derive(Clone, Copy)]
+pub struct Off {
+    pub kind: Kind,
+    pub who: usize,
+    pub day: usize,
+    pub hour: usize,
+}
+
+#[derive(Drop)]
+pub struct Input {
+    pub days: usize,
+    /// In each day.
+    pub hours: usize,
+    pub teachers: usize,
+    pub subgroups: usize,
+    /// Not counting virtual rooms.
+    pub rooms: usize,
+    pub activities: Vec<Activity>,
+    pub off: Vec<Off>,
+}
+
+/// An input whose numbers all name something and are within the original's limits.
+#[derive(Drop)]
+pub struct CheckedInput {
+    input: Input,
+    ghost well_formed: { specs.WellFormed input },
+}
+
+#[derive(Clone, Copy)]
+pub enum InputError {
+    TooManyDays,
+    TooManyHours,
+    TooMany(Kind),
+    /// The activity, and its teacher that doesn't exist.
+    UnknownTeacher(usize, usize),
+    UnknownSubgroup(usize, usize),
+    /// The place in `off`.
+    UnknownOff(usize),
+}
+
+const MAX_DAYS: usize = 1000;
+const MAX_HOURS: usize = 1440;
+/// The original has no limit on teachers. This one keeps the size of the table from overflowing.
+const MAX_TEACHERS: usize = 4294967296;
+const MAX_SUBGROUPS: usize = 30000;
+const MAX_ROOMS: usize = 30000;
+
+impl CheckedInput {
+    pub fn new(input: Input) -> Result<CheckedInput, InputError>
+        ensures accepts { (it : types.input-CheckedInput) → result ≡ Ok it → it.input ≡ input }
+        ensures refuses {
+            (error : types.input-InputError) → result ≡ Err error → specs.IsWrong input error × ¬ specs.WellFormed input
+        }
+    {
+        if let Some(error) = check_sizes(&input) {
+            return Err(error);
+        }
+        if let Some(error) = check_activities(&input) {
+            return Err(error);
+        }
+        if let Some(error) = check_off(&input) {
+            return Err(error);
+        }
+        Ok(CheckedInput { input })
+    }
+
+    pub fn get(&self) -> &Input
+        ensures is { result.now ≡ self.now.input }
+        ensures well_formed { specs.WellFormed result.now }
+    {
+        &self.input
+    }
+}
+
+pub(crate) fn count(input: &Input, kind: Kind) -> usize
+    ensures { result ≡ specs.count input.now kind }
+{
+    match kind {
+        Kind::Teacher => input.teachers,
+        Kind::Subgroup => input.subgroups,
+        Kind::Room => input.rooms,
+    }
+}
+
+fn check_sizes(input: &Input) -> Option<InputError>
+    ensures accepts {
+        result ≡ None
+        → (input.now.days ≤ 1000) × (input.now.hours ≤ 1440) × ((kind : types.input-Kind) → specs.count input.now kind ≤ specs.limit kind)
+    }
+    ensures refuses { (error : types.input-InputError) → result ≡ Some error → specs.IsWrong input.now error }
+{
+    if input.days > MAX_DAYS {
+        return Some(InputError::TooManyDays);
+    }
+    if input.hours > MAX_HOURS {
+        return Some(InputError::TooManyHours);
+    }
+    if input.teachers > MAX_TEACHERS {
+        return Some(InputError::TooMany(Kind::Teacher));
+    }
+    if input.subgroups > MAX_SUBGROUPS {
+        return Some(InputError::TooMany(Kind::Subgroup));
+    }
+    if input.rooms > MAX_ROOMS {
+        return Some(InputError::TooMany(Kind::Room));
+    }
+    None
+}
+
+/// The first item that isn't below `count`.
+pub(crate) fn first_unknown(list: &Vec<usize>, count: usize) -> Option<usize>
+    ensures none { result ≡ None → (x : ℕ) → specs.Has list.now x → x < count }
+    ensures some { (x : ℕ) → result ≡ Some x → specs.Has list.now x × (count ≤ x) }
+{
+    for i in 0..list.len() {
+        let x = list[i];
+        if x >= count {
+            return Some(x);
+        }
+    }
+    None
+}
+
+fn check_activities(input: &Input) -> Option<InputError>
+    ensures accepts { result ≡ None → private.KnowsActivities input.now }
+    ensures refuses { (error : types.input-InputError) → result ≡ Some error → specs.IsWrong input.now error }
+{
+    for a in 0..input.activities.len() {
+        let activity = &input.activities[a];
+        if let Some(who) = first_unknown(&activity.teachers, input.teachers) {
+            return Some(InputError::UnknownTeacher(a, who));
+        }
+        if let Some(who) = first_unknown(&activity.subgroups, input.subgroups) {
+            return Some(InputError::UnknownSubgroup(a, who));
+        }
+    }
+    None
+}
+
+fn check_off(input: &Input) -> Option<InputError>
+    ensures accepts { result ≡ None → private.KnowsOff input.now }
+    ensures refuses { (error : types.input-InputError) → result ≡ Some error → specs.IsWrong input.now error }
+{
+    for i in 0..input.off.len() {
+        let off = input.off[i];
+        if off.who >= count(input, off.kind) || off.day >= input.days || off.hour >= input.hours {
+            return Some(InputError::UnknownOff(i));
+        }
+    }
+    None
+}

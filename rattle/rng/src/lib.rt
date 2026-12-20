@@ -1,0 +1,144 @@
+//! The random number generator MRG32k3a, with the same results as in FET.
+//!
+//! Derived from FET 7.14.0 (`src/engine/timetable_defs.cpp`) by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! `specs/Lib.antt` has the recurrences from L'Ecuyer's paper, and the contracts below say that the code follows them.
+
+#![targets("x86_64-linux")]
+#![total]
+
+ghost { from RattleIntegers.Integer use modulo };
+
+#[cfg(test)]
+mod tests;
+
+const M1: u64 = 4294967087;
+const M2: u64 = 4294944443;
+
+/// The six numbers of a state, which are also its seeds. The names and their order are the original's.
+#[derive(Clone, Copy)]
+pub struct State {
+    pub s10: u64,
+    pub s11: u64,
+    pub s12: u64,
+    pub s20: u64,
+    pub s21: u64,
+    pub s22: u64,
+}
+
+/// Why six numbers can't be a state.
+#[derive(Clone, Copy)]
+pub enum SeedError {
+    /// The number at this place, from 0 for `s10` to 5 for `s22`, is too large.
+    TooLarge(usize),
+    /// `s10`, `s11` and `s12` are all 0.
+    FirstAllZero,
+    /// `s20`, `s21` and `s22` are all 0.
+    SecondAllZero,
+}
+
+#[derive(Drop)]
+pub struct Rng {
+    state: State,
+    ghost is_state: { specs.IsState state },
+}
+
+impl Rng {
+    /// `initializeMRG32k3a` with six seeds. The original aborts where this returns an error.
+    pub fn new(seeds: State) -> Result<Rng, SeedError>
+        ensures accepts { (rng : types.Rng) → result ≡ Ok rng → specs.IsState seeds × (rng.state ≡ seeds) }
+        ensures refuses { (error : types.SeedError) → result ≡ Err error → specs.IsWrong seeds error × ¬ specs.IsState seeds }
+    {
+        if seeds.s10 >= M1 {
+            return Err(SeedError::TooLarge(0));
+        }
+        if seeds.s11 >= M1 {
+            return Err(SeedError::TooLarge(1));
+        }
+        if seeds.s12 >= M1 {
+            return Err(SeedError::TooLarge(2));
+        }
+        if seeds.s20 >= M2 {
+            return Err(SeedError::TooLarge(3));
+        }
+        if seeds.s21 >= M2 {
+            return Err(SeedError::TooLarge(4));
+        }
+        if seeds.s22 >= M2 {
+            return Err(SeedError::TooLarge(5));
+        }
+        if seeds.s10 + seeds.s11 + seeds.s12 == 0 {
+            return Err(SeedError::FirstAllZero);
+        }
+        if seeds.s20 + seeds.s21 + seeds.s22 == 0 {
+            return Err(SeedError::SecondAllZero);
+        }
+        Ok(Rng { state: seeds })
+    }
+
+    /// The state, which the original writes to a file so that a run can be repeated.
+    pub fn state(&self) -> State
+        ensures { result ≡ self.now.state }
+    {
+        self.state
+    }
+
+    /// `uiMRG32k3a`
+    pub fn draw(&mut self) -> u32
+        ensures steps { self.new.state ≡ specs.next self.old.state }
+        ensures value { result ≡ specs.output self.new.state }
+        ensures small { result < specs.m1 }
+    {
+        let old = self.state;
+        let x = next_x(old.s11, old.s10);
+        let y = next_y(old.s22, old.s20);
+        self.state = State { s10: old.s11, s11: old.s12, s12: x, s20: old.s21, s21: old.s22, s22: y };
+        combine(x, y)
+    }
+
+    /// `intMRG32k3a`: a number from 0 to `k - 1`, with always one draw.
+    pub fn below(&mut self, k: u32) -> u32
+        requires { 0 < k }
+        ensures steps { self.new.state ≡ specs.next self.old.state }
+        ensures value { result ≡ specs.below k self.new.state }
+        ensures in_range { result < k }
+    {
+        let drawn = self.draw();
+        scale(drawn, k)
+    }
+}
+
+// The original computes with signed numbers and corrects a negative remainder. Here `M1 - z` stands for `-z`.
+
+fn next_x(two_before: u64, three_before: u64) -> u64
+    requires { two_before < specs.m1 × three_before < specs.m1 }
+    ensures value { result ≡ specs.next_x two_before three_before }
+    ensures small { result < specs.m1 }
+{
+    (1403580 * two_before + 810728 * (M1 - three_before)) % M1
+}
+
+fn next_y(one_before: u64, three_before: u64) -> u64
+    requires { one_before < specs.m2 × three_before < specs.m2 }
+    ensures value { result ≡ specs.next_y one_before three_before }
+    ensures small { result < specs.m2 }
+{
+    (527612 * one_before + 1370589 * (M2 - three_before)) % M2
+}
+
+fn combine(x: u64, y: u64) -> u32
+    requires { x < specs.m1 × y < specs.m2 }
+    ensures value { result ≡ modulo (pos x -ℤ pos y) specs.m1 }
+    ensures small { result < specs.m1 }
+{
+    let difference = if x < y { x + M1 - y } else { x - y };
+    difference as u32
+}
+
+fn scale(drawn: u32, k: u32) -> u32
+    requires { drawn < specs.m1 × 0 < k }
+    ensures value { result ≡ drawn * k / specs.m1 }
+    ensures in_range { result < k }
+{
+    let scaled = drawn as u64 * k as u64 / M1;
+    scaled as u32
+}

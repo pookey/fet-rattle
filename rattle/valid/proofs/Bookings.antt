@@ -1,0 +1,128 @@
+-- What the table says about the timetable. Nothing here cites a goal.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+from Rattle.valid.crate.proofs.Cells use closed_not_free, closed_not_taken, one_cell, same_item, same_taken, taken_not_free
+from Rattle.valid.crate.proofs.Places use place_same, place_small
+from Rattle.valid.specs use Has, Runs, Uses, WellFormed, count
+from Rattle.valid.specs.Private use At, Booked, IsFree, IsPlaced, Sound, Takes, place, size, users
+from Rattle.valid.types use
+    Closed, Free, Placement, Room, Start, Subgroup, Taken, Teacher, input-Activity as Activity, input-Input as Input,
+    input-Kind as Kind, input-Off as Off, table-Cell as Cell
+from native.List use get_elem?, length
+from std.List use List
+from std.Logic use inl, inr
+from std.Option use none, some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- What an activity uses, and when
+
+mod _ (input : Input) (timetable : List Placement) (a : ℕ) (activity : Activity) (placement : Placement)
+    (is_activity : get_elem? input.activities a ≡ some activity) (is_placement : get_elem? timetable a ≡ some placement) where
+
+  pub uses_listed : (kind : Kind) (who : ℕ) → Has (users kind activity placement) who → Uses input timetable kind a who
+  uses_listed Teacher who has = (activity, is_activity, has)
+  uses_listed Subgroup who has = (activity, is_activity, has)
+  uses_listed Room who has = (placement, is_placement, has)
+
+  pub listed_uses : (kind : Kind) (who : ℕ) → Uses input timetable kind a who → Has (users kind activity placement) who
+  listed_uses Teacher who (it, found, has) = subst (λ it. Has it.teachers who) (same_item (sym found ∙ is_activity)) has
+  listed_uses Subgroup who (it, found, has) = subst (λ it. Has it.subgroups who) (same_item (sym found ∙ is_activity)) has
+  listed_uses Room who (it, found, has) = subst (λ it. Has it.rooms who) (same_item (sym found ∙ is_placement)) has
+
+  pub runs_within : (start : Start) (day hour : ℕ) → placement.start ≡ some start → Runs input timetable a day hour
+      → (start.day ≡ day) × (start.hour ≤ hour) × (hour < start.hour + activity.duration)
+  runs_within start day hour is_start (other, it, (there, found, starts), found_it, on, from, before) =
+      let same_start : other ≡ start =
+            same_item (sym starts ∙ ap (λ it. it.start) (same_item (sym found ∙ is_placement)) ∙ is_start) in
+      let same_length : it.duration ≡ activity.duration = ap (λ it. it.duration) (same_item (sym found_it ∙ is_activity)) in
+      let same_day = ap (λ it. it.day) same_start in
+      let same_hour = ap (λ it. it.hour) same_start in
+      (omega only (same_day, on), omega only (same_hour, from), omega only (same_hour, same_length, before))
+
+  pub runs_from : (start : Start) (hour : ℕ) → placement.start ≡ some start
+      → start.hour ≤ hour → hour < start.hour + activity.duration → Runs input timetable a start.day hour
+  runs_from start hour is_start from before =
+      (start, activity, (placement, is_placement, is_start), is_activity, refl, from, before)
+
+  pub never_runs : (day hour : ℕ) → placement.start ≡ none → ¬ Runs input timetable a day hour
+  never_runs day hour nowhere (other, it, (there, found, starts), found_it, on, from, before) =
+      let same : there.start ≡ placement.start = ap (λ it. it.start) (same_item (sym found ∙ is_placement)) in
+      absurd (cc only (starts, same, nowhere))
+
+-- ---- The whole table
+
+-- If everything is booked, nothing is booked twice.
+pub all_booked : (input : Input) (timetable : List Placement) (kind : Kind) (cells : List Cell)
+    → Sound input timetable kind cells
+    → ((a : ℕ) → a < length timetable → Booked input timetable kind cells a)
+    → IsFree input timetable kind
+all_booked input timetable kind cells sound booked = record {
+  no_clash = λ a b who day hour uses_a uses_b runs_a runs_b.
+      same_taken (one_cell cells (place input who day hour)
+            (booked a (in_list a day hour runs_a) who day hour uses_a runs_a)
+            (booked b (in_list b day hour runs_b) who day hour uses_b runs_b));
+  all_available = λ a who day hour uses runs off.
+      closed_not_taken (one_cell cells (place input who day hour)
+            (sound.closed who day hour off)
+            (booked a (in_list a day hour runs) who day hour uses runs));
+}
+  where
+    in_list : (a day hour : ℕ) → Runs input timetable a day hour → a < length timetable
+    in_list a day hour (start, it, (there, found, starts), found_it, on, from, before) = at_bound timetable a found
+
+-- Every cell that is used is inside the table.
+pub used_known : (input : Input) (timetable : List Placement) (kind : Kind) (a who : ℕ)
+    → WellFormed input → IsPlaced input timetable → Uses input timetable kind a who → who < count input kind
+used_known input timetable Teacher a who formed placed (it, found, has) = formed.known_teachers a who it found has
+used_known input timetable Subgroup a who formed placed (it, found, has) = formed.known_subgroups a who it found has
+used_known input timetable Room a who formed placed uses = placed.rooms_exist a who uses
+
+carried : {input : Input} {timetable : List Placement} {kind : Kind} {a b who who' day day' hour hour' : ℕ}
+    → b ≡ a → who' ≡ who → day' ≡ day → hour' ≡ hour
+    → Uses input timetable kind a who × Runs input timetable a day hour
+    → Uses input timetable kind b who' × Runs input timetable b day' hour'
+carried {input} {timetable} {kind} p q r s it =
+    coe 1 0 (i. Uses input timetable kind (p i) (q i) × Runs input timetable (p i) (r i) (s i)) it
+
+-- Taking the cells of `who` for a run of hours, if activity `a` does use `who` then.
+mod _ (input : Input) (timetable : List Placement) (kind : Kind) (a who day from count : ℕ) (before after : List Cell)
+    (in_days : day < input.days) (in_hours : from + count ≤ input.hours)
+    (takes : Takes a (place input who day from) (place input who day from + count) before after) where
+
+  pub run_filled : (hour : ℕ) → from ≤ hour → hour < from + count → At after (place input who day hour) (Taken a)
+  run_filled hour above below = takes.fills (place input who day hour) (omega only above) (omega only below)
+
+  pub booked_takes : (b : ℕ) → Booked input timetable kind before b → Booked input timetable kind after b
+  booked_takes b booked who' day' hour uses runs =
+      takes.keeps (place input who' day' hour) (Taken b) (booked who' day' hour uses runs) taken_not_free
+
+  pub sound_takes : Uses input timetable kind a who
+      → ((hour : ℕ) → from ≤ hour → hour < from + count → Runs input timetable a day hour)
+      → Sound input timetable kind before → Sound input timetable kind after
+  sound_takes uses runs sound = record {
+    sized = takes.same_size ∙ sound.sized;
+    closed = λ who' day' hour' off.
+        takes.keeps (place input who' day' hour') Closed (sound.closed who' day' hour' off) closed_not_free;
+    closed_is_off = λ who' day' hour' d h at.
+        elim (takes.only (place input who' day' hour') Closed at) [
+          | inl old ↦ sound.closed_is_off who' day' hour' d h old
+          | inr new ↦ absurd (closed_not_taken new.0)
+        ];
+    taken_is_used = λ b who' day' hour' d h at.
+        elim (takes.only (place input who' day' hour') (Taken b) at) [
+          | inl old ↦ sound.taken_is_used b who' day' hour' d h old
+          | inr new ↦ written b who' day' hour' d h new
+        ];
+  }
+    where
+      written : (b who' day' hour' : ℕ) → day' < input.days → hour' < input.hours
+          → (Taken b ≡ Taken a) × (place input who day from ≤ place input who' day' hour')
+            × (place input who' day' hour' < place input who day from + count)
+          → Uses input timetable kind b who' × Runs input timetable b day' hour'
+      written b who' day' hour' d h new =
+          let hour = from + (place input who' day' hour' - place input who day from) in
+          let near : hour < from + count = omega only (new.1, new.2) in
+          let here : place input who' day' hour' ≡ place input who day hour = omega only new.1 in
+          let same = place_same input.days input.hours who' day' hour' who day hour d h in_days (omega only (near, in_hours)) here in
+          carried {input = input} {timetable = timetable} {kind = kind} (same_taken new.0) same.0 same.1 same.2 (uses, runs hour omega near)

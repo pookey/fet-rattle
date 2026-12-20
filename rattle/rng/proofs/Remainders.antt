@@ -1,0 +1,60 @@
+-- The arithmetic of the recurrences. Nothing here is about the code's goals.
+
+from Prim.Native.Nat use ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌
+from Rattle.rng.specs use m1, m2, next_x, next_y
+from RattleIntegers.Integer use modulo, pos, ◌*ℤ◌, ◌-ℤ◌
+from RattleIntegers.Proofs.Integer use integers
+from RattleIntegers.Proofs.Modulo use modulo_of_congruent
+from native.Nat use mod-eq_of_lt, mod-mul-mod, mul-mod-mod, mul-one, zero-mod, zero-mul
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- `b * (m - z)` stands for `- b * z`, as the two differ by `b * m`.
+pub x_is : (x z : ℕ) → z < m1 → (1403580 * x + 810728 * (m1 - z)) % m1 ≡ next_x x z
+x_is x z small =
+    sym (modulo_of_congruent m1 omega (pos 1403580 *ℤ pos x -ℤ pos 810728 *ℤ pos z)
+          (1403580 * x + 810728 * (m1 - z)) 0 810728 (omega (integers, small)))
+
+pub y_is : (x z : ℕ) → z < m2 → (527612 * x + 1370589 * (m2 - z)) % m2 ≡ next_y x z
+y_is x z small =
+    sym (modulo_of_congruent m2 omega (pos 527612 *ℤ pos x -ℤ pos 1370589 *ℤ pos z)
+          (527612 * x + 1370589 * (m2 - z)) 0 1370589 (omega (integers, small)))
+
+-- If `b` has an inverse `u`, then `b * t` is 0 only if `t` is.
+not_zero : (m b u t : ℕ) → b * u % m ≡ 1 → 0 < t → t < m → 0 < b * t % m
+not_zero m b u t inverse positive small =
+    let cases : (b * t % m ≡ 0) ⊎ (0 < b * t % m) = omega in
+    elim cases [ inl none ↦ absurd (omega only (positive, back none)) | inr some ↦ some ]
+  where
+    once : t ≡ t * (b * u % m) % m
+    once = sym (mod-eq_of_lt {n = t} {m = m} small) ∙ ap (λ it. it % m) (sym (mul-one t)) ∙ ap (λ it. t * it % m) (sym inverse)
+    regroup : t * (b * u) ≡ b * t * u
+    regroup = omega
+    back : b * t % m ≡ 0 → t ≡ 0
+    back none =
+        once ∙ mul-mod-mod t (b * u) m ∙ ap (λ it. it % m) regroup ∙ sym (mod-mul-mod (b * t) u m)
+        ∙ ap (λ it. it * u % m) none ∙ ap (λ it. it % m) (zero-mul u) ∙ zero-mod m
+
+-- A recurrence that isn't at 0, 0, 0 never gets there, so the original's assertions about that always hold.
+-- The numbers given last are the inverses of 810728 and 1370589, which AnTT checks by computing.
+pub x_goes_on : (x y z : ℕ) → z < m1 → 0 < z + y + x → 0 < y + x + next_x y z
+x_goes_on x y z small some =
+    let split : (0 < y + x) ⊎ ((y ≡ 0) × (0 < z)) = omega in
+    elim split [
+      | inl goes ↦ omega only goes
+      | inr stuck ↦
+          let next = not_zero m1 810728 2349796154 (m1 - z) refl omega (omega only stuck.1) in
+          let same : (1403580 * y + 810728 * (m1 - z)) % m1 ≡ 810728 * (m1 - z) % m1 = ap (λ it. it % m1) (omega only stuck.0) in
+          omega only (next, same, x_is y z small)
+    ]
+
+pub y_goes_on : (x y z : ℕ) → z < m2 → 0 < z + y + x → 0 < y + x + next_y x z
+y_goes_on x y z small some =
+    let split : (0 < y + x) ⊎ ((x ≡ 0) × (0 < z)) = omega in
+    elim split [
+      | inl goes ↦ omega only goes
+      | inr stuck ↦
+          let next = not_zero m2 1370589 69372715 (m2 - z) refl omega (omega only stuck.1) in
+          let same : (527612 * x + 1370589 * (m2 - z)) % m2 ≡ 1370589 * (m2 - z) % m2 = ap (λ it. it % m2) (omega only stuck.0) in
+          omega only (next, same, y_is x z small)
+    ]
