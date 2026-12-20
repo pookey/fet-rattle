@@ -11,6 +11,7 @@ Before writing any, read `upstream/rattle/skills/rattle/SKILL.md`, `upstream/rat
 before a crate over a few hundred lines, `upstream/rattle/skills/rattle/references/large.md`.
 - Proofs run only on the VM: `infra/vm.sh YOUR-NAME 'cd rattle && bazel run //rng:rng.dev'`, and `bazel build` for the verdict.
   Edit here; each call copies the files over. The VM costs about $1 an hour and stops when idle, so have the next edit ready.
+  Agents share the VM. Measure speed only with `infra/vm.sh --alone NAME '..'`, which waits for the others and holds them back, so keep it short.
 - Plain Rattle only: `.rt` files. No `.rs`, no `#![dialect(..)]`, no `proved = False` or `unproved` except a test target named `*_unproved`, no `axioms`,
   no `unsafe` without the lead's agreement. `tools/check_shortcuts.sh` must pass.
 - `#![total]` or `#![never_panics]` at the top of each library crate. Bad input returns an error.
