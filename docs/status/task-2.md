@@ -14,3 +14,10 @@ not-available times) and a timetable that gives each activity an optional start 
 
 Then report: hours and build runs per proved function, time for a full build, what was hard, which parts of the language to avoid, and an honest
 estimate for proving each constraint family in `valid`, and for level 1 on `generate.cpp`'s style of code (matrices, deep recursion, many indices).
+
+## Order of work
+1. Now, with no compiler: read the guides that `CLAUDE.md` lists, then draft `specs/`, the code and the contracts for both parts. The specifications matter most, since they are what people will review.
+   `docs/design/model.md` has the original's entities. Don't use the VM yet: the compiler is being built there and needs all of it.
+2. `hc wait rattle-fetch` returns when the compiler is ready and Rattle's own sample program has been proved. If it exits with an error, report it and stop.
+3. Prove `//smoke:smoke` first, to show that our module works, then part 1, then part 2. Finish part 1 before starting on part 2's proofs.
+4. If one goal takes more than about two hours, write down what you tried, move on, and report it. Where proofs turn out to be hard is a result of this pilot, not a failure of it.

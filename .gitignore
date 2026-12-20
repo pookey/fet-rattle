@@ -7,3 +7,4 @@ dist/
 __pycache__/
 .DS_Store
 infra/local.env
+oracle/logs/

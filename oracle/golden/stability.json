@@ -1,0 +1,656 @@
+{
+ "cases": [
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-block-planning/small-example.fet",
+   "id": "FET-5-block-planning__small-example",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.26,
+    0.24,
+    0.22,
+    0.25,
+    0.29,
+    0.23
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Algeria-old-format/10-by-bachiri401/3_data_and_timetable.fet",
+   "id": "FET-5-mornings-afternoons__Algeria-old-format__10-by-bachiri401__3_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.27,
+    0.28,
+    0.26,
+    0.25,
+    0.24,
+    0.25
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Algeria-old-format/4-by-Benahmed-Abdelkrim/cem_19mars_breaks_salles_suf.fet",
+   "id": "FET-5-mornings-afternoons__Algeria-old-format__4-by-Benahmed-Abdelkrim__cem_19mars_breaks_salles_suf",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    9.87,
+    9.83,
+    9.88,
+    9.6,
+    9.83,
+    9.87
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Algeria-old-format/simple-test-bug-2020-02-29/check-2020-02-29-bug-algeria.fet",
+   "id": "FET-5-mornings-afternoons__Algeria-old-format__simple-test-bug-2020-02-29__check-2020-02-29-bug-algeria",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.11,
+    0.13,
+    0.12,
+    0.12,
+    0.14,
+    0.11
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Algeria/2-by-Benahmed-Abdelkrim/abc_test_15_data_and_timetable.fet",
+   "id": "FET-5-mornings-afternoons__Algeria__2-by-Benahmed-Abdelkrim__abc_test_15_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.27,
+    0.26,
+    0.25,
+    0.23,
+    0.26,
+    0.26
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Morocco-old-format/1/sample-morocco-2019-10-30.fet",
+   "id": "FET-5-mornings-afternoons__Morocco-old-format__1__sample-morocco-2019-10-30",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    3.18,
+    3.21,
+    3.36,
+    3.18,
+    3.25,
+    3.2
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/Morocco-old-format/2-by-eleptik/modified2_data_and_timetable.fet",
+   "id": "FET-5-mornings-afternoons__Morocco-old-format__2-by-eleptik__modified2_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.19,
+    0.19,
+    0.21,
+    0.17,
+    0.18,
+    0.19
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/problem-cannot-be-solved/test-liviu10.fet",
+   "id": "FET-5-mornings-afternoons__problem-cannot-be-solved__test-liviu10",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.14,
+    0.13,
+    0.12,
+    0.12,
+    0.13,
+    0.13
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-mornings-afternoons/problem-cannot-be-solved/test-liviu7.fet",
+   "id": "FET-5-mornings-afternoons__problem-cannot-be-solved__test-liviu7",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.15,
+    0.15,
+    0.14,
+    0.12,
+    0.13,
+    0.13
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Algeria/Mechanical-Batna_Univ/EXAM-2013-2014-S1.fet",
+   "id": "FET-5-official__Algeria__Mechanical-Batna_Univ__EXAM-2013-2014-S1",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.33,
+    0.34,
+    0.25,
+    0.16,
+    0.24,
+    0.23
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Argentina/Horario_ISJ.fet",
+   "id": "FET-5-official__Argentina__Horario_ISJ",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.27,
+    0.26,
+    0.27,
+    0.16,
+    0.24,
+    0.25
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Belize/Sacred-Heart-College/shc-2012/test-2012.fet",
+   "id": "FET-5-official__Belize__Sacred-Heart-College__shc-2012__test-2012",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    9.7,
+    9.59,
+    9.23,
+    8.71,
+    9.35,
+    9.34
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Brazil/2/EEBLJ-Noturno.fet",
+   "id": "FET-5-official__Brazil__2__EEBLJ-Noturno",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.23,
+    0.23,
+    0.24,
+    0.15,
+    0.23,
+    0.24
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Denmark/small-school.fet",
+   "id": "FET-5-official__Denmark__small-school",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.3,
+    0.28,
+    0.25,
+    0.13,
+    0.21,
+    0.2
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Greece/Corfu/THE-2008-2009-exams-sep.fet",
+   "id": "FET-5-official__Greece__Corfu__THE-2008-2009-exams-sep",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.55,
+    0.55,
+    0.55,
+    0.56,
+    0.55,
+    0.55
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/India/2021/St-Joseph-EMHSS-Puthanangadi/stjosephemhss.fet",
+   "id": "FET-5-official__India__2021__St-Joseph-EMHSS-Puthanangadi__stjosephemhss",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.53,
+    0.52,
+    0.52,
+    0.52,
+    0.51,
+    0.52
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/India/Chennai/Anna-University/timetable_July_Nov_09_9.fet",
+   "id": "FET-5-official__India__Chennai__Anna-University__timetable_July_Nov_09_9",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.34,
+    0.34,
+    0.33,
+    0.32,
+    0.36,
+    0.35
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/India/Kurukshetra/Institute-of-Technology/MED_2019-20-1.fet",
+   "id": "FET-5-official__India__Kurukshetra__Institute-of-Technology__MED_2019-20-1",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.61,
+    0.6,
+    0.63,
+    0.6,
+    0.63,
+    0.62
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/Indonesia/TelPolytech-Bandung/2010-2011/TelPolytech_odd.fet",
+   "id": "FET-5-official__Indonesia__TelPolytech-Bandung__2010-2011__TelPolytech_odd",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.53,
+    0.55,
+    0.53,
+    0.5,
+    0.56,
+    0.54
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-official/anonymous/2/2017/lk-example.fet",
+   "id": "FET-5-official__anonymous__2__2017__lk-example",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    12.16,
+    12.23,
+    12.45,
+    11.91,
+    12.23,
+    12.15
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-terms/1/simple-terms-example.fet",
+   "id": "FET-5-terms__1__simple-terms-example",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.22,
+    0.19,
+    0.19,
+    0.13,
+    0.24,
+    0.22
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-terms/1/terms-example-4.fet",
+   "id": "FET-5-terms__1__terms-example-4",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    6.53,
+    6.54,
+    6.52,
+    6.5,
+    6.52,
+    6.48
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "FET-5-terms/2/puris_12-const78_01.fet",
+   "id": "FET-5-terms__2__puris_12-const78_01",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.66,
+    0.65,
+    0.64,
+    0.62,
+    0.66,
+    0.66
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "block-planning/by-Darren-McDonald/Blocks-8-overflow_data_and_timetable.fet",
+   "id": "block-planning__by-Darren-McDonald__Blocks-8-overflow_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.43,
+    0.43,
+    0.43,
+    0.44,
+    0.42,
+    0.42
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "exams/by-Benahmed-Abdelkrim/1/test3_nsrt6.fet",
+   "id": "exams__by-Benahmed-Abdelkrim__1__test3_nsrt6",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.43,
+    0.43,
+    0.43,
+    0.43,
+    0.44,
+    0.44
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "exams/by-Benahmed-Abdelkrim/1/test_Benahmed1.fet",
+   "id": "exams__by-Benahmed-Abdelkrim__1__test_Benahmed1",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.8,
+    0.79,
+    0.8,
+    0.78,
+    0.83,
+    0.81
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "exams/by-Benahmed-Abdelkrim/5/Exam_assign_a_teacher_one_day.fet",
+   "id": "exams__by-Benahmed-Abdelkrim__5__Exam_assign_a_teacher_one_day",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    1.27,
+    1.28,
+    1.3,
+    1.39,
+    1.32,
+    1.29
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/Algeria/4-max-three-consecutive-days/benahmed_5_bis_2-M3_data_and_timetable.fet",
+   "id": "mornings-afternoons__Algeria__4-max-three-consecutive-days__benahmed_5_bis_2-M3_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.26,
+    0.27,
+    0.26,
+    0.27,
+    0.25,
+    0.26
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/Algeria/6-by-Benahmed-Abdelkrim/test_10_locked.fet",
+   "id": "mornings-afternoons__Algeria__6-by-Benahmed-Abdelkrim__test_10_locked",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.28,
+    0.29,
+    0.27,
+    0.37,
+    0.27,
+    0.28
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/Algeria/7-by-Benahmed-Abdelkrim/Test_View_Time_H_With_0_Gaps.fet",
+   "id": "mornings-afternoons__Algeria__7-by-Benahmed-Abdelkrim__Test_View_Time_H_With_0_Gaps",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    1.66,
+    1.65,
+    1.66,
+    2.12,
+    1.67,
+    1.66
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/Algeria/8-Ex_rattrapage/EDT_26_27_test_Ratt_locked.fet",
+   "id": "mornings-afternoons__Algeria__8-Ex_rattrapage__EDT_26_27_test_Ratt_locked",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.33,
+    0.37,
+    0.33,
+    0.39,
+    0.33,
+    0.32
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/Morocco/1/sample-morocco-2019-10-30.fet",
+   "id": "mornings-afternoons__Morocco__1__sample-morocco-2019-10-30",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    3.23,
+    3.23,
+    3.25,
+    3.55,
+    3.27,
+    3.26
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "mornings-afternoons/problem-cannot-be-solved/test-liviu10.fet",
+   "id": "mornings-afternoons__problem-cannot-be-solved__test-liviu10",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.23,
+    0.21,
+    0.2,
+    0.15,
+    0.21,
+    0.25
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "official/by-activityum/GSSS-FET-v0.1_data_and_timetable.fet",
+   "id": "official__by-activityum__GSSS-FET-v0.1_data_and_timetable",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.26,
+    0.28,
+    0.28,
+    0.26,
+    0.25,
+    0.27
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "official/by-pinnabilli/SharpTeachersSolved.fet",
+   "id": "official__by-pinnabilli__SharpTeachersSolved",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.49,
+    0.5,
+    0.49,
+    0.6,
+    0.75,
+    0.74
+   ]
+  },
+  {
+   "differences_from_primary": {},
+   "file": "terms/1/puris_2020-2021_9_01.fet",
+   "id": "terms__1__puris_2020-2021_9_01",
+   "identical_across_all_6_runs": true,
+   "identical_within_default_hash_seed": true,
+   "identical_within_hash_seed_0": true,
+   "outcome": "solved",
+   "wall_seconds": [
+    0.33,
+    0.26,
+    0.36,
+    0.33,
+    0.35,
+    0.34
+   ]
+  }
+ ],
+ "runs": [
+  [
+   "default",
+   1
+  ],
+  [
+   "default",
+   2
+  ],
+  [
+   "default",
+   3
+  ],
+  [
+   "0",
+   1
+  ],
+  [
+   "0",
+   2
+  ],
+  [
+   "0",
+   3
+  ]
+ ],
+ "seeds": [
+  1234567,
+  2345678,
+  3456789,
+  4567890,
+  5678901,
+  6789012
+ ],
+ "summary": {
+  "cases": 36,
+  "identical_across_all_6_runs": 36,
+  "identical_within_default_hash_seed": 36,
+  "identical_within_hash_seed_0": 36
+ }
+}
