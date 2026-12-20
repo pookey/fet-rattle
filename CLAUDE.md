@@ -34,4 +34,5 @@ before a crate over a few hundred lines, `upstream/rattle/skills/rattle/referenc
   Then send a summary of ten lines or fewer with `hc send`. Report failures plainly.
 
 ## Git
-Local repository, no remote. The lead commits after each phase, once its acceptance check passes. Other agents don't use git.
+The repository is public. Never write the name of a school, person or place that uses this, or account names, addresses or absolute home paths,
+in any file, file name or message. Example data is made up. The lead commits after each phase, once its acceptance check passes. Other agents don't use git.
