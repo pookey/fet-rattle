@@ -14,4 +14,5 @@ ssh="ssh -i $HOME/.ssh/timetable-rattle-builder -o StrictHostKeyChecking=accept-
 $ssh ubuntu@$ip "mkdir -p work/$name/upstream && ln -sfn ~/rattle-src work/$name/upstream/rattle"
 rsync -a --delete -e "$ssh" --exclude /upstream --exclude /.toolchain --exclude /dist --exclude /.git --exclude /infra --exclude /oracle/work \
   --exclude target --exclude '/bazel-*' ../ ubuntu@$ip:work/$name/
-exec $ssh ubuntu@$ip "cd work/$name && flock $lock ~/vm.lock bash -c $(printf %q "$*")"
+# -o keeps the lock from Bazel's server, which a command leaves running and which would hold it for as long as it lives.
+exec $ssh ubuntu@$ip "cd work/$name && flock -o $lock ~/vm.lock bash -c $(printf %q "$*")"
