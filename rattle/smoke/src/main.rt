@@ -1,0 +1,3 @@
+//! Shows that this module can build and prove a program.
+
+fn main() {}

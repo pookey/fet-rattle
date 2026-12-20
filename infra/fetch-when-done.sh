@@ -1,5 +1,5 @@
 #!/bin/bash
-# Waits for the VM's compiler build, then copies the result to dist/ and stops the VM. Run from anywhere.
+# Waits for the VM's compiler build, then copies the result to dist/ and sets the VM up for proofs. Run from anywhere.
 set -uo pipefail
 cd "$(dirname "$0")"; mkdir -p ../dist
 while :; do
@@ -19,4 +19,4 @@ got=$(shasum -a 256 ../dist/rattle.part | cut -d' ' -f1)
 [ "$want" = "$got" ] || { echo "checksum mismatch; VM left running until its own timer"; exit 1; }
 mv ../dist/rattle.part ../dist/rattle; chmod +x ../dist/rattle; echo "$got  rattle" > ../dist/rattle.sha256
 echo "saved dist/rattle $got"
-./builder.sh stop
+./builder.sh ssh 'bash -s' < vm-setup.sh

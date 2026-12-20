@@ -1,0 +1,4 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+# Shows that this module can build and prove a program. It has no other use.
+rattle_binary(name = "smoke", deps = ["@rattle//library/std"])
