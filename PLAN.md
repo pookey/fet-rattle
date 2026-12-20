@@ -30,6 +30,7 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | One exception: test-only targets named `*_unproved` | Rattle's own advice for timing and testing a design before proving it. Never shipped |
 | Constraints are data: one schema table | 357 C++ classes have 186 XML shapes. The table drives XML, descriptions and web forms |
 | Compare with the original | Proofs show a timetable is valid. Only comparison shows that we behave like FET |
+| Refuse data that couldn't be saved and opened again | FET can save files that it then won't open. This is a deliberate difference: see `docs/design/model.md`, Writing |
 | Reject what isn't supported yet, with a clear error | Silently ignoring a constraint would give a wrong timetable |
 | Licence AGPL-3.0 | The port is a derivative of FET. Hosted users must be offered the source |
 | Not for production | Rattle is an unaudited, unmaintained research preview with known holes |
