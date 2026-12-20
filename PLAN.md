@@ -60,7 +60,7 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | 5a | **Generator trial**: the recursion with the basic constraints and one hard one | Level 1 cost, speed against the original, and sameness of results are measured. **Gate** | Opus, xhigh |
 | 5 | `precompute`, `generate` | Golden cases match the original, and every result is certified | Opus, xhigh |
 | 6 | `export`, `cli` | Same output files | Sonnet, medium |
-| 7 | `web` | A made-up secondary school built, generated and viewed in a browser | Opus, high |
+| 7 | `web` | One of FET's examples opened, edited, generated and viewed in a browser | Opus, high |
 | 8 | Remaining desktop features: CSV import, statistics, activity planning, advanced locking, print, translations | Checklist in `docs/parity.md` is complete | Sonnet, medium, several |
 | 9 | Independent review of the specifications, then speed (`o3`) | No open serious findings | Opus, high |
 
@@ -73,9 +73,8 @@ them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
 People need to review `rattle/valid/specs/Lib.antt` before phase 4 builds on it: the proofs are only as good as that file. `Valid` allows activities
 without a place, so a finished timetable needs a second claim, `Complete`.
 
-## Open questions for the school
-To confirm before any real use: bell times, periods a day,
-one- or two-week timetable, sixth-form blocks, split lunches, shared or part-time staff, rooms.
+## Out of scope for now
+Setting up any particular school's timetable. That is a later stage with its own agent. Until then the work is the port itself, tested with FET's examples and made-up cases.
 
 ## Build VM
 `infra/builder.sh` creates, starts, stops and destroys one AWS VM (m7a.4xlarge, eu-west-1). Keep it stopped or
