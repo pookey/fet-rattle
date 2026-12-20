@@ -1,0 +1,66 @@
+//! A teacher or a subgroup can't have two activities at once: the basic time constraints in `randomSwap`.
+//! Original: `generate.cpp`, `Generate::randomSwap`, "care about basic time constraints" (lines 10537 to 10634).
+
+use crate::Problem;
+use crate::state::State;
+use table::Row;
+
+/// Adds an activity to those that have to go. False if it can't go, since it was moved already.
+#[inline(always)]
+pub fn claim(s: &State, act: usize, found: &mut Row) -> bool
+    requires { (act < s.now.sizes.acts) × (found.old.bound ≡ s.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if s.moved.get(act) == 1 {
+        return false;
+    }
+    found.insert(act);
+    true
+}
+
+/// Finds what has to go if `act` starts then. False if that isn't possible.
+pub fn clear_hours(p: &Problem, s: &State, act: usize, day: usize, first: usize, span: usize, found: &mut Row) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (first + span ≤ p.now.sizes.hours) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for hour in first..first + span {
+        if !clear_teachers(p, s, act, day, hour, found) {
+            return false;
+        }
+    }
+    for hour in first..first + span {
+        if !clear_subgroups(p, s, act, day, hour, found) {
+            return false;
+        }
+    }
+    true
+}
+
+fn clear_teachers(p: &Problem, s: &State, act: usize, day: usize, hour: usize, found: &mut Row) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (hour < p.now.sizes.hours) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let other = s.teacher_cells.get(p.teachers_of.get(place), day, hour);
+        if other != p.sizes.acts && !claim(s, other, found) {
+            return false;
+        }
+    }
+    true
+}
+
+fn clear_subgroups(p: &Problem, s: &State, act: usize, day: usize, hour: usize, found: &mut Row) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (hour < p.now.sizes.hours) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        let other = s.subgroup_cells.get(p.subgroups_of.get(place), day, hour);
+        if other != p.sizes.acts && !claim(s, other, found) {
+            return false;
+        }
+    }
+    true
+}

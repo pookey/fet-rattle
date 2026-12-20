@@ -1,0 +1,143 @@
+//! A list of numbers below a bound.
+
+#[derive(Drop)]
+pub struct Row {
+    bound: usize,
+    items: Vec<u32>,
+    ghost small: { bound ≤ 2 ^ 32 },
+    ghost below: { specs.AllBelow bound items },
+}
+
+impl Row {
+    /// `count` times the same number.
+    pub fn new(count: usize, bound: usize, value: usize) -> Row
+        requires { (value < bound) × (bound ≤ 2 ^ 32) }
+        ensures { specs.RowOf result count bound }
+    {
+        let item = value as u32;
+        let mut items = Vec::with_capacity(count);
+        for i in 0..count {
+            items.push(item);
+        }
+        Row { bound, items }
+    }
+
+    pub fn empty(bound: usize) -> Row
+        requires { bound ≤ 2 ^ 32 }
+        ensures { specs.RowOf result 0 bound }
+    {
+        Row { bound, items: Vec::new() }
+    }
+
+    #[inline(always)]
+    pub fn len(&self) -> usize
+        ensures { result ≡ length self.now.items }
+    {
+        self.items.len()
+    }
+
+    #[inline(always)]
+    pub fn bound(&self) -> usize
+        ensures { result ≡ self.now.bound }
+    {
+        self.bound
+    }
+
+    #[inline(always)]
+    pub fn get(&self, i: usize) -> usize
+        requires { i < length self.now.items }
+        ensures is { specs.Holds self.now.items i result }
+        ensures small { result < self.now.bound }
+    {
+        self.items[i] as usize
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, i: usize, value: usize)
+        requires { (i < length self.old.items) × (value < self.old.bound) }
+        ensures items { self.new.items ≡ specs.written self.old.items i value }
+        ensures same { (length self.new.items ≡ length self.old.items) × (self.new.bound ≡ self.old.bound) }
+    {
+        self.items[i] = value as u32;
+    }
+
+    pub fn push(&mut self, value: usize)
+        requires { value < self.old.bound }
+        ensures items { self.new.items ≡ self.old.items ++ [ value ] }
+        ensures same { self.new.bound ≡ self.old.bound }
+    {
+        self.items.push(value as u32);
+    }
+
+    /// Keeps the first `count` numbers, or all if there are fewer.
+    pub fn truncate(&mut self, count: usize)
+        ensures items { self.new.items ≡ take count self.old.items }
+        ensures same { self.new.bound ≡ self.old.bound }
+    {
+        self.items.truncate(count);
+    }
+
+    pub fn swap(&mut self, i: usize, j: usize)
+        requires { (i < length self.old.items) × (j < length self.old.items) }
+        ensures { (length self.new.items ≡ length self.old.items) × (self.new.bound ≡ self.old.bound) }
+    {
+        let first = self.get(i);
+        let second = self.get(j);
+        self.set(i, second);
+        self.set(j, first);
+    }
+
+    /// Takes the last number away.
+    pub fn pop(&mut self) -> Option<usize>
+        ensures small { (value : ℕ) → result ≡ Some value → value < self.old.bound }
+        ensures same { self.new.bound ≡ self.old.bound }
+    {
+        let count = self.len();
+        if count == 0 {
+            return None;
+        }
+        let last = self.get(count - 1);
+        self.truncate(count - 1);
+        Some(last)
+    }
+
+    pub fn contains(&self, value: usize) -> bool {
+        for i in 0..self.items.len() {
+            if self.items[i] as usize == value {
+                return true;
+            }
+        }
+        false
+    }
+
+    pub fn copy(&self) -> Row
+        ensures { specs.RowOf result (length self.now.items) self.now.bound }
+    {
+        let mut row = Row::empty(self.bound);
+        for i in 0..self.len() {
+            row.push(self.get(i));
+        }
+        row
+    }
+
+    /// Adds a number that isn't there yet.
+    pub fn insert(&mut self, value: usize)
+        requires { value < self.old.bound }
+        ensures { self.new.bound ≡ self.old.bound }
+    {
+        if !self.contains(value) {
+            self.push(value);
+        }
+    }
+
+    /// Writes the same number everywhere.
+    pub fn fill(&mut self, value: usize)
+        requires { value < self.old.bound }
+        ensures { (length self.new.items ≡ length self.old.items) × (self.new.bound ≡ self.old.bound) }
+    {
+        let item = value as u32;
+        for i in 0..self.items.len() {
+            self.items[i] = item;
+        }
+    }
+}

@@ -1,0 +1,43 @@
+//! Many lists that grow and shrink, all of numbers below the same bound.
+
+use crate::Row;
+use std::mem;
+
+#[derive(Drop)]
+pub struct Stacks {
+    bound: usize,
+    rows: Vec<Row>,
+    ghost small: { bound ≤ 2 ^ 32 },
+    ghost each: { specs.AllBounded bound rows },
+}
+
+impl Stacks {
+    /// `count` empty lists.
+    pub fn new(count: usize, bound: usize) -> Stacks
+        requires { bound ≤ 2 ^ 32 }
+        ensures { specs.StacksOf result count bound }
+    {
+        let mut rows = Vec::with_capacity(count);
+        for i in 0..count {
+            rows.push(Row::empty(bound));
+        }
+        Stacks { bound, rows }
+    }
+
+    #[inline(always)]
+    pub fn row(&self, i: usize) -> &Row
+        requires { i < length self.now.rows }
+        ensures { result.now.bound ≡ self.now.bound }
+    {
+        &self.rows[i]
+    }
+
+    /// Puts another list at `i`, and gives back the one that was there.
+    pub fn swap_row(&mut self, i: usize, other: &mut Row)
+        requires { (i < length self.old.rows) × (other.old.bound ≡ self.old.bound) }
+        ensures same { specs.StacksOf self.new (length self.old.rows) self.old.bound }
+        ensures other { other.new.bound ≡ self.old.bound }
+    {
+        mem::swap(&mut self.rows[i], other);
+    }
+}

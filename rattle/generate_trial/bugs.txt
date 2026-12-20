@@ -1,0 +1,61 @@
+# The sizes, the draws and the reader
+src/sizes.rt | let slots = hours.checked_mul(days)?; | let slots = hours.checked_add(days)?;
+src/sizes.rt | if days == 0 || slots | if slots
+src/sizes.rt |             && self.acts == other.acts\n | 
+src/sizes.rt | (slot % self.days, slot / self.days) | (slot / self.days, slot % self.days)
+src/chance.rt | rng.below(count as u32) as usize | rng.draw() as usize
+src/chance.rt | if count == 0 || count > ALWAYS { | if count > ALWAYS {
+src/chance.rt | if weight == 0 {\n        return true;\n    }\n | 
+src/numbers.rt | if value < bound { Ok(value) } | if value <= bound { Ok(value) }
+src/numbers.rt | for i in 0..count {\n            let value | for i in 1..count {\n            let value
+src/numbers.rt | if value > LARGEST { | if value == usize::MAX {
+src/numbers.rt | lists.close(); | 
+src/numbers.rt | if self.at < self.bytes.len() | if self.at <= self.bytes.len()
+src/problem.rt | from.row(sizes.acts, sizes.hours + 1)? | from.row(sizes.acts, sizes.hours + 2)?
+src/problem.rt | from.lists(sizes.acts, sizes.teachers)?;\n        let subgroups_of | from.lists(sizes.teachers, sizes.teachers)?;\n        let subgroups_of
+src/problem.rt | from.row(pairs.total(), group_count)? | from.row(pairs.total(), ANY)?
+src/problem.rt | from.table3(1, &sizes, 2)? | from.table3(2, &sizes, 2)?
+# The timetables
+src/planned.rt | self.taken.set(who, day, taken); | self.taken.set(who, day, taken + gaps + 1);
+src/planned.rt |             open = 0;\n | 
+src/planned.rt | for hour in 0..p.sizes.hours { | for hour in 0..p.sizes.hours + 1 {
+src/planned.rt | self.old_cells.copy_hours(&self.cells, who, day, first, span); | self.old_cells.copy_hours(&self.cells, who, day, first, span + 1);
+src/state.rt | if first + span > p.sizes.hours {\n            return Err(Stop::Internal(2)); | if first > p.sizes.hours {\n            return Err(Stop::Internal(2));
+src/state.rt | if from < p.sizes.slots { | if from <= p.sizes.slots {
+src/state.rt | if slot < self.sizes.slots { Ok(slot) } | if slot <= self.sizes.slots { Ok(slot) }
+src/state.rt | if more && count + 1 < ANY { | if more {
+src/state.rt | if !more && count > 0 { | if !more {
+src/state.rt | self.times.set(act, slot); | self.times.set(slot, act);
+src/state.rt | self.moved.set(last, 0); | self.moved.set(last, 2);
+src/state.rt | for act in 0..p.sizes.acts { | for act in 0..p.sizes.acts + 1 {
+src/state.rt | if self.calls >= 2 * self.sizes.acts {\n            return false;\n        }\n | 
+# The scratch space
+src/work.rt | self.swap_slots(i, i + more); | self.swap_slots(i, i + more + 1);
+src/work.rt | if goes { p.sizes.acts } | if goes { p.sizes.acts + 1 }
+src/work.rt | self.get(day, self.sizes.hours - 1 - after) | self.get(day, self.sizes.hours - after)
+src/work.rt | self.order.push(slot); | self.order.push(slot + 1);
+src/work.rt | while at >= 2 && self.is_wrong | while self.is_wrong
+src/work.rt | if first + span > p.sizes.hours {\n            return Err(Stop::Internal(7)); | if span > p.sizes.hours {\n            return Err(Stop::Internal(7));
+# The constraints
+src/clashes.rt | found.insert(act); | found.insert(s.moved.len());
+src/clashes.rt | s.teacher_cells.get(p.teachers_of.get(place), day, hour);\n        if other != p.sizes.acts && !claim | s.teacher_cells.get(p.teachers_of.get(place), day, hour);\n        if !claim
+src/clashes.rt | for hour in first..first + span {\n        if !clear_teachers | for hour in first..first + span + 1 {\n        if !clear_teachers
+src/days.rt | if slot < p.sizes.slots && !check_pair | if !check_pair
+src/days.rt | { other_day - day } else { day - other_day } | { day - other_day } else { other_day - day }
+src/days.rt | p.groups.start(group)..p.groups.end(group) | p.groups.start(group)..p.groups.end(group) + 1
+src/gaps.rt | if first_goes {\n        work | if first != act {\n        work
+src/gaps.rt | if pick >= work.choices.len() { | if pick > work.choices.len() {
+src/gaps.rt | if i >= work.choices.len() || i | if i
+# The search and the outer loop
+src/swap.rt | if !mine.sizes.same(&p.sizes) { | if mine.sizes.same(&p.sizes) {
+src/swap.rt | if levels.len() == 0 || !s.count_call() { | if !s.count_call() {
+src/swap.rt | if slot >= p.sizes.slots {\n            return Err(Stop::Internal(17)); | if slot > p.sizes.slots {\n            return Err(Stop::Internal(17));
+src/swap.rt | if first + span > p.sizes.hours { | if first + span > p.sizes.hours + 1 {
+src/swap.rt | if pick >= mine.order.len() { | if pick > mine.order.len() {
+src/swap.rt | s.set_moved(conflicts.get(i), 1); | s.set_moved(conflicts.get(i), 2);
+src/run.rt | slot >= p.sizes.slots { | slot > p.sizes.slots {
+src/run.rt | self.put(s, place + 1 + i, self.lost.get(i)); | self.put(s, place + 2 + i, self.lost.get(i));
+src/run.rt | self.lost.push(act);\n        Ok(()) | self.lost.push(act);\n        self.lost.push(act);\n        Ok(())
+src/run.rt | for i in 0..last + 1 { | for i in 0..last + 2 {
+src/run.rt | if at >= self.tabu_acts.len() || at | if at
+src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {

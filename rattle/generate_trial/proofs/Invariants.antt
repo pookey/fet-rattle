@@ -1,0 +1,159 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_trial.crate.given use
+    clashes-clear_hours-given, clashes-clear_subgroups-given, clashes-clear_teachers-given, days-clear_day-given,
+    days-keep_apart-given, gaps-find_ends-given, gaps-limit_gaps-given, gaps-pick_end-given, gaps-thin_out-given,
+    numbers-impl-Numbers-lists-given, numbers-impl-Numbers-row-given, planned-count_day-given,
+    run-generate-given, run-impl-Run-join-given, run-impl-Run-release-given, run-impl-Run-split-given, run-impl-Run-start-given,
+    run-impl-Run-unplace_lost-given, state-impl-State-plan-given, state-impl-State-rebuild-given,
+    state-impl-State-recount_week-given, state-impl-State-undo_to-given, state-impl-State-unplan-given,
+    state-impl-State-write-given, state-impl-State-write_all-given, swap-find_fallback-given, swap-find_slots-given, swap-make_room-given,
+    swap-random_swap-given, swap-try_slots-given, work-impl-Week-load-given, work-impl-Level-sink-given, work-impl-Week-load_day-given,
+    work-impl-Work-shuffle-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub numbers-impl-Numbers-row {𝓁} : numbers-impl-Numbers-row-given {𝓁, _}
+numbers-impl-Numbers-row = record { loop-i = λ now. RowOf now.row now.i now.bound; }
+
+abbrev pub numbers-impl-Numbers-lists {𝓁} : numbers-impl-Numbers-lists-given {𝓁, _}
+numbers-impl-Numbers-lists = record {
+  loop-i = λ now. ListsOf now.lists now.i now.bound;
+  loop-k = λ now. ListsOf now.lists now.i now.bound;
+}
+
+abbrev pub planned-count_day {𝓁} : planned-count_day-given {𝓁, _}
+planned-count_day = record { loop-hour = λ now. now.taken + now.gaps + now.open ≤ now.hour; }
+
+abbrev pub state-impl-State-write {𝓁} : state-impl-State-write-given {𝓁, _}
+state-impl-State-write = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-3 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-write_all {𝓁} : state-impl-State-write_all-given {𝓁, _}
+state-impl-State-write_all = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-undo_to {𝓁} : state-impl-State-undo_to-given {𝓁, _}
+state-impl-State-undo_to = record { loop-n = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-rebuild {𝓁} : state-impl-State-rebuild-given {𝓁, _}
+state-impl-State-rebuild = record {
+  loop-act = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-who = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-recount_week {𝓁} : state-impl-State-recount_week-given {𝓁, _}
+state-impl-State-recount_week = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-plan {𝓁} : state-impl-State-plan-given {𝓁, _}
+state-impl-State-plan = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-unplan {𝓁} : state-impl-State-unplan-given {𝓁, _}
+state-impl-State-unplan = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Week-load {𝓁} : work-impl-Week-load-given {𝓁, _}
+work-impl-Week-load = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Week-load_day {𝓁} : work-impl-Week-load_day-given {𝓁, _}
+work-impl-Week-load_day = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Work-shuffle {𝓁} : work-impl-Work-shuffle-given {𝓁, _}
+work-impl-Work-shuffle = record {
+  loop-slot = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub clashes-clear_hours {𝓁} : clashes-clear_hours-given {𝓁, _}
+clashes-clear_hours = record {
+  loop-hour = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-hour-2 = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub clashes-clear_teachers {𝓁} : clashes-clear_teachers-given {𝓁, _}
+clashes-clear_teachers = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub clashes-clear_subgroups {𝓁} : clashes-clear_subgroups-given {𝓁, _}
+clashes-clear_subgroups = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub days-keep_apart {𝓁} : days-keep_apart-given {𝓁, _}
+days-keep_apart = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub days-clear_day {𝓁} : days-clear_day-given {𝓁, _}
+days-clear_day = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub gaps-limit_gaps {𝓁} : gaps-limit_gaps-given {𝓁, _}
+gaps-limit_gaps = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub gaps-find_ends {𝓁} : gaps-find_ends-given {𝓁, _}
+gaps-find_ends = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub gaps-pick_end {𝓁} : gaps-pick_end-given {𝓁, _}
+gaps-pick_end = record { loop-i = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub swap-random_swap {𝓁} : swap-random_swap-given {𝓁, _}
+swap-random_swap = record {
+  loop-i = λ now. (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes);
+}
+
+abbrev pub swap-try_slots {𝓁} : swap-try_slots-given {𝓁, _}
+swap-try_slots = record {
+  loop-i = λ now. (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes) × (now.mine.old.sizes ≡ now.args.mine.old.sizes);
+}
+
+abbrev pub swap-find_fallback {𝓁} : swap-find_fallback-given {𝓁, _}
+swap-find_fallback = record { loop-i = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub swap-make_room {𝓁} : swap-make_room-given {𝓁, _}
+swap-make_room = record {
+  loop-i = λ now. now.s.old.sizes ≡ now.args.s.old.sizes;
+  loop-i-2 = λ now. now.s.old.sizes ≡ now.args.s.old.sizes;
+  loop-i-3 = λ now. (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes);
+}
+
+abbrev pub run-impl-Run-start {𝓁} : run-impl-Run-start-given {𝓁, _}
+run-impl-Run-start = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.s.old.sizes ≡ now.args.s.old.sizes);
+}
+
+abbrev pub run-impl-Run-release {𝓁} : run-impl-Run-release-given {𝓁, _}
+run-impl-Run-release = record { loop-i = λ now. now.s.old.sizes ≡ now.args.s.old.sizes; }
+
+abbrev pub run-impl-Run-split {𝓁} : run-impl-Run-split-given {𝓁, _}
+run-impl-Run-split = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.s.old.sizes ≡ now.args.s.old.sizes) × (length now.self.old.kept.items + length now.self.old.lost.items ≡ now.i);
+}
+
+abbrev pub run-impl-Run-join {𝓁} : run-impl-Run-join-given {𝓁, _}
+run-impl-Run-join = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.self.old.kept ≡ now.args.self.old.kept) × (now.self.old.lost ≡ now.args.self.old.lost);
+  loop-i-2 = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.self.old.kept ≡ now.args.self.old.kept) × (now.self.old.lost ≡ now.args.self.old.lost);
+}
+
+abbrev pub run-impl-Run-unplace_lost {𝓁} : run-impl-Run-unplace_lost-given {𝓁, _}
+run-impl-Run-unplace_lost = record { loop-i = λ now. now.s.old.sizes ≡ now.args.s.old.sizes; }
+
+abbrev pub gaps-thin_out {𝓁} : gaps-thin_out-given {𝓁, _}
+gaps-thin_out = record { loop-work = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub swap-find_slots {𝓁} : swap-find_slots-given {𝓁, _}
+swap-find_slots = record {
+  loop-free = λ now. (now.s.old.sizes ≡ now.args.s.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes) × (now.mine.old.sizes ≡ now.args.mine.old.sizes);
+}
+
+abbrev pub run-generate {𝓁} : run-generate-given {𝓁, _}
+run-generate = record {
+  loop-next = λ now. (now.s.sizes ≡ now.args.p.now.sizes) × (now.work.sizes ≡ now.args.p.now.sizes) × (now.run.sizes ≡ now.args.p.now.sizes);
+}
+
+abbrev pub work-impl-Level-sink {𝓁} : work-impl-Level-sink-given {𝓁, _}
+work-impl-Level-sink = record { loop-at = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }

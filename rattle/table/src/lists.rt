@@ -1,0 +1,79 @@
+//! Many short lists of numbers below a bound, one after the other in memory. Once a list is closed, it doesn't change.
+
+use crate::Row;
+
+#[derive(Drop)]
+pub struct Lists {
+    /// Where each list ends in `items`. It starts where the one before it ends.
+    ends: Vec<usize>,
+    items: Row,
+    ghost inside: { specs.AllWithin (length items.items) ends },
+}
+
+impl Lists {
+    pub fn new(bound: usize) -> Lists
+        requires { bound ≤ 2 ^ 32 }
+        ensures { specs.ListsOf result 0 bound }
+    {
+        Lists { ends: Vec::new(), items: Row::empty(bound) }
+    }
+
+    /// How many lists there are.
+    #[inline(always)]
+    pub fn count(&self) -> usize
+        ensures { result ≡ length self.now.ends }
+    {
+        self.ends.len()
+    }
+
+    /// How many numbers there are in all lists.
+    #[inline(always)]
+    pub fn total(&self) -> usize
+        ensures { result ≡ length self.now.items.items }
+    {
+        self.items.len()
+    }
+
+    /// Adds a number to the list that is open.
+    pub fn push(&mut self, value: usize)
+        requires { value < self.old.items.bound }
+        ensures { specs.ListsOf self.new (length self.old.ends) self.old.items.bound }
+    {
+        self.items.push(value);
+    }
+
+    /// Closes the list, and opens the next one.
+    pub fn close(&mut self)
+        ensures { specs.ListsOf self.new (length self.old.ends + 1) self.old.items.bound }
+    {
+        let end = self.items.len();
+        self.ends.push(end);
+    }
+
+    /// The place of a list's first number.
+    #[inline(always)]
+    pub fn start(&self, list: usize) -> usize
+        requires { list < length self.now.ends }
+        ensures { result ≤ length self.now.items.items }
+    {
+        if list == 0 { 0 } else { self.ends[list - 1] }
+    }
+
+    /// The place after its last number.
+    #[inline(always)]
+    pub fn end(&self, list: usize) -> usize
+        requires { list < length self.now.ends }
+        ensures { result ≤ length self.now.items.items }
+    {
+        self.ends[list]
+    }
+
+    #[inline(always)]
+    pub fn get(&self, place: usize) -> usize
+        requires { place < length self.now.items.items }
+        ensures is { specs.Holds self.now.items.items place result }
+        ensures small { result < self.now.items.bound }
+    {
+        self.items.get(place)
+    }
+}

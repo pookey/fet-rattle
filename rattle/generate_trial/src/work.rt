@@ -1,0 +1,293 @@
+//! Space that is used again and again, so that the search doesn't have to ask for memory.
+
+use crate::{Problem, Sizes, Stop};
+use crate::planned::{Planned, count_day};
+use crate::chance::draw_small;
+use rng::Rng;
+use table::{ANY, Row, Stacks, Table3};
+
+/// One teacher's week without the activities that have to go: `tchTimetable`, `tchDayNHours` and `tchDayNGaps`.
+#[derive(Drop)]
+pub struct Week {
+    pub sizes: Sizes,
+    cells: Table3,
+    taken: Row,
+    gaps: Row,
+    ghost fits: { specs.WeekFits sizes cells taken gaps },
+}
+
+impl Week {
+    pub fn new(sizes: Sizes) -> Option<Week>
+        ensures { (week : types.work-Week) → result ≡ Some week → week.sizes ≡ sizes }
+    {
+        Some(Week {
+            sizes,
+            cells: Table3::new(1, sizes.days, sizes.hours, sizes.acts + 1, sizes.acts)?,
+            taken: Row::new(sizes.days, sizes.hours + 1, 0),
+            gaps: Row::new(sizes.days, sizes.hours + 1, 0),
+        })
+    }
+
+    /// The activity in an hour, or the number of activities.
+    #[inline(always)]
+    pub fn get(&self, day: usize, hour: usize) -> usize
+        requires { (day < self.now.sizes.days) × (hour < self.now.sizes.hours) }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        self.cells.get(0, day, hour)
+    }
+
+    /// `getTchTimetable` and `tchGetNHoursGaps`
+    pub fn load(&mut self, p: &Problem, planned: &Planned, who: usize, without: &Row)
+        requires { (self.old.sizes ≡ p.now.sizes) × (planned.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for day in 0..p.sizes.days {
+            self.load_day(p, planned, who, day, without);
+        }
+    }
+
+    fn load_day(&mut self, p: &Problem, planned: &Planned, who: usize, day: usize, without: &Row)
+        requires { (self.old.sizes ≡ p.now.sizes) × (planned.now.sizes ≡ p.now.sizes) }
+        requires { (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for hour in 0..p.sizes.hours {
+            let act = planned.get(who, day, hour);
+            let goes = act != p.sizes.acts && without.contains(act);
+            self.set(day, hour, if goes { p.sizes.acts } else { act });
+        }
+        self.recount(p, who, day);
+    }
+
+    fn set(&mut self, day: usize, hour: usize, act: usize)
+        requires { (day < self.old.sizes.days) × (hour < self.old.sizes.hours) × (act ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.set(0, day, hour, act);
+    }
+
+    /// `updateTchNHoursGaps`
+    fn recount(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (taken, gaps) = count_day(p, &self.cells, 0, who, day);
+        self.taken.set(day, taken);
+        self.gaps.set(day, gaps);
+    }
+
+    /// The hours and gaps in the week.
+    pub fn total(&self) -> usize {
+        let mut total: usize = 0;
+        for day in 0..self.sizes.days {
+            total = total.saturating_add(self.taken.get(day) + self.gaps.get(day));
+        }
+        total
+    }
+
+    /// Takes an activity away: `removeAi2FromTchTimetable` and `updateTchNHoursGaps`.
+    pub fn remove(&mut self, p: &Problem, who: usize, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, first) = p.sizes.parts(slot);
+        let span = p.duration.get(act);
+        if first + span > p.sizes.hours {
+            return Err(Stop::Internal(7));
+        }
+        self.cells.fill_hours(0, day, first, span, p.sizes.acts);
+        self.recount(p, who, day);
+        Ok(())
+    }
+
+    /// The first activity of the day, or the number of activities.
+    pub fn first(&self, day: usize) -> usize
+        requires { day < self.now.sizes.days }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        for hour in 0..self.sizes.hours {
+            let act = self.get(day, hour);
+            if act != self.sizes.acts {
+                return act;
+            }
+        }
+        self.sizes.acts
+    }
+
+    /// The last one.
+    pub fn last(&self, day: usize) -> usize
+        requires { day < self.now.sizes.days }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        for after in 0..self.sizes.hours {
+            let act = self.get(day, self.sizes.hours - 1 - after);
+            if act != self.sizes.acts {
+                return act;
+            }
+        }
+        self.sizes.acts
+    }
+}
+
+#[derive(Drop)]
+pub struct Work {
+    pub sizes: Sizes,
+    /// The slots in a random order: `perm`.
+    pub slots: Row,
+    /// What has to go if the activity gets the slot that is being tried.
+    pub found: Row,
+    pub week: Week,
+    /// The choices that are equally good.
+    pub ties: Row,
+    pub choices: Row,
+    /// Where the activity goes if the search fails, or the number of slots: `timeSlot`.
+    pub fallback: usize,
+    /// How many more times the slots of an activity can be gone through.
+    pub tries: usize,
+    ghost fits: { specs.WorkFits sizes slots found week choices },
+    ghost ties_fit: { ties.bound ≡ specs.any },
+}
+
+impl Work {
+    pub fn new(sizes: Sizes, tries: usize) -> Option<Work>
+        ensures { (work : types.work-Work) → result ≡ Some work → work.sizes ≡ sizes }
+    {
+        Some(Work {
+            sizes,
+            slots: Row::new(sizes.slots, sizes.slots + 1, 0),
+            found: Row::empty(sizes.acts),
+            week: Week::new(sizes)?,
+            ties: Row::empty(ANY),
+            choices: Row::empty(sizes.acts),
+            fallback: sizes.slots,
+            tries,
+        })
+    }
+
+    pub fn load_week(&mut self, p: &Problem, planned: &Planned, who: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (planned.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.week.load(p, planned, who, &self.found);
+    }
+
+    pub fn clear_choices(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.choices.truncate(0);
+    }
+
+    pub fn clear_ties(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.ties.truncate(0);
+    }
+
+    pub fn set_fallback(&mut self, slot: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.fallback = slot;
+    }
+
+    /// Whether the slots can be gone through once more.
+    pub fn try_again(&mut self) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.tries == 0 {
+            return false;
+        }
+        self.tries -= 1;
+        true
+    }
+
+    /// Puts the slots in a random order, with a draw for each: the start of `randomSwap`.
+    pub fn shuffle(&mut self, rng: &mut Rng)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for slot in 0..self.sizes.slots {
+            self.set_slot(slot, slot);
+        }
+        for i in 0..self.sizes.slots {
+            let more = draw_small(rng, self.sizes.slots - i);
+            self.swap_slots(i, i + more);
+        }
+    }
+
+    fn set_slot(&mut self, i: usize, slot: usize)
+        requires { (i < self.old.sizes.slots) × (slot < self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.slots.set(i, slot);
+    }
+
+    fn swap_slots(&mut self, i: usize, j: usize)
+        requires { (i < self.old.sizes.slots) × (j < self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.slots.swap(i, j);
+    }
+}
+
+/// What one level of the search has to remember while it waits for the levels below.
+#[derive(Drop)]
+pub struct Level {
+    pub sizes: Sizes,
+    /// The possible slots, those with the fewest conflicts first.
+    pub order: Row,
+    /// For each slot, the activities that have to go: `conflActivities`.
+    pub conflicts: Stacks,
+    ghost fits: { specs.LevelFits sizes order conflicts },
+}
+
+impl Level {
+    pub fn new(sizes: Sizes) -> Level
+        ensures { result.sizes ≡ sizes }
+    {
+        Level { sizes, order: Row::empty(sizes.slots), conflicts: Stacks::new(sizes.slots, sizes.acts) }
+    }
+
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.order.truncate(0);
+    }
+
+    /// Adds a slot whose conflicts are in `work.found`. It goes after those that have as many or fewer, so the sort is stable.
+    pub fn keep(&mut self, work: &mut Work, slot: usize)
+        requires { (self.old.sizes ≡ work.old.sizes) × (slot < self.old.sizes.slots) }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (work.new.sizes ≡ work.old.sizes) }
+    {
+        self.conflicts.swap_row(slot, &mut work.found);
+        self.order.push(slot);
+        self.sink();
+    }
+
+    /// Moves the last slot of the order to its place.
+    fn sink(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut at = self.order.len();
+        while at >= 2 && self.is_wrong(at - 1) {
+            at -= 1;
+            self.swap_order(at);
+        }
+    }
+
+    /// Whether the slot at `i` in the order has fewer conflicts than the one before it.
+    fn is_wrong(&self, i: usize) -> bool
+        ensures { result ≡ true → (0 < i) × (i < length self.now.order.items) }
+    {
+        0 < i
+            && i < self.order.len()
+            && self.conflicts.row(self.order.get(i)).len() < self.conflicts.row(self.order.get(i - 1)).len()
+    }
+
+    /// Swaps the slot at `i` with the one before it.
+    fn swap_order(&mut self, i: usize)
+        requires { (0 < i) × (i < length self.old.order.items) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.order.swap(i - 1, i);
+    }
+}

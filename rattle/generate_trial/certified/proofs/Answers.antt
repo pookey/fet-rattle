@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+from Rattle.certified.crate.needs use first_unplaced-returns-goal
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_bound
+
+pub first_unplaced-returns {𝓁} : first_unplaced-returns-goal {𝓁}
+first_unplaced-returns known _ a it found =
+    known.loop-act.invariant a it
+      (omega only (at_bound known.args.timetable.now a found, known.len.ensures.value, known.loop-act-test.is, known.loop-act.is-between))
+      found

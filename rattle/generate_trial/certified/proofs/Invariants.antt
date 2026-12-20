@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.certified.crate.given use first_unplaced-given
+from Rattle.valid.types use Placement, Start
+from native.List use get_elem?
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub first_unplaced {𝓁} : first_unplaced-given {𝓁, _}
+first_unplaced = record {
+  loop-act = λ now.
+      (a : ℕ) (it : Placement) → a < now.act → get_elem? now.args.timetable.now a ≡ some it → (start : Start) × (it.start ≡ some start);
+}

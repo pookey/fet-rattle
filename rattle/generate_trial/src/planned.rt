@@ -1,0 +1,128 @@
+//! The teachers' timetable with the activity that is being tried, and the hours and gaps of each of their days:
+//! `newTeachersTimetable`, `newTeachersDayNHours` and `newTeachersDayNGaps`.
+//! Original: `generate.cpp`, `addAiToNewTimetable` (line 492), `removeAiFromNewTimetable` (538), `getTchTimetable` (610), `updateTchNHoursGaps` (644).
+
+use crate::{Problem, Sizes};
+use table::{Table2, Table3};
+
+#[derive(Drop)]
+pub struct Planned {
+    sizes: Sizes,
+    cells: Table3,
+    taken: Table2,
+    gaps: Table2,
+    /// What was there before the activity was added: `oldTeachersTimetable` and so on.
+    old_cells: Table3,
+    old_taken: Table2,
+    old_gaps: Table2,
+    ghost now: { specs.DaysFit sizes cells taken gaps },
+    ghost before: { specs.DaysFit sizes old_cells old_taken old_gaps },
+}
+
+impl Planned {
+    pub fn new(sizes: Sizes) -> Option<Planned>
+        ensures { (planned : types.planned-Planned) → result ≡ Some planned → planned.sizes ≡ sizes }
+    {
+        let (people, days, hours, free) = (sizes.teachers, sizes.days, sizes.hours, sizes.acts);
+        Some(Planned {
+            sizes,
+            cells: Table3::new(people, days, hours, free + 1, free)?,
+            taken: Table2::new(people, days, hours + 1, 0)?,
+            gaps: Table2::new(people, days, hours + 1, 0)?,
+            old_cells: Table3::new(people, days, hours, free + 1, free)?,
+            old_taken: Table2::new(people, days, hours + 1, 0)?,
+            old_gaps: Table2::new(people, days, hours + 1, 0)?,
+        })
+    }
+
+    /// The activity that a teacher has then, or the number of activities.
+    #[inline(always)]
+    pub fn get(&self, who: usize, day: usize, hour: usize) -> usize
+        requires { (who < self.now.sizes.teachers) × (day < self.now.sizes.days) × (hour < self.now.sizes.hours) }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        self.cells.get(who, day, hour)
+    }
+
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let free = self.sizes.acts;
+        self.cells.fill(free);
+    }
+
+    /// Writes an activity, or no activity, in some hours.
+    pub fn write(&mut self, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { act ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.fill_hours(who, day, first, span, act);
+    }
+
+    /// Counts a teacher's day again: one turn of `updateTeachersNHoursGaps`.
+    pub fn recount(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (taken, gaps) = count_day(p, &self.cells, who, who, day);
+        self.taken.set(who, day, taken);
+        self.gaps.set(who, day, gaps);
+    }
+
+    /// `addAiToNewTimetable` for one teacher.
+    pub fn add(&mut self, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { act ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.old_cells.copy_hours(&self.cells, who, day, first, span);
+        self.cells.fill_hours(who, day, first, span, act);
+        self.old_taken.set(who, day, self.taken.get(who, day));
+        self.old_gaps.set(who, day, self.gaps.get(who, day));
+    }
+
+    /// `removeAiFromNewTimetable` for one teacher.
+    pub fn remove(&mut self, who: usize, day: usize, first: usize, span: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.copy_hours(&self.old_cells, who, day, first, span);
+        self.taken.set(who, day, self.old_taken.get(who, day));
+        self.gaps.set(who, day, self.old_gaps.get(who, day));
+    }
+
+    /// A teacher's hours and gaps in the week.
+    pub fn total(&self, who: usize) -> usize
+        requires { who < self.now.sizes.teachers }
+    {
+        let mut total: usize = 0;
+        for day in 0..self.sizes.days {
+            total = total.saturating_add(self.taken.get(who, day) + self.gaps.get(who, day));
+        }
+        total
+    }
+}
+
+/// The hours and the gaps in a day. An hour between two activities is a gap unless it is a break or the teacher isn't available.
+/// The tables are those of `which`, since it is also used for a table with only one teacher.
+pub fn count_day(p: &Problem, cells: &Table3, which: usize, who: usize, day: usize) -> (usize, usize)
+    requires { (which < cells.now.count) × (cells.now.days ≡ p.now.sizes.days) × (cells.now.hours ≡ p.now.sizes.hours) }
+    requires { (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+    ensures { result.0 + result.1 ≤ p.now.sizes.hours }
+{
+    let free = p.sizes.acts;
+    let mut taken = 0;
+    let mut gaps = 0;
+    let mut open = 0;
+    for hour in 0..p.sizes.hours {
+        if cells.get(which, day, hour) != free {
+            taken += 1;
+            gaps += open;
+            open = 0;
+        } else if taken > 0 && p.breaks.get(0, day, hour) == 0 && p.teacher_off.get(who, day, hour) == 0 {
+            open += 1;
+        }
+    }
+    (taken, gaps)
+}

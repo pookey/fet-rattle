@@ -1,0 +1,64 @@
+//! Minimum days between activities: "care about min days between activities" in `randomSwap`.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 10635 to 10716.
+
+use crate::Problem;
+use crate::chance::skip;
+use crate::clashes::claim;
+use crate::state::State;
+use rng::Rng;
+use table::Row;
+
+/// Finds what else has to go if `act` starts then. False if that isn't possible.
+pub fn keep_apart(p: &Problem, s: &State, rng: &mut Rng, act: usize, day: usize, first: usize, found: &mut Row) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (first < p.now.sizes.hours) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in p.pairs.start(act)..p.pairs.end(act) {
+        let slot = s.times.get(p.pairs.get(place));
+        if slot < p.sizes.slots && !check_pair(p, s, rng, act, day, first, place, slot, found) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The same for one other activity, which is in `slot`.
+fn check_pair(
+    p: &Problem, s: &State, rng: &mut Rng, act: usize, day: usize, first: usize, place: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (first < p.now.sizes.hours) }
+    requires { (place < length p.now.pairs.items.items) × (slot < p.now.sizes.slots) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let other = p.pairs.get(place);
+    let (other_day, other_first) = p.sizes.parts(slot);
+    let apart = if day < other_day { other_day - day } else { day - other_day };
+    if p.pair_days.get(place) <= apart {
+        return true;
+    }
+    let ignored = skip(p.pair_weight.get(place), rng);
+    if p.pair_joined.get(place) == 1 {
+        let follows = first + p.duration.get(act) == other_first || other_first + p.duration.get(other) == first;
+        return ignored && (day != other_day || follows) || claim(s, other, found);
+    }
+    if !ignored {
+        return claim(s, other, found);
+    }
+    day != other_day || clear_day(p, s, act, other, p.pair_group.get(place), day, found)
+}
+
+/// At most two activities of the constraint can be on one day, even where its weight lets it be ignored.
+fn clear_day(p: &Problem, s: &State, act: usize, other: usize, group: usize, day: usize, found: &mut Row) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (group < length p.now.groups.ends) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in p.groups.start(group)..p.groups.end(group) {
+        let third = p.groups.get(place);
+        let slot = s.times.get(third);
+        if third != act && third != other && slot < p.sizes.slots && slot % p.sizes.days == day && !claim(s, third, found) {
+            return false;
+        }
+    }
+    true
+}

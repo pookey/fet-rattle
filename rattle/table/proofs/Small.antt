@@ -1,0 +1,40 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Small ⦃this_target : ThisTarget⦄ where
+
+-- If each item of a list is good, for example a small number, then that stays so when a good one is written or added, and when the list is cut.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌<◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use at_set
+from native.List use get_elem?, set, take
+from native.Nat use mod-eq_of_lt
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Option use some
+from std.Path use subst, sym, ◌∙◌, ◌≡◌
+
+abbrev pub Each : {A : Type 0} → (A → Type 0) → List A → Type 0
+Each {A} Good items = (i : ℕ) (x : A) → get_elem? items i ≡ some x → Good x
+
+mod _ {A : Type 0} (Good : A → Type 0) where
+  pub set_keeps : (items : List A) (i : ℕ) (value : A) → Each Good items → Good value → Each Good (set items i value)
+  set_keeps items i value each good k x found = elim (at_set items i k value found) [
+    | inl same ↦ subst Good (sym same.1) good
+    | inr other ↦ each k x other.1
+  ]
+
+  pub push_keeps : (items : List A) (value : A) → Each Good items → Good value → Each Good (items ++ (value ∷ []))
+  push_keeps [] value each good zero x found = subst Good (grind only found) good
+  push_keeps [] value each good (suc k) x found = absurd (grind only found)
+  push_keeps (first ∷ rest) value each good zero x found = each zero x found
+  push_keeps (first ∷ rest) value each good (suc k) x found = push_keeps rest value (λ i y at. each (suc i) y at) good k x found
+
+  pub take_keeps : (items : List A) (count : ℕ) → Each Good items → Each Good (take count items)
+  take_keeps items zero each k x found = absurd (grind only found)
+  take_keeps [] (suc count) each k x found = absurd (grind only found)
+  take_keeps (first ∷ rest) (suc count) each zero x found = each zero x found
+  take_keeps (first ∷ rest) (suc count) each (suc k) x found = take_keeps rest count (λ i y at. each (suc i) y at) k x found
+
+-- The next value of a loop's counter, which the compiler states with a wrapping sum.
+pub counted : {i end space : ℕ} → i < end → end < space → suc i ≡ (i + 1) % space
+counted {i} {end} {space} below small =
+    let more : suc i ≡ i + 1 = omega in more ∙ sym (mod-eq_of_lt {n = i + 1} {m = space} (omega only (below, small)))

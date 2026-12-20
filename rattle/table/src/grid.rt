@@ -1,0 +1,160 @@
+//! Tables of two and three dimensions, kept in one row.
+
+use crate::Row;
+
+/// `rows` times `width` numbers below a bound.
+#[derive(Drop)]
+pub struct Table2 {
+    rows: usize,
+    width: usize,
+    cells: Row,
+    ghost sized: { length cells.items ≡ rows * width },
+}
+
+impl Table2 {
+    /// None if there would be too many cells.
+    pub fn new(rows: usize, width: usize, bound: usize, value: usize) -> Option<Table2>
+        requires { (value < bound) × (bound ≤ 2 ^ 32) }
+        ensures { (table : types.grid-Table2) → result ≡ Some table → specs.Table2Of table rows width bound }
+    {
+        let count = rows.checked_mul(width)?;
+        Some(Table2 { rows, width, cells: Row::new(count, bound, value) })
+    }
+
+    /// The row holds the rows of the table, one after the other. None if it has the wrong length.
+    pub fn from_row(rows: usize, width: usize, cells: Row) -> Option<Table2>
+        ensures { (table : types.grid-Table2) → result ≡ Some table → specs.Table2Of table rows width cells.bound }
+    {
+        if rows.checked_mul(width)? != cells.len() {
+            return None;
+        }
+        Some(Table2 { rows, width, cells })
+    }
+
+    #[inline(always)]
+    pub fn get(&self, row: usize, column: usize) -> usize
+        requires { (row < self.now.rows) × (column < self.now.width) }
+        ensures is { specs.Holds self.now.cells.items (specs.place2 self.now.width row column) result }
+        ensures small { result < self.now.cells.bound }
+    {
+        self.cells.get(place2(self.rows, self.width, row, column))
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, row: usize, column: usize, value: usize)
+        requires { (row < self.old.rows) × (column < self.old.width) × (value < self.old.cells.bound) }
+        ensures items { self.new.cells.items ≡ specs.written self.old.cells.items (specs.place2 self.old.width row column) value }
+        ensures same { specs.Same2 self.old self.new }
+    {
+        self.cells.set(place2(self.rows, self.width, row, column), value);
+    }
+
+    pub fn fill(&mut self, value: usize)
+        requires { value < self.old.cells.bound }
+        ensures { specs.Same2 self.old self.new }
+    {
+        self.cells.fill(value);
+    }
+}
+
+/// `count` tables of `days` times `hours` numbers below a bound.
+#[derive(Drop)]
+pub struct Table3 {
+    count: usize,
+    days: usize,
+    hours: usize,
+    cells: Row,
+    ghost sized: { length cells.items ≡ count * days * hours },
+}
+
+impl Table3 {
+    /// None if there would be too many cells.
+    pub fn new(count: usize, days: usize, hours: usize, bound: usize, value: usize) -> Option<Table3>
+        requires { (value < bound) × (bound ≤ 2 ^ 32) }
+        ensures { (table : types.grid-Table3) → result ≡ Some table → specs.Table3Of table count days hours bound }
+    {
+        let cells = count.checked_mul(days)?.checked_mul(hours)?;
+        Some(Table3 { count, days, hours, cells: Row::new(cells, bound, value) })
+    }
+
+    /// None if the row has the wrong length.
+    pub fn from_row(count: usize, days: usize, hours: usize, cells: Row) -> Option<Table3>
+        ensures { (table : types.grid-Table3) → result ≡ Some table → specs.Table3Of table count days hours cells.bound }
+    {
+        if count.checked_mul(days)?.checked_mul(hours)? != cells.len() {
+            return None;
+        }
+        Some(Table3 { count, days, hours, cells })
+    }
+
+    #[inline(always)]
+    pub fn get(&self, which: usize, day: usize, hour: usize) -> usize
+        requires { (which < self.now.count) × (day < self.now.days) × (hour < self.now.hours) }
+        ensures is { specs.Holds self.now.cells.items (specs.place3 self.now.days self.now.hours which day hour) result }
+        ensures small { result < self.now.cells.bound }
+    {
+        self.cells.get(place3(self.count, self.days, self.hours, which, day, hour))
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, which: usize, day: usize, hour: usize, value: usize)
+        requires {
+            (which < self.old.count) × (day < self.old.days) × (hour < self.old.hours) × (value < self.old.cells.bound)
+        }
+        ensures items {
+            self.new.cells.items ≡ specs.written self.old.cells.items (specs.place3 self.old.days self.old.hours which day hour) value
+        }
+        ensures same { specs.Same3 self.old self.new }
+    {
+        self.cells.set(place3(self.count, self.days, self.hours, which, day, hour), value);
+    }
+
+    pub fn fill(&mut self, value: usize)
+        requires { value < self.old.cells.bound }
+        ensures { specs.Same3 self.old self.new }
+    {
+        self.cells.fill(value);
+    }
+
+    /// Writes the same number in `span` hours from `first`.
+    pub fn fill_hours(&mut self, which: usize, day: usize, first: usize, span: usize, value: usize)
+        requires {
+            (which < self.old.count) × (day < self.old.days) × (first + span ≤ self.old.hours) × (value < self.old.cells.bound)
+        }
+        ensures { specs.Same3 self.old self.new }
+    {
+        for hour in first..first + span {
+            self.set(which, day, hour, value);
+        }
+    }
+
+    /// Copies those hours from another table of the same size and bound.
+    pub fn copy_hours(&mut self, from: &Table3, which: usize, day: usize, first: usize, span: usize)
+        requires { specs.Same3 from.now self.old }
+        requires { (which < self.old.count) × (day < self.old.days) × (first + span ≤ self.old.hours) }
+        ensures { specs.Same3 self.old self.new }
+    {
+        for hour in first..first + span {
+            let value = from.get(which, day, hour);
+            self.set(which, day, hour, value);
+        }
+    }
+}
+
+#[inline(always)]
+fn place2(rows: usize, width: usize, row: usize, column: usize) -> usize
+    requires { (rows * width < 2 ^ 64) × (row < rows) × (column < width) }
+    ensures is { result ≡ specs.place2 width row column }
+    ensures inside { result < rows * width }
+{
+    row * width + column
+}
+
+#[inline(always)]
+fn place3(count: usize, days: usize, hours: usize, which: usize, day: usize, hour: usize) -> usize
+    requires { (count * days * hours < 2 ^ 64) × (which < count) × (day < days) × (hour < hours) }
+    ensures is { result ≡ specs.place3 days hours which day hour }
+    ensures inside { result < count * days * hours }
+{
+    (which * days + day) * hours + hour
+}

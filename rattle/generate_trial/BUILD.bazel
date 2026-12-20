@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "generate_trial",
+    visibility = ["//generate_trial:__subpackages__"],
+    deps = [
+        "//rng",
+        "//table",
+        "@rattle//library/std",
+    ],
+)
+
+rattle_test(
+    name = "generate_trial_test",
+    size = "small",
+    crate = ":generate_trial",
+)

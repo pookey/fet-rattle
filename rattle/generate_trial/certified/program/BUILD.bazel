@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "program",
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//generate_trial",
+        "//generate_trial/certified",
+        "//rng",
+        "//valid",
+        "@rattle//library/std",
+    ],
+)

@@ -1,0 +1,52 @@
+//! Runs the trial on a file that the patched original wrote:  program FILE ROUNDS TRIES
+//!
+//! It prints what the original writes to its result file, and on the other output the time that `generate` took.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use generate_trial::{Finished, Numbers, Problem, Stop, generate};
+use rng::Rng;
+use std::env;
+use std::fs;
+use std::time::Instant;
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let path = arguments.next().unwrap();
+    let rounds: usize = arguments.next().unwrap().parse().unwrap();
+    let tries: usize = arguments.next().unwrap().parse().unwrap();
+    let mut numbers = Numbers::new(fs::read(&path).unwrap());
+    let Ok(problem) = Problem::read(&mut numbers) else {
+        println!("unreadable");
+        return;
+    };
+    let Ok(mut random) = Rng::new(problem.seeds) else {
+        println!("bad seeds");
+        return;
+    };
+    let start = Instant::now();
+    let result = generate(&problem, &mut random, rounds, tries);
+    let time = start.elapsed();
+    print(&result);
+    let state = random.state();
+    println!("{} {} {} {} {} {}", state.s10, state.s11, state.s12, state.s20, state.s21, state.s22);
+    if let Ok(finished) = result {
+        for slot in &finished.slots {
+            print!("{} ", slot);
+        }
+        println!("");
+    }
+    eprintln!("{}", time.as_nanos());
+}
+
+#[unconfined]
+fn print(result: &Result<Finished, Stop>) {
+    match result {
+        Ok(finished) => println!("placed\n{} {} {}", finished.rounds, finished.calls, finished.moves),
+        Err(Stop::NoTime(act)) => println!("no time for activity {}", act),
+        Err(Stop::TooLong) => println!("too long"),
+        Err(Stop::TooLarge) => println!("too large"),
+        Err(Stop::Internal(test)) => println!("internal error {}", test),
+    }
+}

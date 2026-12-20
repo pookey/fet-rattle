@@ -1,0 +1,50 @@
+//! How many there are of everything. The input, the state and the scratch space each have a copy, and contracts say that they agree.
+
+#[derive(Clone, Copy)]
+pub struct Sizes {
+    pub days: usize,
+    /// In each day.
+    pub hours: usize,
+    /// In the week. Slot `hour * days + day` is an hour of a day, and `slots` itself stands for no time.
+    pub slots: usize,
+    /// The number of activities also stands for no activity.
+    pub acts: usize,
+    pub teachers: usize,
+    pub subgroups: usize,
+    ghost some_days: { 0 < days },
+    ghost product: { slots ≡ hours * days },
+    ghost small: { (slots < 2 ^ 31) × (hours < 2 ^ 31) × (acts < 2 ^ 31) × (teachers < 2 ^ 31) × (subgroups < 2 ^ 31) },
+}
+
+const LIMIT: usize = 2147483648;
+
+impl Sizes {
+    /// None if there are no days, or too many of something.
+    pub fn new(days: usize, hours: usize, acts: usize, teachers: usize, subgroups: usize) -> Option<Sizes> {
+        let slots = hours.checked_mul(days)?;
+        if days == 0 || slots >= LIMIT || hours >= LIMIT || acts >= LIMIT || teachers >= LIMIT || subgroups >= LIMIT {
+            return None;
+        }
+        Some(Sizes { days, hours, slots, acts, teachers, subgroups })
+    }
+
+    pub fn same(&self, other: &Sizes) -> bool
+        ensures { result ≡ true → self.now ≡ other.now }
+    {
+        self.days == other.days
+            && self.hours == other.hours
+            && self.slots == other.slots
+            && self.acts == other.acts
+            && self.teachers == other.teachers
+            && self.subgroups == other.subgroups
+    }
+
+    /// The day and the hour of a slot.
+    #[inline(always)]
+    pub fn parts(&self, slot: usize) -> (usize, usize)
+        requires { slot < self.now.slots }
+        ensures { (result.0 < self.now.days) × (result.1 < self.now.hours) }
+    {
+        (slot % self.days, slot / self.days)
+    }
+}

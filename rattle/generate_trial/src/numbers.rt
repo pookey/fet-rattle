@@ -1,0 +1,146 @@
+//! Reads a file of whole numbers with space between them.
+
+ghost { use Rattle.table.specs as sized };
+ghost { use Rattle.table.types as tables };
+
+use crate::Sizes;
+use table::{Lists, Row, Table2, Table3};
+
+#[derive(Clone, Copy)]
+pub enum ReadError {
+    /// The file ended early.
+    Ended,
+    /// There is something other than a number at this place in the file.
+    NotANumber(usize),
+    /// The number that ends at this place is too large.
+    TooLarge(usize),
+    /// The file is of another version, or goes on after its end.
+    OtherFormat,
+}
+
+#[derive(Drop)]
+pub struct Numbers {
+    bytes: Vec<u8>,
+    at: usize,
+}
+
+const LARGEST: usize = 1000000000000;
+
+impl Numbers {
+    pub fn new(bytes: Vec<u8>) -> Numbers {
+        Numbers { bytes, at: 0 }
+    }
+
+    /// The byte at this place, if the file isn't at its end.
+    fn peek(&self) -> Option<u8> {
+        if self.at < self.bytes.len() { Some(self.bytes[self.at]) } else { None }
+    }
+
+    fn step(&mut self) {
+        self.at = self.at.saturating_add(1);
+    }
+
+    fn skip_space(&mut self) {
+        while let Some(byte) = self.peek() {
+            if byte != b' ' && byte != b'\n' {
+                return;
+            }
+            self.step();
+        }
+    }
+
+    pub fn is_at_end(&mut self) -> bool {
+        self.skip_space();
+        self.peek().is_none()
+    }
+
+    pub fn next(&mut self) -> Result<usize, ReadError> {
+        self.skip_space();
+        let mut value = 0;
+        let mut digits = false;
+        while let Some(byte) = self.peek() {
+            if byte < b'0' || byte > b'9' {
+                break;
+            }
+            if value > LARGEST {
+                return Err(ReadError::TooLarge(self.at));
+            }
+            value = value * 10 + (byte - b'0') as usize;
+            digits = true;
+            self.step();
+        }
+        if digits {
+            return Ok(value);
+        }
+        if self.peek().is_none() { Err(ReadError::Ended) } else { Err(ReadError::NotANumber(self.at)) }
+    }
+
+    pub fn below(&mut self, bound: usize) -> Result<usize, ReadError>
+        ensures { (value : ℕ) → result ≡ Ok value → value < bound }
+    {
+        let value = self.next()?;
+        if value < bound { Ok(value) } else { Err(ReadError::TooLarge(self.at)) }
+    }
+
+    /// `count` numbers.
+    pub fn row(&mut self, count: usize, bound: usize) -> Result<Row, ReadError>
+        requires { bound ≤ 2 ^ 32 }
+        ensures { (row : tables.row-Row) → result ≡ Ok row → sized.RowOf row count bound }
+    {
+        let mut row = Row::empty(bound);
+        for i in 0..count {
+            let value = self.below(bound)?;
+            row.push(value);
+        }
+        Ok(row)
+    }
+
+    /// `count` lists, each with its length before it.
+    pub fn lists(&mut self, count: usize, bound: usize) -> Result<Lists, ReadError>
+        requires { bound ≤ 2 ^ 32 }
+        ensures { (lists : tables.lists-Lists) → result ≡ Ok lists → sized.ListsOf lists count bound }
+    {
+        let mut lists = Lists::new(bound);
+        for i in 0..count {
+            let length = self.next()?;
+            for k in 0..length {
+                let value = self.below(bound)?;
+                lists.push(value);
+            }
+            lists.close();
+        }
+        Ok(lists)
+    }
+
+    pub fn table2(&mut self, rows: usize, width: usize, bound: usize) -> Result<Table2, ReadError>
+        requires { bound ≤ 2 ^ 32 }
+        ensures { (table : tables.grid-Table2) → result ≡ Ok table → sized.Table2Of table rows width bound }
+    {
+        let Some(count) = rows.checked_mul(width) else {
+            return Err(ReadError::TooLarge(self.at));
+        };
+        let cells = self.row(count, bound)?;
+        match Table2::from_row(rows, width, cells) {
+            Some(table) => Ok(table),
+            None => Err(ReadError::OtherFormat),
+        }
+    }
+
+    /// For each of `count`, a table of days and hours.
+    pub fn table3(&mut self, count: usize, sizes: &Sizes, bound: usize) -> Result<Table3, ReadError>
+        requires { bound ≤ 2 ^ 32 }
+        ensures {
+            (table : tables.grid-Table3) → result ≡ Ok table
+            → sized.Table3Of table count sizes.now.days sizes.now.hours bound
+        }
+    {
+        let Some(total) = count.checked_mul(sizes.slots) else {
+            return Err(ReadError::TooLarge(self.at));
+        };
+        let cells = self.row(total, bound)?;
+        match Table3::from_row(count, sizes.days, sizes.hours, cells) {
+            Some(table) => Ok(table),
+            None => Err(ReadError::OtherFormat),
+        }
+    }
+}

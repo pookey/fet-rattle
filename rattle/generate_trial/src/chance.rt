@@ -1,0 +1,35 @@
+//! Random decisions. Each function says when it draws a number, since the order of the draws is part of the original's behaviour.
+//! Original: `generate.cpp`, `Generate::skipRandom` (line 4287) and the random choices in `randomSwap`.
+
+use crate::Stop;
+use crate::problem::ALWAYS;
+use rng::Rng;
+
+/// Whether a constraint with this weight can be ignored this time: `skipRandom`. It draws only if the weight is below 100%.
+pub fn skip(weight: usize, rng: &mut Rng) -> bool {
+    if weight == 0 {
+        return true;
+    }
+    if weight == ALWAYS {
+        return false;
+    }
+    weight - 1 <= rng.draw() as usize
+}
+
+/// A number below `count`, with one draw.
+pub fn draw_small(rng: &mut Rng, count: usize) -> usize
+    requires { (0 < count) × (count < 2 ^ 32) }
+    ensures { result < count }
+{
+    rng.below(count as u32) as usize
+}
+
+/// The same for a list that should have something in it.
+pub fn choose(rng: &mut Rng, count: usize) -> Result<usize, Stop>
+    ensures { (value : ℕ) → result ≡ Ok value → value < count }
+{
+    if count == 0 || count > ALWAYS {
+        return Err(Stop::Internal(8));
+    }
+    Ok(draw_small(rng, count))
+}

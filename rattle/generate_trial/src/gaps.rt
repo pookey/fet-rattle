@@ -1,0 +1,125 @@
+//! Teachers' maximum gaps per week: "not causing more than teachersMaxGapsPerWeek teachers gaps" in `randomSwap`.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 29931 to 29999, and `Generate::teacherRemoveAnActivityFromBeginOrEnd` (line 1229).
+
+use crate::{LEVELS, Problem, Stop};
+use crate::chance::{choose, skip};
+use crate::state::State;
+use crate::work::Work;
+use rng::Rng;
+
+/// Finds what else has to go if `act` has the place that it has in `s.planned`. False if that isn't possible.
+pub fn limit_gaps(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        if !skip(p.gap_weight.get(who), rng) {
+            let limit = p.gap_limit.get(who) + p.teacher_hours.get(who);
+            if s.planned.total(who) > limit && !thin_out(p, s, work, rng, level, act, who, limit)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Takes activities from the start or the end of a day until the teacher has few enough gaps. False if none can go.
+fn thin_out(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, who: usize, limit: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    if level >= LEVELS {
+        return Ok(false);
+    }
+    work.load_week(p, &s.planned, who);
+    while work.week.total() > limit {
+        find_ends(p, s, work, act);
+        if work.choices.len() == 0 {
+            return Ok(false);
+        }
+        let gone = pick_end(p, s, work, rng, level)?;
+        remove(p, s, work, who, gone)?;
+    }
+    Ok(true)
+}
+
+fn remove(p: &Problem, s: &State, work: &mut Work, who: usize, act: usize) -> Result<(), Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (act < p.now.sizes.acts) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    work.found.push(act);
+    work.week.remove(p, who, act, s.slot_of(act)?)
+}
+
+/// The activities at the start or the end of a day that can go: the first half of `teacherRemoveAnActivityFromBeginOrEnd`.
+fn find_ends(p: &Problem, s: &State, work: &mut Work, act: usize)
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    work.clear_choices();
+    for day in 0..p.sizes.days {
+        add_ends(p, s, work, act, day);
+    }
+}
+
+fn add_ends(p: &Problem, s: &State, work: &mut Work, act: usize, day: usize)
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    let free = p.sizes.acts;
+    let first = work.week.first(day);
+    let first_goes = first < free && first != act && s.moved.get(first) == 0;
+    if first_goes {
+        work.choices.push(first);
+    }
+    let last = work.week.last(day);
+    if last < free && last != act && s.moved.get(last) == 0 && !(first_goes && last == first) {
+        work.choices.push(last);
+    }
+}
+
+/// Picks one of them, which draws a number. At the top level it is one of those that were removed the least.
+fn pick_end(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize) -> Result<usize, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok act → act < p.now.sizes.acts }
+{
+    if level > 0 {
+        let pick = choose(rng, work.choices.len())?;
+        return Ok(work.choices.get(pick));
+    }
+    let mut least = usize::MAX;
+    work.clear_ties();
+    for i in 0..work.choices.len() {
+        least = compare_end(p, s, work, i, least)?;
+    }
+    let tie = choose(rng, work.ties.len())?;
+    let pick = work.ties.get(tie);
+    if pick >= work.choices.len() {
+        return Err(Stop::Internal(9));
+    }
+    Ok(work.choices.get(pick))
+}
+
+/// Keeps choice `i` if it was removed no more than the best so far. It returns the new least number of removals.
+fn compare_end(p: &Problem, s: &State, work: &mut Work, i: usize, least: usize) -> Result<usize, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    if i >= work.choices.len() || i >= table::ANY {
+        return Err(Stop::Internal(10));
+    }
+    let act = work.choices.get(i);
+    let removed = s.tried.get(act, s.slot_of(act)?);
+    if removed > least {
+        return Ok(least);
+    }
+    if removed < least {
+        work.ties.truncate(0);
+    }
+    work.ties.push(i);
+    Ok(removed)
+}

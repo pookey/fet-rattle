@@ -1,0 +1,34 @@
+# Row
+src/row.rt | for i in 0..count {\n            items.push(item); | for i in 1..count {\n            items.push(item);
+src/row.rt | Row { bound, items: Vec::new() } | Row { bound: bound / 2, items: Vec::new() }
+src/row.rt |         self.bound\n |         self.items.len()\n
+src/row.rt |         self.items[i] as usize\n |         self.items[i] as usize + 1\n
+src/row.rt | self.items[i] = value as u32; | self.items[0] = value as u32;
+src/row.rt | self.items.push(value as u32); | self.items.push(self.bound as u32);
+src/row.rt | self.items.truncate(count); | self.items.truncate(0);
+src/row.rt | let second = self.get(j); | let second = self.bound;
+src/row.rt | Some(last) | Some(self.bound)
+src/row.rt | if count == 0 {\n            return None; | if count == 1 {\n            return None;
+src/row.rt | self.push(value);\n | self.push(value + 1);\n
+src/row.rt |             self.items[i] = item; |             self.items[i] = item + 1;
+src/row.rt | for i in 0..self.len() {\n            row.push | for i in 1..self.len() {\n            row.push
+src/row.rt | for i in 0..self.items.len() {\n            if | for i in 0..self.items.len() + 1 {\n            if
+# Table2 and Table3
+src/grid.rt |     row * width + column\n |     row * width + column + 1\n
+src/grid.rt |     row * width + column\n |     column * width + row\n
+src/grid.rt |     (which * days + day) * hours + hour\n |     (which * hours + day) * hours + hour\n
+src/grid.rt | let count = rows.checked_mul(width)?; | let count = rows.checked_add(width)?;
+src/grid.rt | if rows.checked_mul(width)? != cells.len() | if rows.checked_mul(width)? > cells.len()
+src/grid.rt | if count.checked_mul(days)?.checked_mul(hours)? != cells.len() | if count.checked_mul(days)?.checked_mul(hours)? < cells.len()
+src/grid.rt | for hour in first..first + span {\n            self.set | for hour in first..first + span + 1 {\n            self.set
+src/grid.rt | let value = from.get(which, day, hour); | let value = from.get(which, day, hour + 1);
+src/grid.rt | self.cells.get(place3(self.count, self.days, self.hours, which, day, hour)) | self.cells.get(place3(self.count, self.days, self.hours, which, hour, day))
+# Lists
+src/lists.rt | { self.ends[list - 1] } | { self.ends[list + 1] }
+src/lists.rt | let end = self.items.len(); | let end = self.items.len() + 1;
+src/lists.rt |         self.ends[list]\n |         self.ends[list] + 1\n
+src/lists.rt | self.items.get(place) | self.items.get(place + 1)
+# Stacks
+src/stacks.rt | rows.push(Row::empty(bound)); | rows.push(Row::empty(0));
+src/stacks.rt |         &self.rows[i]\n |         &self.rows[i + 1]\n
+src/stacks.rt | mem::swap(&mut self.rows[i], other); | mem::swap(&mut self.rows[i], other);\n        *other = Row::empty(1);

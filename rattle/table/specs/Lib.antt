@@ -1,0 +1,60 @@
+-- What the tables promise. A table is seen as the list of its numbers, row after row.
+--
+-- Left out: that the functions that write more than one cell write the right numbers, which list of `Lists` or `Stacks` a number is in,
+-- and what `contains` answers. Nothing needs these yet.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.table.types use
+    grid-Table2 as Table2, grid-Table3 as Table3, lists-Lists as Lists, row-Row as Row, stacks-Stacks as Stacks
+from native.List use get_elem?, length, set
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- The number at place `i` is `x`.
+abbrev pub Holds : List ℕ → (i x : ℕ) → Type 0
+Holds items i x = get_elem? items i ≡ some x
+
+-- The same list with `x` at place `i`.
+abbrev pub written : List ℕ → (i x : ℕ) → List ℕ
+written items i x = set items i x
+
+abbrev pub AllBelow : (bound : ℕ) → List ℕ → Type 0
+AllBelow bound items = (i x : ℕ) → get_elem? items i ≡ some x → x < bound
+
+abbrev pub AllWithin : (last : ℕ) → List ℕ → Type 0
+AllWithin last items = (i x : ℕ) → get_elem? items i ≡ some x → x ≤ last
+
+abbrev pub AllBounded : (bound : ℕ) → List Row → Type 0
+AllBounded bound rows = (i : ℕ) (row : Row) → get_elem? rows i ≡ some row → row.bound ≡ bound
+
+-- The size of each kind of table, and the bound of its numbers.
+abbrev pub RowOf : Row → (count bound : ℕ) → Type 0
+RowOf row count bound = (length row.items ≡ count) × (row.bound ≡ bound)
+
+abbrev pub ListsOf : Lists → (count bound : ℕ) → Type 0
+ListsOf lists count bound = (length lists.ends ≡ count) × (lists.items.bound ≡ bound)
+
+abbrev pub StacksOf : Stacks → (count bound : ℕ) → Type 0
+StacksOf stacks count bound = (length stacks.rows ≡ count) × (stacks.bound ≡ bound)
+
+abbrev pub Table2Of : Table2 → (rows width bound : ℕ) → Type 0
+Table2Of table rows width bound = (table.rows ≡ rows) × (table.width ≡ width) × (table.cells.bound ≡ bound)
+
+abbrev pub Table3Of : Table3 → (count days hours bound : ℕ) → Type 0
+Table3Of table count days hours bound =
+    (table.count ≡ count) × (table.days ≡ days) × (table.hours ≡ hours) × (table.cells.bound ≡ bound)
+
+-- Where a cell is. In three dimensions, the hours of a day are next to each other.
+abbrev pub place2 : (width row column : ℕ) → ℕ
+place2 width row column = row * width + column
+
+abbrev pub place3 : (days hours which day hour : ℕ) → ℕ
+place3 days hours which day hour = (which * days + day) * hours + hour
+
+-- The same size and the same bound.
+abbrev pub Same2 : Table2 → Table2 → Type 0
+Same2 old new = Table2Of new old.rows old.width old.cells.bound
+
+abbrev pub Same3 : Table3 → Table3 → Type 0
+Same3 old new = Table3Of new old.count old.days old.hours old.cells.bound

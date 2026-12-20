@@ -1,0 +1,63 @@
+//! A made-up school with one teacher, one class, 2 days of 2 hours and 3 lessons. The first two have to be on different days, and the
+//! teacher can't have a gap.
+
+use crate::{Finished, Numbers, Problem, ReadError, Stop, generate};
+use rng::Rng;
+
+const START: &str = "2 2 2 3 1 1  1 2 3 4 5 6  0 1 2 ";
+const DURATIONS: &str = "1 1 1 ";
+const REST: &str = "1 0 1 0 1 0  1 0 1 0 1 0  1 0 1 0 1 0  1 2 0 1  1 1 1 0 0  1 1  4294967295 4294967295  0 0  0 0
+0 0 0 0  0 0 0 0  0 0 0 0  4294967295  0  3  1  0 0 0 0  0 0 0 0  0 0 0 0\n";
+
+#[partial]
+fn read(parts: [&str; 3]) -> Result<Problem, ReadError> {
+    let mut bytes = Vec::new();
+    for part in parts {
+        bytes.extend_from_slice(part.as_bytes());
+    }
+    Problem::read(&mut Numbers::new(bytes))
+}
+
+#[partial]
+fn run(parts: [&str; 3], rounds: usize, tries: usize) -> Result<Finished, Stop>
+    panics_only_if { ⊤ }
+{
+    let Ok(problem) = read(parts) else { panic!() };
+    let Ok(mut rng) = Rng::new(problem.seeds) else { panic!() };
+    generate(&problem, &mut rng, rounds, tries)
+}
+
+#[partial]
+#[test]
+fn it_places_every_lesson()
+    panics_only_if { ⊤ }
+{
+    let Ok(finished) = run([START, DURATIONS, REST], 100, 100) else { panic!() };
+    let slots = finished.slots;
+    assert!(slots.len() == 3 && slots[0] < 4 && slots[1] < 4 && slots[2] < 4);
+    assert!(slots[0] != slots[1] && slots[0] != slots[2] && slots[1] != slots[2]);
+    assert!(slots[0] % 2 != slots[1] % 2);
+}
+
+/// Five hours of lessons don't fit in four, so it moves them round until a limit ends it.
+#[partial]
+#[test]
+fn it_gives_up()
+    panics_only_if { ⊤ }
+{
+    assert!(matches!(run([START, "1 1 2 ", REST], 1000, 50), Err(Stop::TooLong) | Err(Stop::NoTime(_))));
+    assert!(matches!(run([START, DURATIONS, REST], 0, 50), Err(Stop::TooLong)));
+}
+
+#[partial]
+#[test]
+fn bad_files_are_refused()
+    panics_only_if { ⊤ }
+{
+    assert!(matches!(read([START, DURATIONS, "1 0"]), Err(ReadError::Ended)));
+    assert!(matches!(read([START, "1 x 1 ", REST]), Err(ReadError::NotANumber(_))));
+    assert!(matches!(read([START, "1 1 4 ", REST]), Err(ReadError::TooLarge(_))));
+    assert!(matches!(read(["1 2 2 3 1 1 ", DURATIONS, REST]), Err(ReadError::OtherFormat)));
+    assert!(matches!(read(["2 0 2 3 1 1 ", DURATIONS, REST]), Err(ReadError::OtherFormat)));
+    assert!(matches!(read([START, DURATIONS, REST.trim_end()]), Ok(_)));
+}

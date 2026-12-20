@@ -1,0 +1,109 @@
+//! What has to be timetabled, as `generate` gets it from `generate_pre.cpp`. Everything has a number in place of its name.
+//!
+//! A weight is 0 if there is no constraint, `ALWAYS` if it always holds, and else 1 more than the number that a random number
+//! is compared with. `oracle/trial/trial.inc` writes this file.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::{Numbers, ReadError, Sizes};
+use rng::State;
+use table::{ANY, Lists, Row, Table2, Table3};
+
+pub const ALWAYS: usize = 4294967295;
+
+#[derive(Drop)]
+pub struct Problem {
+    pub sizes: Sizes,
+    /// Where the random numbers start.
+    pub seeds: State,
+    /// The order in which the activities are first placed: `copyOfInitialPermutation`.
+    pub order: Row,
+    /// In hours.
+    pub duration: Row,
+    pub teachers_of: Lists,
+    pub subgroups_of: Lists,
+    /// The teachers whose gaps have to be counted: `mustComputeTimetableTeachers`.
+    pub counted_of: Lists,
+    /// For each activity and slot: `notAllowedTimesPercentages`.
+    pub not_allowed: Table2,
+    /// The activities of each constraint of minimum days: `minDaysListOfActivitiesFromThisConstraint`.
+    pub groups: Lists,
+    /// For each activity, the others that it has a minimum distance to: `minDaysListOfActivities`. The rows after it have an entry
+    /// for each of these.
+    pub pairs: Lists,
+    pub pair_days: Row,
+    pub pair_weight: Row,
+    /// 1 if they have to be consecutive when they are on the same day.
+    pub pair_joined: Row,
+    pub pair_group: Row,
+    /// For each teacher: `teachersMaxGapsPerWeekPercentage`, `teachersMaxGapsPerWeekMaxGaps`, `nHoursPerTeacher` and
+    /// `mustComputeTimetableTeacher`.
+    pub gap_weight: Row,
+    pub gap_limit: Row,
+    pub teacher_hours: Row,
+    pub is_counted: Row,
+    /// 1 for a break: `breakDayHour`, in one table.
+    pub breaks: Table3,
+    /// 1 if the teacher isn't available: `teacherNotAvailableDayHour`.
+    pub teacher_off: Table3,
+    /// Only for the check of the result.
+    pub subgroup_off: Table3,
+    ghost for_acts: { specs.ActsFit sizes order duration teachers_of subgroups_of counted_of not_allowed },
+    ghost for_pairs: { specs.PairsFit sizes groups pairs pair_days pair_weight pair_joined pair_group },
+    ghost for_teachers: { specs.TeachersFit sizes gap_weight gap_limit teacher_hours is_counted breaks teacher_off },
+    ghost for_check: { sized.Table3Of subgroup_off sizes.subgroups sizes.days sizes.hours 2 },
+}
+
+impl Problem {
+    pub fn read(from: &mut Numbers) -> Result<Problem, ReadError> {
+        if from.next()? != 2 {
+            return Err(ReadError::OtherFormat);
+        }
+        let days = from.next()?;
+        let hours = from.next()?;
+        let acts = from.next()?;
+        let teachers = from.next()?;
+        let subgroups = from.next()?;
+        let Some(sizes) = Sizes::new(days, hours, acts, teachers, subgroups) else {
+            return Err(ReadError::OtherFormat);
+        };
+        let seeds = read_seeds(from)?;
+        let order = from.row(sizes.acts, sizes.acts)?;
+        let duration = from.row(sizes.acts, sizes.hours + 1)?;
+        let teachers_of = from.lists(sizes.acts, sizes.teachers)?;
+        let subgroups_of = from.lists(sizes.acts, sizes.subgroups)?;
+        let counted_of = from.lists(sizes.acts, sizes.teachers)?;
+        let group_count = from.below(ANY)?;
+        let groups = from.lists(group_count, sizes.acts)?;
+        let pairs = from.lists(sizes.acts, sizes.acts)?;
+        let pair_days = from.row(pairs.total(), ANY)?;
+        let pair_weight = from.row(pairs.total(), ANY)?;
+        let pair_joined = from.row(pairs.total(), 2)?;
+        let pair_group = from.row(pairs.total(), group_count)?;
+        let not_allowed = from.table2(sizes.acts, sizes.slots, ANY)?;
+        let gap_weight = from.row(sizes.teachers, ANY)?;
+        let gap_limit = from.row(sizes.teachers, ANY)?;
+        let teacher_hours = from.row(sizes.teachers, ANY)?;
+        let is_counted = from.row(sizes.teachers, 2)?;
+        let breaks = from.table3(1, &sizes, 2)?;
+        let teacher_off = from.table3(sizes.teachers, &sizes, 2)?;
+        let subgroup_off = from.table3(sizes.subgroups, &sizes, 2)?;
+        if !from.is_at_end() {
+            return Err(ReadError::OtherFormat);
+        }
+        Ok(Problem {
+            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, groups, pairs, pair_days, pair_weight,
+            pair_joined, pair_group, gap_weight, gap_limit, teacher_hours, is_counted, breaks, teacher_off, subgroup_off,
+        })
+    }
+}
+
+fn read_seeds(from: &mut Numbers) -> Result<State, ReadError> {
+    let s10 = from.next()? as u64;
+    let s11 = from.next()? as u64;
+    let s12 = from.next()? as u64;
+    let s20 = from.next()? as u64;
+    let s21 = from.next()? as u64;
+    let s22 = from.next()? as u64;
+    Ok(State { s10, s11, s12, s20, s21, s22 })
+}

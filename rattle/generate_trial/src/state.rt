@@ -1,0 +1,341 @@
+//! Where every activity is now, and the timetables that follow from it.
+//! Original: `generate.cpp`, `Generate::moveActivity` (line 9748), and the timetables that `generate` keeps.
+
+use crate::{Problem, Sizes, Stop};
+use crate::planned::Planned;
+use table::{ANY, Row, Table2, Table3};
+
+#[derive(Drop)]
+pub struct State {
+    pub sizes: Sizes,
+    /// The slot of each activity, or the number of slots if it has none: `c.times`.
+    pub times: Row,
+    /// 1 for an activity that this swap has moved, which can't be moved again: `swappedActivities`.
+    pub moved: Row,
+    /// `teachersTimetable` and `subgroupsTimetable`.
+    pub teacher_cells: Table3,
+    pub subgroup_cells: Table3,
+    pub planned: Planned,
+    /// How often an activity was removed from a slot lately: `triedRemovals`.
+    pub tried: Table2,
+    /// The place of each activity in the order: `invPermutation`.
+    pub ranks: Row,
+    /// The activities that were moved and the slots where they were: `restoreActIndex` and `restoreTime`.
+    undo_acts: Row,
+    undo_times: Row,
+    /// `ncallsrandomswap`
+    pub calls: usize,
+    /// All calls and moves since the start, to compare with the original.
+    pub all_calls: usize,
+    pub all_moves: usize,
+    ghost for_acts: { specs.PlacesFit sizes times moved tried ranks },
+    ghost for_cells: { specs.CellsFit sizes teacher_cells subgroup_cells planned },
+    ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) },
+}
+
+impl State {
+    pub fn new(p: &Problem) -> Option<State>
+        ensures { (s : types.state-State) → result ≡ Some s → s.sizes ≡ p.now.sizes }
+    {
+        let sizes = p.sizes;
+        let (days, hours, free) = (sizes.days, sizes.hours, sizes.acts);
+        Some(State {
+            sizes,
+            times: Row::new(sizes.acts, sizes.slots + 1, sizes.slots),
+            moved: Row::new(sizes.acts, 2, 0),
+            teacher_cells: Table3::new(sizes.teachers, days, hours, free + 1, free)?,
+            subgroup_cells: Table3::new(sizes.subgroups, days, hours, free + 1, free)?,
+            planned: Planned::new(sizes)?,
+            tried: Table2::new(sizes.acts, sizes.slots, ANY, 0)?,
+            ranks: Row::new(sizes.acts, sizes.acts + 1, 0),
+            undo_acts: Row::empty(sizes.acts),
+            undo_times: Row::empty(sizes.slots + 1),
+            calls: 0,
+            all_calls: 0,
+            all_moves: 0,
+        })
+    }
+
+    /// The slot of an activity that is expected to have one.
+    pub fn slot_of(&self, act: usize) -> Result<usize, Stop>
+        requires { act < self.now.sizes.acts }
+        ensures { (slot : ℕ) → result ≡ Ok slot → slot < self.now.sizes.slots }
+    {
+        let slot = self.times.get(act);
+        if slot < self.sizes.slots { Ok(slot) } else { Err(Stop::Internal(1)) }
+    }
+
+    /// Writes an activity, or no activity, into all timetables in the hours from this slot that the activity takes.
+    fn write(&mut self, p: &Problem, act: usize, slot: usize, value: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) × (value ≤ p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, first) = p.sizes.parts(slot);
+        let span = p.duration.get(act);
+        if first + span > p.sizes.hours {
+            return Err(Stop::Internal(2));
+        }
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            self.write_subgroup(p.subgroups_of.get(place), day, first, span, value);
+        }
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            self.write_teacher(p.teachers_of.get(place), day, first, span, value);
+        }
+        for place in p.counted_of.start(act)..p.counted_of.end(act) {
+            self.write_planned(p, p.counted_of.get(place), day, first, span, value);
+        }
+        Ok(())
+    }
+
+    fn write_subgroup(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { value ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.subgroup_cells.fill_hours(who, day, first, span, value);
+    }
+
+    fn write_teacher(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { value ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.teacher_cells.fill_hours(who, day, first, span, value);
+    }
+
+    fn write_planned(&mut self, p: &Problem, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        requires { (first + span ≤ p.now.sizes.hours) × (value ≤ p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.planned.write(who, day, first, span, value);
+        self.planned.recount(p, who, day);
+    }
+
+    /// Moves an activity to another slot, or to none: `moveActivity`.
+    fn shift(&mut self, p: &Problem, act: usize, to: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.all_moves = self.all_moves.saturating_add(1);
+        let from = self.times.get(act);
+        if from == to {
+            return Ok(());
+        }
+        if from < p.sizes.slots {
+            self.write(p, act, from, p.sizes.acts)?;
+        }
+        self.set_time(act, to);
+        if to < p.sizes.slots {
+            self.write(p, act, to, act)?;
+        }
+        Ok(())
+    }
+
+    pub fn set_time(&mut self, act: usize, slot: usize)
+        requires { (act < self.old.sizes.acts) × (slot ≤ self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.times.set(act, slot);
+    }
+
+    pub fn set_moved(&mut self, act: usize, value: usize)
+        requires { (act < self.old.sizes.acts) × (value < 2) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.moved.set(act, value);
+    }
+
+    pub fn set_rank(&mut self, act: usize, rank: usize)
+        requires { (act < self.old.sizes.acts) × (rank ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.ranks.set(act, rank);
+    }
+
+    /// Counts a call of `randomSwap`. False if there were too many since the last round.
+    pub fn count_call(&mut self) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.calls >= 2 * self.sizes.acts {
+            return false;
+        }
+        self.calls += 1;
+        self.all_calls = self.all_calls.saturating_add(1);
+        true
+    }
+
+    /// How many moves can be undone: `nRestore`.
+    pub fn undo_len(&self) -> usize {
+        self.undo_acts.len()
+    }
+
+    /// Moves an activity, and remembers where it was.
+    pub fn place(&mut self, p: &Problem, act: usize, to: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let from = self.times.get(act);
+        self.undo_acts.push(act);
+        self.undo_times.push(from);
+        self.shift(p, act, to)
+    }
+
+    /// Undoes the last move. All but `act` can be moved again.
+    fn undo_one(&mut self, p: &Problem, act: usize) -> Result<(), Stop>
+        requires { self.old.sizes ≡ p.now.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let Some(last) = self.undo_acts.pop() else {
+            return Err(Stop::Internal(3));
+        };
+        let Some(slot) = self.undo_times.pop() else {
+            return Err(Stop::Internal(4));
+        };
+        if last != act {
+            self.moved.set(last, 0);
+        }
+        self.shift(p, last, slot)
+    }
+
+    /// Undoes the moves until this many are left.
+    pub fn undo_to(&mut self, p: &Problem, left: usize, act: usize) -> Result<(), Stop>
+        requires { self.old.sizes ≡ p.now.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for n in left..self.undo_acts.len() {
+            self.undo_one(p, act)?;
+        }
+        Ok(())
+    }
+
+    /// Makes the timetables again from the slots, as the original does before it places each activity.
+    pub fn rebuild(&mut self, p: &Problem) -> Result<(), Stop>
+        requires { self.old.sizes ≡ p.now.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.clear_cells();
+        for act in 0..p.sizes.acts {
+            let slot = self.times.get(act);
+            if slot < p.sizes.slots {
+                self.write_all(p, act, slot)?;
+            }
+        }
+        for who in 0..p.sizes.teachers {
+            if p.is_counted.get(who) == 1 {
+                self.recount_week(p, who);
+            }
+        }
+        Ok(())
+    }
+
+    fn clear_cells(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let free = self.sizes.acts;
+        self.teacher_cells.fill(free);
+        self.subgroup_cells.fill(free);
+        self.planned.clear();
+        self.undo_acts.truncate(0);
+        self.undo_times.truncate(0);
+        self.calls = 0;
+    }
+
+    /// Like `write`, but without counting, which `rebuild` does once at its end.
+    fn write_all(&mut self, p: &Problem, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, first) = p.sizes.parts(slot);
+        let span = p.duration.get(act);
+        if first + span > p.sizes.hours {
+            return Err(Stop::Internal(5));
+        }
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            self.write_subgroup(p.subgroups_of.get(place), day, first, span, act);
+        }
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            self.write_both(p.teachers_of.get(place), day, first, span, act);
+        }
+        Ok(())
+    }
+
+    fn write_both(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { value ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.teacher_cells.fill_hours(who, day, first, span, value);
+        self.planned.write(who, day, first, span, value);
+    }
+
+    /// `teacherGetNHoursGaps`
+    fn recount_week(&mut self, p: &Problem, who: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for day in 0..p.sizes.days {
+            self.recount_day(p, who, day);
+        }
+    }
+
+    fn recount_day(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.planned.recount(p, who, day);
+    }
+
+    /// Adds the activity to `planned`: `addAiToNewTimetable` and `updateTeachersNHoursGaps`.
+    pub fn plan(&mut self, p: &Problem, act: usize, day: usize, first: usize, span: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (first + span ≤ p.now.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for place in p.counted_of.start(act)..p.counted_of.end(act) {
+            self.plan_one(p, p.counted_of.get(place), day, first, span, act);
+        }
+    }
+
+    fn plan_one(&mut self, p: &Problem, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (act < p.now.sizes.acts) }
+        requires { (day < p.now.sizes.days) × (first + span ≤ p.now.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.planned.add(who, day, first, span, act);
+        self.planned.recount(p, who, day);
+    }
+
+    /// Takes it away again: `removeAiFromNewTimetable`.
+    pub fn unplan(&mut self, p: &Problem, act: usize, day: usize, first: usize, span: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) × (first + span ≤ p.now.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for place in p.counted_of.start(act)..p.counted_of.end(act) {
+            self.unplan_one(p.counted_of.get(place), day, first, span);
+        }
+    }
+
+    fn unplan_one(&mut self, who: usize, day: usize, first: usize, span: usize)
+        requires { (who < self.old.sizes.teachers) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.planned.remove(who, day, first, span);
+    }
+
+    /// Counts a removal of the activity from this slot, or takes one back.
+    pub fn count_removal(&mut self, act: usize, slot: usize, more: bool) -> Result<(), Stop>
+        requires { (act < self.old.sizes.acts) × (slot < self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let count = self.tried.get(act, slot);
+        if more && count + 1 < ANY {
+            self.tried.set(act, slot, count + 1);
+            return Ok(());
+        }
+        if !more && count > 0 {
+            self.tried.set(act, slot, count - 1);
+            return Ok(());
+        }
+        Err(Stop::Internal(6))
+    }
+}

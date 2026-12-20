@@ -1,0 +1,37 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.table.crate.given use
+    grid-impl-Table3-copy_hours-given, grid-impl-Table3-fill_hours-given, row-impl-Row-copy-given, row-impl-Row-fill-given,
+    row-impl-Row-new-given,
+    stacks-impl-Stacks-new-given
+from Rattle.table.specs use AllBelow, AllBounded, RowOf, Same3
+from native.List use get_elem?, length
+from std.Option use some
+from std.Path use ◌≡◌
+
+abbrev pub row-impl-Row-new {𝓁} : row-impl-Row-new-given {𝓁, _}
+row-impl-Row-new = record {
+  loop-i = λ now. (length now.items ≡ now.i) × AllBelow now.bound now.items;
+}
+
+abbrev pub row-impl-Row-fill {𝓁} : row-impl-Row-fill-given {𝓁, _}
+row-impl-Row-fill = record {
+  loop-i = λ now.
+      (length now.self.old.items ≡ length now.args.self.old.items)
+      × (now.self.old.bound ≡ now.args.self.old.bound)
+      × AllBelow now.self.old.bound now.self.old.items;
+}
+
+abbrev pub grid-impl-Table3-fill_hours {𝓁} : grid-impl-Table3-fill_hours-given {𝓁, _}
+grid-impl-Table3-fill_hours = record { loop-hour = λ now. Same3 now.args.self.old now.self.old; }
+
+abbrev pub grid-impl-Table3-copy_hours {𝓁} : grid-impl-Table3-copy_hours-given {𝓁, _}
+grid-impl-Table3-copy_hours = record { loop-hour = λ now. Same3 now.args.self.old now.self.old; }
+
+abbrev pub stacks-impl-Stacks-new {𝓁} : stacks-impl-Stacks-new-given {𝓁, _}
+stacks-impl-Stacks-new = record { loop-i = λ now. (length now.rows ≡ now.i) × AllBounded now.bound now.rows; }
+
+abbrev pub row-impl-Row-copy {𝓁} : row-impl-Row-copy-given {𝓁, _}
+row-impl-Row-copy = record { loop-i = λ now. RowOf now.row now.i now.args.self.now.bound; }

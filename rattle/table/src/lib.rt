@@ -1,0 +1,25 @@
+//! Tables of small numbers, in one, two and three dimensions.
+//!
+//! Each table has a bound, and each number in it is below that bound. So what is read from a table of, say, activities
+//! can be used as an index without another check or proof. A table's own cells are reached with `get` and `set`, whose
+//! callers prove that the cell exists.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. It takes the place of `src/engine/matrix.h`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod grid;
+mod lists;
+mod row;
+mod stacks;
+#[cfg(test)]
+mod tests;
+
+pub use grid::{Table2, Table3};
+pub use lists::Lists;
+pub use row::Row;
+pub use stacks::Stacks;
+
+/// The largest bound that a table can have.
+pub const ANY: usize = 4294967296;

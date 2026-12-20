@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "certified",
+    visibility = ["//generate_trial:__subpackages__"],
+    deps = [
+        "//generate_trial",
+        "//rng",
+        "//table",
+        "//valid",
+        "@rattle//library/std",
+    ],
+)

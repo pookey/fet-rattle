@@ -1,0 +1,98 @@
+from RattleGenerated.Prelude use ThisTarget
+mod Answers ⦃this_target : ThisTarget⦄ where
+
+-- Each number in a changed table is still small.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.table.crate.needs use
+    lists-impl-Lists-close-invariant_of-self-goal, row-impl-Row-fill-loop-i-preserved-goal,
+    row-impl-Row-new-loop-i-preserved-goal, row-impl-Row-push-invariant_of-self-goal, row-impl-Row-set-invariant_of-self-goal,
+    row-impl-Row-truncate-invariant_of-self-goal, stacks-impl-Stacks-new-loop-i-preserved-goal,
+    stacks-impl-Stacks-swap_row-invariant_of-self-goal
+from Rattle.table.types use row-Row as Row
+from Rattle.table.crate.proofs.Small use Each, counted, push_keeps, set_keeps, take_keeps
+from native.List use length, length-append, length-set, set
+from std.List use [], ◌∷◌
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+pub lists-impl-Lists-close-invariant_of-self {𝓁} : lists-impl-Lists-close-invariant_of-self-goal {𝓁}
+lists-impl-Lists-close-invariant_of-self known =
+    let last = length known.args.self.old.items.items in
+    record {
+      inside = subst (Each (λ x. x ≤ last)) (sym known.push.ensures.value)
+        (push_keeps (λ x. x ≤ last) known.args.self.old.ends known.len-end.result known.ranges.self-invariant.inside
+          (omega only known.len-end.ensures.value));
+    }
+
+pub row-impl-Row-new-loop-i-preserved {𝓁} : row-impl-Row-new-loop-i-preserved-goal {𝓁}
+row-impl-Row-new-loop-i-preserved known =
+    ( ap length known.push.ensures.value
+      ∙ omega (length-append known.loop-i.items [ known.item.result ], known.loop-i.invariant.0)
+      ∙ counted known.loop-i-test.is known.ranges.count
+    , subst (Each (λ x. x < known.args.bound)) (sym known.push.ensures.value)
+        (push_keeps (λ x. x < known.args.bound) known.loop-i.items known.item.result known.loop-i.invariant.1
+          (omega only (known.item.is, known.requires.0)))
+    )
+
+pub row-impl-Row-set-invariant_of-self {𝓁} : row-impl-Row-set-invariant_of-self-goal {𝓁}
+row-impl-Row-set-invariant_of-self known =
+    let written =
+          sym known.deref_mut.ensures.after ∙ known.end-value
+          ∙ ap (λ it. set it known.args.i known.args.value) known.deref_mut.ensures.before in
+    record {
+      small = known.ranges.self-invariant.small;
+      below = subst (Each (λ x. x < known.args.self.old.bound)) (sym written)
+        (set_keeps (λ x. x < known.args.self.old.bound) known.args.self.old.items known.args.i known.args.value
+          known.ranges.self-invariant.below known.requires.1);
+    }
+
+pub row-impl-Row-push-invariant_of-self {𝓁} : row-impl-Row-push-invariant_of-self-goal {𝓁}
+row-impl-Row-push-invariant_of-self known = record {
+  small = known.ranges.self-invariant.small;
+  below = subst (Each (λ x. x < known.args.self.old.bound)) (sym known.push.ensures.value)
+    (push_keeps (λ x. x < known.args.self.old.bound) known.args.self.old.items known.args.value
+      known.ranges.self-invariant.below known.requires);
+}
+
+pub row-impl-Row-truncate-invariant_of-self {𝓁} : row-impl-Row-truncate-invariant_of-self-goal {𝓁}
+row-impl-Row-truncate-invariant_of-self known = record {
+  small = known.ranges.self-invariant.small;
+  below = subst (Each (λ x. x < known.args.self.old.bound)) (sym known.truncate.ensures.keeps)
+    (take_keeps (λ x. x < known.args.self.old.bound) known.args.self.old.items known.args.count known.ranges.self-invariant.below);
+}
+
+pub row-impl-Row-fill-loop-i-preserved {𝓁} : row-impl-Row-fill-loop-i-preserved-goal {𝓁}
+row-impl-Row-fill-loop-i-preserved known =
+    let written =
+          sym known.deref_mut.ensures.after ∙ known.end-value
+          ∙ ap (λ it. set it known.loop-i.i known.item.result) known.deref_mut.ensures.before in
+    let sofar = known.loop-i.invariant in
+    ( ap length written ∙ length-set known.loop-i.self-items known.loop-i.i known.item.result ∙ sofar.0
+    , sofar.1
+    , subst (Each (λ x. x < known.args.self.old.bound)) (sym written)
+        (set_keeps (λ x. x < known.args.self.old.bound) known.loop-i.self-items known.loop-i.i known.item.result
+          sofar.2 (omega only (known.item.is, known.requires)))
+    )
+
+pub stacks-impl-Stacks-new-loop-i-preserved {𝓁} : stacks-impl-Stacks-new-loop-i-preserved-goal {𝓁}
+stacks-impl-Stacks-new-loop-i-preserved known =
+    ( ap length known.push.ensures.value
+      ∙ omega (length-append known.loop-i.rows [ known.empty.result ], known.loop-i.invariant.0)
+      ∙ counted known.loop-i-test.is known.ranges.count
+    , subst (Each (λ row. row.bound ≡ known.args.bound)) (sym known.push.ensures.value)
+        (push_keeps (λ row. row.bound ≡ known.args.bound) known.loop-i.rows known.empty.result known.loop-i.invariant.1
+          known.empty.ensures.value.1)
+    )
+
+pub stacks-impl-Stacks-swap_row-invariant_of-self {𝓁} : stacks-impl-Stacks-swap_row-invariant_of-self-goal {𝓁}
+stacks-impl-Stacks-swap_row-invariant_of-self known =
+    let same = λ (row : Row). row.bound ≡ known.args.self.old.bound in
+    let written =
+          sym known.deref_mut.ensures.after ∙ known.end-value
+          ∙ ap (λ it. set it known.args.i known.borrow-swap.new) known.deref_mut.ensures.before in
+    record {
+      small = known.ranges.self-invariant.small;
+      each = subst (Each same) (sym written)
+        (set_keeps same known.args.self.old.rows known.args.i known.borrow-swap.new known.ranges.self-invariant.each
+          (ap (λ row. row.bound) known.swap.ensures.value ∙ known.requires.1));
+    }

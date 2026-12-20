@@ -1,0 +1,12 @@
+-- What `solve` promises besides `Valid`, which is in `valid/specs`.
+
+from Prim.Native.Nat use ℕ
+from Rattle.valid.types use Placement, Start
+from native.List use get_elem?
+from std.List use List
+from std.Option use some
+from std.Path use ◌≡◌
+
+-- Every activity in the timetable has a day and an hour.
+abbrev pub AllPlaced : List Placement → Type 0
+AllPlaced timetable = (a : ℕ) (it : Placement) → get_elem? timetable a ≡ some it → (start : Start) × (it.start ≡ some start)
