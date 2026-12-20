@@ -1,0 +1,18 @@
+{"art": [1, 4], "maths": [0, 2, 5], "pe": [3]}
+[3, 2, 1]
+[(1, 'z'), (1, 'y'), (2, 'b'), (2, 'a')]
+[2, 3, 4, 0, 1]
+95.000 99.75 0.30000000000000004     0.67| 1.2345e3 1000000000000000000000
+Ok(99.5) true
+ConstraintBasicCompulsoryTime:Time:1;ConstraintTeacherHomeRoom:Space:2
+List([Int(-4), Text("Café ✗ 时间")])
+[(0, 1), (1, 1), (2, 1), (3, 2), (5, 1), (6, 3)]
+Ok([1, 2, 3]) / line 2: "q": invalid digit found in string
+true 14
+"héllo\n"
+["b.txt"]
+Err(NotFound)
+"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nyou sent one"
+"HTTP/1.1 200 OK\r\nContent-Length: 12\r\n\r\nyou sent two"
+hits 2
+worker 7
