@@ -141,8 +141,9 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   shows the timetable; the translator passes the three checks of `webapp.md`.
 - W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
 - Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W3 to W7.
-- W3 first part done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore.
-- Next: W3's second part (days and hours, rooms, details, split activities), then W4. The port's work (7b's verdicts, 5c, phase 4) can go on
+- W3 done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore; what is not
+  yet editable is listed there.
+- Next: W4, generating (best-so-far, conflicts shown, the golden cases through the app). The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

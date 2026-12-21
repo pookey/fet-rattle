@@ -148,6 +148,145 @@ class Server:
         return 200, None, b""
 
 
+def more_edits(api, tt, rows, root, problems):
+    """Edits that drive.py doesn't make (rooms, buildings, details), made here to the XML from the original's source, and through the
+    app: Rules::addBuilding, modifyBuilding (rules.cpp 12398), removeBuilding (12370), addRoom, modifyRoom (12077), removeRoom
+    (12021), and the setters of the teachers', subjects', tags' and students' forms. Returns how many were made."""
+    r = root
+    n = 0
+
+    def edit(e, change, refused=None):
+        nonlocal n
+        status, body = api.call("POST", "/orgs/%s/timetables/%s/edits" % (api.org, tt), {"edit": e})
+        n += 1
+        if refused is not None:
+            if status != 422 or refused not in body.get("error", ""):
+                problems.append("%s: should be refused with %r, got %d %r" % (e["op"], refused, status, body))
+            return
+        if status != 201:
+            problems.append("%s: refused: %r" % (e, body))
+            return
+        change()
+
+    def lst(tag):
+        e = r.find(tag)
+        if e is None:
+            e = drive.sub(r, tag)
+        return e
+
+    def set_text(parent, tag, text):
+        e = parent.find(tag)
+        if e is None:
+            e = drive.sub(parent, tag)
+        e.text = text
+
+    buildings, rooms = lst("Buildings_List"), lst("Rooms_List")
+    edit({"op": "addBuilding", "name": "Web building"}, lambda: drive.sub(drive.sub(buildings, "Building"), "Name", "Web building"))
+    edit({"op": "addBuilding", "name": "Web building"}, None, refused="Could not insert item. Must be a duplicate")
+
+    def add_room():
+        rm = drive.sub(rooms, "Room")
+        for tag, text in (("Name", "Web room"), ("Building", "Web building"), ("Capacity", "30"), ("Virtual", "false")):
+            drive.sub(rm, tag, text)
+    edit({"op": "addRoom", "name": "Web room", "building": "Web building", "capacity": 30}, add_room)
+    edit({"op": "addRoom", "name": "", "building": "", "capacity": 30}, None, refused="Incorrect name")
+
+    subject = r.find("Subjects_List/Subject")
+    if subject is not None:
+        name = subject.find("Name").text
+
+        def details():
+            for tag, text in (("Long_Name", "A long name"), ("Code", "C1"), ("Comments", "Made-up comment")):
+                set_text(subject, tag, text)
+        edit({"op": "details", "what": "subject", "name": name, "longName": "A long name", "code": "C1", "comments": "Made-up comment"}, details)
+    tag = r.find("Activity_Tags_List/Activity_Tag")
+    if tag is not None:
+        edit({"op": "tagPrintable", "name": tag.find("Name").text, "printable": False}, lambda: set_text(tag, "Printable", "false"))
+    teacher = r.find("Teachers_List/Teacher")
+    subjects = [e.text for e in r.findall("Subjects_List/Subject/Name")][:2]
+    if teacher is not None:
+        tname = teacher.find("Name").text
+        # The dialog goes up to the number of days times hours (teachersform.cpp 354).
+        slots = len(r.findall("Days_List/Day")) * len(r.findall("Hours_List/Hour"))
+        target = min(7, slots)
+        edit({"op": "teacherTarget", "name": tname, "target": target}, lambda: set_text(teacher, "Target_Number_of_Hours", str(target)))
+        edit({"op": "teacherTarget", "name": tname, "target": slots + 1}, None, refused="Invalid target number of hours")
+
+        def qualified():
+            q = teacher.find("Qualified_Subjects")
+            if q is None:
+                q = drive.sub(teacher, "Qualified_Subjects")
+            for e in list(q):
+                q.remove(e)
+            for x in subjects:
+                drive.sub(q, "Qualified_Subject", x)
+        edit({"op": "teacherSubjects", "name": tname, "subjects": subjects}, qualified)
+    sets = r.findall("Students_List/Year") + r.findall("Students_List/Year/Group") + r.findall("Students_List/Year/Group/Subgroup")
+    if sets:
+        sname = sets[-1].find("Name").text
+
+        def number():
+            for e in sets:  # a group or subgroup in several places is one set
+                if e.find("Name").text == sname:
+                    set_text(e, "Number_of_Students", "25")
+        edit({"op": "studentsNumber", "name": sname, "number": 25}, number)
+
+    real = [rm for rm in rooms.findall("Room") if (rm.findtext("Virtual") or "false") == "false" and rm.findtext("Name") != "Web room"]
+    if real:
+        old = real[0].find("Name").text
+
+        # The dialog's spin box goes from 1 (modifyroomform.cpp), so a room read with capacity 0 is saved with 1.
+        capacity = max(1, int(real[0].findtext("Capacity") or 30000))
+
+        def rename_room():
+            real[0].find("Name").text = "Renamed room"
+            set_text(real[0], "Capacity", str(capacity))
+            for e in rooms.iter("Real_Room"):
+                if e.text == old:
+                    e.text = "Renamed room"
+            drive.rename(r, rows, {"Room", "Rooms", "RealRooms"}, old, "Renamed room")
+        edit({"op": "changeRoom", "name": old, "newName": "Renamed room", "building": real[0].findtext("Building") or "", "capacity": capacity}, rename_room)
+
+        def remove_room():
+            for v in rooms.findall("Room"):
+                for st in v.findall("Set_of_Real_Rooms"):
+                    for e in st.findall("Real_Room"):
+                        if e.text == "Renamed room":
+                            st.remove(e)
+                    st.find("Number_of_Real_Rooms").text = str(len(st.findall("Real_Room")))
+            for c in r.findall("Space_Constraints_List/ConstraintActivityPreferredRoom"):
+                for e in c.findall("Real_Room"):
+                    if e.text == "Renamed room":
+                        c.remove(e)
+                if c.find("Number_of_Real_Rooms") is not None:
+                    c.find("Number_of_Real_Rooms").text = str(len(c.findall("Real_Room")))
+            rooms.remove(real[0])
+            drive.Removal(r, rows, drive.removal_table(), drive.count_tags()).update_constraints()
+        edit({"op": "removeRoom", "name": "Renamed room"}, remove_room)
+    first_building = buildings.find("Building")
+    if first_building is not None:
+        old = first_building.find("Name").text
+
+        def rename_building():
+            first_building.find("Name").text = "Renamed building"
+            for rm in rooms.findall("Room"):
+                if rm.findtext("Building") == old:
+                    rm.find("Building").text = "Renamed building"
+            for c in r.findall("Space_Constraints_List/ConstraintBuildingMinActivitiesInEachAvailableTimeSlot"):
+                if c.findtext("Building") == old:
+                    c.find("Building").text = "Renamed building"
+        edit({"op": "renameBuilding", "name": old, "newName": "Renamed building"}, rename_building)
+
+        def remove_building():
+            for rm in rooms.findall("Room"):
+                if rm.findtext("Building") == "Renamed building":
+                    rm.find("Building").text = ""
+            buildings.remove(first_building)
+            drive.Removal(r, rows, drive.removal_table(), drive.count_tags()).update_constraints()
+        edit({"op": "removeBuilding", "name": "Renamed building"}, remove_building)
+    return n
+
+
 def readwrite(image, folder):
     """FET reads and writes every file of folder/in into folder/out (tools/schema/reference/driver.cpp)."""
     (folder / "out").mkdir(parents=True, exist_ok=True)
@@ -174,7 +313,7 @@ def main():
     api = Api(a.url)
     rows = drive.schema()
     totals = {"same": 0, "differ": 0, "refused_both": 0, "edits": 0, "refused_edits": 0, "split_removed": 0, "removed_activities": 0,
-              "removed_constraints": 0, "problems": 0}
+              "removed_constraints": 0, "more_edits": 0, "problems": 0}
     made = []
     for i, f in enumerate(examples):
         rel = f.relative_to(ROOT / "upstream" / "fet-7.14.0" / "examples")
@@ -201,6 +340,11 @@ def main():
         for line in said.getvalue().splitlines():
             if not line.startswith("NO TIMETABLE"):  # drive.py's look at the port's own timetable pages, which the app hasn't
                 print(line)
+        more = []
+        totals["more_edits"] += more_edits(api, tt, rows, root, more)
+        for problem in more:
+            totals["problems"] += 1
+            print("PROBLEM %s: %s" % (rel, problem))
         drive.write_xml(root, second / "in" / ("%d.fet" % i))
         status, got, _ = api.call("GET", "/orgs/%s/timetables/%s/fet" % (api.org, tt), raw=True)
         (second / ("%d.app.fet" % i)).write_bytes(got)

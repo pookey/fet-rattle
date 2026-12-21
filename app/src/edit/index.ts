@@ -8,11 +8,11 @@ import type { Activity, Constraint, FetModel, FieldValue } from "../translator/m
 import { readFet } from "../translator/read.js";
 import { TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
-import { removeActivity, removeSubject, removeTag, removeTeacher, removeGroup, removeSubgroup, removeYear } from "./remove.js";
+import { removeActivity, removeSubject, removeTag, removeTeacher, removeGroup, removeSubgroup, removeYear, updateConstraints } from "./remove.js";
 import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./students.js";
 
-import { BEHAVIOURS } from "./behaviours.js";
-export { BEHAVIOURS };
+import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
+export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
 const activityData = z.object({
@@ -32,6 +32,8 @@ const constraint = z.object({
   values: z.record(z.string(), z.unknown()),
 });
 
+const nameP = z.object({ name: z.string(), longName: z.string() });
+
 export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("general"), institution: z.string(), comments: z.string() }),
   z.object({ op: z.literal("add"), what, name: z.string(), behavior: z.enum(BEHAVIOURS).optional() }),
@@ -46,6 +48,18 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("addConstraint"), space: z.boolean(), constraint }),
   z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
   z.object({ op: z.literal("removeConstraint"), space: z.boolean(), at: z.number().int().min(0) }),
+  z.object({ op: z.literal("details"), what: z.enum(["subject", "tag", "teacher", "students", "room", "building"]), name: z.string(), longName: z.string(), code: z.string(), comments: z.string() }),
+  z.object({ op: z.literal("tagPrintable"), name: z.string(), printable: z.boolean() }),
+  z.object({ op: z.literal("teacherTarget"), name: z.string(), target: z.number().int().min(0) }),
+  z.object({ op: z.literal("teacherSubjects"), name: z.string(), subjects: z.array(z.string()) }),
+  z.object({ op: z.literal("studentsNumber"), name: z.string(), number: z.number().int().min(0) }),
+  z.object({ op: z.literal("addBuilding"), name: z.string() }),
+  z.object({ op: z.literal("renameBuilding"), name: z.string(), newName: z.string() }),
+  z.object({ op: z.literal("removeBuilding"), name: z.string() }),
+  z.object({ op: z.literal("addRoom"), name: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
+  z.object({ op: z.literal("changeRoom"), name: z.string(), newName: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
+  z.object({ op: z.literal("removeRoom"), name: z.string() }),
+  z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
 export type Edit = z.infer<typeof Edit>;
 type ActivityData = z.infer<typeof activityData>;
@@ -191,6 +205,74 @@ function checked(space: boolean, c: z.infer<typeof constraint>): Constraint {
   return { type: c.type, weight: c.weight, active: c.active, comments: c.comments, values };
 }
 
+// ---- rooms and buildings
+
+/** Rules::modifyRoom (rules.cpp 12077): a real room's new name also in the virtual rooms' sets; every constraint field naming a room
+ * (the original's list of cases covers every type with one). */
+function changeRoom(m: FetModel, old: string, name: string, building: string, capacity: number) {
+  const r = m.rooms.find((x) => x.name === old);
+  if (!r) refuse("Invalid selected room");
+  // ModifyRoomForm::ok (modifyroomform.cpp 77).
+  if (!name) refuse(INCORRECT_NAME);
+  if (old !== name && m.rooms.some((x) => x.name === name)) refuse("Name existing - please choose another");
+  if (old !== name) {
+    if (!r!.virtual) for (const v of m.rooms) if (v.virtual) v.sets = v.sets.map((set) => set.map((x) => (x === old ? name : x)));
+    for (const c of m.spaceConstraints) {
+      for (const f of TYPES[c.type]?.fields ?? []) {
+        const v = c.values[f.name];
+        if (f.kind === "Room" && v === old) c.values[f.name] = name;
+        else if ((f.kind === "Rooms" || f.kind === "RealRooms") && Array.isArray(v)) c.values[f.name] = (v as string[]).map((x) => (x === old ? name : x));
+      }
+    }
+  }
+  Object.assign(r!, { name, building, capacity });
+}
+
+/** Rules::removeRoom (rules.cpp 12021): a real room goes from the virtual rooms' sets and from the real rooms of preferred-room
+ * constraints; then the room, and the constraints that named it. */
+function removeRoom(m: FetModel, name: string) {
+  const r = m.rooms.find((x) => x.name === name);
+  if (!r) refuse("Invalid selected room");
+  if (!r!.virtual) for (const v of m.rooms) if (v.virtual) v.sets = v.sets.map((set) => set.filter((x) => x !== name));
+  for (const c of m.spaceConstraints) if (c.type === "ActivityPreferredRoom") c.values.RealRooms = (c.values.RealRooms as string[]).filter((x) => x !== name);
+  m.rooms = m.rooms.filter((x) => x !== r);
+  updateConstraints(m);
+}
+
+/** Rules::modifyBuilding (rules.cpp 12398): in the rooms and in the one type of constraint that names a building. */
+function renameBuilding(m: FetModel, old: string, name: string) {
+  const b = m.buildings.find((x) => x.name === old);
+  if (!b) refuse("Invalid selected building");
+  // ModifyBuildingForm::ok (modifybuildingform.cpp 52).
+  if (!name) refuse(INCORRECT_NAME);
+  if (old !== name && m.buildings.some((x) => x.name === name)) refuse("Name existing - please choose another");
+  for (const r of m.rooms) if (r.building === old) r.building = name;
+  for (const c of m.spaceConstraints) if (c.type === "BuildingMinActivitiesInEachAvailableTimeSlot" && c.values.Building === old) c.values.Building = name;
+  b!.name = name;
+}
+
+/** DaysForm::ok (daysform.cpp 327) and HoursForm::ok: names must be given and differ, days from days and hours from hours (and the
+ * real ones, in the mornings-afternoons mode). Only the names: changing how many there are is not supported yet. */
+function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>) {
+  const same = (a: unknown[] | null, b: unknown[] | null) => (a?.length ?? -1) === (b?.length ?? -1);
+  if (!same(e.days, m.days) || !same(e.hours, m.hours) || !same(e.realDays, m.realDays) || !same(e.realHours, m.realHours)) {
+    refuse("Changing the number of days or hours is not supported yet");
+  }
+  const check = (list: { name: string }[], what: string) => {
+    const seen = new Map<string, number>();
+    list.forEach((x, i) => {
+      if (!x.name) refuse(`Empty names not allowed (the ${what} number ${i + 1} has an empty name).`);
+      if (seen.has(x.name)) refuse(`Duplicate names not allowed (the ${what} number ${i + 1} has the same name as the ${what} number ${seen.get(x.name)! + 1}).`);
+      seen.set(x.name, i);
+    });
+  };
+  check(e.days, "day");
+  if (e.realDays) check(e.realDays, "real day");
+  check(e.hours, "hour");
+  if (e.realHours) check(e.realHours, "real hour");
+  Object.assign(m, { days: e.days, hours: e.hours, realDays: e.realDays, realHours: e.realHours });
+}
+
 // ---- applying an edit
 
 function change(m: FetModel, e: Edit) {
@@ -254,6 +336,72 @@ function change(m: FetModel, e: Edit) {
       list[e.at] = checked(e.space, e.constraint);
       return;
     }
+    case "details": {
+      const lists: Record<string, { name: string; longName: string; code: string; comments: string }[]> = {
+        subject: m.subjects, tag: m.activityTags, teacher: m.teachers, students: m.studentsSets, room: m.rooms, building: m.buildings,
+      };
+      const x = lists[e.what].find((y) => y.name === e.name);
+      if (!x) refuse("Invalid selected item");
+      Object.assign(x!, { longName: e.longName, code: e.code, comments: e.comments });
+      return;
+    }
+    case "tagPrintable": {
+      const t = m.activityTags.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected activity tag");
+      t!.printable = e.printable;
+      return;
+    }
+    case "teacherTarget": {
+      // TeachersForm::targetNumberOfHours (teachersform.cpp 336): from 0 to the number of days times hours.
+      const t = m.teachers.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected teacher");
+      if (e.target > m.days.length * m.hours.length) refuse("Invalid target number of hours");
+      t!.target = e.target;
+      return;
+    }
+    case "teacherSubjects": {
+      // TeacherSubjectsQualificationsForm::ok (teachersubjectsqualificationsform.cpp 89): the chosen subjects, in their order.
+      const t = m.teachers.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected teacher");
+      if (new Set(e.subjects).size !== e.subjects.length || e.subjects.some((s) => !m.subjects.some((x) => x.name === s))) refuse("Invalid subjects");
+      t!.qualified = [...e.subjects];
+      return;
+    }
+    case "studentsNumber": {
+      const x = m.studentsSets.find((y) => y.name === e.name);
+      if (!x) refuse("Invalid selected students set");
+      x!.number = e.number;
+      return;
+    }
+    case "addBuilding":
+      // AddBuildingForm::addBuilding (addbuildingform.cpp 41), Rules::addBuilding.
+      if (!e.name) refuse(INCORRECT_NAME);
+      if (m.buildings.some((x) => x.name === e.name)) refuse("Could not insert item. Must be a duplicate");
+      m.buildings.push(entity(e.name));
+      return;
+    case "renameBuilding":
+      return renameBuilding(m, e.name, e.newName);
+    case "removeBuilding":
+      // Rules::removeBuilding (rules.cpp 12370): its rooms keep no building; then the constraints that named it.
+      if (!m.buildings.some((x) => x.name === e.name)) refuse("Invalid selected building");
+      for (const r of m.rooms) if (r.building === e.name) r.building = "";
+      m.buildings = m.buildings.filter((x) => x.name !== e.name);
+      updateConstraints(m);
+      return;
+    case "addRoom":
+      // AddRoomForm::addRoom (addroomform.cpp 56), Rules::addRoom: a real room.
+      if (!e.name) refuse(INCORRECT_NAME);
+      if (e.building && !m.buildings.some((x) => x.name === e.building)) refuse("Incorrect building");
+      if (m.rooms.some((x) => x.name === e.name)) refuse("Could not insert item. Must be a duplicate");
+      m.rooms.push({ ...entity(e.name), building: e.building, capacity: e.capacity, virtual: false, sets: [] });
+      return;
+    case "changeRoom":
+      if (e.building && !m.buildings.some((x) => x.name === e.building)) refuse("Incorrect building");
+      return changeRoom(m, e.name, e.newName, e.building, e.capacity);
+    case "removeRoom":
+      return removeRoom(m, e.name);
+    case "timeNames":
+      return timeNames(m, e);
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");
@@ -283,7 +431,7 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
 export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number } | null {
-  if (edit.op !== "remove" && edit.op !== "removeStudents" && edit.op !== "removeActivity") return null;
+  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding"].includes(edit.op)) return null;
   const copy = structuredClone(model);
   try {
     change(copy, edit);

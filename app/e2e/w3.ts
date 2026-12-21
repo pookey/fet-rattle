@@ -149,6 +149,53 @@ try {
   if (!(await rowsBecome(before))) problems.push("the constraint wasn't removed");
   step("added a constraint with FET's starting values, made it inactive, removed it");
 
+  // Rooms and buildings, details, a teacher's subjects, the names of days
+  await page.goto(`${url}/data/rooms`);
+  await page.getByRole("button", { name: "Add" }).last().click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Made-up building");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  await page.getByRole("button", { name: "Add" }).first().click();
+  await page.getByRole("textbox", { name: "Name" }).fill("Room 999");
+  await page.getByRole("combobox", { name: "Building" }).selectOption("Made-up building");
+  await page.getByRole("spinbutton", { name: /Capacity/ }).fill("28");
+  await axe(page, "room dialog");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  await page.getByRole("cell", { name: "Room 999", exact: true }).waitFor();
+  await menu("Room 999", "Details");
+  await page.getByRole("textbox", { name: "Long name" }).fill("The made-up room");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByRole("cell", { name: "The made-up room", exact: true }).waitFor();
+  await menu("Room 999", "Remove");
+  await page.getByRole("button", { name: "Remove", exact: true }).click();
+  await saved();
+  await page.getByRole("cell", { name: "Room 999", exact: true }).waitFor({ state: "detached" });
+  step("added a building and a room, gave the room a long name, removed it");
+  await page.goto(`${url}/data/teachers`);
+  await menu("New teacher", "Subjects and hours");
+  await page.getByRole("spinbutton", { name: /Target number/ }).fill("12");
+  await dialog().getByRole("checkbox").first().check();
+  await axe(page, "teacher subjects dialog");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.locator("tbody tr", { hasText: "New teacher" }).getByText("12").waitFor();
+  step("gave a teacher a target number of hours and a subject");
+  await page.goto(`${url}/data/time`);
+  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("textbox", { name: "Days: name 1" }).fill("Mon");
+  await axe(page, "names of days dialog");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByRole("cell", { name: "Mon", exact: true }).waitFor();
+  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("textbox", { name: "Days: name 2" }).fill("Mon");
+  await page.getByRole("button", { name: "Save" }).click();
+  await dialog().getByText("Duplicate names not allowed (the day number 2 has the same name as the day number 1).").waitFor();
+  await page.getByRole("button", { name: "Cancel" }).click();
+  step("renamed a day; a duplicate name is refused with FET's message");
+
   // History: what changed, and a restore
   await page.goto(`${url}/history`);
   await page.getByText("Renamed Adrian to Adrian B").waitFor();

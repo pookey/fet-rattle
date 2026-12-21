@@ -4,7 +4,8 @@ import { MoreHorizontal, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
 import { type ConstraintTypeInfo, type FetModel } from "../../api";
-import { ActivityDialog, ConstraintDialog, EditDialog, Pick, RemoveDialog, TextField, useCanEdit, useEdit, useSchema, type Edit } from "../../edit";
+import { ActivityDialog, ConstraintDialog, EditDialog, MultiPick, Pick, RemoveDialog, TextField, useCanEdit, useEdit, useSchema, type Edit } from "../../edit";
+import { MAX_ROOM_CAPACITY } from "../../../../src/edit/behaviours";
 import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
 import { hueOf, useModel, type ModelResponse } from "../../useTimetable";
@@ -146,6 +147,12 @@ type Open =
   | { kind: "remove"; label: string; edit: Edit }
   | { kind: "activity"; id?: number }
   | { kind: "constraint"; space: boolean; at?: number }
+  | { kind: "details"; what: "subject" | "tag" | "teacher" | "students" | "room" | "building"; name: string }
+  | { kind: "teacher"; name: string }
+  | { kind: "room"; name?: string }
+  | { kind: "building"; name?: string }
+  | { kind: "time" }
+  | { kind: "number"; name: string }
   | null;
 
 function NameDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
@@ -183,6 +190,163 @@ function NameDialog({ open, onClose, model }: { open: Open; onClose: () => void;
   );
 }
 
+/** Long name, code and comments, which every list has; and what else its own form sets. */
+function DetailsDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "details" ? open : null;
+  const lists = { subject: model.subjects, tag: model.activityTags, teacher: model.teachers, students: model.studentsSets, room: model.rooms, building: model.buildings };
+  const x = o ? (lists[o.what] as { name: string; longName: string; code: string; comments: string }[]).find((y) => y.name === o.name) : undefined;
+  const [longName, setLongName] = useState("");
+  const [code, setCode] = useState("");
+  const [comments, setComments] = useState("");
+  useEffect(() => {
+    if (x) (setLongName(x.longName), setCode(x.code), setComments(x.comments));
+  }, [o?.name, o?.what]);
+  if (!o || !x) return null;
+  return (
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title={`Details of ${o.name}`} edit={() => ({ op: "details", what: o.what, name: o.name, longName, code, comments })}>
+      <TextField id="d-long" label="Long name" value={longName} onChange={setLongName} autoFocus />
+      <TextField id="d-code" label="Code" value={code} onChange={setCode} />
+      <TextField id="d-comments" label="Comments" value={comments} onChange={setComments} multiline />
+    </EditDialog>
+  );
+}
+
+/** A teacher's subjects (in the order chosen, as TeacherSubjectsQualificationsForm keeps them) and target number of hours. Two edits,
+ * as FET has two dialogs: the subjects first, then the target. */
+function TeacherDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "teacher" ? open : null;
+  const t = o ? model.teachers.find((x) => x.name === o.name) : undefined;
+  const [subjects, setSubjects] = useState<string[]>([]);
+  const [target, setTarget] = useState(0);
+  const send = useEdit();
+  useEffect(() => {
+    if (t) (setSubjects(t.qualified), setTarget(t.target));
+  }, [o?.name]);
+  if (!o || !t) return null;
+  return (
+    <EditDialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={`${t.name}: subjects and hours`}
+      description="The subjects this teacher can teach, and how many hours a week they should teach. FET uses these when you ask it which teachers fit an activity."
+      edit={() => {
+        if (target === t.target) return { op: "teacherSubjects", name: t.name, subjects };
+        if (JSON.stringify(subjects) === JSON.stringify(t.qualified)) return { op: "teacherTarget", name: t.name, target };
+        // Both changed: the subjects now, the target with the dialog's own save.
+        send.mutate({ op: "teacherSubjects", name: t.name, subjects });
+        return { op: "teacherTarget", name: t.name, target };
+      }}
+    >
+      <div>
+        <label className="label" htmlFor="t-target">
+          Target number of hours a week
+        </label>
+        <input id="t-target" className="input" type="number" min={0} max={model.days.length * model.hours.length} value={target} onChange={(e) => setTarget(Math.max(0, Number(e.target.value) || 0))} />
+      </div>
+      <MultiPick id="t-subjects" label="Qualified subjects" options={model.subjects.map((x) => x.name)} value={subjects} onChange={setSubjects} />
+    </EditDialog>
+  );
+}
+
+function RoomDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "room" ? open : null;
+  const r = o?.name ? model.rooms.find((x) => x.name === o.name) : undefined;
+  const [name, setName] = useState("");
+  const [building, setBuilding] = useState("");
+  const [capacity, setCapacity] = useState(MAX_ROOM_CAPACITY);
+  useEffect(() => {
+    if (o) (setName(r?.name ?? ""), setBuilding(r?.building ?? ""), setCapacity(Math.max(1, r?.capacity ?? MAX_ROOM_CAPACITY)));
+  }, [o?.name, !!o]);
+  if (!o) return null;
+  return (
+    <EditDialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={r ? `Room ${r.name}` : "Add a room"}
+      description={r ? undefined : "Each room holds one activity at a time. For a large room that holds several at once, add one room for each."}
+      submit={r ? "Save" : "Add"}
+      edit={() => (r ? { op: "changeRoom", name: r.name, newName: name, building, capacity } : { op: "addRoom", name, building, capacity })}
+    >
+      <TextField id="r-name" label="Name" value={name} onChange={setName} autoFocus />
+      <Pick id="r-building" label="Building" options={model.buildings.map((b) => ({ value: b.name, label: b.name }))} value={building} onChange={setBuilding} none="No building" />
+      <div>
+        <label className="label" htmlFor="r-capacity">
+          Capacity (students)
+        </label>
+        <input id="r-capacity" className="input" type="number" min={1} max={MAX_ROOM_CAPACITY} value={capacity} onChange={(e) => setCapacity(Math.min(MAX_ROOM_CAPACITY, Math.max(1, Number(e.target.value) || 1)))} />
+      </div>
+    </EditDialog>
+  );
+}
+
+function BuildingDialog({ open, onClose }: { open: Open; onClose: () => void }) {
+  const o = open?.kind === "building" ? open : null;
+  const [name, setName] = useState("");
+  useEffect(() => setName(o?.name ?? ""), [o?.name, !!o]);
+  if (!o) return null;
+  return (
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title={o.name ? `Rename ${o.name}` : "Add a building"} submit={o.name ? "Rename" : "Add"} edit={() => (o.name ? { op: "renameBuilding", name: o.name, newName: name } : { op: "addBuilding", name })}>
+      <TextField id="b-name" label="Name" value={name} onChange={setName} autoFocus />
+    </EditDialog>
+  );
+}
+
+/** The names of the days and hours (DaysForm, HoursForm); how many there are can't be changed yet. */
+function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const shown = open?.kind === "time";
+  type L = { name: string; longName: string }[];
+  const [days, setDays] = useState<L>([]);
+  const [hours, setHours] = useState<L>([]);
+  const [realDays, setRealDays] = useState<L | null>(null);
+  const [realHours, setRealHours] = useState<L | null>(null);
+  useEffect(() => {
+    if (shown) (setDays(model.days.map((x) => ({ ...x }))), setHours(model.hours.map((x) => ({ ...x }))), setRealDays(model.realDays?.map((x) => ({ ...x })) ?? null), setRealHours(model.realHours?.map((x) => ({ ...x })) ?? null));
+  }, [shown]);
+  if (!shown) return null;
+  const table = (title: string, list: L, set: (l: L) => void) => (
+    <fieldset>
+      <legend className="label">{title}</legend>
+      <div className="space-y-1.5">
+        {list.map((x, i) => (
+          <div key={i} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-2">
+            <span className="muted text-right text-xs tabular-nums">{i + 1}</span>
+            <input className="input py-1.5" aria-label={`${title}: name ${i + 1}`} value={x.name} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
+            <input className="input py-1.5" aria-label={`${title}: long name ${i + 1}`} placeholder="Long name" value={x.longName} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, longName: e.target.value } : y)))} />
+          </div>
+        ))}
+      </div>
+    </fieldset>
+  );
+  return (
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title="Names of days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => ({ op: "timeNames", days, hours, realDays, realHours })} wide>
+      <div className="grid gap-6 md:grid-cols-2">
+        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays)}
+        {table("Hours", hours, setHours)}
+        {realDays && table("Real days", realDays, setRealDays)}
+        {realHours && table("Real hours", realHours, setRealHours)}
+      </div>
+    </EditDialog>
+  );
+}
+
+function NumberDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "number" ? open : null;
+  const x = o ? model.studentsSets.find((y) => y.name === o.name) : undefined;
+  const [n, setN] = useState(0);
+  useEffect(() => setN(x?.number ?? 0), [o?.name]);
+  if (!o || !x) return null;
+  return (
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title={`Students in ${x.name}`} edit={() => ({ op: "studentsNumber", name: x.name, number: n })}>
+      <div>
+        <label className="label" htmlFor="n-students">
+          Number of students
+        </label>
+        <input id="n-students" className="input" type="number" min={0} value={n} onChange={(e) => setN(Math.max(0, Number(e.target.value) || 0))} autoFocus />
+      </div>
+    </EditDialog>
+  );
+}
+
 function Section({ section, data, types }: { section: string; data: ModelResponse; types: ConstraintTypeInfo[] }) {
   const m: FetModel = data.model;
   const can = useCanEdit();
@@ -207,6 +371,9 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             label={r.name}
             items={[
               { label: "Rename", onSelect: () => setOpen({ kind: "rename", what, name: r.name }) },
+              { label: "Details", onSelect: () => setOpen({ kind: "details", what, name: r.name }) },
+              ...(what === "teacher" ? [{ label: "Subjects and hours", onSelect: () => setOpen({ kind: "teacher", name: r.name }) }] : []),
+              ...(what === "tag" ? [{ label: (m.activityTags.find((t) => t.name === r.name)?.printable ? "Don't print" : "Print") + " in timetables", onSelect: () => toggle.mutate({ op: "tagPrintable", name: r.name, printable: !m.activityTags.find((t) => t.name === r.name)?.printable }) }] : []),
               ...(what === "students" ? [] : [{ label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `${WHAT_NAMES[what]} ${r.name}`, edit: { op: "remove", what: what as "subject" | "tag" | "teacher", name: r.name } }) }]),
             ]}
           />
@@ -219,7 +386,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
     case "time":
       body = (
         <div className="grid gap-6 md:grid-cols-2">
-          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} />
+          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} actions={can ? <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "time" })}>Edit names</button> : null} />
           <DataTable title="Hours" rows={m.hours} empty="No hours" columns={[...basics, long]} />
         </div>
       );
@@ -246,7 +413,11 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       const yearsOf = (g: string) => m.years.filter((y) => sets.get(y)?.below.includes(g));
       const groupsOf = (sg: string) => m.studentsSets.filter((x) => x.level === 1 && x.below.includes(sg)).map((x) => x.name);
       const items = (r: (typeof m.studentsSets)[number]): Item[] => {
-        const out: Item[] = [{ label: "Rename", onSelect: () => setOpen({ kind: "rename", what: "students", name: r.name }) }];
+        const out: Item[] = [
+          { label: "Rename", onSelect: () => setOpen({ kind: "rename", what: "students", name: r.name }) },
+          { label: "Details", onSelect: () => setOpen({ kind: "details", what: "students", name: r.name }) },
+          { label: "Number of students", onSelect: () => setOpen({ kind: "number", name: r.name }) },
+        ];
         if (r.level === 0) {
           out.push({ label: "Add a group", onSelect: () => setOpen({ kind: "addGroup", year: r.name }) });
           out.push({ label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `year ${r.name}`, edit: { op: "removeStudents", year: r.name, group: "", subgroup: "" } }) });
@@ -286,11 +457,46 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           <DataTable
             title="Rooms"
             rows={m.rooms}
-            empty="No rooms"
-            note={can ? "editing rooms comes later" : undefined}
+            empty="No rooms yet"
+            note={can ? "making a room virtual comes later" : undefined}
+            actions={addButton("Add", { kind: "room" })}
+            rowActions={
+              can
+                ? (r) => (
+                    <RowMenu
+                      label={r.name}
+                      items={[
+                        { label: "Edit", onSelect: () => setOpen({ kind: "room", name: r.name }) },
+                        { label: "Details", onSelect: () => setOpen({ kind: "details", what: "room", name: r.name }) },
+                        { label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `room ${r.name}`, edit: { op: "removeRoom", name: r.name } }) },
+                      ]}
+                    />
+                  )
+                : undefined
+            }
             columns={[...basics, long, { label: "Building", value: (r) => r.building }, { label: "Capacity", value: (r) => (r.capacity === 30000 ? "any" : r.capacity) }, { label: "Virtual", value: (r) => (r.virtual ? <span title={r.sets.map((x) => x.join(" or ")).join("; ")}>{r.sets.length} sets of real rooms</span> : "") }, comments]}
           />
-          <DataTable title="Buildings" rows={m.buildings} empty="No buildings" columns={[...basics, long, code, comments]} />
+          <DataTable
+            title="Buildings"
+            rows={m.buildings}
+            empty="No buildings yet"
+            actions={addButton("Add", { kind: "building" })}
+            rowActions={
+              can
+                ? (r) => (
+                    <RowMenu
+                      label={r.name}
+                      items={[
+                        { label: "Rename", onSelect: () => setOpen({ kind: "building", name: r.name }) },
+                        { label: "Details", onSelect: () => setOpen({ kind: "details", what: "building", name: r.name }) },
+                        { label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `building ${r.name}`, edit: { op: "removeBuilding", name: r.name } }) },
+                      ]}
+                    />
+                  )
+                : undefined
+            }
+            columns={[...basics, long, code, comments]}
+          />
         </div>
       );
       break;
@@ -375,6 +581,12 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       )}
       {body}
       <NameDialog open={open} onClose={close} model={m} />
+      <DetailsDialog open={open} onClose={close} model={m} />
+      <TeacherDialog open={open} onClose={close} model={m} />
+      <RoomDialog open={open} onClose={close} model={m} />
+      <BuildingDialog open={open} onClose={close} />
+      <TimeDialog open={open} onClose={close} model={m} />
+      <NumberDialog open={open} onClose={close} model={m} />
       {open?.kind === "remove" && <RemoveDialog open onOpenChange={(x) => !x && close()} what={open.label} edit={open.edit} />}
       {open?.kind === "activity" && <ActivityDialog open onOpenChange={(x) => !x && close()} model={m} id={open.id} />}
       {open?.kind === "constraint" && <ConstraintDialog open onOpenChange={(x) => !x && close()} model={m} space={open.space} at={open.at} />}
