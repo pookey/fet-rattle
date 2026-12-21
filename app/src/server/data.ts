@@ -130,6 +130,35 @@ export function makeData(db: Db) {
       return { timetable: t, number: r.number, createdAt: r.createdAt, model: r.model as FetModel };
     },
 
+    /**
+     * A new revision from the newest one: `make` gets the newest model and gives the next, or throws to refuse. In one transaction, so
+     * edits made at the same time are put in order and each applies to the one before.
+     */
+    addRevision(s: Scope, id: string, make: (model: FetModel, number: number) => { model: FetModel; edit: object }) {
+      return db.transaction((tx) => {
+        const t = tx.select().from(timetables).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).get();
+        if (!t) throw new HttpError(404, "No such timetable");
+        const head = tx.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, id), eq(revisions.number, t.headRevision))).get();
+        const next = make(head!.model as FetModel, t.headRevision);
+        const number = t.headRevision + 1;
+        tx.insert(revisions).values({ timetableId: id, number, authorId: s.personId, model: next.model, edit: next.edit }).run();
+        tx.update(timetables).set({ headRevision: number, summary: summarize(next.model), updatedAt: new Date() }).where(eq(timetables.id, id)).run();
+        return number;
+      });
+    },
+
+    /** Every revision, newest first, without its model. */
+    listRevisions(s: Scope, id: string) {
+      const t = this.getTimetable(s, id);
+      return db
+        .select({ number: revisions.number, createdAt: revisions.createdAt, edit: revisions.edit, author: people.name })
+        .from(revisions)
+        .leftJoin(people, eq(people.id, revisions.authorId))
+        .where(eq(revisions.timetableId, t.id))
+        .orderBy(desc(revisions.number))
+        .all();
+    },
+
     renameTimetable(s: Scope, id: string, name: string) {
       this.getTimetable(s, id);
       db.update(timetables).set({ name, updatedAt: new Date() }).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();

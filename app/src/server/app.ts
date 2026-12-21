@@ -8,6 +8,8 @@ import { z } from "zod";
 import { randomSeeds } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize } from "../translator/model.js";
+import { applyEdit, Edit, preview } from "../edit/index.js";
+import { compareModels } from "../edit/compare.js";
 import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
@@ -188,6 +190,44 @@ export function makeApp(data: Data) {
     const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
     const fileName = (r.timetable.name.replace(/[^A-Za-z0-9 _-]+/g, "").trim() || "timetable") + ".fet";
     return c.body(writeFet(r.model), 200, { "Content-Type": "application/xml; charset=utf-8", "Content-Disposition": `attachment; filename="${fileName}"` });
+  });
+
+  // ---- editing (docs/design/webapp.md, "Editing together")
+  api.post("/orgs/:org/timetables/:tt/edits", async (c) => {
+    const s = scope(c, "edit");
+    const body = z.object({ base: z.number().int().min(1).optional(), edit: Edit }).parse(await c.req.json());
+    const revision = data.addRevision(s, c.req.param("tt"), (model) => {
+      const r = applyEdit(model, body.edit);
+      if (!r.ok) throw new HttpError(422, r.refusal);
+      return { model: r.model, edit: body.edit };
+    });
+    return c.json({ revision }, 201);
+  });
+
+  /** What a removal would take with it, so the app can ask first, as FET does. */
+  api.post("/orgs/:org/timetables/:tt/edits/preview", async (c) => {
+    const body = z.object({ edit: Edit }).parse(await c.req.json());
+    const r = data.getRevision(scope(c, "edit"), c.req.param("tt"));
+    return c.json({ revision: r.number, takes: preview(r.model, body.edit) });
+  });
+
+  api.get("/orgs/:org/timetables/:tt/revisions", (c) => c.json(data.listRevisions(scope(c, "view"), c.req.param("tt"))));
+
+  api.get("/orgs/:org/timetables/:tt/compare", (c) => {
+    const s = scope(c, "view");
+    const n = (k: string) => z.coerce.number().int().min(1).parse(c.req.query(k));
+    const a = data.getRevision(s, c.req.param("tt"), n("from"));
+    const b = data.getRevision(s, c.req.param("tt"), n("to"));
+    return c.json(compareModels(a.model, b.model));
+  });
+
+  /** An earlier revision, again as the newest: history is kept, nothing is lost. */
+  api.post("/orgs/:org/timetables/:tt/restore", async (c) => {
+    const s = scope(c, "edit");
+    const { number } = z.object({ number: z.number().int().min(1) }).parse(await c.req.json());
+    const old = data.getRevision(s, c.req.param("tt"), number);
+    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number } }));
+    return c.json({ revision }, 201);
   });
 
   // ---- generation
