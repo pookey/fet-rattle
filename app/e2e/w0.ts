@@ -17,6 +17,12 @@ const shot = async (name: string) => shots && (await page.screenshot({ path: `${
 const step = (s: string) => console.log("- " + s);
 
 try {
+  for (let i = 0; ; i++) {
+    const ok = await fetch(base + "/api/v1/health").then((r) => r.ok, () => false);
+    if (ok) break;
+    if (i > 60) throw new Error("the app doesn't answer at " + base);
+    await new Promise((r) => setTimeout(r, 1000));
+  }
   await page.goto(base);
   await page.fill("#name", "Test Person");
   await page.fill("#email", `w0-${Date.now()}@example.org`);

@@ -207,7 +207,9 @@ async function main() {
       if (!t || t.Day !== p.day || t.Hour !== p.hour) return fail(`results back ${f.rel}: activity ${p.activityId} has another time`);
       if (p.room) {
         const q = rooms.get(p.activityId);
-        if (!q || q.Room !== p.room || JSON.stringify(q.RealRooms) !== JSON.stringify(p.realRooms)) return fail(`results back ${f.rel}: activity ${p.activityId} has another room`);
+        // Real rooms as a set: a locked constraint that was already in the file keeps its own order, and FET adds no
+        // duplicate for the place it found (Rules::addSpaceConstraint compares them as a set).
+        if (!q || q.Room !== p.room || JSON.stringify([...(q.RealRooms as string[])].sort()) !== JSON.stringify([...p.realRooms].sort())) return fail(`results back ${f.rel}: activity ${p.activityId} has another room`);
       }
     }
     placements += places.length;
