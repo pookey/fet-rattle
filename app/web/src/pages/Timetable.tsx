@@ -1,7 +1,8 @@
 import { clsx } from "clsx";
 import { BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, Users } from "lucide-react";
 import type { ReactNode } from "react";
-import { Link, NavLink, Route, Routes, useLocation } from "react-router";
+import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
+import { TimetableMenu } from "../components/TimetableMenu";
 import { Alert, Spinner } from "../components/ui";
 import { useTimetableIds, useTimetableInfo } from "../useTimetable";
 import { DataPage } from "./tt/Data";
@@ -29,6 +30,7 @@ export function TimetablePage() {
   const { org, tt } = useTimetableIds();
   const info = useTimetableInfo();
   const location = useLocation();
+  const navigate = useNavigate();
   const messages = (location.state as { messages?: Message[] } | null)?.messages;
   const base = `/o/${org}/t/${tt}`;
   if (info.isLoading) {
@@ -83,13 +85,16 @@ export function TimetablePage() {
               {t.source} · revision {t.headRevision}
             </p>
           </div>
-          <a className="btn-secondary" href={`/api/v1/orgs/${org}/timetables/${tt}/fet`}>
-            <Download className="size-4" /> Download .fet
-          </a>
+          <div className="flex items-center gap-1">
+            <a className="btn-secondary" href={`/api/v1/orgs/${org}/timetables/${tt}/fet`}>
+              <Download className="size-4" /> Download .fet
+            </a>
+            <TimetableMenu org={org} id={tt} name={t.name} onDeleted={() => navigate(`/o/${org}`)} />
+          </div>
         </div>
         <nav className="-mx-1 mb-6 flex gap-1 overflow-x-auto pb-1 lg:hidden" aria-label="Timetable sections">
           {NAV.map((n) => (
-            <NavLink key={n.to} end to={n.to ? `${base}/${n.to}` : base} className={({ isActive }) => clsx("btn shrink-0 py-1.5", isActive ? "bg-accent-50 text-accent-700" : "btn-ghost")}>
+            <NavLink key={n.to} end to={n.to ? `${base}/${n.to}` : base} className={({ isActive }) => clsx("btn shrink-0 py-1.5", isActive ? "bg-accent-50 text-accent-700 dark:bg-accent-500/15 dark:text-accent-100" : "btn-ghost")}>
               {n.label}
             </NavLink>
           ))}
@@ -97,7 +102,7 @@ export function TimetablePage() {
         {messages && messages.length > 0 && (
           <div className="mb-6">
             <Alert tone="info" title={`Imported. FET had ${messages.length === 1 ? "a note" : `${messages.length} notes`} on reading the file:`}>
-              <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5">
+              <ul className="mt-1 max-h-48 list-disc space-y-1 overflow-y-auto pl-5" tabIndex={0} aria-label="Notes from importing">
                 {messages.map((m, i) => (
                   <li key={i}>{m.text}</li>
                 ))}

@@ -15,6 +15,7 @@ if (existsSync(config.webRoot)) {
   const index = readFileSync(path.join(config.webRoot, "index.html"), "utf8");
   app.use("/assets/*", serveStatic({ root: config.webRoot }));
   app.use("/favicon.svg", serveStatic({ root: config.webRoot }));
+  app.use("/theme.js", serveStatic({ root: config.webRoot }));
   // Every other page is the app's: it reads the address itself.
   app.get("*", (c) => c.html(index));
 }

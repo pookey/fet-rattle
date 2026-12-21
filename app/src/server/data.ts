@@ -6,7 +6,7 @@ import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Db } from "../db/client.js";
 import { audit, jobFiles, jobs, memberships, orgs, people, revisions, sessions, timetables, type Role } from "../db/schema.js";
-import type { FetModel } from "../translator/model.js";
+import { summarize, type FetModel } from "../translator/model.js";
 
 export class HttpError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -94,7 +94,7 @@ export function makeData(db: Db) {
 
     listTimetables(s: Scope) {
       return db
-        .select({ id: timetables.id, name: timetables.name, headRevision: timetables.headRevision, source: timetables.source, createdAt: timetables.createdAt, updatedAt: timetables.updatedAt })
+        .select({ id: timetables.id, name: timetables.name, headRevision: timetables.headRevision, source: timetables.source, summary: timetables.summary, createdAt: timetables.createdAt, updatedAt: timetables.updatedAt })
         .from(timetables)
         .where(eq(timetables.orgId, s.orgId))
         .orderBy(desc(timetables.updatedAt))
@@ -104,7 +104,7 @@ export function makeData(db: Db) {
     createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object) {
       const id = randomUUID();
       db.transaction((tx) => {
-        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, createdBy: s.personId }).run();
+        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId }).run();
         tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
         tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
       });

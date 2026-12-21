@@ -1,8 +1,8 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
-import type { FetModel } from "../../src/translator/model";
+import type { FetModel, Summary } from "../../src/translator/model";
 import type { Placement, SoftConflicts } from "../../src/translator/results";
 
-export type { FetModel, Placement };
+export type { FetModel, Placement, Summary };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) {
@@ -46,26 +46,14 @@ export interface AppConfig {
   maxTimeLimitSeconds: number;
 }
 
-export interface Summary {
-  mode: string;
-  days: number;
-  hours: number;
-  subjects: number;
-  teachers: number;
-  studentsSets: number;
-  years: number;
-  activities: number;
-  rooms: number;
-  buildings: number;
-  timeConstraints: number;
-  spaceConstraints: number;
-}
 
 export interface TimetableListItem {
   id: string;
   name: string;
   headRevision: number;
   source: string;
+  /** Null for timetables imported before the list showed counts. */
+  summary: Summary | null;
   createdAt: string;
   updatedAt: string;
 }

@@ -139,8 +139,9 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
   shows the timetable; the translator passes the three checks of `webapp.md`.
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W2 to W7.
-- Next: W2, the app to look at. The port's work (7b's verdicts, 5c, phase 4) can go on
+- W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W3 to W7.
+- Next: W3, editing. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

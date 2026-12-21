@@ -139,7 +139,12 @@ export function emptyModel(mode: Mode = "Official"): FetModel {
 }
 
 /** A count of what a timetable holds, for lists and summaries. */
+export type Summary = ReturnType<typeof summarize>;
+
 export function summarize(m: FetModel) {
+  // Activities the file itself places: FET's "data and timetable" files lock each one with a 100% preferred starting time.
+  const placed = new Set<number>();
+  for (const c of m.timeConstraints) if (c.type === "ActivityPreferredStartingTime" && c.active && c.weight === 100) placed.add(c.values.ActivityId as number);
   return {
     mode: m.mode,
     days: m.days.length,
@@ -153,5 +158,6 @@ export function summarize(m: FetModel) {
     buildings: m.buildings.length,
     timeConstraints: m.timeConstraints.length,
     spaceConstraints: m.spaceConstraints.length,
+    placedInFile: placed.size,
   };
 }

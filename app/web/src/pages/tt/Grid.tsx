@@ -1,13 +1,40 @@
 import { useQuery } from "@tanstack/react-query";
 import { clsx } from "clsx";
 import { CalendarX2, Search } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type FetModel, type Job, type Placement } from "../../api";
 import { EmptyState, Spinner } from "../../components/ui";
 import { hueOf, useModel, useTimetableIds } from "../../useTimetable";
 
 type View = "teachers" | "students" | "rooms";
+
+/**
+ * The timetable a .fet file carries itself: FET's "data and timetable" files lock each activity with a preferred starting time
+ * and a preferred room of weight 100%. Only active constraints count, as only they bind the generation.
+ */
+export function placementsOfFile(model: FetModel): Placement[] {
+  const time = new Map<number, { day: number; hour: number }>();
+  for (const c of model.timeConstraints) {
+    if (c.type !== "ActivityPreferredStartingTime" || c.weight !== 100 || !c.active) continue;
+    const id = c.values.ActivityId as number;
+    if (!time.has(id)) time.set(id, { day: c.values.Day as number, hour: c.values.Hour as number });
+  }
+  const room = new Map<number, { room: string; realRooms: string[] }>();
+  for (const c of model.spaceConstraints) {
+    if (c.type !== "ActivityPreferredRoom" || c.weight !== 100 || !c.active) continue;
+    const id = c.values.ActivityId as number;
+    if (!room.has(id)) room.set(id, { room: c.values.Room as string, realRooms: (c.values.RealRooms as string[] | undefined) ?? [] });
+  }
+  const out: Placement[] = [];
+  for (const a of model.activities) {
+    if (!a.active) continue;
+    const t = time.get(a.id);
+    const r = room.get(a.id);
+    out.push({ activityId: a.id, day: t?.day ?? null, hour: t?.hour ?? null, room: r?.room ?? "", realRooms: r?.realRooms ?? [] });
+  }
+  return time.size ? out : [];
+}
 
 /** Students sets related to one: itself, the sets it is part of, and the sets that are part of it (as FET's views show). */
 function related(model: FetModel, name: string): Set<string> {
@@ -33,8 +60,11 @@ export function GridPage() {
   const model = useModel();
   const jobs = useQuery({ queryKey: ["jobs", org, tt], queryFn: () => api.get<Job[]>(`/orgs/${org}/timetables/${tt}/jobs`) });
   const usable = (jobs.data ?? []).filter((j) => j.state === "finished" || j.state === "stopped");
-  const jobId = params.get("job") ?? usable[0]?.id;
+  const fromFile = useMemo(() => (model.data ? placementsOfFile(model.data.model) : []), [model.data]);
+  const source = params.get("job") ?? usable[0]?.id ?? (fromFile.length ? "file" : undefined);
+  const jobId = source && source !== "file" ? source : undefined;
   const job = useQuery({ queryKey: ["job", org, jobId], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${jobId}`), enabled: !!jobId });
+  const placements = source === "file" ? fromFile : (job.data?.result?.placements ?? []);
   const view = (params.get("view") as View) ?? "teachers";
   const [q, setQ] = useState("");
 
@@ -54,11 +84,11 @@ export function GridPage() {
       </div>
     );
   }
-  if (!jobId || !job.data?.result?.placements?.length || !m) {
+  if (!placements.length || !m) {
     return (
       <div className="card">
         <EmptyState icon={<CalendarX2 className="size-6" />} title="No timetable to show yet">
-          <Link className="text-accent-700 underline" to="../generate" relative="path">
+          <Link className="text-accent-700 underline dark:text-accent-100" to="../generate" relative="path">
             Generate one
           </Link>{" "}
           first; it appears here when FET is done.
@@ -83,8 +113,9 @@ export function GridPage() {
             </button>
           ))}
         </div>
-        {usable.length > 1 && (
-          <select className="input w-auto" value={jobId} onChange={(e) => set("job", e.target.value)} aria-label="Which generation">
+        {usable.length + (fromFile.length ? 1 : 0) > 1 && (
+          <select className="input w-auto" value={source} onChange={(e) => set("job", e.target.value)} aria-label="Which timetable">
+            {fromFile.length > 0 && <option value="file">The timetable in the file</option>}
             {usable.map((j) => (
               <option key={j.id} value={j.id}>
                 {new Date(j.createdAt).toLocaleString()} · {j.outcome}
@@ -109,7 +140,7 @@ export function GridPage() {
             ))}
           </ul>
         </div>
-        {chosen ? <WeekGrid model={m} placements={job.data.result.placements} view={view} of={chosen} /> : null}
+        {chosen ? <WeekGrid model={m} placements={placements} view={view} of={chosen} /> : null}
       </div>
     </div>
   );
@@ -146,13 +177,13 @@ function WeekGrid({ model, placements, view, of }: { model: FetModel; placements
         <h2 className="font-semibold">{of}</h2>
         {unplaced > 0 && <span className="badge bg-amber-100 text-amber-800">{unplaced} not placed</span>}
       </div>
-      <div className="overflow-x-auto">
-        <table className="w-full min-w-[40rem] table-fixed border-collapse text-xs">
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Week of ${of}`}>
+        <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: `max(40rem, ${5 + model.days.length * 7}rem)` }}>
           <thead>
             <tr>
               <th className="w-20 border-b border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900" />
               {model.days.map((d) => (
-                <th key={d.name} className="border-b border-l border-slate-200 bg-slate-50 p-2 text-sm font-semibold dark:border-slate-800 dark:bg-slate-900">
+                <th key={d.name} className="border-b border-l border-slate-200 bg-slate-50 p-2 text-sm font-semibold break-words dark:border-slate-800 dark:bg-slate-900">
                   {d.longName || d.name}
                 </th>
               ))}
@@ -161,7 +192,7 @@ function WeekGrid({ model, placements, view, of }: { model: FetModel; placements
           <tbody>
             {model.hours.map((h, hi) => (
               <tr key={h.name}>
-                <th className="border-b border-slate-100 p-2 text-right font-medium whitespace-nowrap text-slate-500 dark:border-slate-800">{h.longName || h.name}</th>
+                <th className="border-b border-slate-100 p-2 text-right font-medium whitespace-nowrap text-slate-500 dark:border-slate-800 dark:text-slate-400">{h.longName || h.name}</th>
                 {model.days.map((_, di) => {
                   const k = `${di}:${hi}`;
                   if (covered.has(k)) return null;
@@ -175,10 +206,10 @@ function WeekGrid({ model, placements, view, of }: { model: FetModel; placements
                           const p = placements.find((x) => x.activityId === id)!;
                           const hue = hueOf(a.subject);
                           return (
-                            <div key={id} className="flex-1 rounded-md border-l-4 px-1.5 py-1 leading-tight" style={{ borderColor: `oklch(0.6 0.15 ${hue})`, background: `oklch(0.95 0.04 ${hue} / 0.9)`, color: `oklch(0.3 0.08 ${hue})` }} title={`Activity ${id}`}>
+                            <div key={id} className="lesson flex-1 rounded-md border-l-4 px-1.5 py-1 leading-tight" style={{ "--hue": hue } as CSSProperties} title={`Activity ${id}`}>
                               <div className="truncate font-semibold">{a.subject}</div>
-                              <div className="truncate opacity-80">{view === "teachers" ? a.students.join(", ") : a.teachers.join(", ")}</div>
-                              {view !== "rooms" && p.room && <div className="truncate opacity-70">{p.room}</div>}
+                              <div className="truncate">{view === "teachers" ? a.students.join(", ") : a.teachers.join(", ")}</div>
+                              {view !== "rooms" && p.room && <div className="truncate">{p.room}</div>}
                             </div>
                           );
                         })}

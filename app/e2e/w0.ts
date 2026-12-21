@@ -27,7 +27,7 @@ try {
   await page.fill("#name", "Test Person");
   await page.fill("#email", `w0-${Date.now()}@example.org`);
   await page.click("button:has-text('Continue')");
-  await page.getByRole("heading", { name: "Timetables" }).waitFor();
+  await page.getByRole("heading", { name: "Timetables", exact: true }).waitFor();
   step("signed in with the development sign-in");
 
   await page.click("text=Try an example");

@@ -41,7 +41,7 @@ function DataTable<T>({ rows, columns, empty, title, note }: { rows: T[]; column
       {!rows.length ? (
         <p className="muted px-4 py-10 text-center text-sm">{empty}</p>
       ) : (
-        <div className="max-h-[70vh] overflow-auto">
+        <div className="max-h-[70vh] overflow-auto" tabIndex={0} role="region" aria-label={title}>
           <table className="table">
             <thead>
               <tr>

@@ -1,6 +1,7 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, ChevronDown, LogOut } from "lucide-react";
+import { CalendarRange, ChevronDown, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { useState } from "react";
 import { Link, Outlet, useParams } from "react-router";
 import { api, type Me } from "../api";
 import { useConfig } from "../App";
@@ -28,10 +29,11 @@ export function Shell({ me }: { me: Me }) {
             </>
           )}
           <div className="flex-1" />
-          <Menu.Root>
-            <Menu.Trigger className="btn-ghost gap-2 py-1.5 pr-2 pl-1.5" aria-label="Your account">
-              <span className="grid size-7 place-items-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700 dark:bg-accent-500/20 dark:text-accent-100">{initials || "?"}</span>
+          <Menu.Root modal={false}>
+            <Menu.Trigger className="btn-ghost gap-2 py-1.5 pr-2 pl-1.5">
+              <span aria-hidden className="grid size-7 place-items-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700 dark:bg-accent-500/20 dark:text-accent-100">{initials || "?"}</span>
               <span className="hidden text-sm sm:inline">{me.person.name}</span>
+              <span className="sr-only">, your account</span>
               <ChevronDown className="size-4 opacity-60" />
             </Menu.Trigger>
             <Menu.Portal>
@@ -40,6 +42,8 @@ export function Shell({ me }: { me: Me }) {
                   <div className="text-sm font-medium">{me.person.name}</div>
                   <div className="muted text-xs">{me.person.email}</div>
                 </div>
+                <Menu.Separator className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
+                <ThemeChoice />
                 <Menu.Separator className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
                 <Menu.Item
                   className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-slate-100 dark:data-[highlighted]:bg-slate-800"
@@ -59,7 +63,7 @@ export function Shell({ me }: { me: Me }) {
       <main className="flex-1">
         <Outlet />
       </main>
-      <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-500 dark:border-slate-800">
+      <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
         Generates timetables with FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. Free software under the GNU AGPL v3.{" "}
         {config.data?.sourceUrl ? (
           <a className="underline hover:text-slate-700" href={config.data.sourceUrl}>
@@ -70,5 +74,37 @@ export function Shell({ me }: { me: Me }) {
         )}
       </footer>
     </div>
+  );
+}
+
+type Theme = "system" | "light" | "dark";
+
+/** Light, dark, or as the system is: public/theme.js applies it. */
+function ThemeChoice() {
+  const [theme, setTheme] = useState<Theme>(() => (localStorage.getItem("theme") as Theme | null) ?? "system");
+  const choose = (t: string) => {
+    if (t === "system") localStorage.removeItem("theme");
+    else localStorage.setItem("theme", t);
+    setTheme(t as Theme);
+    (window as unknown as { __applyTheme?: () => void }).__applyTheme?.();
+  };
+  const options: [Theme, string, typeof Sun][] = [
+    ["system", "As the system", Monitor],
+    ["light", "Light", Sun],
+    ["dark", "Dark", Moon],
+  ];
+  return (
+    <Menu.RadioGroup value={theme} onValueChange={choose}>
+      <Menu.Label className="muted px-2.5 pt-1 pb-1 text-xs font-medium">Appearance</Menu.Label>
+      {options.map(([v, label, Icon]) => (
+        <Menu.RadioItem
+          key={v}
+          value={v}
+          className="flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-slate-100 data-[state=checked]:font-medium data-[state=checked]:text-accent-700 dark:data-[highlighted]:bg-slate-800 dark:data-[state=checked]:text-accent-100"
+        >
+          <Icon className="size-4" /> {label}
+        </Menu.RadioItem>
+      ))}
+    </Menu.RadioGroup>
   );
 }

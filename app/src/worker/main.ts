@@ -81,7 +81,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       seeds: job.seeds as number[],
       workDir,
       onProgress: (placed) => db.update(jobs).set({ progress: { placed, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run(),
-      shouldStop: () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? false,
+      shouldStop: () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true, // gone: its timetable was deleted
     });
     let result: object | null = null;
     let error: string | null = null;

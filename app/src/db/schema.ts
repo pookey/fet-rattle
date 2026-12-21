@@ -3,6 +3,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { sql } from "drizzle-orm";
 import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Summary } from "../translator/model.js";
 
 const now = () => sql`(unixepoch('subsec') * 1000)`;
 const created = () => integer("created_at", { mode: "timestamp_ms" }).notNull().default(now());
@@ -51,6 +52,8 @@ export const timetables = sqliteTable(
     headRevision: integer("head_revision").notNull(),
     /** Where it came from: the uploaded file's name, or the example's path. */
     source: text("source").notNull().default(""),
+    /** The head revision's counts, for the list (summarize() in src/translator/model.ts); null for rows made before it existed. */
+    summary: text("summary", { mode: "json" }).$type<Summary>(),
     createdBy: text("created_by").references(() => people.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now()),

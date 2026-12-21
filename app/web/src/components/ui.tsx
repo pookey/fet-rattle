@@ -78,3 +78,11 @@ export function timeAgo(when: string | number | Date): string {
 export function plural(n: number, one: string, many = one + "s") {
   return `${n.toLocaleString()} ${n === 1 ? one : many}`;
 }
+
+/** FET's four modes, as people would say them. */
+export const MODE_NAMES: Record<string, string> = {
+  Official: "Days and hours",
+  Mornings_Afternoons: "Mornings and afternoons",
+  Block_Planning: "Block planning",
+  Terms: "Terms",
+};

@@ -2,16 +2,9 @@ import { useQuery } from "@tanstack/react-query";
 import { ArrowRight, BookMarked, Building2, CalendarClock, Clock, GraduationCap, Play, Shapes, Users } from "lucide-react";
 import { Link } from "react-router";
 import { api, type Job, type TimetableInfo } from "../../api";
-import { Stat, timeAgo } from "../../components/ui";
+import { MODE_NAMES, Stat, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
 import { OutcomeBadge } from "./Generate";
-
-const MODES: Record<string, string> = {
-  Official: "Official (days and hours)",
-  Mornings_Afternoons: "Mornings and afternoons",
-  Block_Planning: "Block planning",
-  Terms: "Terms",
-};
 
 export function Overview({ info }: { info: TimetableInfo }) {
   const { org, tt } = useTimetableIds();
@@ -35,7 +28,7 @@ export function Overview({ info }: { info: TimetableInfo }) {
           <h2 className="font-semibold">About this timetable</h2>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
             <dt className="muted">Mode</dt>
-            <dd>{MODES[s.mode] ?? s.mode}</dd>
+            <dd>{MODE_NAMES[s.mode] ?? s.mode}</dd>
             <dt className="muted">Years</dt>
             <dd>{s.years}</dd>
             <dt className="muted">Buildings</dt>
@@ -52,13 +45,17 @@ export function Overview({ info }: { info: TimetableInfo }) {
               <span className="muted">started {timeAgo(last.createdAt)}</span>
             </div>
           ) : (
-            <p className="muted mt-3 text-sm">No timetable has been generated yet. FET places every activity so that all the rules hold.</p>
+            <p className="muted mt-3 text-sm">
+              {s.placedInFile > 0
+                ? `The file already places ${s.placedInFile.toLocaleString()} of its ${s.activities.toLocaleString()} activities. Generate to make a new timetable that follows every rule.`
+                : "No timetable has been generated yet. FET places every activity so that all the rules hold."}
+            </p>
           )}
           <div className="mt-auto flex gap-2 pt-4">
             <Link className="btn-primary" to="generate">
               <Play className="size-4" /> Generate
             </Link>
-            {last?.state === "finished" && (
+            {(last?.state === "finished" || s.placedInFile > 0) && (
               <Link className="btn-secondary" to="view">
                 See the timetable <ArrowRight className="size-4" />
               </Link>

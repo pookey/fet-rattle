@@ -223,7 +223,7 @@ function JobCard({ id }: { id: string }) {
           {j.log && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">The engine's log</summary>
-              <pre className="mt-2 max-h-64 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-100">{j.log}</pre>
+              <pre tabIndex={0} aria-label="FET's log" className="mt-2 max-h-64 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-100">{j.log}</pre>
             </details>
           )}
           {j.seeds && <p className="muted text-xs">Random seeds: {j.seeds.join(", ")}. Starting again with the same seeds and limit gives the same timetable.</p>}
