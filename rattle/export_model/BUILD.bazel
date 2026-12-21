@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "export_model",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//model_check", "//xml", "@rattle//library/std"],
+)

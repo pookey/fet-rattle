@@ -1,0 +1,684 @@
+//! The cells of the timetables: `writeStartTagTDofActivities` (6839), `writeSubjectAndActivityTags`, `writeStudents`, `writeTeachers`,
+//! `writeRoom`, the empty, not available and break slots (7156-7200), `writeActivityStudents` and the other single-activity cells
+//! (7200, 7424, 7865), and `writeActivitiesStudents` (7258) for several activities.
+//! Which slots are not available, or breaks, comes from the active constraints, as `computeNotAvailableTimes` in `generate_pre.cpp` (16320).
+
+use crate::{BREAK_SLOT, EMPTY_SLOT, Html, Ids, NAMES_ONLY, NOT_AVAILABLE_SLOT, entity_string, protect2};
+use export_model::placement::Placements;
+use export_model::students::Kind;
+use export_model::Internal;
+use model::number::digits;
+use model::rules::{Activity, Constraint, Rules, Slot, Value};
+use model::text::{Text, add, same, text};
+use model_schema::names::{BREAK_TIMES, ROOM_NOT_AVAILABLE_TIMES, STUDENTS_SET_NOT_AVAILABLE_TIMES, TEACHER_NOT_AVAILABLE_TIMES};
+
+/// Everything a cell needs.
+#[derive(Drop)]
+pub struct Context<'a> {
+    pub rules: &'a Rules,
+    pub internal: &'a Internal,
+    pub placements: &'a Placements,
+    pub html: &'a Html,
+    pub ids: &'a Ids,
+    /// By day and hour.
+    pub breaks: Vec<bool>,
+    /// By subgroup, day and hour.
+    pub subgroups_not_available: Vec<bool>,
+    /// By teacher, day and hour.
+    pub teachers_not_available: Vec<bool>,
+    /// By room, day and hour: a room not available constraint of any weight (`notAllowedRoomTimePercentages` >= 0, generate_pre.cpp 22255).
+    pub rooms_not_available: Vec<bool>,
+}
+
+fn slots_of(c: &Constraint) -> &[Slot] {
+    for v in &c.values {
+        if let Value::Slots(list) = v {
+            return list;
+        }
+    }
+    &[]
+}
+
+fn text_of(c: &Constraint) -> &[u8] {
+    for v in &c.values {
+        if let Value::Text(t) = v {
+            return t;
+        }
+    }
+    b""
+}
+
+fn mark(list: &mut Vec<bool>, who: usize, days: usize, hours: usize, slot: &Slot) {
+    if slot.day < 0 || slot.hour < 0 || slot.day as usize >= days || slot.hour as usize >= hours {
+        return;
+    }
+    let i = (who.saturating_mul(days).saturating_add(slot.day as usize)).saturating_mul(hours).saturating_add(slot.hour as usize);
+    if i < list.len() {
+        list[i] = true;
+    }
+}
+
+fn falses(n: usize) -> Vec<bool> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(false);
+    }
+    out
+}
+
+/// The subgroups of a students set, as the generator sees them.
+pub fn subgroups_of_set(internal: &Internal, name: &[u8]) -> Vec<usize> {
+    let st = &internal.students;
+    let mut out = Vec::new();
+    match st.find(name) {
+        Some(Kind::Year(y)) if y < st.years.len() => {
+            for &g in &st.years[y].groups {
+                if g < st.groups.len() {
+                    for &s in &st.groups[g].subgroups {
+                        if !out.contains(&s) {
+                            out.push(s);
+                        }
+                    }
+                }
+            }
+        }
+        Some(Kind::Group(g)) if g < st.groups.len() => {
+            for &s in &st.groups[g].subgroups {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        Some(Kind::Subgroup(s)) => out.push(s),
+        _ => {}
+    }
+    out
+}
+
+impl<'a> Context<'a> {
+    pub fn new(rules: &'a Rules, internal: &'a Internal, placements: &'a Placements, html: &'a Html, ids: &'a Ids) -> Context<'a> {
+        let (days, hours) = (rules.days.len(), rules.hours.len());
+        let mut breaks = falses(days.saturating_mul(hours));
+        let mut subgroups_not_available = falses(internal.students.subgroups.len().saturating_mul(days).saturating_mul(hours));
+        let mut teachers_not_available = falses(rules.teachers.len().saturating_mul(days).saturating_mul(hours));
+        for c in &rules.time_constraints {
+            if !c.active {
+                continue;
+            }
+            if c.kind == BREAK_TIMES {
+                for slot in slots_of(c) {
+                    mark(&mut breaks, 0, days, hours, slot);
+                }
+            } else if c.kind == TEACHER_NOT_AVAILABLE_TIMES {
+                for t in 0..rules.teachers.len() {
+                    if same(&rules.teachers[t].entity.name, text_of(c)) {
+                        for slot in slots_of(c) {
+                            mark(&mut teachers_not_available, t, days, hours, slot);
+                        }
+                    }
+                }
+            } else if c.kind == STUDENTS_SET_NOT_AVAILABLE_TIMES {
+                for s in subgroups_of_set(internal, text_of(c)) {
+                    for slot in slots_of(c) {
+                        mark(&mut subgroups_not_available, s, days, hours, slot);
+                    }
+                }
+            }
+        }
+        let mut rooms_not_available = falses(rules.rooms.len().saturating_mul(days).saturating_mul(hours));
+        for c in &rules.space_constraints {
+            if !c.active || c.kind != ROOM_NOT_AVAILABLE_TIMES {
+                continue;
+            }
+            for r in 0..rules.rooms.len() {
+                if same(&rules.rooms[r].entity.name, text_of(c)) {
+                    for slot in slots_of(c) {
+                        mark(&mut rooms_not_available, r, days, hours, slot);
+                    }
+                }
+            }
+        }
+        Context { rules, internal, placements, html, ids, breaks, subgroups_not_available, teachers_not_available, rooms_not_available }
+    }
+
+    fn at(&self, list: &[bool], who: usize, day: usize, hour: usize) -> bool {
+        let (days, hours) = (self.rules.days.len(), self.rules.hours.len());
+        if day >= days || hour >= hours {
+            return false;
+        }
+        let i = (who.saturating_mul(days).saturating_add(day)).saturating_mul(hours).saturating_add(hour);
+        i < list.len() && list[i]
+    }
+
+    pub fn is_break(&self, day: usize, hour: usize) -> bool {
+        self.at(&self.breaks, 0, day, hour)
+    }
+
+    pub fn subgroup_not_available(&self, s: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.subgroups_not_available, s, day, hour)
+    }
+
+    pub fn teacher_not_available(&self, t: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.teachers_not_available, t, day, hour)
+    }
+
+    pub fn room_not_available(&self, r: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.rooms_not_available, r, day, hour)
+    }
+
+    pub fn activity(&self, i: usize) -> Option<&'a Activity> {
+        let a = if i < self.internal.activities.len() { self.internal.activities[i] } else { usize::MAX };
+        if a < self.rules.activities.len() { Some(&self.rules.activities[a]) } else { None }
+    }
+
+    /// Whether the activity starts here.
+    fn starts(&self, i: usize, day: usize, hour: usize) -> bool {
+        if i < self.placements.of.len() {
+            if let Some(p) = &self.placements.of[i] {
+                return p.day == day && p.hour == hour;
+            }
+        }
+        false
+    }
+
+    fn room_of(&self, i: usize) -> Option<(usize, &'a [usize])> {
+        if i < self.placements.of.len() {
+            if let Some(p) = &self.placements.of[i] {
+                if let Some(r) = p.room {
+                    return Some((r, &p.real_rooms));
+                }
+            }
+        }
+        None
+    }
+}
+
+fn number(i: usize) -> Text {
+    digits((i as u64).saturating_add(1))
+}
+
+fn subject_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.subjects.len() {
+        if same(&rules.subjects[i].name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn tag_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.tags.len() {
+        if same(&rules.tags[i].entity.name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn teacher_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.teachers.len() {
+        if same(&rules.teachers[i].entity.name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// A name in the span of levels 4 to 6, for highlighting.
+fn span(level: u32, prefix: &[u8], id: &[u8], tt: &[u8]) -> Text {
+    let mut out = Vec::new();
+    if level == 4 || level == 5 || level == 6 {
+        add(&mut out, b"<span class=\"");
+        add(&mut out, prefix);
+        add(&mut out, id);
+        add(&mut out, b"\"");
+        if level != 4 {
+            add(&mut out, b" onmouseover=\"highlight('");
+            add(&mut out, prefix);
+            add(&mut out, id);
+            add(&mut out, b"')\"");
+        }
+        add(&mut out, b">");
+        add(&mut out, tt);
+        add(&mut out, b"</span>");
+    } else {
+        add(&mut out, tt);
+    }
+    out
+}
+
+fn tag_is_printable(rules: &Rules, name: &[u8]) -> Option<usize> {
+    match tag_place(rules, name) {
+        Some(i) if i < rules.tags.len() && rules.tags[i].printable => Some(i),
+        _ => None,
+    }
+}
+
+fn open_div(out: &mut Text, level: u32, div: bool, attribute: &[u8]) {
+    if div && level >= 3 {
+        add(out, b"<div");
+        add(out, attribute);
+        add(out, b">");
+    }
+}
+
+fn close_div(out: &mut Text, level: u32, div: bool) {
+    if div {
+        add(out, if level >= 3 { b"</div>" } else { b"<br />" });
+    }
+}
+
+/// `writeSubjectAndActivityTags`, with names only.
+pub fn subject_and_tags(c: &Context, act: &Activity, div: bool, attribute: &[u8], tags_only: bool) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.subject.len() == 0 && act.tags.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old: Text = Vec::new();
+    if act.subject.len() > 0 && !tags_only {
+        let tt = match subject_place(c.rules, &act.subject) {
+            Some(i) if i < c.rules.subjects.len() => entity_string(&c.rules.subjects[i], NAMES_ONLY),
+            _ => Vec::new(),
+        };
+        let id = match subject_place(c.rules, &act.subject) {
+            Some(i) => number(i),
+            None => Vec::new(),
+        };
+        match level {
+            3 | 7 => {
+                add(&mut out, b"<span class=\"subject\">");
+                add(&mut out, &tt);
+                add(&mut out, b"</span>");
+            }
+            4 | 5 | 6 => {
+                add(&mut out, b"<span class=\"subject\">");
+                add(&mut out, &span(level, b"s_", &id, &tt));
+                add(&mut out, b"</span>");
+            }
+            _ => add(&mut out, &tt),
+        }
+        old = tt;
+    }
+    let mut printable = false;
+    for t in &act.tags {
+        if tag_is_printable(c.rules, t).is_some() {
+            printable = true;
+        }
+    }
+    if act.tags.len() > 0 && c.html.print_activity_tags && printable {
+        if level >= 3 {
+            add(&mut out, b"<span class=\"activitytag\">");
+        }
+        let mut first = true;
+        for t in &act.tags {
+            let Some(i) = tag_is_printable(c.rules, t) else { continue };
+            if i >= c.rules.tags.len() {
+                continue;
+            }
+            let tt = entity_string(&c.rules.tags[i].entity, NAMES_ONLY);
+            if old.len() > 0 {
+                add(&mut out, if first { b" " } else { b", " });
+            }
+            old = text(&tt);
+            if level == 3 {
+                add(&mut out, &tt);
+            } else {
+                add(&mut out, &span(level, b"at_", &number(i), &tt));
+            }
+            first = false;
+        }
+        if level >= 3 {
+            add(&mut out, b"</span>");
+        }
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeStudents`, with names only.
+pub fn students(c: &Context, act: &Activity, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.students.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old_empty = true;
+    for name in &act.students {
+        let tt = protect2(name);
+        if !old_empty {
+            add(&mut out, b", ");
+        }
+        old_empty = tt.len() == 0;
+        add(&mut out, &span(level, b"ss_", &c.ids.student(name), &tt));
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeTeachers`, with names only.
+pub fn teachers(c: &Context, act: &Activity, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.teachers.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old_empty = true;
+    for name in &act.teachers {
+        let place = teacher_place(c.rules, name);
+        let tt = match place {
+            Some(i) if i < c.rules.teachers.len() => entity_string(&c.rules.teachers[i].entity, NAMES_ONLY),
+            _ => protect2(name),
+        };
+        if !old_empty {
+            add(&mut out, b", ");
+        }
+        old_empty = tt.len() == 0;
+        let id = match place {
+            Some(i) => number(i),
+            None => Vec::new(),
+        };
+        add(&mut out, &span(level, b"t_", &id, &tt));
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+fn room_string(c: &Context, r: usize) -> Text {
+    if r < c.rules.rooms.len() {
+        span(c.html.level, b"r_", &number(r), &entity_string(&c.rules.rooms[r].entity, NAMES_ONLY))
+    } else {
+        Vec::new()
+    }
+}
+
+/// `writeRoom`, with names only: the room, or the real rooms of a virtual one, between commas.
+pub fn room(c: &Context, i: usize, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    let Some((r, real)) = c.room_of(i) else { return out };
+    open_div(&mut out, level, div, attribute);
+    if r < c.rules.rooms.len() && !c.rules.rooms[r].is_virtual {
+        add(&mut out, &room_string(c, r));
+    } else {
+        if c.html.show_virtual_rooms {
+            add(&mut out, &room_string(c, r));
+            add(&mut out, b" (");
+        }
+        for k in 0..real.len() {
+            if k > 0 {
+                add(&mut out, b", ");
+            }
+            add(&mut out, &room_string(c, real[k]));
+        }
+        if c.html.show_virtual_rooms {
+            add(&mut out, b")");
+        }
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeStartTagTDofActivities` for colour by subject (the level 7 colours aren't ported).
+pub fn start_td(c: &Context, act: &Activity, detailed: bool, colspan: bool, rowspan: bool) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if !detailed {
+        add(&mut out, b"          ");
+    }
+    add(&mut out, b"<td");
+    if act.duration > 1 && c.html.use_span && (rowspan || colspan) {
+        add(&mut out, if rowspan { b" rowspan=\"" } else { b" colspan=\"" });
+        add(&mut out, &digits(act.duration as u64));
+        add(&mut out, b"\"");
+    }
+    let html = c.html;
+    let has_tags = html.print_activity_tags && act.tags.len() > 0;
+    if level == 6 && (html.print_subjects || has_tags || (html.print_teachers && act.teachers.len() > 0) || (html.print_students && act.students.len() > 0)) {
+        let mut classes: Vec<Text> = Vec::new();
+        if html.print_subjects && act.subject.len() > 0 {
+            let mut s = text(b"s_");
+            if let Some(i) = subject_place(c.rules, &act.subject) {
+                add(&mut s, &number(i));
+            }
+            classes.push(s);
+        }
+        if has_tags {
+            for t in &act.tags {
+                if let Some(i) = tag_is_printable(c.rules, t) {
+                    let mut s = text(b"at_");
+                    add(&mut s, &number(i));
+                    classes.push(s);
+                }
+            }
+        }
+        if html.print_students {
+            for st in &act.students {
+                let mut s = text(b"ss_");
+                add(&mut s, &c.ids.student(st));
+                classes.push(s);
+            }
+        }
+        if html.print_teachers {
+            for t in &act.teachers {
+                let mut s = text(b"t_");
+                if let Some(i) = teacher_place(c.rules, t) {
+                    add(&mut s, &number(i));
+                }
+                classes.push(s);
+            }
+        }
+        add(&mut out, b" class=\"");
+        for k in 0..classes.len() {
+            if k > 0 {
+                add(&mut out, b" ");
+            }
+            add(&mut out, &classes[k]);
+        }
+        if detailed {
+            add(&mut out, b" detailed");
+        }
+        add(&mut out, b"\"");
+    }
+    if detailed && level >= 1 && level <= 5 {
+        add(&mut out, b" class=\"detailed\"");
+    }
+    add(&mut out, b">");
+    out
+}
+
+fn slot_cell(level: u32, class: &[u8], what: &[u8]) -> Text {
+    let mut out = text(b"          <td");
+    match level {
+        3 | 4 | 7 | 5 | 6 => {
+            add(&mut out, b" class=\"");
+            add(&mut out, class);
+            add(&mut out, b"\"><span class=\"");
+            add(&mut out, class);
+            add(&mut out, b"\"");
+            if level == 5 || level == 6 {
+                add(&mut out, b" onmouseover=\"highlight('");
+                add(&mut out, class);
+                add(&mut out, b"')\"");
+            }
+            add(&mut out, b">");
+            add(&mut out, what);
+            add(&mut out, b"</span></td>\n");
+        }
+        _ => {
+            add(&mut out, b">");
+            add(&mut out, what);
+            add(&mut out, b"</td>\n");
+        }
+    }
+    out
+}
+
+/// A slot with no activity: not available, a break, or empty, in that order, as the settings allow.
+pub fn free_cell(c: &Context, not_available: bool, day: usize, hour: usize) -> Text {
+    let level = c.html.level;
+    if not_available && c.html.print_not_available {
+        slot_cell(level, b"notAvailable", NOT_AVAILABLE_SLOT)
+    } else if c.is_break(day, hour) && c.html.print_break {
+        slot_cell(level, b"break", BREAK_SLOT)
+    } else {
+        slot_cell(level, b"empty", EMPTY_SLOT)
+    }
+}
+
+/// The lines of a cell, in their order, for each kind of timetable.
+#[derive(Clone, Copy, Drop)]
+pub enum Line {
+    Students,
+    Teachers,
+    SubjectAndTags,
+    Room,
+}
+
+/// Whose timetable it is: what its cells leave out and how they order their lines.
+#[derive(Clone, Copy, Drop)]
+pub enum Owner {
+    /// The line of students is left out if it names only this set.
+    Students,
+    Teachers,
+    Rooms,
+}
+
+fn lines_of(owner: Owner) -> [(Line, &'static [u8]); 4] {
+    match owner {
+        Owner::Students => [
+            (Line::Students, b" class=\"studentsset line0\""),
+            (Line::SubjectAndTags, b" class=\"line1\""),
+            (Line::Teachers, b" class=\"teacher line2\""),
+            (Line::Room, b" class=\"room line3\""),
+        ],
+        Owner::Teachers => [
+            (Line::Teachers, b" class=\"teacher line0\""),
+            (Line::Students, b" class=\"studentsset line1\""),
+            (Line::SubjectAndTags, b" class=\"line2\""),
+            (Line::Room, b" class=\"room line3\""),
+        ],
+        Owner::Rooms => [
+            (Line::Students, b" class=\"studentsset line1\""),
+            (Line::Teachers, b" class=\"teacher line2\""),
+            (Line::SubjectAndTags, b" class=\"line3\""),
+            (Line::Room, b""),
+        ],
+    }
+}
+
+fn line(c: &Context, act: &Activity, i: usize, which: Line, div: bool, attribute: &[u8]) -> Text {
+    let html = c.html;
+    match which {
+        Line::Students if html.print_students => students(c, act, div, attribute),
+        Line::Teachers if html.print_teachers => teachers(c, act, div, attribute),
+        Line::SubjectAndTags if html.print_subjects || (html.print_activity_tags && act.tags.len() > 0) => {
+            subject_and_tags(c, act, div, attribute, !html.print_subjects)
+        }
+        Line::Room if html.print_rooms => room(c, i, div, attribute),
+        _ => Vec::new(),
+    }
+}
+
+/// `writeActivityStudents` and the like: one activity, or a free slot. `skip` is the owner's name, whose line isn't printed if it is the only one.
+pub fn single(c: &Context, owner: Owner, activity: Option<usize>, day: usize, hour: usize, not_available: bool, colspan: bool, rowspan: bool, skip: &[u8]) -> Text {
+    let Some(i) = activity else { return free_cell(c, not_available, day, hour) };
+    if !c.starts(i, day, hour) {
+        return text(b"          <!-- span -->\n");
+    }
+    let Some(act) = c.activity(i) else { return Vec::new() };
+    let mut out = start_td(c, act, false, colspan, rowspan);
+    let lines = lines_of(owner);
+    for k in 0..4 {
+        let (which, attribute) = lines[k];
+        if k == 0 {
+            let only = match (owner, which) {
+                (Owner::Students, _) => act.students.len() == 1 && same(&act.students[0], skip),
+                (Owner::Teachers, _) => act.teachers.len() == 1 && same(&act.teachers[0], skip),
+                _ => false,
+            };
+            if only {
+                continue;
+            }
+        }
+        if let (Owner::Rooms, Line::Room) = (owner, which) {
+            continue;
+        }
+        add(&mut out, &line(c, act, i, which, true, attribute));
+    }
+    add(&mut out, b"</td>\n");
+    out
+}
+
+/// `writeActivitiesStudents`, `writeActivitiesTeachers` and `writeActivitiesRooms`: a table of the activities in the slot, a row for each
+/// kind of name, in the owner's order, without free entries.
+pub fn several(c: &Context, owner: Owner, list: &[Option<usize>]) -> Text {
+    let html = c.html;
+    let level = html.level;
+    let mut acts: Vec<(usize, &Activity)> = Vec::new();
+    for entry in list {
+        if let Some(i) = entry {
+            if let Some(a) = c.activity(*i) {
+                acts.push((*i, a));
+            }
+        }
+    }
+    let mut any_teachers = false;
+    let mut any_students = false;
+    let mut any_rooms = false;
+    let mut any_tags = false;
+    for (i, a) in &acts {
+        any_teachers = any_teachers || a.teachers.len() > 0;
+        any_students = any_students || a.students.len() > 0;
+        any_rooms = any_rooms || c.room_of(*i).is_some();
+        any_tags = any_tags || a.tags.len() > 0;
+    }
+    let mut out = text(if level >= 1 { b"          <td><table class=\"detailed\">" } else { b"          <td><table>" });
+    let show_subjects = (html.print_subjects || html.print_activity_tags) && (html.print_subjects || any_tags);
+    let show_students = html.print_students && any_students;
+    let show_teachers = html.print_teachers && any_teachers;
+    let show_rooms = html.print_rooms && any_rooms;
+    let rows: [(Line, bool, &[u8]); 4] = match owner {
+        Owner::Students => [
+            (Line::Students, show_students, b"<tr class=\"studentsset line0\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line1\">"),
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line2\">"),
+            (Line::Room, show_rooms, b"<tr class=\"room line3\">"),
+        ],
+        Owner::Teachers => [
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line0\">"),
+            (Line::Students, show_students, b"<tr class=\"studentsset line1\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line2\">"),
+            (Line::Room, show_rooms, b"<tr class=\"room line3\">"),
+        ],
+        Owner::Rooms => [
+            (Line::Room, show_rooms, b"<tr class=\"room line0\">"),
+            (Line::Students, show_students, b"<tr class=\"studentsset line1\">"),
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line2\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line3\">"),
+        ],
+    };
+    for (which, shown, tr) in rows {
+        if !shown {
+            continue;
+        }
+        add(&mut out, if level >= 3 { tr } else { b"<tr>" });
+        for (i, a) in &acts {
+            add(&mut out, &start_td(c, a, true, false, false));
+            let inner = match which {
+                Line::Students => students(c, a, false, b""),
+                Line::SubjectAndTags => subject_and_tags(c, a, false, b"", !html.print_subjects),
+                Line::Teachers => teachers(c, a, false, b""),
+                Line::Room => room(c, *i, false, b""),
+            };
+            add(&mut out, &inner);
+            add(&mut out, b"</td>");
+        }
+        add(&mut out, b"</tr>");
+    }
+    add(&mut out, b"</table></td>\n");
+    out
+}

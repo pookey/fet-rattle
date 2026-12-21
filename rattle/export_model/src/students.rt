@@ -1,0 +1,215 @@
+//! Years, groups and subgroups as the generator sees them: a year without groups has an automatic one, and so has a group
+//! without subgroups (`Rules::computeInternalStructure`, `rules.cpp` 6589). Groups and subgroups are numbered in the order in which
+//! the years and groups name them.
+
+use crate::{Unfit, unfit};
+use model::names::Names;
+use model::rules::{Entity, Rules, StudentsSet};
+use model::text::{Text, add, text};
+
+#[derive(Drop)]
+pub struct InternalYear {
+    pub set: StudentsSet,
+    pub groups: Vec<usize>,
+}
+
+#[derive(Drop)]
+pub struct InternalGroup {
+    pub set: StudentsSet,
+    pub subgroups: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Year(usize),
+    Group(usize),
+    Subgroup(usize),
+}
+
+#[derive(Drop)]
+pub struct Students {
+    pub years: Vec<InternalYear>,
+    pub groups: Vec<InternalGroup>,
+    pub subgroups: Vec<StudentsSet>,
+    names: Names,
+    kinds: Vec<Kind>,
+}
+
+fn copy(set: &StudentsSet) -> StudentsSet {
+    StudentsSet {
+        entity: Entity { name: text(&set.entity.name), long_name: text(&set.entity.long_name), code: text(&set.entity.code), comments: text(&set.entity.comments) },
+        students: set.students,
+    }
+}
+
+/// `NAME Automatic Group` and the like, with ` 2`, ` 3` and so on if it is taken.
+fn automatic(taken: &Names, base: &[u8], word: &[u8]) -> Text {
+    let mut name = text(base);
+    add(&mut name, b" ");
+    add(&mut name, word);
+    if !taken.has(&name) {
+        return name;
+    }
+    for i in 2..usize::MAX {
+        let mut tried = text(&name);
+        add(&mut tried, b" ");
+        add(&mut tried, &model::number::digits(i as u64));
+        if !taken.has(&tried) {
+            return tried;
+        }
+    }
+    name
+}
+
+fn joined(a: &[u8], word: &[u8]) -> Text {
+    let mut out = text(a);
+    add(&mut out, b" ");
+    add(&mut out, word);
+    out
+}
+
+/// An automatic set, named after the one that it is in. Long names and codes get the same word; comments stay empty.
+fn automatic_set(taken: &Names, of: &StudentsSet, word: &[u8]) -> StudentsSet {
+    StudentsSet {
+        entity: Entity {
+            name: automatic(taken, &of.entity.name, word),
+            long_name: joined(&of.entity.long_name, word),
+            code: joined(&of.entity.code, word),
+            comments: Vec::new(),
+        },
+        students: of.students,
+    }
+}
+
+impl Students {
+    pub fn empty() -> Students {
+        Students { years: Vec::new(), groups: Vec::new(), subgroups: Vec::new(), names: Names::new(), kinds: Vec::new() }
+    }
+
+    pub fn find(&self, name: &[u8]) -> Option<Kind> {
+        match self.names.find(name) {
+            Some(i) if i < self.kinds.len() => Some(self.kinds[i]),
+            _ => None,
+        }
+    }
+
+    fn name(&mut self, name: &[u8], kind: Kind) {
+        if !self.names.has(name) {
+            self.names.add(name);
+            self.kinds.push(kind);
+        }
+    }
+}
+
+/// All names of the rules' students sets, which automatic names must not take.
+fn all_names(rules: &Rules) -> Names {
+    let mut names = Names::new();
+    for it in &rules.years {
+        names.add(&it.set.entity.name);
+    }
+    for it in &rules.groups {
+        names.add(&it.set.entity.name);
+    }
+    for it in &rules.subgroups {
+        names.add(&it.entity.name);
+    }
+    names
+}
+
+/// The internal place of each of the rules' groups and subgroups, once they have one.
+#[derive(Drop)]
+struct Places {
+    groups: Vec<Option<usize>>,
+    subgroups: Vec<Option<usize>>,
+}
+
+fn add_subgroup(out: &mut Students, places: &mut Places, rules: &Rules, s: usize) -> Result<usize, Unfit> {
+    if s >= rules.subgroups.len() || s >= places.subgroups.len() {
+        return Err(unfit(b"A group names a subgroup that isn't there", &[]));
+    }
+    if let Some(i) = places.subgroups[s] {
+        return Ok(i);
+    }
+    let i = out.subgroups.len();
+    out.subgroups.push(copy(&rules.subgroups[s]));
+    out.name(&rules.subgroups[s].entity.name, Kind::Subgroup(i));
+    places.subgroups[s] = Some(i);
+    Ok(i)
+}
+
+fn add_group(out: &mut Students, places: &mut Places, taken: &mut Names, rules: &Rules, g: usize) -> Result<usize, Unfit> {
+    if g >= rules.groups.len() || g >= places.groups.len() {
+        return Err(unfit(b"A year names a group that isn't there", &[]));
+    }
+    if let Some(i) = places.groups[g] {
+        return Ok(i);
+    }
+    let group = &rules.groups[g];
+    let i = out.groups.len();
+    out.groups.push(InternalGroup { set: copy(&group.set), subgroups: Vec::new() });
+    out.name(&group.set.entity.name, Kind::Group(i));
+    places.groups[g] = Some(i);
+    let mut subgroups = Vec::new();
+    for &s in &group.subgroups {
+        subgroups.push(add_subgroup(out, places, rules, s)?);
+    }
+    if subgroups.len() == 0 {
+        subgroups.push(add_automatic_subgroup(out, taken, i));
+    }
+    if i < out.groups.len() {
+        out.groups[i].subgroups = subgroups;
+    }
+    Ok(i)
+}
+
+fn add_automatic_subgroup(out: &mut Students, taken: &mut Names, group: usize) -> usize {
+    let i = out.subgroups.len();
+    let set = if group < out.groups.len() { automatic_set(taken, &out.groups[group].set, b"Automatic Subgroup") } else { StudentsSet { entity: Entity::new(), students: 0 } };
+    taken.add(&set.entity.name);
+    out.name(&set.entity.name, Kind::Subgroup(i));
+    out.subgroups.push(set);
+    i
+}
+
+fn add_automatic_group(out: &mut Students, taken: &mut Names, year: &StudentsSet) -> usize {
+    let i = out.groups.len();
+    let set = automatic_set(taken, year, b"Automatic Group");
+    taken.add(&set.entity.name);
+    out.name(&set.entity.name, Kind::Group(i));
+    out.groups.push(InternalGroup { set, subgroups: Vec::new() });
+    let s = add_automatic_subgroup(out, taken, i);
+    if i < out.groups.len() {
+        out.groups[i].subgroups.push(s);
+    }
+    i
+}
+
+/// The original first copies all years, groups and subgroups, then adds the automatic ones year by year, then numbers them.
+/// Doing all in one pass gives the same numbers and names, since an automatic set comes right where it is numbered.
+pub fn augmented(rules: &Rules) -> Result<Students, Unfit> {
+    let mut out = Students::empty();
+    let mut taken = all_names(rules);
+    let mut places = Places { groups: Vec::new(), subgroups: Vec::new() };
+    for _ in 0..rules.groups.len() {
+        places.groups.push(None);
+    }
+    for _ in 0..rules.subgroups.len() {
+        places.subgroups.push(None);
+    }
+    for year in &rules.years {
+        let y = out.years.len();
+        out.years.push(InternalYear { set: copy(&year.set), groups: Vec::new() });
+        out.name(&year.set.entity.name, Kind::Year(y));
+        let mut groups = Vec::new();
+        for &g in &year.groups {
+            groups.push(add_group(&mut out, &mut places, &mut taken, rules, g)?);
+        }
+        if groups.len() == 0 {
+            groups.push(add_automatic_group(&mut out, &mut taken, &year.set));
+        }
+        if y < out.years.len() {
+            out.years[y].groups = groups;
+        }
+    }
+    Ok(out)
+}

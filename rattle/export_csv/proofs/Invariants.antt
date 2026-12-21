@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.export_csv.crate.given use protect-given, protect_comments-given
+from Rattle.export_csv.specs use protect as spec_protect, protect_comments as spec_protect_comments
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub protect {𝓁} : protect-given {𝓁, _}
+protect = record {
+  loop-c = λ now. now.out ++ spec_protect now.c-iterator ≡ spec_protect now.text.now;
+}
+
+abbrev pub protect_comments {𝓁} : protect_comments-given {𝓁, _}
+protect_comments = record {
+  loop-c = λ now. now.out ++ spec_protect_comments now.c-iterator ≡ spec_protect_comments now.text.now;
+}

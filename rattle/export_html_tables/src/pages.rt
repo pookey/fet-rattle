@@ -1,0 +1,192 @@
+//! The files: `writeSubgroupsTimetableDaysHorizontalHtml` and the others. Days views have a table of contents and one table for each set;
+//! time views have one table for all.
+
+use crate::tables::{days_table, time_horizontal, time_vertical};
+use crate::{Grids, Set, Who};
+use export_html::cells::Context;
+use export_html::index::{Page, head};
+use export_html::{protect2, protect_lines};
+use model::text::{Text, add};
+
+#[derive(Clone, Copy, Drop)]
+pub enum Family {
+    Subgroups,
+    Groups,
+    Years,
+    Teachers,
+    Rooms,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum View {
+    DaysHorizontal,
+    DaysVertical,
+    TimeHorizontal,
+    TimeVertical,
+}
+
+/// The tables of a family, in the generator's order.
+pub fn sets_of<'a>(c: &Context<'a>, family: Family) -> Vec<Who<'a>> {
+    let st = &c.internal.students;
+    let mut out = Vec::new();
+    match family {
+        Family::Subgroups => {
+            for s in 0..st.subgroups.len() {
+                let mut subgroups = Vec::new();
+                subgroups.push(s);
+                out.push(Who::Students(Set { set: &st.subgroups[s], subgroups }));
+            }
+        }
+        Family::Groups => {
+            for g in &st.groups {
+                out.push(Who::Students(Set { set: &g.set, subgroups: g.subgroups.clone() }));
+            }
+        }
+        Family::Years => {
+            for y in &st.years {
+                let mut subgroups = Vec::new();
+                for &g in &y.groups {
+                    if g < st.groups.len() {
+                        for &s in &st.groups[g].subgroups {
+                            subgroups.push(s);
+                        }
+                    }
+                }
+                out.push(Who::Students(Set { set: &y.set, subgroups }));
+            }
+        }
+        Family::Teachers => {
+            for t in 0..c.rules.teachers.len() {
+                out.push(Who::Teacher(t));
+            }
+        }
+        Family::Rooms => {
+            for r in 0..c.rules.rooms.len() {
+                out.push(Who::Room(r));
+            }
+        }
+    }
+    out
+}
+
+fn link(out: &mut Text, c: &Context, name: &[u8]) {
+    add(out, b"<a href=\"#table_");
+    add(out, &c.ids.student(name));
+    add(out, b"\">");
+    add(out, &protect2(name));
+    add(out, b"</a>\n");
+}
+
+/// The table of contents of teachers or rooms: one link each.
+fn flat_contents(c: &Context, sets: &[Who]) -> Text {
+    let mut out = Vec::new();
+    add(&mut out, b"    <p><strong>Table of contents</strong></p>\n    <ul>\n");
+    for who in sets {
+        add(&mut out, b"      <li><a href=\"#table_");
+        add(&mut out, &who.id(c));
+        add(&mut out, b"\">");
+        add(&mut out, &protect2(who.name(c)));
+        add(&mut out, b"</a></li>\n");
+    }
+    add(&mut out, b"    </ul>\n    <p>&nbsp;</p>\n");
+    out
+}
+
+fn contents(c: &Context, family: Family, sets: &[Who]) -> Text {
+    match family {
+        Family::Teachers | Family::Rooms => return flat_contents(c, sets),
+        _ => {}
+    }
+    let st = &c.internal.students;
+    let mut out = Vec::new();
+    add(&mut out, b"    <p><strong>Table of contents</strong></p>\n    <ul>\n");
+    for y in &st.years {
+        add(&mut out, b"      <li>\n        Year");
+        match family {
+            Family::Years => {
+                add(&mut out, b" ");
+                link(&mut out, c, &y.set.entity.name);
+                add(&mut out, b"      </li>\n");
+                continue;
+            }
+            _ => {
+                add(&mut out, b" ");
+                add(&mut out, &protect2(&y.set.entity.name));
+                add(&mut out, b"\n        <ul>\n");
+            }
+        }
+        for &g in &y.groups {
+            if g >= st.groups.len() {
+                continue;
+            }
+            let group = &st.groups[g];
+            add(&mut out, b"          <li>\n            Group");
+            match family {
+                Family::Groups => {
+                    add(&mut out, b" ");
+                    link(&mut out, c, &group.set.entity.name);
+                }
+                _ => {
+                    add(&mut out, b" ");
+                    add(&mut out, &protect2(&group.set.entity.name));
+                    add(&mut out, b":\n");
+                    for &s in &group.subgroups {
+                        if s < st.subgroups.len() {
+                            add(&mut out, b"              ");
+                            link(&mut out, c, &st.subgroups[s].entity.name);
+                        }
+                    }
+                }
+            }
+            add(&mut out, b"          </li>\n");
+        }
+        add(&mut out, b"        </ul>\n      </li>\n");
+    }
+    add(&mut out, b"    </ul>\n    <p>&nbsp;</p>\n");
+    out
+}
+
+pub fn page(c: &Context, grids: &Grids, page: &Page, css: &[u8], family: Family, view: View, time: &[u8]) -> Text {
+    let sets = sets_of(c, family);
+    let days = match view {
+        View::DaysHorizontal | View::DaysVertical => true,
+        _ => false,
+    };
+    let mut out = head(c.rules, page, css, true, days);
+    if let Family::Rooms = family {
+        if c.rules.rooms.len() == 0 {
+            let mut message = model::text::text(b"No rooms recorded in FET for ");
+            add(&mut message, &c.rules.institution);
+            add(&mut message, b".");
+            add(&mut out, b"    <h1>");
+            add(&mut out, &protect_lines(&message));
+            add(&mut out, b"</h1>\n  </body>\n</html>\n");
+            return out;
+        }
+    }
+    if days {
+        add(&mut out, &contents(c, family, &sets));
+        let vertical = match view {
+            View::DaysVertical => true,
+            _ => false,
+        };
+        for i in 0..sets.len() {
+            add(&mut out, &days_table(c, grids, &sets[i], i, vertical, time));
+            add(&mut out, b"    <p class=\"back\"><a href=\"#top\">back to the top</a></p>\n");
+        }
+    } else {
+        let merged = match family {
+            Family::Groups | Family::Years => true,
+            _ => false,
+        };
+        match view {
+            View::TimeHorizontal => add(&mut out, &time_horizontal(c, grids, &sets, merged, time)),
+            _ => add(&mut out, &time_vertical(c, grids, &sets, merged, time)),
+        }
+        if merged {
+            add(&mut out, b"    <p class=\"back\"><a href=\"#top\">back to the top</a></p>\n");
+        }
+    }
+    add(&mut out, b"  </body>\n</html>\n");
+    out
+}

@@ -1,0 +1,174 @@
+//! Who is busy when (`Solution::getTeachersTimetable`, `getSubgroupsTimetable`, `getRoomsTimetable`, `getBuildingsTimetable`, `solution.cpp` 307-640).
+//! Where the original asserts that a place is free, an error is returned.
+
+use crate::placement::Placements;
+use crate::{Internal, Unfit, unfit};
+use model::rules::Rules;
+
+/// For each of `count` entities, day and hour: the internal activity there.
+#[derive(Drop)]
+pub struct Grid {
+    pub days: usize,
+    pub hours: usize,
+    pub cells: Vec<Option<usize>>,
+}
+
+/// The same, with a list in each place: buildings, and virtual rooms.
+#[derive(Drop)]
+pub struct Lists {
+    pub days: usize,
+    pub hours: usize,
+    pub cells: Vec<Vec<usize>>,
+}
+
+impl Grid {
+    pub fn new(count: usize, days: usize, hours: usize) -> Grid {
+        let mut cells = Vec::new();
+        for _ in 0..count.saturating_mul(days).saturating_mul(hours) {
+            cells.push(None);
+        }
+        Grid { days, hours, cells }
+    }
+
+    fn at(&self, who: usize, day: usize, hour: usize) -> usize {
+        (who.saturating_mul(self.days).saturating_add(day)).saturating_mul(self.hours).saturating_add(hour)
+    }
+
+    pub fn get(&self, who: usize, day: usize, hour: usize) -> Option<usize> {
+        let i = self.at(who, day, hour);
+        if i < self.cells.len() && day < self.days && hour < self.hours { self.cells[i] } else { None }
+    }
+
+    /// `false` if the place is taken or isn't there.
+    fn set(&mut self, who: usize, day: usize, hour: usize, activity: usize) -> bool {
+        let i = self.at(who, day, hour);
+        if i >= self.cells.len() || day >= self.days || hour >= self.hours || self.cells[i].is_some() {
+            return false;
+        }
+        self.cells[i] = Some(activity);
+        true
+    }
+}
+
+impl Lists {
+    pub fn new(count: usize, days: usize, hours: usize) -> Lists {
+        let mut cells = Vec::new();
+        for _ in 0..count.saturating_mul(days).saturating_mul(hours) {
+            cells.push(Vec::new());
+        }
+        Lists { days, hours, cells }
+    }
+
+    pub fn get(&self, who: usize, day: usize, hour: usize) -> &[usize] {
+        let i = (who.saturating_mul(self.days).saturating_add(day)).saturating_mul(self.hours).saturating_add(hour);
+        if i < self.cells.len() && day < self.days && hour < self.hours { &self.cells[i] } else { &[] }
+    }
+
+    fn push(&mut self, who: usize, day: usize, hour: usize, activity: usize) {
+        let i = (who.saturating_mul(self.days).saturating_add(day)).saturating_mul(self.hours).saturating_add(hour);
+        if i < self.cells.len() && day < self.days && hour < self.hours {
+            self.cells[i].push(activity);
+        }
+    }
+}
+
+fn duration(rules: &Rules, internal: &Internal, i: usize) -> usize {
+    if i < internal.activities.len() && internal.activities[i] < rules.activities.len() {
+        let d = rules.activities[internal.activities[i]].duration;
+        if d > 0 { d as usize } else { 0 }
+    } else {
+        0
+    }
+}
+
+fn clash(i: usize) -> Unfit {
+    unfit(b"Two activities are at the same time, the second at place %1", &[&model::number::digits(i as u64)])
+}
+
+/// `for_each` of the activity's entities: teachers or subgroups.
+fn fill(grid: &mut Grid, rules: &Rules, internal: &Internal, placements: &Placements, of: &Vec<Vec<usize>>) -> Result<(), Unfit> {
+    for i in 0..placements.of.len() {
+        let Some(p) = &placements.of[i] else { continue };
+        if i >= of.len() {
+            continue;
+        }
+        for dd in 0..duration(rules, internal, i) {
+            for &who in &of[i] {
+                if !grid.set(who, p.day, p.hour.saturating_add(dd), i) {
+                    return Err(clash(i));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn teachers(rules: &Rules, internal: &Internal, placements: &Placements) -> Result<Grid, Unfit> {
+    let mut grid = Grid::new(rules.teachers.len(), rules.days.len(), rules.hours.len());
+    fill(&mut grid, rules, internal, placements, &internal.teachers)?;
+    Ok(grid)
+}
+
+pub fn subgroups(rules: &Rules, internal: &Internal, placements: &Placements) -> Result<Grid, Unfit> {
+    let mut grid = Grid::new(internal.students.subgroups.len(), rules.days.len(), rules.hours.len());
+    fill(&mut grid, rules, internal, placements, &internal.subgroups)?;
+    Ok(grid)
+}
+
+/// Real rooms, and the activities in each virtual room.
+pub fn rooms(rules: &Rules, internal: &Internal, placements: &Placements) -> Result<(Grid, Lists), Unfit> {
+    let (n, days, hours) = (rules.rooms.len(), rules.days.len(), rules.hours.len());
+    let mut real = Grid::new(n, days, hours);
+    let mut virtual_ = Lists::new(n, days, hours);
+    for i in 0..placements.of.len() {
+        let Some(p) = &placements.of[i] else { continue };
+        let Some(room) = p.room else { continue };
+        if room >= n {
+            continue;
+        }
+        for dd in 0..duration(rules, internal, i) {
+            let hour = p.hour.saturating_add(dd);
+            if !rules.rooms[room].is_virtual {
+                if !real.set(room, p.day, hour, i) {
+                    return Err(clash(i));
+                }
+            } else {
+                virtual_.push(room, p.day, hour, i);
+                for &rr in &p.real_rooms {
+                    if !real.set(rr, p.day, hour, i) {
+                        return Err(clash(i));
+                    }
+                }
+            }
+        }
+    }
+    Ok((real, virtual_))
+}
+
+/// The building of each room, or `None`.
+pub fn building_of(rules: &Rules, room: usize) -> Option<usize> {
+    if room >= rules.rooms.len() {
+        return None;
+    }
+    let name = &rules.rooms[room].building;
+    for b in 0..rules.buildings.len() {
+        if model::text::same(&rules.buildings[b].name, name) {
+            return Some(b);
+        }
+    }
+    None
+}
+
+/// An empty place has no activity here; the original puts `UNALLOCATED_ACTIVITY` in it.
+pub fn buildings(rules: &Rules, internal: &Internal, placements: &Placements) -> Lists {
+    let mut lists = Lists::new(rules.buildings.len(), rules.days.len(), rules.hours.len());
+    for i in 0..placements.of.len() {
+        let Some(p) = &placements.of[i] else { continue };
+        let Some(room) = p.room else { continue };
+        let Some(b) = building_of(rules, room) else { continue };
+        for dd in 0..duration(rules, internal, i) {
+            lists.push(b, p.day, p.hour.saturating_add(dd), i);
+        }
+    }
+    lists
+}

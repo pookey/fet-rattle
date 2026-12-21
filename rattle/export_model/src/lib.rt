@@ -1,0 +1,100 @@
+//! What every export needs: the rules as the generator sees them (`Rules::computeInternalStructure` in `rules.cpp`, the parts that the export uses),
+//! where each activity was placed, and who is busy when (`Solution::getTeachersTimetable` and the others, `solution.cpp`).
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod grids;
+pub mod placement;
+pub mod students;
+
+use model::names::Names;
+use model::rules::{Activity, Rules};
+use model::text::{Text, fill};
+use students::{Kind, Students};
+
+/// The active activities, in their order, with their teachers and subgroups as indices.
+#[derive(Drop)]
+pub struct Internal {
+    /// The place in `rules.activities` of each active activity.
+    pub activities: Vec<usize>,
+    /// The teachers of each, each once, in the order of the activity (`Activity::computeInternalStructure`).
+    pub teachers: Vec<Vec<usize>>,
+    /// Its subgroups, each once, in the order in which its students sets name them.
+    pub subgroups: Vec<Vec<usize>>,
+    pub students: Students,
+}
+
+/// What can't be exported.
+#[derive(Drop)]
+pub struct Unfit {
+    pub text: Text,
+}
+
+pub fn unfit(template: &[u8], values: &[&[u8]]) -> Unfit {
+    Unfit { text: fill(template, values) }
+}
+
+fn names_of_teachers(rules: &Rules) -> Names {
+    let mut names = Names::new();
+    for it in &rules.teachers {
+        names.add(&it.entity.name);
+    }
+    names
+}
+
+fn teachers_of(names: &Names, activity: &Activity) -> Result<Vec<usize>, Unfit> {
+    let mut out: Vec<usize> = Vec::new();
+    for name in &activity.teachers {
+        let Some(i) = names.find(name) else { return Err(unfit(b"Unknown teacher %1", &[name])) };
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+    Ok(out)
+}
+
+fn add_once(out: &mut Vec<usize>, list: &[usize]) {
+    for &i in list {
+        if !out.contains(&i) {
+            out.push(i);
+        }
+    }
+}
+
+fn subgroups_of(students: &Students, activity: &Activity) -> Result<Vec<usize>, Unfit> {
+    let mut out: Vec<usize> = Vec::new();
+    for name in &activity.students {
+        match students.find(name) {
+            Some(Kind::Year(y)) if y < students.years.len() => {
+                for &g in &students.years[y].groups {
+                    if g < students.groups.len() {
+                        add_once(&mut out, &students.groups[g].subgroups);
+                    }
+                }
+            }
+            Some(Kind::Group(g)) if g < students.groups.len() => add_once(&mut out, &students.groups[g].subgroups),
+            Some(Kind::Subgroup(s)) => add_once(&mut out, &[s]),
+            _ => return Err(unfit(b"Unknown students set %1", &[name])),
+        }
+    }
+    Ok(out)
+}
+
+pub fn internal(rules: &Rules) -> Result<Internal, Unfit> {
+    let students = students::augmented(rules)?;
+    let names = names_of_teachers(rules);
+    let mut out = Internal { activities: Vec::new(), teachers: Vec::new(), subgroups: Vec::new(), students: Students::empty() };
+    for i in 0..rules.activities.len() {
+        let activity = &rules.activities[i];
+        if activity.active {
+            out.activities.push(i);
+            out.teachers.push(teachers_of(&names, activity)?);
+            out.subgroups.push(subgroups_of(&students, activity)?);
+        }
+    }
+    out.students = students;
+    Ok(out)
+}

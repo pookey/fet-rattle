@@ -1,0 +1,141 @@
+//! The rules with the timetable locked in: `writeTimetableDataFile`, `timetableexport.cpp` 1050. Each placed activity gets a preferred starting
+//! time of 100%, and one with a room a preferred room of 100%, neither permanently locked, after the rules' own constraints; one that equals a
+//! constraint already there (`operator==` in `timeconstraint.cpp` 20553 and `spaceconstraint.cpp` 4040) isn't added (`Rules::addTimeConstraint`,
+//! `addSpaceConstraint`, `rules.cpp`).
+
+use export_model::Internal;
+use export_model::placement::{Placement, Placements};
+use model::rules::{Constraint, Rules, Value};
+use model::text::{Text, contains, same, text};
+use model_schema::names::{ACTIVITY_PREFERRED_ROOM, ACTIVITY_PREFERRED_STARTING_TIME};
+
+/// 100% in millionths of a percent.
+pub const FULL: u32 = 100_000_000;
+
+fn int_at(values: &[Value], i: usize) -> Option<i32> {
+    if i < values.len() {
+        if let Value::Int(n) = &values[i] {
+            return Some(*n);
+        }
+    }
+    None
+}
+
+fn text_at(values: &[Value], i: usize) -> Option<&[u8]> {
+    if i < values.len() {
+        if let Value::Text(t) = &values[i] {
+            return Some(t);
+        }
+    }
+    None
+}
+
+fn texts_at(values: &[Value], i: usize) -> Option<&[Text]> {
+    if i < values.len() {
+        if let Value::Texts(t) = &values[i] {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// Both lists hold the same names, each any number of times: Qt's `QSet` comparison.
+fn same_set(a: &[Text], b: &[Text]) -> bool {
+    for x in a {
+        if !contains(b, x) {
+            return false;
+        }
+    }
+    for x in b {
+        if !contains(a, x) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Constraint `c` equals the new one, as `operator==` decides: weight, active, and all fields but the lock.
+fn same_time(c: &Constraint, new: &Constraint) -> bool {
+    c.kind == new.kind && c.weight == new.weight && c.active == new.active
+        && int_at(&c.values, 0) == int_at(&new.values, 0)
+        && int_at(&c.values, 1) == int_at(&new.values, 1)
+        && int_at(&c.values, 2) == int_at(&new.values, 2)
+}
+
+fn same_room(c: &Constraint, new: &Constraint) -> bool {
+    if c.kind != new.kind || c.weight != new.weight || c.active != new.active || int_at(&c.values, 0) != int_at(&new.values, 0) {
+        return false;
+    }
+    match (text_at(&c.values, 1), text_at(&new.values, 1), texts_at(&c.values, 2), texts_at(&new.values, 2)) {
+        (Some(a), Some(b), Some(x), Some(y)) => same(a, b) && same_set(x, y),
+        _ => false,
+    }
+}
+
+fn add_time(list: &mut Vec<Constraint>, new: Constraint) {
+    for c in list.iter() {
+        if same_time(c, &new) {
+            return;
+        }
+    }
+    list.push(new);
+}
+
+fn add_room(list: &mut Vec<Constraint>, new: Constraint) {
+    for c in list.iter() {
+        if same_room(c, &new) {
+            return;
+        }
+    }
+    list.push(new);
+}
+
+fn starting_time(id: i32, p: &Placement) -> Constraint {
+    let mut values = Vec::new();
+    values.push(Value::Int(id));
+    values.push(Value::Int(if p.day <= i32::MAX as usize { p.day as i32 } else { -1 }));
+    values.push(Value::Int(if p.hour <= i32::MAX as usize { p.hour as i32 } else { -1 }));
+    values.push(Value::Bool(false));
+    Constraint { kind: ACTIVITY_PREFERRED_STARTING_TIME, weight: FULL, active: true, comments: Vec::new(), values }
+}
+
+fn preferred_room(rules: &Rules, id: i32, room: usize, p: &Placement) -> Constraint {
+    let mut values = Vec::new();
+    values.push(Value::Int(id));
+    let name = if room < rules.rooms.len() { text(&rules.rooms[room].entity.name) } else { Vec::new() };
+    values.push(Value::Text(name));
+    let mut real = Vec::new();
+    if room < rules.rooms.len() && rules.rooms[room].is_virtual {
+        for &rr in &p.real_rooms {
+            if rr < rules.rooms.len() {
+                real.push(text(&rules.rooms[rr].entity.name));
+            }
+        }
+    }
+    values.push(Value::Texts(real));
+    values.push(Value::Bool(false));
+    Constraint { kind: ACTIVITY_PREFERRED_ROOM, weight: FULL, active: true, comments: Vec::new(), values }
+}
+
+/// Adds the locks to `rules`. `None` if an activity has no time: then the original writes no such file.
+pub fn lock(rules: &mut Rules, internal: &Internal, placements: &Placements) -> Option<()> {
+    for i in 0..internal.activities.len() {
+        if i >= placements.of.len() || placements.of[i].is_none() {
+            return None;
+        }
+    }
+    for i in 0..internal.activities.len() {
+        let a = internal.activities[i];
+        if a >= rules.activities.len() || i >= placements.of.len() {
+            continue;
+        }
+        let id = rules.activities[a].id;
+        let Some(p) = &placements.of[i] else { continue };
+        add_time(&mut rules.time_constraints, starting_time(id, p));
+        if let Some(room) = p.room {
+            let c = preferred_room(rules, id, room, p);
+            add_room(&mut rules.space_constraints, c);
+        }
+    }
+    Some(())
+}

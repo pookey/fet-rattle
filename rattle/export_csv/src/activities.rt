@@ -1,0 +1,365 @@
+//! `exportCSVActivities` and `exportCSVActivitiesStatistics`, `exportcl.cpp` 839 and 1286.
+
+use crate::{BOM, Settings, field, heading, joined, protect, protect_comments, quoted};
+use model::number::{write_int, write_weight};
+use model::rules::{Activity, Constraint, Rules, Value};
+use model::text::{Text, add};
+use model_schema::names::{MIN_DAYS_BETWEEN_ACTIVITIES, MIN_HALF_DAYS_BETWEEN_ACTIVITIES};
+
+/// The min days constraint that is written for a split activity: `activitiesConstraints` in the original.
+#[derive(Drop, Clone, Copy)]
+struct Chosen {
+    first: i32,
+    half: bool,
+    weight: u32,
+    days: i32,
+    consecutive: bool,
+}
+
+fn group_of(rules: &Rules, id: i32) -> i32 {
+    for a in &rules.activities {
+        if a.id == id {
+            return a.group;
+        }
+    }
+    0
+}
+
+fn parts_of(rules: &Rules, group: i32) -> usize {
+    let mut n: usize = 0;
+    for a in &rules.activities {
+        if a.group == group {
+            n = n.saturating_add(1);
+        }
+    }
+    n
+}
+
+fn ids_of(c: &Constraint) -> Vec<i32> {
+    for v in &c.values {
+        if let Value::Ints(ids) = v {
+            return ids.clone();
+        }
+    }
+    Vec::new()
+}
+
+fn int_of(c: &Constraint, i: usize) -> i32 {
+    if i < c.values.len() {
+        if let Value::Int(n) = &c.values[i] {
+            return *n;
+        }
+    }
+    0
+}
+
+fn bool_of(c: &Constraint, i: usize) -> bool {
+    if i < c.values.len() {
+        if let Value::Bool(b) = &c.values[i] {
+            return *b;
+        }
+    }
+    false
+}
+
+/// The first part of the split activity that the constraint is about, if it is about all its parts and nothing else.
+/// The last id that is the first of its group decides; an id that isn't there has group 0, so 0 decides that there is none.
+fn whole_activity(rules: &Rules, ids: &[i32]) -> Option<i32> {
+    let mut first = -1;
+    let mut distinct: Vec<i32> = Vec::new();
+    for &id in ids {
+        if !distinct.contains(&id) {
+            distinct.push(id);
+        }
+        if group_of(rules, id) == id {
+            first = id;
+        }
+    }
+    if first <= 0 || distinct.len() != parts_of(rules, first) {
+        return None;
+    }
+    for &id in &distinct {
+        if group_of(rules, id) != first {
+            return None;
+        }
+    }
+    Some(first)
+}
+
+/// Whether `new` replaces `old`, of the same type: a larger weight, then more days, then consecutive if on the same day.
+fn better(old: &Chosen, new: &Chosen) -> bool {
+    if old.weight != new.weight {
+        return old.weight < new.weight;
+    }
+    if old.days != new.days {
+        return old.days < new.days;
+    }
+    !old.consecutive && new.consecutive
+}
+
+/// Min days between activities is stronger than min half days; within a type, `better` decides.
+fn choose(list: &mut Vec<Chosen>, new: Chosen) {
+    for i in 0..list.len() {
+        if list[i].first == new.first {
+            let old = list[i];
+            let replace = if old.half == new.half { better(&old, &new) } else { old.half };
+            if replace {
+                list[i] = new;
+            }
+            return;
+        }
+    }
+    list.push(new);
+}
+
+fn chosen(rules: &Rules) -> Vec<Chosen> {
+    let mut list = Vec::new();
+    for c in &rules.time_constraints {
+        let half = c.kind == MIN_HALF_DAYS_BETWEEN_ACTIVITIES;
+        if !c.active || (c.kind != MIN_DAYS_BETWEEN_ACTIVITIES && !half) {
+            continue;
+        }
+        let Some(first) = whole_activity(rules, &ids_of(c)) else { continue };
+        choose(&mut list, Chosen { first, half, weight: c.weight, days: int_of(c, 2), consecutive: bool_of(c, 0) });
+    }
+    list
+}
+
+/// The parts of the activity at `at`: it and those right after it with the same group, if it has one.
+fn parts(rules: &Rules, at: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    if at >= rules.activities.len() {
+        return out;
+    }
+    let group = rules.activities[at].group;
+    for i in at..rules.activities.len() {
+        if group != 0 && rules.activities[i].group == group {
+            out.push(i);
+        } else {
+            break;
+        }
+    }
+    out
+}
+
+fn same_list(a: &[Text], b: &[Text]) -> bool {
+    a == b
+}
+
+/// One of the four lists of `isActivityNotManuallyEditedPart1`: the activity's own, or, if its parts differ in it, each part's, between `|`.
+#[derive(Clone, Copy)]
+enum Which {
+    Students,
+    Teachers,
+    Tags,
+}
+
+fn get(a: &Activity, which: Which) -> &[Text] {
+    match which {
+        Which::Students => &a.students,
+        Which::Teachers => &a.teachers,
+        Which::Tags => &a.tags,
+    }
+}
+
+fn list_of(rules: &Rules, at: usize, group: &[usize], which: Which) -> Text {
+    if at >= rules.activities.len() {
+        return Vec::new();
+    }
+    let own = get(&rules.activities[at], which);
+    let mut differ = false;
+    if rules.activities[at].total_duration != rules.activities[at].duration {
+        for &i in group {
+            if i < rules.activities.len() && !same_list(own, get(&rules.activities[i], which)) {
+                differ = true;
+            }
+        }
+    }
+    if !differ {
+        return joined(own, b"+");
+    }
+    let mut out = Vec::new();
+    for k in 0..group.len() {
+        if k > 0 {
+            add(&mut out, b"|");
+        }
+        if group[k] < rules.activities.len() {
+            add(&mut out, &joined(get(&rules.activities[group[k]], which), b"+"));
+        }
+    }
+    out
+}
+
+/// The subject, or each part's between `|` if they differ.
+fn subject_of(rules: &Rules, at: usize, group: &[usize]) -> Text {
+    if at >= rules.activities.len() {
+        return Vec::new();
+    }
+    let own = &rules.activities[at];
+    let mut differ = false;
+    if own.total_duration != own.duration {
+        for &i in group {
+            if i < rules.activities.len() && rules.activities[i].subject != own.subject {
+                differ = true;
+            }
+        }
+    }
+    if !differ {
+        return protect(&own.subject);
+    }
+    let mut out = Vec::new();
+    for k in 0..group.len() {
+        if k > 0 {
+            add(&mut out, b"|");
+        }
+        if group[k] < rules.activities.len() {
+            add(&mut out, &protect(&rules.activities[group[k]].subject));
+        }
+    }
+    out
+}
+
+/// The durations of the parts, between `+`, or of an activity that isn't split, if more than 1.
+fn split_durations(rules: &Rules, at: usize, group: &[usize]) -> Text {
+    let mut out = Vec::new();
+    if at >= rules.activities.len() {
+        return out;
+    }
+    let a = &rules.activities[at];
+    if a.group == 0 {
+        if a.duration > 1 {
+            add(&mut out, &write_int(a.duration));
+        }
+        return out;
+    }
+    for k in 0..group.len() {
+        if k > 0 {
+            add(&mut out, b"+");
+        }
+        if group[k] < rules.activities.len() {
+            add(&mut out, &write_int(rules.activities[group[k]].duration));
+        }
+    }
+    out
+}
+
+fn row(out: &mut Text, rules: &Rules, s: &Settings, at: usize, list: &[Chosen]) {
+    if at >= rules.activities.len() {
+        return;
+    }
+    let a = &rules.activities[at];
+    let group = parts(rules, at);
+    field(out, s, &list_of(rules, at, &group, Which::Students));
+    field(out, s, &subject_of(rules, at, &group));
+    field(out, s, &list_of(rules, at, &group, Which::Teachers));
+    field(out, s, &list_of(rules, at, &group, Which::Tags));
+    add(out, &write_int(a.total_duration));
+    add(out, &s.separator);
+    field(out, s, &split_durations(rules, at, &group));
+    let mut written = false;
+    for c in list {
+        if c.first == a.id && !written {
+            written = true;
+            if a.group == a.id {
+                add(out, &write_int(c.days));
+                if c.half {
+                    add(out, b"h");
+                }
+            }
+            add(out, &s.separator);
+            if a.group == a.id {
+                add(out, &write_weight(c.weight));
+            }
+            add(out, &s.separator);
+            if a.group == a.id {
+                add(out, if c.consecutive { b"1" } else { b"0" });
+            }
+            add(out, &s.separator);
+        }
+    }
+    if !written {
+        for _ in 0..3 {
+            add(out, &s.separator);
+        }
+    }
+    quoted(out, s, &protect_comments(&a.comments));
+    add(out, b"\n");
+}
+
+/// Each activity that isn't a later part of a split one, active or not.
+pub fn activities(rules: &Rules, s: &Settings) -> Text {
+    let mut out = BOM.to_vec();
+    heading(&mut out, s, &[b"Students Sets", b"Subject", b"Teachers", b"Activity Tags", b"Total Duration", b"Split Duration", b"Min Days", b"Weight", b"Consecutive", b"Comments"]);
+    let list = chosen(rules);
+    for i in 0..rules.activities.len() {
+        let a = &rules.activities[i];
+        if a.group == a.id || a.group == 0 {
+            row(&mut out, rules, s, i, &list);
+        }
+    }
+    out
+}
+
+/// Qt compares strings by their UTF-16 code units in the C locale: as bytes of UTF-8, except that a character above U+FFFF
+/// (a lead byte from 0xF0) comes before U+E000 to U+FFFF (lead bytes 0xEE and 0xEF).
+fn weight_of_byte(b: u8) -> u32 {
+    if b >= 0xf0 { 0x1db } else { (b as u32) * 2 }
+}
+
+pub fn before(a: &[u8], b: &[u8]) -> bool {
+    for i in 0..a.len() {
+        if i >= b.len() {
+            return false;
+        }
+        if a[i] != b[i] {
+            return weight_of_byte(a[i]) < weight_of_byte(b[i]);
+        }
+    }
+    a.len() < b.len()
+}
+
+/// The total duration of the active activities with the same students, subject and teachers, sorted by those.
+pub fn statistics(rules: &Rules, s: &Settings) -> Text {
+    let mut keys: Vec<Text> = Vec::new();
+    let mut totals: Vec<i32> = Vec::new();
+    for a in &rules.activities {
+        if !a.active {
+            continue;
+        }
+        let mut key = Vec::new();
+        field(&mut key, s, &joined(&a.students, b"+"));
+        field(&mut key, s, &protect(&a.subject));
+        field(&mut key, s, &joined(&a.teachers, b"+"));
+        let mut place = keys.len();
+        let mut found = false;
+        for i in 0..keys.len() {
+            if keys[i] == key {
+                place = i;
+                found = true;
+                break;
+            }
+            if before(&key, &keys[i]) {
+                place = i;
+                break;
+            }
+        }
+        if found {
+            if place < totals.len() {
+                totals[place] = totals[place].saturating_add(a.duration);
+            }
+        } else if place <= keys.len() && place <= totals.len() {
+            keys.insert(place, key);
+            totals.insert(place, a.duration);
+        }
+    }
+    let mut out = BOM.to_vec();
+    heading(&mut out, s, &[b"Students Sets", b"Subject", b"Teachers", b"Total Duration"]);
+    for i in 0..keys.len() {
+        if i < totals.len() {
+            add(&mut out, &keys[i]);
+            quoted(&mut out, s, &write_int(totals[i]));
+            add(&mut out, b"\n");
+        }
+    }
+    out
+}

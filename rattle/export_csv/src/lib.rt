@@ -1,0 +1,212 @@
+//! The CSV export: `Export::exportCSV` and the functions that it calls, `src/cl/exportcl.cpp`. Each file starts with a byte order mark.
+//! What the original prints while exporting (the notes on skipped constraints, the warnings on separators) isn't ported, only the files.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod activities;
+pub mod timetable;
+
+use model::number::write_int;
+use model::rules::Rules;
+use model::text::{Text, add};
+
+pub const BOM: &[u8] = b"\xef\xbb\xbf";
+
+/// From the command line: `--quotescsv`, `--fieldseparatorcsv`, `--firstlineisheadingcsv`, `--showvirtualrooms`.
+#[derive(Drop)]
+pub struct Settings {
+    /// `"`, `'` or nothing.
+    pub quote: Text,
+    /// `,`, `;` or `|`.
+    pub separator: Text,
+    pub heading: bool,
+    pub show_virtual_rooms: bool,
+}
+
+impl Settings {
+    pub fn new() -> Settings {
+        Settings { quote: b"\"".to_vec(), separator: b",".to_vec(), heading: true, show_virtual_rooms: false }
+    }
+}
+
+/// `protectCSV`: each `"` twice, whatever the quote is.
+pub fn protect(text: &[u8]) -> Text
+    ensures value { result ≡ specs.protect text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        if c == 34 {
+            out.push(34);
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `protectCSVComments`: the same, and a space for each line feed.
+pub fn protect_comments(text: &[u8]) -> Text
+    ensures value { result ≡ specs.protect_comments text.now }
+{
+    let mut out = Vec::new();
+    for &c in text {
+        if c == 34 {
+            out.push(34);
+            out.push(34);
+        } else if c == 10 {
+            out.push(32);
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// The items, each protected, with `between` between them.
+pub fn joined(items: &[Text], between: &[u8]) -> Text {
+    let mut out = Vec::new();
+    for i in 0..items.len() {
+        if i > 0 {
+            add(&mut out, between);
+        }
+        add(&mut out, &protect(&items[i]));
+    }
+    out
+}
+
+/// A field in quotes, already protected.
+pub fn quoted(out: &mut Text, s: &Settings, raw: &[u8]) {
+    add(out, &s.quote);
+    add(out, raw);
+    add(out, &s.quote);
+}
+
+/// A quoted field and the separator.
+pub fn field(out: &mut Text, s: &Settings, raw: &[u8]) {
+    quoted(out, s, raw);
+    add(out, &s.separator);
+}
+
+/// A number, not quoted, and the separator.
+pub fn number(out: &mut Text, s: &Settings, n: i32) {
+    add(out, &write_int(n));
+    add(out, &s.separator);
+}
+
+/// The heading line, if there is one: the names quoted, between separators.
+pub fn heading(out: &mut Text, s: &Settings, names: &[&[u8]]) {
+    if !s.heading {
+        return;
+    }
+    for i in 0..names.len() {
+        if i > 0 {
+            add(out, &s.separator);
+        }
+        quoted(out, s, names[i]);
+    }
+    add(out, b"\n");
+}
+
+fn start() -> Text {
+    BOM.to_vec()
+}
+
+/// `exportCSVActivityTags`.
+pub fn activity_tags(rules: &Rules, s: &Settings) -> Text {
+    let mut out = start();
+    heading(&mut out, s, &[b"Activity Tag", b"Comments"]);
+    for it in &rules.tags {
+        field(&mut out, s, &protect(&it.entity.name));
+        quoted(&mut out, s, &protect_comments(&it.entity.comments));
+        add(&mut out, b"\n");
+    }
+    out
+}
+
+/// `exportCSVRoomsAndBuildings`. A virtual room is written as a real one; the original says so in a message box, which isn't ported.
+pub fn rooms_and_buildings(rules: &Rules, s: &Settings) -> Text {
+    let mut out = start();
+    heading(&mut out, s, &[b"Room", b"Room Capacity", b"Building", b"Comments"]);
+    for it in &rules.rooms {
+        field(&mut out, s, &protect(&it.entity.name));
+        number(&mut out, s, it.capacity);
+        field(&mut out, s, &protect(&it.building));
+        quoted(&mut out, s, &protect_comments(&it.entity.comments));
+        add(&mut out, b"\n");
+    }
+    out
+}
+
+/// `exportCSVSubjects`.
+pub fn subjects(rules: &Rules, s: &Settings) -> Text {
+    let mut out = start();
+    heading(&mut out, s, &[b"Subject", b"Comments"]);
+    for it in &rules.subjects {
+        field(&mut out, s, &protect(&it.name));
+        quoted(&mut out, s, &protect_comments(&it.comments));
+        add(&mut out, b"\n");
+    }
+    out
+}
+
+/// `exportCSVTeachers`.
+pub fn teachers(rules: &Rules, s: &Settings) -> Text {
+    let mut out = start();
+    heading(&mut out, s, &[b"Teacher", b"Comments"]);
+    for it in &rules.teachers {
+        field(&mut out, s, &protect(&it.entity.name));
+        quoted(&mut out, s, &protect_comments(&it.entity.comments));
+        add(&mut out, b"\n");
+    }
+    out
+}
+
+fn separators(out: &mut Text, s: &Settings, n: usize) {
+    for _ in 0..n {
+        add(out, &s.separator);
+    }
+}
+
+/// `exportCSVStudents`: each year, then each of its groups and each of their subgroups, as the rules have them (no automatic ones).
+pub fn students(rules: &Rules, s: &Settings) -> Text {
+    let mut out = start();
+    heading(&mut out, s, &[b"Year", b"Number of Students per Year", b"Group", b"Number of Students per Group", b"Subgroup", b"Number of Students per Subgroup", b"Comments"]);
+    for year in &rules.years {
+        let y = &year.set;
+        field(&mut out, s, &protect(&y.entity.name));
+        number(&mut out, s, y.students);
+        separators(&mut out, s, 4);
+        quoted(&mut out, s, &protect_comments(&y.entity.comments));
+        add(&mut out, b"\n");
+        for &g in &year.groups {
+            if g >= rules.groups.len() {
+                continue;
+            }
+            let group = &rules.groups[g];
+            field(&mut out, s, &protect(&y.entity.name));
+            number(&mut out, s, y.students);
+            field(&mut out, s, &protect(&group.set.entity.name));
+            number(&mut out, s, group.set.students);
+            separators(&mut out, s, 2);
+            quoted(&mut out, s, &protect_comments(&group.set.entity.comments));
+            add(&mut out, b"\n");
+            for &sg in &group.subgroups {
+                if sg >= rules.subgroups.len() {
+                    continue;
+                }
+                let sub = &rules.subgroups[sg];
+                field(&mut out, s, &protect(&y.entity.name));
+                number(&mut out, s, y.students);
+                field(&mut out, s, &protect(&group.set.entity.name));
+                number(&mut out, s, group.set.students);
+                field(&mut out, s, &protect(&sub.entity.name));
+                number(&mut out, s, sub.students);
+                quoted(&mut out, s, &protect_comments(&sub.entity.comments));
+                add(&mut out, b"\n");
+            }
+        }
+    }
+    out
+}

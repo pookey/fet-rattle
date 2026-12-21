@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "export_cli",
+    deps = ["//export_csv", "//export_html", "//export_html_tables", "//export_model", "//export_text", "//model", "//model_check", "//xml_fet", "//xml_write", "@rattle//library/std"],
+)

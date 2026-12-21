@@ -1,0 +1,195 @@
+//! The stylesheet: `getCssString` (2725) and `writeStylesheetCss` (2972). Level 7 colours activities; that isn't ported, and the caller refuses it.
+
+use crate::{BOM, Html, Ids, protect3};
+use export_model::Internal;
+use model::number::digits;
+use model::rules::Rules;
+use model::text::{Text, add, contains, text};
+
+fn number_of(i: usize) -> Text {
+    digits((i as u64).saturating_add(1))
+}
+
+/// The names of the students sets of the active activities.
+fn used_students(rules: &Rules, internal: &Internal) -> Vec<Text> {
+    let mut out: Vec<Text> = Vec::new();
+    for &a in &internal.activities {
+        if a < rules.activities.len() {
+            for s in &rules.activities[a].students {
+                if !contains(&out, s) {
+                    out.push(text(s));
+                }
+            }
+        }
+    }
+    out
+}
+
+fn rule(out: &mut Text, element: &[u8], prefix: &[u8], id: &[u8], what: &[u8], name: &[u8]) {
+    add(out, element);
+    add(out, b".");
+    add(out, prefix);
+    add(out, id);
+    add(out, b" { /* ");
+    add(out, what);
+    add(out, b" ");
+    add(out, &protect3(name));
+    add(out, b" */\n\n}\n\n");
+}
+
+/// The rules for each subject, printable tag, used students set and teacher, and (for spans) each room.
+fn rules_for_each(out: &mut Text, rules: &Rules, internal: &Internal, ids: &Ids, element: &[u8], with_rooms: bool) {
+    for i in 0..rules.subjects.len() {
+        rule(out, element, b"s_", &number_of(i), b"subject", &rules.subjects[i].name);
+    }
+    for i in 0..rules.tags.len() {
+        if rules.tags[i].printable {
+            rule(out, element, b"at_", &number_of(i), b"activity tag", &rules.tags[i].entity.name);
+        }
+    }
+    let used = used_students(rules, internal);
+    let st = &internal.students;
+    for y in &st.years {
+        if contains(&used, &y.set.entity.name) {
+            rule(out, element, b"ss_", &ids.student(&y.set.entity.name), b"students set", &y.set.entity.name);
+        }
+        for &g in &y.groups {
+            if g >= st.groups.len() {
+                continue;
+            }
+            let group = &st.groups[g];
+            if contains(&used, &group.set.entity.name) {
+                rule(out, element, b"ss_", &ids.student(&group.set.entity.name), b"students set", &group.set.entity.name);
+            }
+            for &s in &group.subgroups {
+                if s < st.subgroups.len() && contains(&used, &st.subgroups[s].entity.name) {
+                    rule(out, element, b"ss_", &ids.student(&st.subgroups[s].entity.name), b"students set", &st.subgroups[s].entity.name);
+                }
+            }
+        }
+    }
+    for i in 0..rules.teachers.len() {
+        rule(out, element, b"t_", &number_of(i), b"teacher", &rules.teachers[i].entity.name);
+    }
+    if with_rooms {
+        for i in 0..rules.rooms.len() {
+            rule(out, element, b"r_", &number_of(i), b"room", &rules.rooms[i].entity.name);
+        }
+    }
+}
+
+const GRAY_TD: &[u8] = b" {\n  border-color: silver;\n  border-right-style: none;\n  border-bottom-style: none;\n  border-left-style: dotted;\n  border-top-style: dotted;\n}\n\n";
+
+/// `cssString`, without its placement in the head.
+pub fn css_string(rules: &Rules, internal: &Internal, ids: &Ids, html: &Html) -> Text {
+    let mut s = Vec::new();
+    if html.level == 0 {
+        return s;
+    }
+    add(&mut s, b"/* To do a page-break only after every second timetable, delete \"page-break-before: always;\" in \"table.even_table\". */\n");
+    add(&mut s, b"/* Delete \"page-break-before: always;\" in \"table.even_table\" and in \"table.odd_table\" to skip page-breaks. */\n");
+    add(&mut s, b"/* To hide an element just write the following phrase into the element: \"display: none;\" (without quotes). */\n\n");
+    add(&mut s, b"p.back {\n  margin-top: 4ex;\n  margin-bottom: 5ex;\n}\n\n");
+    add(&mut s, b"table {\n  text-align: center;\n  page-break-inside: avoid;\n}\n\n");
+    add(&mut s, b"table.odd_table {\n  page-break-before: always;\n}\n\n");
+    add(&mut s, b"table.even_table {\n  page-break-before: always;\n}\n\n");
+    add(&mut s, b"table.detailed {\n  margin-left: auto; margin-right: auto;\n  text-align: center;\n  border: 0px;\n  border-spacing: 0;\n  border-collapse: collapse;\n}\n\n");
+    add(&mut s, b"caption {\n\n}\n\n");
+    add(&mut s, b"span.institution {\n  font-weight: bold;\n}\n\n");
+    add(&mut s, b"span.name {\n\n}\n\n");
+    add(&mut s, b"span.comment {\n  /*font-style: italic;*/\n}\n\n");
+    add(&mut s, b"span.legend_title {\n  font-weight: bold;\n}\n\n");
+    add(&mut s, b"thead {\n\n}\n\n");
+    add(&mut s, b"/* Some programs import \"tfoot\" incorrectly. So we use \"tr.foot\" instead of \"tfoot\". */\n\n");
+    add(&mut s, b"tr.foot {\n\n}\n\n");
+    add(&mut s, b"tbody {\n\n}\n\n");
+    add(&mut s, b"th {\n\n}\n\n");
+    add(&mut s, b"td {\n\n}\n\n");
+    add(&mut s, b"th.daySeparator {\n  background-color: silver;\n}\n\n");
+    add(&mut s, b"tr.daySeparator {\n  background-color: silver;\n}\n\n");
+    add(&mut s, b"td.daySeparator {\n  background-color: silver;\n}\n\n");
+    add(&mut s, b"td.detailed {\n  border: 1px dashed silver;\n  border-bottom: 0;\n  border-top: 0;\n}\n\n");
+    if html.level >= 2 {
+        add(&mut s, b"th.xAxis {\n/* width: 8em; */\n}\n\n");
+        add(&mut s, b"th.yAxis {\n  height: 8ex;\n}\n\n");
+    }
+    if html.level >= 4 && html.level != 7 {
+        rules_for_each(&mut s, rules, internal, ids, b"span", true);
+    }
+    if html.level >= 3 {
+        add(&mut s, b"span.subject {\n\n}\n\n");
+        add(&mut s, b"span.activitytag {\n\n}\n\n");
+        for what in [b"empty" as &[u8], b"notAvailable", b"break"] {
+            add(&mut s, b"span.");
+            add(&mut s, what);
+            add(&mut s, b" {\n  color: gray;\n}\n\n");
+            add(&mut s, b"td.");
+            add(&mut s, what);
+            add(&mut s, GRAY_TD);
+        }
+        add(&mut s, b"tr.studentsset, div.studentsset {\n\n}\n\n");
+        add(&mut s, b"tr.teacher, div.teacher {\n\n}\n\n");
+        add(&mut s, b"tr.room, div.room {\n\n}\n\n");
+        if html.level != 7 {
+            add(&mut s, b"tr.line0, div.line0 {\n  font-size: smaller;\n}\n\n");
+            add(&mut s, b"tr.line1, div.line1 {\n\n}\n\n");
+            add(&mut s, b"tr.line2, div.line2 {\n  font-size: smaller;\n  color: gray;\n}\n\n");
+            add(&mut s, b"tr.line3, div.line3 {\n  font-size: smaller;\n  color: silver;\n}\n\n");
+        } else {
+            add(&mut s, b"tr.line0, div.line0 {\n  font-size: smaller;\n}\n\n");
+            add(&mut s, b"tr.line1, div.line1 {\n\n}\n\n");
+            add(&mut s, b"tr.line2, div.line2 {\n  font-size: smaller;\n}\n\n");
+            add(&mut s, b"tr.line3, div.line3 {\n  font-size: smaller;\n}\n\n");
+        }
+    }
+    if html.level == 6 {
+        add(&mut s, b"/* Be careful. You might get mutual and ambiguous styles. CSS means that the last definition will be used. */\n\n");
+        rules_for_each(&mut s, rules, internal, ids, b"td", false);
+    }
+    if html.detailed_free_periods {
+        add(&mut s, b"/* Style the teachers' free periods */\n\n");
+        if html.level >= 2 {
+            add(&mut s, b"div.DESCRIPTION {\n  text-align: left;\n  font-size: smaller;\n}\n\n");
+        }
+        if html.level >= 3 {
+            add(&mut s, b"div.TEACHER_HAS_SINGLE_GAP {\n  color: black;\n}\n\n");
+            add(&mut s, b"div.TEACHER_HAS_BORDER_GAP {\n  color: gray;\n}\n\n");
+            add(&mut s, b"div.TEACHER_HAS_BIG_GAP {\n  color: silver;\n}\n\n");
+            add(&mut s, b"div.TEACHER_MUST_COME_EARLIER {\n  color: purple;\n}\n\n");
+            add(&mut s, b"div.TEACHER_MUST_COME_MUCH_EARLIER {\n  font-size: smaller;\n  color: fuchsia;\n}\n\n");
+            add(&mut s, b"div.TEACHER_MUST_STAY_LONGER {\n  color: teal;\n}\n\n");
+            add(&mut s, b"div.TEACHER_MUST_STAY_MUCH_LONGER {\n  font-size: smaller;\n  color: aqua;\n}\n\n");
+            add(&mut s, b"div.TEACHER_HAS_A_FREE_DAY {\n  font-size: smaller;\n  color: red;\n}\n\n");
+            add(&mut s, b"div.TEACHER_IS_NOT_AVAILABLE {\n  font-size: smaller;\n  color: olive;\n}\n\n");
+        }
+    }
+    s
+}
+
+/// The file: `writeStylesheetCss`. `file` is the input file's name without its folder (with `.fet`).
+pub fn stylesheet(css: &[u8], file: &[u8], time: &[u8], placed: usize, all: usize) -> Text {
+    let mut out = BOM.to_vec();
+    add(&mut out, b"@charset \"UTF-8\";\n\n/* ");
+    let mut title = text(b"CSS Style sheet of ");
+    add(&mut title, if file.len() == 0 { b"unnamed" } else { file });
+    add(&mut out, &protect3(&title));
+    add(&mut out, b"\n");
+    if placed != all {
+        let mut warning = text(b"Warning! Only ");
+        add(&mut warning, &digits(placed as u64));
+        add(&mut warning, b" out of ");
+        add(&mut warning, &digits(all as u64));
+        add(&mut warning, b" activities placed!");
+        add(&mut out, b"   ");
+        add(&mut out, &protect3(&warning));
+        add(&mut out, b"\n");
+    }
+    let mut generated = text(b"Style sheet generated with FET 7.14.0 on ");
+    add(&mut generated, time);
+    add(&mut out, b"   ");
+    add(&mut out, &protect3(&generated));
+    add(&mut out, b" */\n\n");
+    add(&mut out, css);
+    add(&mut out, b"/* End of file. */\n");
+    out
+}

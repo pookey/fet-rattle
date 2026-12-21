@@ -1,0 +1,2 @@
+src/given.rt |     if at > data.len() || data.len() - at < mark.len() { |     if at > data.len() {
+src/given.rt |         if i < all.len() {\n            list.push(text(&all[i]));\n        } |         list.push(text(&all[i]));

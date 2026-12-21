@@ -1,0 +1,184 @@
+//! The timetables of subgroups, groups and years in HTML, in the four views: `writeSubgroupsTimetableDaysHorizontalHtml` (3030) to
+//! `writeYearsTimetableTimeHorizontalHtml`, and their `single...Html` functions (8455-11550). The views divided by days
+//! (`--dividetimeaxisbydays`) aren't ported; `export_cli` refuses that option.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod pages;
+pub mod tables;
+
+use export_html::cells::{Context, Owner, several, single};
+use export_model::grids::{Grid, Lists};
+use model::rules::{Mode, Rules, StudentsSet};
+use model::text::{Text, add, text};
+
+/// A students set as its timetable sees it: its subgroups, each as often as its groups name it.
+#[derive(Drop)]
+pub struct Set<'a> {
+    pub set: &'a StudentsSet,
+    pub subgroups: Vec<usize>,
+}
+
+/// Whose timetable a table shows.
+#[derive(Drop)]
+pub enum Who<'a> {
+    Students(Set<'a>),
+    Teacher(usize),
+    Room(usize),
+}
+
+/// The grids that the cells read.
+#[derive(Drop)]
+pub struct Grids {
+    pub subgroups: Grid,
+    pub teachers: Grid,
+    pub rooms: Grid,
+    /// The activities in each virtual room.
+    pub virtual_rooms: Lists,
+}
+
+fn number(i: usize) -> Text {
+    model::number::digits((i as u64).saturating_add(1))
+}
+
+impl<'a> Who<'a> {
+    pub fn name<'b>(&'b self, c: &'b Context) -> &'b [u8] {
+        match self {
+            Who::Students(set) => &set.set.entity.name,
+            Who::Teacher(t) if *t < c.rules.teachers.len() => &c.rules.teachers[*t].entity.name,
+            Who::Room(r) if *r < c.rules.rooms.len() => &c.rules.rooms[*r].entity.name,
+            _ => b"",
+        }
+    }
+
+    /// `hashStudentIDsTimetable` and the others (6517).
+    pub fn id(&self, c: &Context) -> Text {
+        match self {
+            Who::Students(set) => c.ids.student(&set.set.entity.name),
+            Who::Teacher(t) => number(*t),
+            Who::Room(r) => number(*r),
+        }
+    }
+}
+
+/// The cell of a set at a day and hour: `writeActivityStudents` if one activity (or none) is there, `writeActivitiesStudents` otherwise.
+/// It is not available if all its subgroups are not.
+fn students_cell(c: &Context, grid: &Grid, set: &Set, day: usize, hour: usize, colspan: bool, rowspan: bool, less_detailed: bool) -> Text {
+    let mut list: Vec<Option<usize>> = Vec::new();
+    let mut not_available = true;
+    for &s in &set.subgroups {
+        let a = grid.get(s, day, hour);
+        if !list.contains(&a) {
+            list.push(a);
+        }
+        if !c.subgroup_not_available(s, day, hour) {
+            not_available = false;
+        }
+    }
+    if list.len() == 1 && c.html.use_span {
+        single(c, Owner::Students, list[0], day, hour, not_available, colspan, rowspan, &set.set.entity.name)
+    } else if less_detailed && !c.html.detailed {
+        text(b"          <td>???</td>\n")
+    } else {
+        several(c, Owner::Students, &list)
+    }
+}
+
+/// A room's cell (`singleRoomsTimetableDaysHorizontalHtml` in `timetableexport.cpp`). For a virtual room the list is of the activities in it; with only
+/// one, `writeActivityRoom` reads the grid of real rooms, where a virtual room is always free, so the original shows the slot as free.
+/// Copied as it is.
+fn room_cell(c: &Context, grids: &Grids, r: usize, day: usize, hour: usize, colspan: bool, rowspan: bool) -> Text {
+    let not_available = c.room_not_available(r, day, hour);
+    let real = grids.rooms.get(r, day, hour);
+    if r < c.rules.rooms.len() && c.rules.rooms[r].is_virtual {
+        let inside = grids.virtual_rooms.get(r, day, hour);
+        if inside.len() > 1 || !c.html.use_span {
+            let mut list: Vec<Option<usize>> = Vec::new();
+            for &a in inside {
+                list.push(Some(a));
+            }
+            if list.len() == 0 {
+                list.push(None);
+            }
+            return several(c, Owner::Rooms, &list);
+        }
+    }
+    single(c, Owner::Rooms, real, day, hour, not_available, colspan, rowspan, b"")
+}
+
+pub fn cell(c: &Context, grids: &Grids, who: &Who, day: usize, hour: usize, colspan: bool, rowspan: bool, less_detailed: bool) -> Text {
+    match who {
+        Who::Students(set) => students_cell(c, &grids.subgroups, set, day, hour, colspan, rowspan, less_detailed),
+        Who::Teacher(t) => {
+            let a = grids.teachers.get(*t, day, hour);
+            if c.html.use_span {
+                single(c, Owner::Teachers, a, day, hour, c.teacher_not_available(*t, day, hour), colspan, rowspan, who.name(c))
+            } else {
+                let mut list = Vec::new();
+                list.push(a);
+                several(c, Owner::Teachers, &list)
+            }
+        }
+        Who::Room(r) => room_cell(c, grids, *r, day, hour, colspan, rowspan),
+    }
+}
+
+/// The days and hours as the tables show them: real days and hours in the mornings and afternoons mode.
+#[derive(Clone, Copy, Drop)]
+pub struct Axes {
+    pub halves: bool,
+    pub days: usize,
+    pub hours: usize,
+    pub shown_days: usize,
+    pub shown_hours: usize,
+}
+
+impl Axes {
+    pub fn new(rules: &Rules) -> Axes {
+        let halves = match rules.mode {
+            Mode::MorningsAfternoons => true,
+            _ => false,
+        };
+        let (days, hours) = (rules.days.len(), rules.hours.len());
+        let (shown_days, shown_hours) = if halves { (rules.real_days.len(), rules.real_hours.len()) } else { (days, hours) };
+        Axes { halves, days, hours, shown_days, shown_hours }
+    }
+
+    /// The day and hour of the generator at a shown day and hour.
+    pub fn at(&self, td: usize, th: usize) -> (usize, usize) {
+        if !self.halves || self.hours == 0 {
+            return (td, th);
+        }
+        (td.saturating_mul(2).saturating_add(th / self.hours), th % self.hours)
+    }
+}
+
+/// `getNonemptyDayOrRealDayString` with names only.
+pub fn shown_day(rules: &Rules, axes: &Axes, d: usize) -> Text {
+    let list = if axes.halves { &rules.real_days } else { &rules.days };
+    if d < list.len() { export_html::protect2(&list[d].name) } else { Vec::new() }
+}
+
+/// `getNonemptyHourOrRealHourString` with names only.
+pub fn shown_hour(rules: &Rules, axes: &Axes, h: usize) -> Text {
+    let list = if axes.halves { &rules.real_hours } else { &rules.hours };
+    if h < list.len() { export_html::protect2(&list[h].name) } else { Vec::new() }
+}
+
+/// The last row: when it was generated.
+pub fn foot(out: &mut Text, before: &[u8], colspan: usize, after: &[u8], time: &[u8]) {
+    add(out, b"        <tr class=\"foot\">");
+    add(out, before);
+    add(out, b"<td colspan=\"");
+    add(out, &model::number::digits(colspan as u64));
+    add(out, b"\">");
+    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    add(&mut generated, time);
+    add(out, &export_html::protect2(&generated));
+    add(out, b"</td>");
+    add(out, after);
+    add(out, b"</tr>\n");
+}

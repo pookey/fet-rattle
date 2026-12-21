@@ -1,0 +1,278 @@
+//! Writes the files that the original writes once a timetable exists (`writeGenerationResultsCommandLine`, `timetableexport.cpp` 1702).
+//!
+//!     export_cli FET ACTIVITIES_XML OUTDIR [--time=T] [--seeds=SEEDS_BEFORE_FILE,SEEDS_AFTER_FILE] [--conflicts=SOFT_CONFLICTS_FILE] [FET OPTIONS]
+//!
+//! The rules come from FET, the placed activities from ACTIVITIES_XML, as the original writes it. The files go to OUTDIR/timetables/NAME/,
+//! and with `--exportcsv=true` to OUTDIR/csv/NAME/. The original's options that change the files are read as `fetcl.cpp` reads them:
+//! `--exportcsv`, `--firstlineisheadingcsv`, `--quotescsv`, `--fieldseparatorcsv`, `--showvirtualrooms`. Other options of the original are refused.
+//! The generator isn't ported, so what only it knows comes from the files that the original wrote: the times, the seeds and the conflicts.
+//! Ends with 0, with 1 if the data can't be exported, with 2 if a file can't be read or written.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+
+use export_model::grids;
+use export_model::placement::{self, Placements};
+use export_model::{Internal, internal};
+use export_text::{Conflicts, Seed, conflicts_file, given, seed_file, timetables};
+use model::rules::Rules;
+use model::text::{Text, add, text};
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+
+#[unconfined]
+fn load(path: &str) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[unconfined]
+fn save(path: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    Ok(())
+}
+
+/// What the generator gives, from the original's files.
+#[derive(Drop)]
+struct Generation {
+    started: Text,
+    ended: Text,
+    before: Seed,
+    after: Seed,
+    conflicts: Conflicts,
+}
+
+#[derive(Drop)]
+struct Job {
+    fet: String,
+    activities: String,
+    out: String,
+    time: Text,
+    seeds: Option<(String, String)>,
+    conflicts: Option<String>,
+    csv: bool,
+    settings: export_csv::Settings,
+    html: export_html::Html,
+}
+
+#[unconfined]
+fn generation(job: &Job) -> io::Result<Generation> {
+    let zero = Seed { s10: 0, s11: 0, s12: 0, s20: 0, s21: 0, s22: 0 };
+    let mut g = Generation { started: text(&job.time), ended: text(&job.time), before: zero, after: zero, conflicts: Conflicts { count: 0, total: text(b"0"), lines: Vec::new() } };
+    if let Some((a, b)) = &job.seeds {
+        let before = load(a)?;
+        let after = load(b)?;
+        g.started = given::line_after(&before, b"Generation started on: ");
+        g.ended = given::line_after(&after, b"Generation ended on: ");
+        g.before = given::seed(&before);
+        g.after = given::seed(&after);
+    }
+    if let Some(c) = &job.conflicts {
+        g.conflicts = given::conflicts(&load(c)?);
+    }
+    Ok(g)
+}
+
+#[unconfined]
+fn write_all(job: &Job, rules: &Rules, internal: &Internal, placements: &Placements, g: &Generation) -> io::Result<bool> {
+    let Ok(name) = String::from_utf8(given::stem(job.fet.as_bytes())) else { return Ok(false) };
+    let folder = format!("{}/timetables/{}", job.out, name);
+    fs::create_dir_all(&folder)?;
+    let path = |what: &str| format!("{}/{}_{}", folder, name, what);
+    let teachers = grids::teachers(rules, internal, placements);
+    let subgroups = grids::subgroups(rules, internal, placements);
+    let (Ok(teachers), Ok(subgroups)) = (teachers, subgroups) else {
+        io::stdout().write_all(b"Two activities are at the same place and time\n")?;
+        return Ok(false);
+    };
+    save(&path("random_seed_before.txt"), &seed_file(true, &g.started, g.before))?;
+    let mut order = Vec::new();
+    for s in 0..internal.students.subgroups.len() {
+        order.push(s);
+    }
+    save(&path("subgroups.xml"), &timetables::subgroups(rules, internal, placements, &subgroups, &order))?;
+    save(&path("teachers.xml"), &timetables::teachers(rules, internal, placements, &teachers))?;
+    save(&path("activities.xml"), &timetables::activities(rules, internal, placements))?;
+    let mut file = name.clone();
+    file.push_str(".fet");
+    save(&path("soft_conflicts.txt"), &conflicts_file(file.as_bytes(), &g.ended, placements.count(), internal.activities.len(), &g.conflicts))?;
+    save(&path("random_seed_after.txt"), &seed_file(false, &g.ended, g.after))?;
+    write_html(job, &folder, &name, rules, internal, placements, g)?;
+    if job.csv {
+        write_csv(job, &name, rules, internal, placements)?;
+    }
+    let mut locked = rules.clone();
+    if export_text::locked::lock(&mut locked, internal, placements).is_some() {
+        let Ok(fet) = xml_write::write(&locked) else {
+            io::stdout().write_all(b"A constraint doesn't fit its type\n")?;
+            return Ok(false);
+        };
+        save(&path("data_and_timetable.fet"), &fet)?;
+    }
+    Ok(true)
+}
+
+/// The HTML timetables, `writeGenerationResultsCommandLine` from line 1760.
+#[unconfined]
+fn write_html(job: &Job, folder: &str, name: &str, rules: &Rules, internal: &Internal, placements: &Placements, g: &Generation) -> io::Result<()> {
+    let path = |what: &str| format!("{}/{}_{}", folder, name, what);
+    let html = &job.html;
+    let ids = export_html::Ids::new(internal);
+    let css = export_html::css::css_string(rules, internal, &ids, html);
+    let page = export_html::index::Page { stem: name.as_bytes(), placed: placements.count(), all: internal.activities.len(), html };
+    let mut file = String::from(name);
+    file.push_str(".fet");
+    if html.level >= 1 && !html.css_in_head {
+        save(&path("stylesheet.css"), &export_html::css::stylesheet(&css, file.as_bytes(), &g.ended, page.placed, page.all))?;
+    }
+    save(&path("index.html"), &export_html::index::index(rules, &page, &css, &g.ended))?;
+    let c = export_html::cells::Context::new(rules, internal, placements, html, &ids);
+    let grids = match tables_grids(rules, internal, placements) {
+        Ok(grids) => grids,
+        Err(e) => {
+            io::stdout().write_all(&e.text)?;
+            return Ok(());
+        }
+    };
+    use export_html_tables::pages::{Family, View, page as students_page};
+    let families = [(Family::Subgroups, "subgroups"), (Family::Groups, "groups"), (Family::Years, "years"), (Family::Teachers, "teachers"), (Family::Rooms, "rooms")];
+    let views = [(View::DaysHorizontal, "days_horizontal"), (View::DaysVertical, "days_vertical"), (View::TimeHorizontal, "time_horizontal"), (View::TimeVertical, "time_vertical")];
+    for (family, family_name) in families {
+        for (view, view_name) in views {
+            let text = students_page(&c, &grids, &page, &css, family, view, &g.ended);
+            save(&path(&format!("{}_{}.html", family_name, view_name)), &text)?;
+        }
+    }
+    io::stdout().write_all(b"Not supported yet, so not written: the HTML timetables of buildings, subjects, activity tags and all activities, of teachers' free periods, and the statistics\n")?;
+    Ok(())
+}
+
+/// `Export::exportCSV`, `exportcl.cpp` 107, in its order.
+#[unconfined]
+fn write_csv(job: &Job, name: &str, rules: &Rules, internal: &Internal, placements: &Placements) -> io::Result<()> {
+    let folder = format!("{}/csv/{}", job.out, name);
+    fs::create_dir_all(&folder)?;
+    let path = |what: &str| format!("{}/{}_{}.csv", folder, name, what);
+    let s = &job.settings;
+    save(&path("activity_tags"), &export_csv::activity_tags(rules, s))?;
+    save(&path("rooms_and_buildings"), &export_csv::rooms_and_buildings(rules, s))?;
+    save(&path("subjects"), &export_csv::subjects(rules, s))?;
+    save(&path("teachers"), &export_csv::teachers(rules, s))?;
+    save(&path("students"), &export_csv::students(rules, s))?;
+    save(&path("activities"), &export_csv::activities::activities(rules, s))?;
+    save(&path("statistics_activities"), &export_csv::activities::statistics(rules, s))?;
+    match export_csv::timetable::teacher_not_available(rules, s) {
+        Ok(text) => save(&path("teacher_not_available"), &text)?,
+        Err(e) => io::stdout().write_all(&e.text)?,
+    }
+    match export_csv::timetable::timetable(rules, internal, placements, s) {
+        Ok(text) => save(&path("timetable"), &text)?,
+        Err(e) => io::stdout().write_all(&e.text)?,
+    }
+    Ok(())
+}
+
+#[unconfined]
+fn run(job: &Job) -> io::Result<bool> {
+    let data = load(&job.fet)?;
+    let outcome = xml_fet::read(&data);
+    let Some(checked) = outcome.rules else {
+        io::stdout().write_all(b"The file can't be read\n")?;
+        return Ok(false);
+    };
+    let rules = checked.take();
+    let internal = match internal(&rules) {
+        Ok(i) => i,
+        Err(e) => {
+            io::stdout().write_all(&e.text)?;
+            return Ok(false);
+        }
+    };
+    let placements = match placement::read(&load(&job.activities)?, &rules, &internal) {
+        Ok(p) => p,
+        Err(e) => {
+            let mut message = e.text;
+            add(&mut message, b"\n");
+            io::stdout().write_all(&message)?;
+            return Ok(false);
+        }
+    };
+    let g = generation(job)?;
+    write_all(job, &rules, &internal, &placements, &g)
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = Vec::new();
+    for arg in std::env::args() {
+        args.push(arg);
+    }
+    if args.len() < 4 {
+        return 2;
+    }
+    let mut job = Job {
+        fet: args[1].clone(),
+        activities: args[2].clone(),
+        out: args[3].clone(),
+        time: Vec::new(),
+        seeds: None,
+        conflicts: None,
+        csv: false,
+        settings: export_csv::Settings::new(),
+        html: export_html::Html::new(),
+    };
+    for i in 4..args.len() {
+        let arg = &args[i];
+        if let Some(t) = arg.strip_prefix("--time=") {
+            job.time = text(t.as_bytes());
+        } else if let Some(s) = arg.strip_prefix("--seeds=") {
+            let Some((a, b)) = s.split_once(',') else { return 2 };
+            job.seeds = Some((String::from(a), String::from(b)));
+        } else if let Some(c) = arg.strip_prefix("--conflicts=") {
+            job.conflicts = Some(String::from(c));
+        } else if arg.starts_with("--exportcsv=") {
+            job.csv = arg.ends_with("true");
+        } else if arg.starts_with("--firstlineisheadingcsv=") {
+            job.settings.heading = !arg.ends_with("false");
+        } else if arg.starts_with("--quotescsv=") {
+            if arg.ends_with("singlequotes") {
+                job.settings.quote = b"'".to_vec();
+            } else if arg.ends_with("none") {
+                job.settings.quote = Vec::new();
+            }
+        } else if arg.starts_with("--fieldseparatorcsv=") {
+            if arg.ends_with("semicolon") {
+                job.settings.separator = b";".to_vec();
+            } else if arg.ends_with("verticalbar") {
+                job.settings.separator = b"|".to_vec();
+            }
+        } else if arg.starts_with("--showvirtualrooms=") {
+            job.settings.show_virtual_rooms = arg.ends_with("true");
+            job.html.show_virtual_rooms = arg.ends_with("true");
+        } else if arg.starts_with("--overwritecsv=") || arg.starts_with("--timelimitseconds=") {
+            // These change nothing in the files: the port always writes them, and doesn't generate.
+        } else {
+            let mut message = text(b"export_cli: the option ");
+            add(&mut message, arg.as_bytes());
+            add(&mut message, b" is not supported yet\n");
+            let _ = io::stdout().write_all(&message);
+            return 2;
+        }
+    }
+    match run(&job) {
+        Ok(true) => 0,
+        Ok(false) => 1,
+        Err(_) => 2,
+    }
+}
+
+fn tables_grids(rules: &model::rules::Rules, internal: &export_model::Internal, placements: &export_model::placement::Placements) -> Result<export_html_tables::Grids, export_model::Unfit> {
+    let subgroups = export_model::grids::subgroups(rules, internal, placements)?;
+    let teachers = export_model::grids::teachers(rules, internal, placements)?;
+    let (rooms, virtual_rooms) = export_model::grids::rooms(rules, internal, placements)?;
+    Ok(export_html_tables::Grids { subgroups, teachers, rooms, virtual_rooms })
+}

@@ -1,0 +1,147 @@
+//! The head of each page (`writeHead`, 6764) and the index (`writeIndexHtml`, 2345). All timetables are written, as `export_cli` only allows that.
+
+use crate::{BOM, EMPTY_SLOT, Html, file_name, institution, protect2};
+use model::number::digits;
+use model::rules::Rules;
+use model::text::{Text, add, text};
+
+/// What the head needs to know about the page.
+#[derive(Clone, Copy, Drop)]
+pub struct Page<'a> {
+    pub stem: &'a [u8],
+    pub placed: usize,
+    pub all: usize,
+    pub html: &'a Html,
+}
+
+/// `writeHead`. `script` is the `java` parameter: the highlighting script of levels 5 and 6. `css` goes in the head if the settings say so.
+pub fn head(rules: &Rules, page: &Page, css: &[u8], script: bool, print_institution: bool) -> Text {
+    let mut t = BOM.to_vec();
+    add(&mut t, b"<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\"\n");
+    add(&mut t, b"  \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n");
+    add(&mut t, b"<html xmlns=\"http://www.w3.org/1999/xhtml\" lang=\"en-US\" xml:lang=\"en-US\">\n");
+    add(&mut t, b"  <head>\n    <title>");
+    add(&mut t, &institution(rules));
+    add(&mut t, b"</title>\n");
+    add(&mut t, b"    <meta http-equiv=\"Content-Type\" content=\"text/html; charset=UTF-8\" />\n");
+    if page.html.level >= 1 {
+        if !page.html.css_in_head {
+            let name = if page.stem.len() == 0 { text(b"stylesheet.css") } else { file_name(page.stem, b"stylesheet.css") };
+            add(&mut t, b"    <link rel=\"stylesheet\" media=\"all\" href=\"");
+            add(&mut t, &name);
+            add(&mut t, b"\" type=\"text/css\" />\n");
+        } else {
+            add(&mut t, b"    <style>\n");
+            add(&mut t, css);
+            add(&mut t, b"\n    </style>\n");
+        }
+    }
+    if script && page.html.level >= 5 && page.html.level != 7 {
+        add(&mut t, b"    <meta http-equiv=\"Content-Script-Type\" content=\"text/javascript\" />\n");
+        add(&mut t, b"    <script type=\"text/javascript\">\n");
+        add(&mut t, b"      function highlight(classval) {\n");
+        add(&mut t, b"        var spans = document.getElementsByTagName('span');\n");
+        add(&mut t, b"        for(var i=0; spans.length>i; i++) {\n");
+        add(&mut t, b"          if (spans[i].className == classval) {\n");
+        add(&mut t, b"            spans[i].style.backgroundColor = 'lime';\n");
+        add(&mut t, b"          } else {\n");
+        add(&mut t, b"            spans[i].style.backgroundColor = 'white';\n");
+        add(&mut t, b"          }\n");
+        add(&mut t, b"        }\n");
+        add(&mut t, b"      }\n");
+        add(&mut t, b"    </script>\n");
+    }
+    add(&mut t, b"  </head>\n  <body id=\"top\">\n");
+    if page.placed != page.all {
+        add(&mut t, b"    <h1>Warning! Only ");
+        add(&mut t, &digits(page.placed as u64));
+        add(&mut t, b" out of ");
+        add(&mut t, &digits(page.all as u64));
+        add(&mut t, b" activities placed!</h1>\n");
+    }
+    if print_institution {
+        add(&mut t, b"    <table>\n      <tr align=\"left\" valign=\"top\">\n        <th>Institution name:</th>\n        <td>");
+        add(&mut t, &institution(rules));
+        add(&mut t, b"</td>\n      </tr>\n    </table>\n");
+        add(&mut t, b"    <table>\n      <tr align=\"left\" valign=\"top\">\n        <th>Comments:</th>\n        <td>");
+        add(&mut t, &crate::protect_lines(&rules.comments));
+        add(&mut t, b"</td>\n      </tr>\n    </table>\n");
+    }
+    t
+}
+
+fn link(out: &mut Text, stem: &[u8], what: &[u8], label: &[u8]) {
+    add(out, b"<a href=\"");
+    add(out, &file_name(stem, what));
+    add(out, b"\">");
+    add(out, label);
+    add(out, b"</a>");
+}
+
+fn views(out: &mut Text, stem: &[u8], heading: &[u8], family: &[u8], four: bool) {
+    add(out, b"        <tr>\n          <th>");
+    add(out, &protect2(heading));
+    add(out, b"</th>\n");
+    let all: [&[u8]; 4] = [b"_days_horizontal.html", b"_days_vertical.html", b"_time_horizontal.html", b"_time_vertical.html"];
+    let n = if four { 4 } else { 2 };
+    for i in 0..n {
+        let mut what = text(family);
+        add(&mut what, all[i]);
+        add(out, b"          <td>");
+        link(out, stem, &what, b"view");
+        add(out, b"</td>\n");
+    }
+    if !four {
+        for _ in 0..2 {
+            add(out, b"          <td>");
+            add(out, EMPTY_SLOT);
+            add(out, b"</td>\n");
+        }
+    }
+    add(out, b"        </tr>\n");
+}
+
+/// `writeIndexHtml`, with every timetable written.
+pub fn index(rules: &Rules, page: &Page, css: &[u8], time: &[u8]) -> Text {
+    let stem = page.stem;
+    let mut t = head(rules, page, css, false, true);
+    add(&mut t, b"    <p>\n      ");
+    link(&mut t, stem, b"soft_conflicts.txt", b"View the soft conflicts list.");
+    add(&mut t, b"<br />\n");
+    // "View statistics: %1, %2." with %1 starting with six spaces, as in the original.
+    add(&mut t, b"      View statistics:       ");
+    link(&mut t, stem, b"students_statistics.html", b"students");
+    add(&mut t, b", ");
+    link(&mut t, stem, b"teachers_statistics.html", b"teachers");
+    add(&mut t, b".<br />\n");
+    add(&mut t, b"      View XML: ");
+    link(&mut t, stem, b"subgroups.xml", b"subgroups");
+    add(&mut t, b", ");
+    link(&mut t, stem, b"teachers.xml", b"teachers");
+    add(&mut t, b", ");
+    link(&mut t, stem, b"activities.xml", b"activities");
+    add(&mut t, b".\n    </p>\n");
+    add(&mut t, b"    <table border=\"1\">\n      <caption>");
+    add(&mut t, &institution(rules));
+    add(&mut t, b"</caption>\n");
+    add(&mut t, b"      <thead>\n        <tr><td rowspan=\"2\"></td><th colspan=\"4\">Timetables</th></tr>\n");
+    add(&mut t, b"        <tr>\n          <!-- span -->\n");
+    add(&mut t, b"          <th>Days Horizontal</th><th>Days Vertical</th><th>Time Horizontal</th><th>Time Vertical</th>\n");
+    add(&mut t, b"        </tr>\n      </thead>\n      <tbody>\n");
+    views(&mut t, stem, b"Subgroups", b"subgroups", true);
+    views(&mut t, stem, b"Groups", b"groups", true);
+    views(&mut t, stem, b"Years", b"years", true);
+    views(&mut t, stem, b"Teachers", b"teachers", true);
+    views(&mut t, stem, b"Teachers' Free Periods", b"teachers_free_periods", false);
+    views(&mut t, stem, b"Rooms", b"rooms", true);
+    views(&mut t, stem, b"Buildings", b"buildings", true);
+    views(&mut t, stem, b"Subjects", b"subjects", true);
+    views(&mut t, stem, b"Activity Tags", b"activity_tags", true);
+    views(&mut t, stem, b"Activities", b"activities", true);
+    add(&mut t, b"        <tr class=\"foot\"><td></td><td colspan=\"4\">");
+    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    add(&mut generated, time);
+    add(&mut t, &protect2(&generated));
+    add(&mut t, b"</td></tr>\n      </tbody>\n    </table>\n  </body>\n</html>\n");
+    t
+}

@@ -1,0 +1,305 @@
+//! What all HTML timetables share (`timetableexport.cpp`): the settings that change them, escaping (`protect2`, `protect3`, `protect2vert`
+//! in `timetable_defs.cpp`), the names of things as they are printed (`getSubjectString` and the others, 18813-19295), the ids of
+//! students sets, subjects and the rest (`computeHashForIDsTimetable`, 6483), the stylesheet and the index.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod cells;
+pub mod css;
+pub mod index;
+
+use export_model::Internal;
+use model::number::digits;
+use model::rules::{Entity, Rules};
+use model::text::{Text, add, contains, text};
+
+pub const BOM: &[u8] = b"\xef\xbb\xbf";
+pub const EMPTY_SLOT: &[u8] = b"---";
+pub const NOT_AVAILABLE_SLOT: &[u8] = b"-x-";
+pub const BREAK_SLOT: &[u8] = b"-X-";
+
+/// Which of a thing's names are printed.
+#[derive(Clone, Copy, Drop)]
+pub struct Shown {
+    pub names: bool,
+    pub long_names: bool,
+    pub codes: bool,
+}
+
+pub const NAMES_ONLY: Shown = Shown { names: true, long_names: false, codes: false };
+
+/// The settings of the command line that change the HTML, with the original's defaults (`fetcl.cpp` 1240-1990).
+/// Only these defaults are ported so far: `export_cli` refuses the options that would change them.
+#[derive(Clone, Copy, Drop)]
+pub struct Html {
+    /// `--htmllevel`, 0 to 7.
+    pub level: u32,
+    pub css_in_head: bool,
+    pub use_span: bool,
+    pub print_subjects: bool,
+    pub print_activity_tags: bool,
+    pub print_teachers: bool,
+    pub print_students: bool,
+    pub print_rooms: bool,
+    pub repeat_names: bool,
+    pub print_not_available: bool,
+    pub print_break: bool,
+    pub detailed_free_periods: bool,
+    /// `--printdetailedtimetables`: several activities in one place of a group's or year's time view, or `???`.
+    pub detailed: bool,
+    pub show_virtual_rooms: bool,
+    pub divide_time_axis_by_days: bool,
+    pub write_conflicts: bool,
+    pub write_statistics: bool,
+    pub write_xml: bool,
+}
+
+impl Html {
+    pub fn new() -> Html {
+        Html {
+            level: 2,
+            css_in_head: false,
+            use_span: true,
+            print_subjects: true,
+            print_activity_tags: true,
+            print_teachers: true,
+            print_students: true,
+            print_rooms: true,
+            repeat_names: false,
+            print_not_available: true,
+            print_break: true,
+            detailed_free_periods: true,
+            detailed: true,
+            show_virtual_rooms: false,
+            divide_time_axis_by_days: false,
+            write_conflicts: true,
+            write_statistics: true,
+            write_xml: true,
+        }
+    }
+}
+
+/// `protect2`: `&`, `"`, `>` and `<` as entities. A `'` stays, as HTML 4 has no `&apos;`.
+pub fn protect2(t: &[u8]) -> Text
+    ensures value { result ≡ specs.protect2 t.now }
+{
+    let mut out = Vec::new();
+    for &c in t {
+        if c == 38 {
+            add(&mut out, b"&amp;");
+        } else if c == 34 {
+            add(&mut out, b"&quot;");
+        } else if c == 62 {
+            add(&mut out, b"&gt;");
+        } else if c == 60 {
+            add(&mut out, b"&lt;");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// Each line feed after a `<br />`.
+pub fn breaks(t: &[u8]) -> Text
+    ensures value { result ≡ specs.breaks t.now }
+{
+    let mut out = Vec::new();
+    for &c in t {
+        if c == 10 {
+            add(&mut out, b"<br />\n");
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+/// `protect2` and then `<br />` before each line feed: how the original prints names that may have more lines.
+pub fn protect_lines(t: &[u8]) -> Text {
+    breaks(&protect2(t))
+}
+
+fn starts_at(t: &[u8], at: usize, mark: &[u8]) -> bool {
+    if mark.len() == 0 || at > t.len() || t.len() - at < mark.len() {
+        return false;
+    }
+    for j in 0..mark.len() {
+        if t[at + j] != mark[j] {
+            return false;
+        }
+    }
+    true
+}
+
+/// Replaces each `from` by `to`, left to right, as `QString::replace` does.
+fn replace(t: &[u8], from: &[u8], to: &[u8]) -> Text {
+    let mut out = Vec::new();
+    let mut skip: usize = 0;
+    for i in 0..t.len() {
+        if skip > 0 {
+            skip = skip - 1;
+        } else if starts_at(t, i, from) {
+            add(&mut out, to);
+            skip = from.len().saturating_sub(1);
+        } else {
+            out.push(t[i]);
+        }
+    }
+    out
+}
+
+/// `protect3`, for comments in CSS: `/*` becomes `/_*`, then `*/` becomes `*_/`.
+pub fn protect3(t: &[u8]) -> Text {
+    replace(&replace(t, b"/*", b"/_*"), b"*/", b"*_/")
+}
+
+/// `protect2vert`: after `protect2`, `<br />` after each UTF-16 unit. A character above U+FFFF is two units, and Qt writes each half alone
+/// as U+FFFD.
+pub fn protect2vert(t: &[u8]) -> Text {
+    let p = protect2(t);
+    let mut out = Vec::new();
+    // `open`: a character is written and its `<br />` is still to come. `four`: within a character of four bytes, which is already written.
+    let mut open = false;
+    let mut four = false;
+    for &c in &p {
+        let continues = c >= 0x80 && c < 0xc0;
+        if continues && four {
+            continue;
+        }
+        if continues && open {
+            out.push(c);
+            continue;
+        }
+        if open {
+            add(&mut out, b"<br />");
+        }
+        open = false;
+        four = false;
+        if c >= 0xf0 {
+            add(&mut out, b"\xef\xbf\xbd<br />\xef\xbf\xbd<br />");
+            four = true;
+        } else {
+            out.push(c);
+            open = true;
+        }
+    }
+    if open {
+        add(&mut out, b"<br />");
+    }
+    out
+}
+
+/// `getSubjectString` and the others: the names that are printed and aren't empty, between spaces.
+pub fn entity_string(e: &Entity, shown: Shown) -> Text {
+    let mut parts: Vec<Text> = Vec::new();
+    if shown.names && e.name.len() > 0 {
+        parts.push(protect2(&e.name));
+    }
+    if shown.long_names && e.long_name.len() > 0 {
+        parts.push(protect_lines(&e.long_name));
+    }
+    if shown.codes && e.code.len() > 0 {
+        parts.push(protect2(&e.code));
+    }
+    let mut out = Vec::new();
+    for i in 0..parts.len() {
+        if i > 0 {
+            add(&mut out, b" ");
+        }
+        add(&mut out, &parts[i]);
+    }
+    out
+}
+
+/// `getNonemptySubjectString` and the others: the names, if no kind of name is asked for.
+pub fn nonempty_string(e: &Entity, shown: Shown) -> Text {
+    let mut s = shown;
+    if !s.names && !s.long_names && !s.codes {
+        s.names = true;
+    }
+    entity_string(e, s)
+}
+
+/// A day's or an hour's name and long name, as `getNonemptyDayString` prints them.
+pub fn time_string(name: &[u8], long_name: &[u8], shown: Shown) -> Text {
+    let mut s = shown;
+    if !s.names && !s.long_names {
+        s.names = true;
+    }
+    let mut parts: Vec<Text> = Vec::new();
+    if s.names && name.len() > 0 {
+        parts.push(protect2(name));
+    }
+    if s.long_names && long_name.len() > 0 {
+        parts.push(protect_lines(long_name));
+    }
+    let mut out = Vec::new();
+    for i in 0..parts.len() {
+        if i > 0 {
+            add(&mut out, b" ");
+        }
+        add(&mut out, &parts[i]);
+    }
+    out
+}
+
+/// The ids in the HTML: students sets numbered from 1 in the order of years, groups and subgroups, each name once
+/// (`computeHashForIDsTimetable`). Subjects, tags, teachers, buildings, rooms and days are numbered by place.
+#[derive(Drop)]
+pub struct Ids {
+    students: Vec<Text>,
+}
+
+impl Ids {
+    pub fn new(internal: &Internal) -> Ids {
+        let st = &internal.students;
+        let mut students: Vec<Text> = Vec::new();
+        for y in &st.years {
+            if !contains(&students, &y.set.entity.name) {
+                students.push(text(&y.set.entity.name));
+            }
+            for &g in &y.groups {
+                if g >= st.groups.len() {
+                    continue;
+                }
+                let group = &st.groups[g];
+                if !contains(&students, &group.set.entity.name) {
+                    students.push(text(&group.set.entity.name));
+                }
+                for &s in &group.subgroups {
+                    if s < st.subgroups.len() && !contains(&students, &st.subgroups[s].entity.name) {
+                        students.push(text(&st.subgroups[s].entity.name));
+                    }
+                }
+            }
+        }
+        Ids { students }
+    }
+
+    /// The id of a students set, or nothing for one that isn't there, as `QHash::value` gives.
+    pub fn student(&self, name: &[u8]) -> Text {
+        for i in 0..self.students.len() {
+            if self.students[i] == name {
+                return digits((i as u64).saturating_add(1));
+            }
+        }
+        Vec::new()
+    }
+}
+
+/// The name of a file as the original writes it in links: the input file's stem, `_`, and what it is.
+pub fn file_name(stem: &[u8], what: &[u8]) -> Text {
+    let mut out = text(stem);
+    add(&mut out, b"_");
+    add(&mut out, what);
+    out
+}
+
+/// The comments and the institution as the caption and title print them.
+pub fn institution(rules: &Rules) -> Text {
+    protect_lines(&rules.institution)
+}

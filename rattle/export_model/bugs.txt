@@ -1,0 +1,1 @@
+src/grids.rt | if i < self.cells.len() && day < self.days && hour < self.hours { self.cells[i] } else { None } | if day < self.days && hour < self.hours { self.cells[i] } else { None }

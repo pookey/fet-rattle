@@ -1,0 +1,4 @@
+-- No specifications here: the output is checked by comparing the files byte for byte with the original (oracle/export/compare.py).
+-- Left out: everything; what is proved is only that the crate is total.
+
+from Prim.Native.Nat use ℕ

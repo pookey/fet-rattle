@@ -1,0 +1,16 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.export_html.crate.given use protect2-given, breaks-given
+from Rattle.export_html.specs use protect2 as spec_protect2, breaks as spec_breaks
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+
+abbrev pub protect2 {𝓁} : protect2-given {𝓁, _}
+protect2 = record {
+  loop-c = λ now. now.out ++ spec_protect2 now.c-iterator ≡ spec_protect2 now.t.now;
+}
+
+abbrev pub breaks {𝓁} : breaks-given {𝓁, _}
+breaks = record {
+  loop-c = λ now. now.out ++ spec_breaks now.c-iterator ≡ spec_breaks now.t.now;
+}

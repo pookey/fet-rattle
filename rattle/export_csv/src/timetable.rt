@@ -1,0 +1,253 @@
+//! `exportCSVTimetable` and `exportCSVTeacherNotAvailable`, `exportcl.cpp` 1374 and 1514.
+
+use crate::{BOM, Settings, field, heading, joined, protect, quoted};
+use export_model::placement::Placements;
+use export_model::{Internal, Unfit, unfit};
+use model::number::{write_int, write_weight};
+use model::rules::{Constraint, Rules, Slot, Value};
+use model::text::{Text, add, contains, same, text};
+use model_schema::names::{ACTIVITIES_PREFERRED_TIME_SLOTS, TEACHER_NOT_AVAILABLE_TIMES};
+
+fn printable_tags(rules: &Rules) -> Vec<Text> {
+    let mut out = Vec::new();
+    for t in &rules.tags {
+        if t.printable {
+            out.push(text(&t.entity.name));
+        }
+    }
+    out
+}
+
+/// The room, or its real rooms, or both if `--showvirtualrooms=true`.
+fn room_of(rules: &Rules, s: &Settings, room: Option<usize>, real: &[usize]) -> Text {
+    let mut out = Vec::new();
+    let Some(r) = room else { return out };
+    if r >= rules.rooms.len() {
+        return out;
+    }
+    if !rules.rooms[r].is_virtual {
+        return protect(&rules.rooms[r].entity.name);
+    }
+    let mut list: Vec<Text> = Vec::new();
+    for &x in real {
+        if x < rules.rooms.len() {
+            list.push(text(&rules.rooms[x].entity.name));
+        }
+    }
+    let mut joined_names = Vec::new();
+    for i in 0..list.len() {
+        if i > 0 {
+            add(&mut joined_names, b"+");
+        }
+        add(&mut joined_names, &list[i]);
+    }
+    if s.show_virtual_rooms {
+        add(&mut out, &protect(&rules.rooms[r].entity.name));
+        add(&mut out, b" (");
+        add(&mut out, &protect(&joined_names));
+        add(&mut out, b")");
+    } else {
+        add(&mut out, &protect(&joined_names));
+    }
+    out
+}
+
+/// One line for each hour of each placed activity.
+pub fn timetable(rules: &Rules, internal: &Internal, placements: &Placements, s: &Settings) -> Result<Text, Unfit> {
+    let mut out = BOM.to_vec();
+    heading(&mut out, s, &[b"Activity Id", b"Day", b"Hour", b"Students Sets", b"Subject", b"Teachers", b"Activity Tags", b"Room", b"Comments"]);
+    let printable = printable_tags(rules);
+    for i in 0..internal.activities.len() {
+        let a = internal.activities[i];
+        if a >= rules.activities.len() || i >= placements.of.len() {
+            continue;
+        }
+        let Some(p) = &placements.of[i] else { continue };
+        let act = &rules.activities[a];
+        let mut tags = Vec::new();
+        for t in &act.tags {
+            if contains(&printable, t) {
+                tags.push(text(t));
+            }
+        }
+        let room = room_of(rules, s, p.room, &p.real_rooms);
+        let duration = if act.duration > 0 { act.duration as usize } else { 0 };
+        for dd in 0..duration {
+            let hour = p.hour.saturating_add(dd);
+            if p.day >= rules.days.len() || hour >= rules.hours.len() {
+                return Err(unfit(b"An activity ends after the last hour", &[]));
+            }
+            field(&mut out, s, &write_int(act.id));
+            field(&mut out, s, &protect(&rules.days[p.day].name));
+            field(&mut out, s, &protect(&rules.hours[hour].name));
+            field(&mut out, s, &joined(&act.students, b"+"));
+            field(&mut out, s, &protect(&act.subject));
+            field(&mut out, s, &joined(&act.teachers, b"+"));
+            field(&mut out, s, &joined(&tags, b"+"));
+            field(&mut out, s, &room);
+            quoted(&mut out, s, &crate::protect_comments(&act.comments));
+            add(&mut out, b"\n");
+        }
+    }
+    Ok(out)
+}
+
+fn text_at(c: &Constraint, i: usize) -> &[u8] {
+    if i < c.values.len() {
+        if let Value::Text(t) = &c.values[i] {
+            return t;
+        }
+    }
+    b""
+}
+
+fn slots_at(c: &Constraint, i: usize) -> &[Slot] {
+    if i < c.values.len() {
+        if let Value::Slots(list) = &c.values[i] {
+            return list;
+        }
+    }
+    &[]
+}
+
+fn line_feeds_to_spaces(t: &[u8]) -> Text {
+    let mut out = Vec::new();
+    for &c in t {
+        out.push(if c == 10 { 32 } else { c });
+    }
+    out
+}
+
+/// Weights by teacher, day and hour, in millionths of a percent, and the comments of each teacher.
+#[derive(Drop)]
+struct Table {
+    days: usize,
+    hours: usize,
+    weights: Vec<u32>,
+    comments: Vec<Text>,
+}
+
+impl Table {
+    fn at(&self, t: usize, d: usize, h: usize) -> usize {
+        (t.saturating_mul(self.days).saturating_add(d)).saturating_mul(self.hours).saturating_add(h)
+    }
+
+    fn get(&self, t: usize, d: usize, h: usize) -> u32 {
+        let i = self.at(t, d, h);
+        if i < self.weights.len() { self.weights[i] } else { 0 }
+    }
+
+    fn raise(&mut self, t: usize, d: usize, h: usize, w: u32) {
+        let i = self.at(t, d, h);
+        if i < self.weights.len() && d < self.days && h < self.hours && self.weights[i] < w {
+            self.weights[i] = w;
+        }
+    }
+}
+
+fn teacher_of(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for t in 0..rules.teachers.len() {
+        if same(&rules.teachers[t].entity.name, name) {
+            return Some(t);
+        }
+    }
+    None
+}
+
+/// Not available times count 100%, active or not; a teacher's activities preferred time slots (with no other condition) count their weight
+/// outside the slots. The duration of those isn't looked at, as in the original.
+fn table(rules: &Rules) -> Result<Table, Unfit> {
+    let (days, hours) = (rules.days.len(), rules.hours.len());
+    let mut tab = Table { days, hours, weights: Vec::new(), comments: Vec::new() };
+    for _ in 0..rules.teachers.len().saturating_mul(days).saturating_mul(hours) {
+        tab.weights.push(0);
+    }
+    let mut seen = Vec::new();
+    for _ in 0..rules.teachers.len() {
+        tab.comments.push(Vec::new());
+        seen.push(false);
+    }
+    for c in &rules.time_constraints {
+        if c.kind != TEACHER_NOT_AVAILABLE_TIMES {
+            continue;
+        }
+        let Some(t) = teacher_of(rules, text_at(c, 0)) else { continue };
+        if t >= seen.len() || t >= tab.comments.len() {
+            continue;
+        }
+        if seen[t] {
+            return Err(unfit(b"Teacher %1 has two constraints not available times; the original stops here", &[text_at(c, 0)]));
+        }
+        seen[t] = true;
+        tab.comments[t] = text(&c.comments);
+        for slot in slots_at(c, 1) {
+            if slot.day >= 0 && slot.hour >= 0 {
+                tab.raise(t, slot.day as usize, slot.hour as usize, 100_000_000);
+            }
+        }
+    }
+    for c in &rules.time_constraints {
+        if c.kind != ACTIVITIES_PREFERRED_TIME_SLOTS || !c.active {
+            continue;
+        }
+        let teacher = text_at(c, 0);
+        if teacher.len() == 0 || text_at(c, 1).len() > 0 || text_at(c, 2).len() > 0 || text_at(c, 3).len() > 0 {
+            continue;
+        }
+        let Some(t) = teacher_of(rules, teacher) else { return Err(unfit(b"Unknown teacher %1", &[teacher])) };
+        let slots = slots_at(c, 5);
+        for d in 0..days {
+            for h in 0..hours {
+                let mut preferred = false;
+                for slot in slots {
+                    if slot.day as i64 == d as i64 && slot.hour as i64 == h as i64 {
+                        preferred = true;
+                    }
+                }
+                if !preferred {
+                    tab.raise(t, d, h, c.weight);
+                }
+            }
+        }
+        if c.comments.len() > 0 && t < tab.comments.len() {
+            let mut more = text(b" ");
+            add(&mut more, &line_feeds_to_spaces(&c.comments));
+            add(&mut tab.comments[t], &more);
+        }
+    }
+    Ok(tab)
+}
+
+pub fn teacher_not_available(rules: &Rules, s: &Settings) -> Result<Text, Unfit> {
+    let mut out = BOM.to_vec();
+    if s.heading {
+        field(&mut out, s, b"Teacher Name");
+        field(&mut out, s, b"Hour");
+        for d in &rules.days {
+            field(&mut out, s, &protect(&d.name));
+        }
+        quoted(&mut out, s, b"Comments");
+        add(&mut out, b"\n");
+    }
+    let tab = table(rules)?;
+    for t in 0..rules.teachers.len() {
+        for h in 0..rules.hours.len() {
+            field(&mut out, s, &protect(&rules.teachers[t].entity.name));
+            field(&mut out, s, &protect(&rules.hours[h].name));
+            for d in 0..rules.days.len() {
+                let w = tab.get(t, d, h);
+                if w > 0 {
+                    add(&mut out, &write_weight(w));
+                }
+                add(&mut out, &s.separator);
+            }
+            if h == 0 && t < tab.comments.len() {
+                quoted(&mut out, s, &protect(&line_feeds_to_spaces(&tab.comments[t])));
+            } else {
+                quoted(&mut out, s, b"");
+            }
+            add(&mut out, b"\n");
+        }
+    }
+    Ok(out)
+}

@@ -1,0 +1,127 @@
+//! Reads what the generator gives, from the files that the original wrote: the time and seed of `_random_seed_before.txt` and
+//! `_random_seed_after.txt`, and the list of `_soft_conflicts.txt`. Only for comparing, until the generator is ported.
+
+use crate::{Conflicts, Seed};
+use model::number::read_natural;
+use model::text::{Text, same, text};
+
+fn starts_at(data: &[u8], at: usize, mark: &[u8]) -> bool {
+    if at > data.len() || data.len() - at < mark.len() {
+        return false;
+    }
+    for j in 0..mark.len() {
+        if data[at + j] != mark[j] {
+            return false;
+        }
+    }
+    true
+}
+
+/// The text after the first `mark`, up to the end of its line.
+pub fn line_after(data: &[u8], mark: &[u8]) -> Text {
+    for i in 0..data.len() {
+        if starts_at(data, i, mark) {
+            let mut out = Vec::new();
+            for k in i.saturating_add(mark.len())..data.len() {
+                if data[k] == 10 {
+                    break;
+                }
+                out.push(data[k]);
+            }
+            return out;
+        }
+    }
+    Vec::new()
+}
+
+fn number_after(data: &[u8], mark: &[u8]) -> u64 {
+    let mut v: u64 = 0;
+    for &c in &line_after(data, mark) {
+        if c < 48 || c > 57 {
+            break;
+        }
+        v = v.saturating_mul(10).saturating_add((c - 48) as u64);
+    }
+    v
+}
+
+pub fn seed(data: &[u8]) -> Seed {
+    Seed {
+        s10: number_after(data, b"s10="),
+        s11: number_after(data, b"s11="),
+        s12: number_after(data, b"s12="),
+        s20: number_after(data, b"s20="),
+        s21: number_after(data, b"s21="),
+        s22: number_after(data, b"s22="),
+    }
+}
+
+fn lines(data: &[u8]) -> Vec<Text> {
+    let mut out = Vec::new();
+    let mut line = Vec::new();
+    for &c in data {
+        if c == 10 {
+            out.push(line);
+            line = Vec::new();
+        } else {
+            line.push(c);
+        }
+    }
+    out.push(line);
+    out
+}
+
+fn ends_with(line: &[u8], mark: &[u8]) -> bool {
+    line.len() >= mark.len() && starts_at(line, line.len() - mark.len(), mark)
+}
+
+/// The file is "...(in descending order):", an empty line, the list, an empty line and "End of file.".
+pub fn conflicts(data: &[u8]) -> Conflicts {
+    let all = lines(data);
+    let mut heading = all.len();
+    let mut end = all.len();
+    for i in 0..all.len() {
+        if heading == all.len() && ends_with(&all[i], b"(in descending order):") {
+            heading = i;
+        }
+        if same(&all[i], b"End of file.") {
+            end = i;
+        }
+    }
+    let mut list = Vec::new();
+    for i in heading.saturating_add(2)..end.saturating_sub(1) {
+        if i < all.len() {
+            list.push(text(&all[i]));
+        }
+    }
+    let count = line_after(data, b"broken soft constraints: ");
+    let count = if count.len() == 0 { line_after(data, b"broken constraints: ") } else { count };
+    let total = line_after(data, b"Total soft conflicts: ");
+    let total = if total.len() == 0 { line_after(data, b"Total conflicts: ") } else { total };
+    let count = match read_natural(&count) {
+        Some(n) if n <= usize::MAX as u64 => n as usize,
+        _ => 0,
+    };
+    Conflicts { count, total, lines: list }
+}
+
+/// The name of a file without its folder and without `.fet`.
+pub fn stem(path: &[u8]) -> Text {
+    let mut from = 0;
+    for i in 0..path.len() {
+        if path[i] == 47 {
+            from = i + 1;
+        }
+    }
+    let mut to = path.len();
+    if to >= from.saturating_add(4) && ends_with(path, b".fet") {
+        to = to - 4;
+    }
+    let mut out = Vec::new();
+    for i in from..to {
+        if i < path.len() {
+            out.push(path[i]);
+        }
+    }
+    out
+}

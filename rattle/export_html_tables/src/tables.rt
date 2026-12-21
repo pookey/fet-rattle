@@ -1,0 +1,191 @@
+//! The four views, for any list of students sets.
+
+use crate::{Axes, Grids, Who, cell, foot, shown_day, shown_hour};
+use export_html::cells::Context;
+use export_html::{institution, protect2, protect2vert};
+use model::number::digits;
+use model::text::{Text, add, text};
+
+fn caption_of(c: &Context, who: &Who) -> Text {
+    let mut parts: Vec<Text> = Vec::new();
+    if c.rules.institution.len() > 0 {
+        let mut s = text(b"<span class=\"institution\">");
+        add(&mut s, &institution(c.rules));
+        add(&mut s, b"</span>");
+        parts.push(s);
+    }
+    let name = protect2(who.name(c));
+    if name.len() > 0 {
+        let mut s = text(b"<span class=\"name\">");
+        add(&mut s, &name);
+        add(&mut s, b"</span>");
+        parts.push(s);
+    }
+    let mut out = text(b"      <caption>");
+    for i in 0..parts.len() {
+        if i > 0 {
+            add(&mut out, b"<br />");
+        }
+        add(&mut out, &parts[i]);
+    }
+    add(&mut out, b"</caption>\n");
+    out
+}
+
+fn table_start(out: &mut Text, c: &Context, who: &Who, place: usize) {
+    add(out, b"    <table id=\"table_");
+    add(out, &who.id(c));
+    add(out, b"\" border=\"1\"");
+    add(out, if place % 2 == 0 { b" class=\"odd_table\"" } else { b" class=\"even_table\"" });
+    add(out, b">\n");
+    add(out, &caption_of(c, who));
+    add(out, b"      <thead>\n        <tr>\n          <td></td>\n");
+}
+
+fn axis_th(out: &mut Text, c: &Context, x: bool, label: &[u8]) {
+    if c.html.level >= 2 {
+        add(out, if x { b"          <th class=\"xAxis\">" } else { b"          <th class=\"yAxis\">" });
+    } else {
+        add(out, b"          <th>");
+    }
+    add(out, label);
+    add(out, b"</th>\n");
+}
+
+/// `singleSubgroupsTimetableDaysHorizontalHtml` (`vertical` false) and `...DaysVerticalHtml` (true).
+pub fn days_table(c: &Context, grids: &Grids, who: &Who, place: usize, vertical: bool, time: &[u8]) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = Vec::new();
+    table_start(&mut out, c, who, place);
+    let (columns, rows) = if vertical { (axes.shown_hours, axes.shown_days) } else { (axes.shown_days, axes.shown_hours) };
+    for x in 0..columns {
+        let label = if vertical { shown_hour(c.rules, &axes, x) } else { shown_day(c.rules, &axes, x) };
+        axis_th(&mut out, c, true, &label);
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for y in 0..rows {
+        add(&mut out, b"        <tr>\n");
+        let label = if vertical { shown_day(c.rules, &axes, y) } else { shown_hour(c.rules, &axes, y) };
+        axis_th(&mut out, c, false, &label);
+        for x in 0..columns {
+            let (td, th) = if vertical { (y, x) } else { (x, y) };
+            let (day, hour) = axes.at(td, th);
+            add(&mut out, &cell(c, grids, who, day, hour, vertical, !vertical, false));
+        }
+        add(&mut out, b"        </tr>\n");
+    }
+    foot(&mut out, b"<td></td>", columns, b"", time);
+    add(&mut out, b"      </tbody>\n    </table>\n");
+    out
+}
+
+fn dummy_th(out: &mut Text) {
+    add(out, b"          <th class=\"daySeparator\"></th>\n");
+}
+
+fn dummy_td(out: &mut Text) {
+    add(out, b"          <td class=\"daySeparator\"></td>\n");
+}
+
+fn dummy_tr(out: &mut Text, colspan: usize) {
+    add(out, b"        <tr>\n          <td class=\"daySeparator\" colspan=\"");
+    add(out, &digits(colspan as u64));
+    add(out, b"\"></td>\n        </tr>\n");
+}
+
+/// `merged`: the table of groups or years, whose time views have `id="table"`.
+fn table_plain(out: &mut Text, c: &Context, merged: bool) {
+    add(out, if merged { b"    <table id=\"table\" border=\"1\">\n      <caption>" } else { b"    <table border=\"1\">\n      <caption>" });
+    add(out, &institution(c.rules));
+    add(out, b"</caption>\n");
+}
+
+/// `getNonemptyVerticalDayString`, or the real day in the mornings and afternoons mode.
+fn vertical_day(c: &Context, axes: &Axes, d: usize) -> Text {
+    let list = if axes.halves { &c.rules.real_days } else { &c.rules.days };
+    if d < list.len() { protect2vert(&list[d].name) } else { Vec::new() }
+}
+
+/// `singleSubgroupsTimetableTimeVerticalHtml`: all sets in one table, a row for each hour of each day.
+pub fn time_vertical(c: &Context, grids: &Grids, sets: &[Who], merged: bool, time: &[u8]) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = Vec::new();
+    table_plain(&mut out, c, merged);
+    add(&mut out, b"      <thead>\n        <tr>\n          <td colspan=\"2\"></td>\n");
+    for set in sets {
+        axis_th(&mut out, c, true, &protect2(set.name(c)));
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for day in 0..axes.days {
+        for hour in 0..axes.hours {
+            add(&mut out, b"        <tr>\n");
+            let first = if axes.halves { day % 2 == 0 && hour == 0 } else { hour == 0 };
+            if first {
+                add(&mut out, b"          <th rowspan=\"");
+                add(&mut out, &digits((if axes.halves { axes.shown_hours } else { axes.hours }) as u64));
+                add(&mut out, b"\">");
+                add(&mut out, &vertical_day(c, &axes, if axes.halves { day / 2 } else { day }));
+                add(&mut out, b"</th>\n");
+            } else {
+                add(&mut out, b"          <!-- span -->\n");
+            }
+            let shown = if axes.halves { (day % 2).saturating_mul(axes.hours).saturating_add(hour) } else { hour };
+            axis_th(&mut out, c, false, &shown_hour(c.rules, &axes, shown));
+            for set in sets {
+                add(&mut out, &cell(c, grids, set, day, hour, false, true, merged));
+            }
+            add(&mut out, b"        </tr>\n");
+        }
+        let separate = if axes.halves { day % 2 == 1 && day / 2 != axes.shown_days.saturating_sub(1) } else { day != axes.days.saturating_sub(1) };
+        if separate {
+            dummy_tr(&mut out, sets.len().saturating_add(2));
+        }
+    }
+    foot(&mut out, b"<td colspan=\"2\"></td>", sets.len(), b"", time);
+    add(&mut out, b"      </tbody>\n    </table>\n");
+    out
+}
+
+/// `singleSubgroupsTimetableTimeHorizontalHtml`: all sets in one table, a column for each hour of each day.
+pub fn time_horizontal(c: &Context, grids: &Grids, sets: &[Who], merged: bool, time: &[u8]) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = Vec::new();
+    table_plain(&mut out, c, merged);
+    add(&mut out, b"      <thead>\n        <tr>\n          <td rowspan=\"2\"></td>\n");
+    dummy_th(&mut out);
+    for d in 0..axes.shown_days {
+        add(&mut out, b"          <th colspan=\"");
+        add(&mut out, &digits(axes.shown_hours as u64));
+        add(&mut out, b"\">");
+        add(&mut out, &shown_day(c.rules, &axes, d));
+        add(&mut out, b"</th>\n");
+        dummy_th(&mut out);
+    }
+    add(&mut out, b"        </tr>\n        <tr>\n          <!-- span -->\n");
+    dummy_th(&mut out);
+    for _ in 0..axes.shown_days {
+        for h in 0..axes.shown_hours {
+            axis_th(&mut out, c, true, &shown_hour(c.rules, &axes, h));
+        }
+        dummy_th(&mut out);
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for set in sets {
+        add(&mut out, b"        <tr>\n");
+        axis_th(&mut out, c, false, &protect2(set.name(c)));
+        dummy_td(&mut out);
+        for day in 0..axes.days {
+            for hour in 0..axes.hours {
+                add(&mut out, &cell(c, grids, set, day, hour, true, false, merged));
+            }
+            if !axes.halves || day % 2 == 1 {
+                dummy_td(&mut out);
+            }
+        }
+        add(&mut out, b"        </tr>\n");
+    }
+    let extra = axes.shown_days.saturating_sub(1);
+    foot(&mut out, b"<td></td><td></td>", axes.hours.saturating_mul(axes.days).saturating_add(extra), b"<td></td>", time);
+    add(&mut out, b"      </tbody>\n    </table>\n");
+    out
+}

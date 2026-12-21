@@ -1,0 +1,2 @@
+src/lib.rt |         if c == 34 {\n            out.push(34);\n        }\n |         if c == 35 {\n            out.push(34);\n        }\n
+src/lib.rt |             out.push(32); |             out.push(10);

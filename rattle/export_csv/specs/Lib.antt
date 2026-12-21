@@ -1,0 +1,22 @@
+-- What the CSV export does to a text. Texts are lists of bytes: `"` is 34, a line feed 10, a space 32.
+--
+-- Left out: everything but the escaping; the files are compared byte for byte with the original's instead (oracle/export/compare.py).
+
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use List, [], cond, eqb, ◌++◌, ◌∷◌
+
+abbrev pub protect_one : ℕ → List ℕ
+protect_one c = cond (eqb c 34) [ 34, 34 ] [ c ]
+
+-- `protectCSV`: each `"` twice, whatever quote the file uses.
+abbrev pub protect : List ℕ → List ℕ
+protect [] = []
+protect (c ∷ rest) = protect_one c ++ protect rest
+
+abbrev pub protect_comment_one : ℕ → List ℕ
+protect_comment_one c = cond (eqb c 34) [ 34, 34 ] (cond (eqb c 10) [ 32 ] [ c ])
+
+-- `protectCSVComments`: the same, and a space for each line feed.
+abbrev pub protect_comments : List ℕ → List ℕ
+protect_comments [] = []
+protect_comments (c ∷ rest) = protect_comment_one c ++ protect_comments rest

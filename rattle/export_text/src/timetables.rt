@@ -1,0 +1,187 @@
+//! The timetables of subgroups, teachers and activities in XML.
+
+use export_model::Internal;
+use export_model::grids::Grid;
+use export_model::placement::{Placement, Placements};
+use model::number::write_int;
+use model::rules::{Activity, Rules};
+use model::text::{Text, add};
+use xml::escape::escape;
+use crate::BOM;
+
+fn start(root: &[u8]) -> Text {
+    let mut out = Vec::new();
+    add(&mut out, BOM);
+    add(&mut out, b"<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<");
+    add(&mut out, root);
+    add(&mut out, b">\n");
+    out
+}
+
+fn end(out: &mut Text, root: &[u8]) {
+    add(out, b"</");
+    add(out, root);
+    add(out, b">\n");
+}
+
+/// `<Tag name="NAME">` and a line feed, after `indent`.
+fn named(out: &mut Text, indent: &[u8], tag: &[u8], name: &[u8], close: bool) {
+    add(out, indent);
+    add(out, b"<");
+    add(out, tag);
+    add(out, b" name=\"");
+    add(out, &escape(name));
+    add(out, if close { b"\"></" } else { b"\">\n" });
+    if close {
+        add(out, tag);
+        add(out, b">\n");
+    }
+}
+
+fn activity_of<'a>(rules: &'a Rules, internal: &Internal, i: usize) -> Option<&'a Activity> {
+    if i < internal.activities.len() && internal.activities[i] < rules.activities.len() {
+        Some(&rules.activities[internal.activities[i]])
+    } else {
+        None
+    }
+}
+
+fn placement_of(placements: &Placements, i: usize) -> Option<&Placement> {
+    if i < placements.of.len() {
+        match &placements.of[i] {
+            Some(p) => Some(p),
+            None => None,
+        }
+    } else {
+        None
+    }
+}
+
+fn room_name(rules: &Rules, r: usize) -> &[u8] {
+    if r < rules.rooms.len() { &rules.rooms[r].entity.name } else { b"" }
+}
+
+/// The room, and its real rooms if it is virtual.
+fn rooms(out: &mut Text, rules: &Rules, placement: Option<&Placement>) {
+    let Some(p) = placement else { return };
+    let Some(r) = p.room else { return };
+    named(out, b"        ", b"Room", room_name(rules, r), true);
+    if r < rules.rooms.len() && rules.rooms[r].is_virtual {
+        for &rr in &p.real_rooms {
+            named(out, b"        ", b"Real_Room", room_name(rules, rr), true);
+        }
+    }
+}
+
+fn id_line(out: &mut Text, activity: &Activity) {
+    add(out, b"        <Activity id=\"");
+    add(out, &write_int(activity.id));
+    add(out, b"\"></Activity>\n");
+}
+
+fn tags(out: &mut Text, activity: &Activity) {
+    for t in &activity.tags {
+        named(out, b"        ", b"Activity_Tag", t, true);
+    }
+}
+
+/// One subgroup or teacher: `cell` gives the activity at a day and hour.
+fn week(out: &mut Text, rules: &Rules, internal: &Internal, placements: &Placements, grid: &Grid, who: usize, for_teacher: bool) {
+    for day in 0..rules.days.len() {
+        named(out, b"    ", b"Day", &rules.days[day].name, false);
+        for hour in 0..rules.hours.len() {
+            named(out, b"      ", b"Hour", &rules.hours[hour].name, false);
+            if let Some(i) = grid.get(who, day, hour) {
+                if let Some(activity) = activity_of(rules, internal, i) {
+                    id_line(out, activity);
+                    if for_teacher {
+                        named(out, b"        ", b"Subject", &activity.subject, true);
+                        tags(out, activity);
+                        for s in &activity.students {
+                            named(out, b"        ", b"Students", s, true);
+                        }
+                    } else {
+                        for t in &activity.teachers {
+                            named(out, b"        ", b"Teacher", t, true);
+                        }
+                        named(out, b"        ", b"Subject", &activity.subject, true);
+                        tags(out, activity);
+                    }
+                    rooms(out, rules, placement_of(placements, i));
+                }
+            }
+            add(out, b"      </Hour>\n");
+        }
+        add(out, b"    </Day>\n");
+    }
+}
+
+/// `order` is the order of the subgroups, the sorted one if `--sortsubgroups` asks for it.
+pub fn subgroups(rules: &Rules, internal: &Internal, placements: &Placements, grid: &Grid, order: &[usize]) -> Text {
+    let mut out = start(b"Students_Timetable");
+    for &s in order {
+        if s >= internal.students.subgroups.len() {
+            continue;
+        }
+        named(&mut out, b"  ", b"Subgroup", &internal.students.subgroups[s].entity.name, false);
+        week(&mut out, rules, internal, placements, grid, s, false);
+        add(&mut out, b"  </Subgroup>\n");
+    }
+    end(&mut out, b"Students_Timetable");
+    out
+}
+
+pub fn teachers(rules: &Rules, internal: &Internal, placements: &Placements, grid: &Grid) -> Text {
+    let mut out = start(b"Teachers_Timetable");
+    for t in 0..rules.teachers.len() {
+        named(&mut out, b"  ", b"Teacher", &rules.teachers[t].entity.name, false);
+        week(&mut out, rules, internal, placements, grid, t, true);
+        add(&mut out, b"  </Teacher>\n");
+    }
+    end(&mut out, b"Teachers_Timetable");
+    out
+}
+
+fn element(out: &mut Text, tag: &[u8], text: &[u8]) {
+    add(out, b"    <");
+    add(out, tag);
+    add(out, b">");
+    add(out, &escape(text));
+    add(out, b"</");
+    add(out, tag);
+    add(out, b">\n");
+}
+
+pub fn activities(rules: &Rules, internal: &Internal, placements: &Placements) -> Text {
+    let mut out = start(b"Activities_Timetable");
+    for i in 0..internal.activities.len() {
+        let Some(activity) = activity_of(rules, internal, i) else { continue };
+        add(&mut out, b"  <Activity>\n    <Id>");
+        add(&mut out, &write_int(activity.id));
+        add(&mut out, b"</Id>\n");
+        let placement = placement_of(placements, i);
+        let (day, hour): (&[u8], &[u8]) = match placement {
+            Some(p) if p.day < rules.days.len() && p.hour < rules.hours.len() => (&rules.days[p.day].name, &rules.hours[p.hour].name),
+            _ => (b"", b""),
+        };
+        element(&mut out, b"Day", day);
+        element(&mut out, b"Hour", hour);
+        let room = match placement {
+            Some(Placement { room: Some(r), .. }) => room_name(rules, *r),
+            _ => b"",
+        };
+        element(&mut out, b"Room", room);
+        if let Some(p) = placement {
+            if let Some(r) = p.room {
+                if r < rules.rooms.len() && rules.rooms[r].is_virtual {
+                    for &rr in &p.real_rooms {
+                        element(&mut out, b"Real_Room", room_name(rules, rr));
+                    }
+                }
+            }
+        }
+        add(&mut out, b"  </Activity>\n");
+    }
+    end(&mut out, b"Activities_Timetable");
+    out
+}

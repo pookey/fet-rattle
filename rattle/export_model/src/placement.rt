@@ -1,0 +1,125 @@
+//! Where each activity is: read from the `_activities.xml` that the original writes (`writeActivitiesTimetableXml`, `timetableexport.cpp` 2262).
+//! A day or hour is found by its name, the first one with that name.
+
+use crate::{Internal, Unfit, unfit};
+use model::names::Names;
+use model::number::read_natural;
+use model::rules::{Rules, Time};
+use model::text::same;
+use xml::document::{Document, parse};
+
+#[derive(Drop)]
+pub struct Placement {
+    pub day: usize,
+    pub hour: usize,
+    /// `None` for no room.
+    pub room: Option<usize>,
+    /// Only for a virtual room.
+    pub real_rooms: Vec<usize>,
+}
+
+/// One for each active activity, `None` where it isn't placed.
+#[derive(Drop)]
+pub struct Placements {
+    pub of: Vec<Option<Placement>>,
+}
+
+impl Placements {
+    pub fn count(&self) -> usize {
+        let mut n: usize = 0;
+        for it in &self.of {
+            if it.is_some() {
+                n = n.saturating_add(1);
+            }
+        }
+        n
+    }
+}
+
+fn find_time(list: &[Time], name: &[u8]) -> Option<usize> {
+    for i in 0..list.len() {
+        if same(&list[i].name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn room_names(rules: &Rules) -> Names {
+    let mut names = Names::new();
+    for it in &rules.rooms {
+        names.add(&it.entity.name);
+    }
+    names
+}
+
+/// The text of the child with this name, or nothing.
+fn child<'a>(document: &'a Document, of: usize, name: &[u8]) -> Option<&'a [u8]> {
+    for c in document.children(of) {
+        if c < document.nodes.len() && same(&document.nodes[c].name, name) {
+            return Some(&document.nodes[c].text);
+        }
+    }
+    None
+}
+
+fn place_of(internal: &Internal, rules: &Rules, id: &[u8]) -> Result<usize, Unfit> {
+    let Some(n) = read_natural(id) else { return Err(unfit(b"Activity id %1 is not a number", &[id])) };
+    for i in 0..internal.activities.len() {
+        let a = internal.activities[i];
+        if a < rules.activities.len() && rules.activities[a].id >= 0 && rules.activities[a].id as u64 == n {
+            return Ok(i);
+        }
+    }
+    Err(unfit(b"There is no active activity with id %1", &[id]))
+}
+
+fn read_one(document: &Document, x: usize, rules: &Rules, rooms: &Names) -> Result<Option<Placement>, Unfit> {
+    let day = child(document, x, b"Day").unwrap_or(b"");
+    let hour = child(document, x, b"Hour").unwrap_or(b"");
+    if day.len() == 0 || hour.len() == 0 {
+        return Ok(None);
+    }
+    let Some(d) = find_time(&rules.days, day) else { return Err(unfit(b"Unknown day %1", &[day])) };
+    let Some(h) = find_time(&rules.hours, hour) else { return Err(unfit(b"Unknown hour %1", &[hour])) };
+    let room = child(document, x, b"Room").unwrap_or(b"");
+    let room = if room.len() == 0 {
+        None
+    } else {
+        match rooms.find(room) {
+            Some(r) => Some(r),
+            None => return Err(unfit(b"Unknown room %1", &[room])),
+        }
+    };
+    let mut real_rooms = Vec::new();
+    for c in document.children(x) {
+        if c < document.nodes.len() && same(&document.nodes[c].name, b"Real_Room") {
+            match rooms.find(&document.nodes[c].text) {
+                Some(r) => real_rooms.push(r),
+                None => return Err(unfit(b"Unknown room %1", &[&document.nodes[c].text])),
+            }
+        }
+    }
+    Ok(Some(Placement { day: d, hour: h, room, real_rooms }))
+}
+
+pub fn read(data: &[u8], rules: &Rules, internal: &Internal) -> Result<Placements, Unfit> {
+    let Ok(document) = parse(data) else { return Err(unfit(b"The activities file is not XML", &[])) };
+    let mut out = Placements { of: Vec::new() };
+    for _ in 0..internal.activities.len() {
+        out.of.push(None);
+    }
+    let rooms = room_names(rules);
+    for x in document.children(0) {
+        if x >= document.nodes.len() || !same(&document.nodes[x].name, b"Activity") {
+            continue;
+        }
+        let id = child(&document, x, b"Id").unwrap_or(b"");
+        let i = place_of(internal, rules, id)?;
+        let placed = read_one(&document, x, rules, &rooms)?;
+        if i < out.of.len() {
+            out.of[i] = placed;
+        }
+    }
+    Ok(out)
+}
