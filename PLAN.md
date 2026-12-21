@@ -4,6 +4,9 @@ Goal: port FET 7.14.0 (timetabling, C++/Qt) to Rattle with full feature parity, 
 desktop screens with a web interface that a secondary school can use to design its timetables.
 First use is a local prototype with made-up data. No real staff or pupil data goes in this repository.
 
+Then: a hosted, multi-tenant web app. Organisations with members and roles, several people editing one timetable, generation as a
+background job, published read-only timetables, and a modern interface. Its design is `docs/design/webapp.md`, its phases W0 to W7 below.
+
 ## What Rattle is for here
 A timetable that looks right but double-books a teacher is the failure that matters. Rattle lets us prove that can't be returned.
 The generator is a heuristic search, so we don't prove that it finds a timetable. We prove that whatever it returns is valid:
@@ -34,6 +37,10 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | Reject what isn't supported yet, with a clear error | Silently ignoring a constraint would give a wrong timetable |
 | Licence AGPL-3.0 | The port is a derivative of FET. Hosted users must be offered the source |
 | Not for production | Rattle is an unaudited, unmaintained research preview with known holes |
+| Hosted app: TLS and sign-in at an off-the-shelf edge, everything that touches data in Rattle | Rattle's std has no TLS or cryptography. Who may see which organisation's data is decided, and proved, in Rattle |
+| Hosted app: the interface in TypeScript, in `app/`, outside the proofs (proposed, needs the user's agreement) | A modern interface needs script. The API checks everything again, so the app is never trusted. The rule "plain Rattle only" stays for `rattle/` |
+| Hosted app: plain files, one folder per organisation, no database | No database driver in plain Rattle; a school's data is a few MiB; isolation, export and deletion stay simple |
+| Hosted app: made-up data only until phase 9, an outside security test and the user's decision | Real use means staff names, so personal-data law applies, and Rattle isn't ready for production |
 
 ## Crates (`rattle/NAME`, each with `src/`, `specs/`, `proofs/`, `BUILD.bazel`)
 | Crate | Contents | Original |
@@ -47,6 +54,10 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | `export` | HTML, XML, CSV, statistics | timetableexport.cpp, statisticsexport.cpp |
 | `cli` | Command line, same options as the original | src/cl |
 | `web` | HTTP server, JSON API, static pages | src/interface |
+| `json` | JSON reader and writer for the API | |
+| `access` | Roles and `authorize`, the `Granted` value | |
+| `store` | Organisations, timetables, revisions, journal, jobs, on files | |
+| `fet_api`, `fet_worker` | The hosted app's server and generation worker | |
 
 ## Phases
 | # | Work | Done when | Agent |
@@ -73,8 +84,31 @@ them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
 On 2026-12-21 the user decided to take `rattle/valid/specs/Lib.antt` as correct without reviewing it, so phase 4 can build on it. The proofs are only as good as that file, and the independent review of phase 9 still covers it. `Valid` allows activities
 without a place, so a finished timetable needs a second claim, `Complete`.
 
+## Phases of the hosted app (design: `docs/design/webapp.md`)
+W0 to W4 need only what exists now, so they can run beside phases 4 and 5. W5 needs phase 5's `generate` and phase 4's `certify`.
+
+| # | Work | Done when | Agent |
+|---|---|---|---|
+| W0 | **Spike**: edge (TLS, OpenID Connect with a test provider) in front of a threaded Rattle server that answers `GET /api/v1/me`. Check `/dev/urandom` under the machine model | Sign-in in a browser reaches the API; the edge-secret check is proved and planted bugs are refused; a load test with 50 connections. **Gate** | Opus, high |
+| W1 | `json`, and the API for everything the prototype does (open, edit, save, schema, timetables), one organisation | `drive.py`'s comparison passes through the JSON API: same files as `model_cli` for all 267 examples | Opus, high |
+| W2 | `access`, `store`: organisations, people, roles, invitations, timetables, revisions, journal, audit | Contracts of `webapp.md` proved for these; every route tried with every role and with another organisation is refused where the table says | Opus, xhigh |
+| W3 | The app: design system, sign-in, organisations, timetables list, every data editor, constraint forms from `/schema`, import and export | Playwright: one example of each mode imported, edited on every screen, exported, and the file equals `model_cli`'s; accessibility checks pass | Sonnet, high, two |
+| W4 | Editing together: edits on old revisions, server-sent events, who else is here, history, compare, restore | Two and ten simulated people editing one timetable: no edit lost, every kept revision opens; the old-revision contract proved | Opus, high |
+| W5 | Generation jobs: `fet_worker`, queue, progress, stop, limits, certify before showing | Golden cases generated through the app match the original, and every shown result was certified | Opus, high |
+| W6 | The timetable grid, export downloads, publishing, printing | Each export kind downloadable and the same as `export_cli`'s; a published link shows only its timetable | Sonnet, medium |
+| W7 | Hosting: staging and production, backups and restore, monitoring, the source offer, privacy documents, an outside security test | A restore from backup tested; no open serious findings. Real data only after that and the user's decision | Opus, high, and people |
+
+## Where things stand (2026-12-21)
+- Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
+- Paused: 5c, the generator, after six constraint families (`docs/status/5c.md`); 7b, the prototype's second slice, which has no
+  verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 and 9, and W0 to W7.
+- Suggested order: finish 7b's verdicts and bugs; W0 (a gate, since it tests what Rattle can carry); then W1 and W2 beside phase 4,
+  with 5c going on; W3 once W1's API is fixed.
+
 ## Out of scope for now
 Setting up any particular school's timetable. That is a later stage with its own agent. Until then the work is the port itself, tested with FET's examples and made-up cases.
+Billing and self-service sign-up for organisations: an administrator adds them until it matters.
 
 ## Build VM
 `infra/builder.sh` creates, starts, stops and destroys one AWS VM (m7a.4xlarge, eu-west-1). Keep it stopped or
