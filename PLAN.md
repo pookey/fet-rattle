@@ -70,7 +70,7 @@ and 6 by the lead are refused. Estimate for the rest of `valid`: 20 to 40 agent 
 The pilot says little about `generate.cpp`. It has 40,137 lines (about 25,500 without blanks, comments and lone braces), and one function, `randomSwap`, has 29,907 of
 them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
 
-People need to review `rattle/valid/specs/Lib.antt` before phase 4 builds on it: the proofs are only as good as that file. `Valid` allows activities
+On 2026-12-21 the user decided to take `rattle/valid/specs/Lib.antt` as correct without reviewing it, so phase 4 can build on it. The proofs are only as good as that file, and the independent review of phase 9 still covers it. `Valid` allows activities
 without a place, so a finished timetable needs a second claim, `Complete`.
 
 ## Out of scope for now
