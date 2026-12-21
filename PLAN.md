@@ -38,7 +38,7 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | Licence AGPL-3.0 | The port is a derivative of FET. Hosted users must be offered the source |
 | Not for production | Rattle is an unaudited, unmaintained research preview with known holes |
 | Hosted app: TLS and sign-in at an off-the-shelf edge, everything that touches data in Rattle | Rattle's std has no TLS or cryptography. Who may see which organisation's data is decided, and proved, in Rattle |
-| Hosted app: the interface in TypeScript, in `app/`, outside the proofs (proposed, needs the user's agreement) | A modern interface needs script. The API checks everything again, so the app is never trusted. The rule "plain Rattle only" stays for `rattle/` |
+| Hosted app: the interface in TypeScript, in `app/`, outside the proofs (agreed by the user on 2026-12-21) | A modern interface needs script. The API checks everything again, so the app is never trusted. The rule "plain Rattle only" stays for `rattle/` |
 | Hosted app: plain files, one folder per organisation, no database | No database driver in plain Rattle; a school's data is a few MiB; isolation, export and deletion stay simple |
 | Hosted app: made-up data only until phase 9, an outside security test and the user's decision | Real use means staff names, so personal-data law applies, and Rattle isn't ready for production |
 
