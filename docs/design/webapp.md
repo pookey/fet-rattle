@@ -28,8 +28,8 @@ Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
         |  HTTPS
     edge: TLS, static files, rate limits
         |
-    api (TypeScript): sign-in, organisations, roles, the data model, edits, live updates  <->  Postgres
-        |  job queue (in Postgres)
+    api (TypeScript): sign-in, organisations, roles, the data model, edits, live updates  <->  SQLite, through an ORM
+        |  job queue (in the database)
     worker: model -> .fet (translator) -> engine -> result files -> translator -> model
                                           |
                                           engine = stock fet-cl in a container, today;
@@ -39,7 +39,7 @@ Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
 |---|---|
 | The app | TypeScript, React, Vite, Radix primitives, Tailwind, TanStack Query and Table. A modern interface needs script in the browser: tables that filter as you type, a timetable grid with drag and drop, live updates |
 | `api` | TypeScript on Node, the same language as the app, so types are shared. It owns the data model, who may do what, and editing together |
-| Postgres | The data model, the history, the job queue and the audit log. Row-level security keyed on the organisation, as a second wall behind the API's own checks |
+| Database | SQLite, through an ORM that also speaks Postgres (Drizzle), so the database can be changed later without rewriting queries. It holds the data model, the history, the job queue and the audit log. One file, nothing always on, so the trial costs nothing while idle |
 | `worker` | Takes jobs from the queue. Writes the timetable as a `.fet` file, runs the engine in a container with no network and a CPU and time limit, and reads the results back |
 | Translator | A TypeScript library: `.fet` to data model and back, and FET's result files to placements. Driven by `tools/schema/schema.json` and `reading.json`, which already describe every constraint type's XML |
 | Engine | Today: the unmodified `fet-cl` image that `oracle/Dockerfile` builds. Later: the Rattle port's binaries, behind the same interface |
@@ -50,7 +50,7 @@ Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
 - Results back: the placements of `*_activities.xml` (day, hour, room per activity), the soft conflicts, and the seeds before and after.
 - What FET holds that the app doesn't show yet is kept as it is, so nothing is lost on the way through.
 - **Three checks, run on every example file and every golden case (`oracle/golden/`):**
-  1. *Import and export*: import the file into Postgres, export it, and compare byte for byte with what FET itself writes when it
+  1. *Import and export*: import the file into the database, export it, and compare byte for byte with what FET itself writes when it
      opens and saves that file (the reader's rewrite, already recorded for phase 3).
   2. *Re-solve*: run `fet-cl` on the exported file and on the original file with the same seeds and time limit. The timetables, soft
      conflicts and seeds after must be the same, which shows the export means to FET exactly what the original did.
@@ -76,7 +76,11 @@ the stock program and a Rattle binary are interchangeable.
   certified before it is shown.
 - The 0-second check and the job's command line are checked against `fet-cl` in W0, not assumed.
 
-## The data model (Postgres)
+## The data model (SQLite, through the ORM)
+- The schema and every query are written with the ORM and its migrations, never SQLite's own SQL, so moving to Postgres is a change of
+  driver and a migration run, tested by running the whole test suite against both before the switch.
+- SQLite in WAL mode: one writer at a time, which suits a trial; the API's lock per timetable already puts edits in order.
+  Revisit at many organisations or when the API runs on more than one machine.
 - `people`, `orgs`, `memberships` (role), `invitations`, `audit`.
 - `timetables` (org, name, head revision, published, the published link's id), `revisions` (number, author, time, the whole model as
   JSON, and the edit that made it), `jobs` (state, settings, seed, progress, log, result).
@@ -129,8 +133,10 @@ the app makes every constraint's form from data); `/p/LINK` (a published timetab
 - Tests: Playwright against a real API and engine, with FET's examples and made-up data.
 
 ## Security and personal data
-- The failure that matters most is one organisation seeing another's data: every query is scoped to the organisation in the API, row-level
-  security repeats that in Postgres, and a test tries every route with every role and with a person of another organisation.
+- The failure that matters most is one organisation seeing another's data. SQLite has no row-level security, so the API is the only
+  wall, and it is kept narrow: handlers never use the ORM directly, only a data layer whose every function takes an organisation that
+  `authorize` returned, and adds it to every query. A lint rule refuses ORM imports outside that layer, and a test tries every route with
+  every role and with a person of another organisation. Row-level security can be added if the database moves to Postgres.
 - The engine runs with no network, as an unprivileged user, with a CPU, memory and time limit, on a copy of one timetable's file.
 - Uploads are limited in size and parsed by the translator's XML parser, with entities and external references turned off.
 - The app: a strict Content-Security-Policy, no HTML from data, no third-party scripts.
@@ -144,9 +150,14 @@ FET is AGPL-3.0, and so is this app. The footer links to the source of the runni
 as section 13 asks of a hosted program. The engine is unmodified FET, run as a separate program.
 
 ## Running it
-- Docker Compose to start: edge, `api`, Postgres, one or two workers. One x86-64 Linux VM, with a staging copy. The Rattle binaries need
-  x86-64-v3 Linux, which the same machine is.
-- Backups of Postgres every night, encrypted, kept off the machine, and a tested restore.
+- **First on the user's Mac, under Docker Compose:** the edge, `api` and one or two workers, with the SQLite file on a named Docker
+  volume (not a folder of the Mac shared into the container, where SQLite's locking is unreliable). The worker's image holds the `fet-cl`
+  binary, built as `oracle/Dockerfile` builds it but for the Mac's arm64, so the worker runs it as a child process with a time and memory
+  limit; the worker needs no network, as it reaches the database through the shared volume. No cloud costs while it runs.
+- Later, hosting: the same images on one small Linux machine, or on a service that starts on demand. Decided at W7.
+- The Rattle binaries need x86-64-v3 Linux. On the Mac they would run under Docker's x86-64 emulation, which their machine model
+  may not cover, so the shadow runs of a swapped-in part run on the build VM or the hosting machine until that is checked.
+- Backups: the SQLite file copied with its backup command every night, encrypted, kept off the machine, and a tested restore.
 - Logs without personal data: ids, not names or emails.
 
 ## Open options for later

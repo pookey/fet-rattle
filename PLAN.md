@@ -6,7 +6,7 @@ First use is a local prototype with made-up data. No real staff or pupil data go
 
 **Changed on 2026-12-21: the web app comes first.** The user's primary goal is a hosted, multi-tenant web app that feels modern and
 usable: organisations with members and roles, several people editing one timetable, generation as a background job, published
-read-only timetables. It is built on stock FET's command-line engine, run as a black box, with the app's own data model in Postgres and
+read-only timetables. It is built on stock FET's command-line engine, run as a black box, with the app's own data model in SQLite (through an ORM, so it can move to Postgres) and
 a translation layer between the two. Importing FET's example files comes first, so the app can be tried at once.
 The port goes on as a second track, and its parts are swapped in behind the same seam once each matches the original.
 Design: `docs/design/webapp.md`. Phases: W0 to W7, then the port's phases, then optimisation (phase 10).
@@ -43,7 +43,8 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | Not for production | Rattle is an unaudited, unmaintained research preview with known holes |
 | Web app first, on stock `fet-cl` as a black box (the user, 2026-12-21) | The aim is a usable app soon. The port isn't needed for that, and stock FET is mature |
 | The web app in TypeScript in `app/`: interface, API, worker and translator, outside the proofs (the user, 2026-12-21) | A modern interface needs script, and one language for the app and its server shares the types. The rule "plain Rattle only" stays for `rattle/` |
-| The app's own data model in Postgres, with a translator to and from `.fet` | Several users, history and roles need a database. `.fet` stays the format of import, export and the engine |
+| The app's own data model in SQLite through an ORM (Drizzle), with a translator to and from `.fet` (the user, 2026-12-21) | Several users, history and roles need a database. SQLite costs nothing while idle and runs on the Mac; the ORM keeps a move to Postgres open. `.fet` stays the format of import, export and the engine |
+| Runs first on the user's Mac under Docker, `fet-cl` inside the worker's image (the user, 2026-12-21) | A small trial: no always-on cloud costs |
 | Don't change FET to talk to a database, for now (open option) | The data is small and generating is a batch job, so a file in and out costs little; a fork of FET must follow every release |
 | Rattle parts replace stock FET's one operation at a time, after shadow runs agree | `certify` first, since stock FET has none; then read, export, generate |
 | Real school data only after an outside security test and the user's decision | Real use means staff names, so personal-data law applies |
@@ -112,12 +113,12 @@ These come first. They need only stock FET and what is in this repository; the p
 
 | # | Work | Done when | Agent |
 |---|---|---|---|
-| W0 | **Skeleton**: `app/` with the interface, API, worker and Postgres under Docker Compose; a sign-in for development; the worker runs stock `fet-cl` on a file and keeps its results. Check `fet-cl`'s command line, exit codes and files for each case the worker meets | One example generates through the worker in a browser session, and its result files are stored | Opus, high |
+| W0 | **Skeleton**: `app/` with the interface, API, worker and SQLite under Docker Compose on the Mac; a sign-in for development; the worker runs stock `fet-cl` on a file and keeps its results. Check `fet-cl`'s command line, exit codes and files for each case the worker meets | One example generates through the worker in a browser session, and its result files are stored | Opus, high |
 | W1 | **Import and the translator**: `.fet` into the data model and back, from `tools/schema/`, and FET's results back into placements | The three checks of `webapp.md` on every example and golden case: import then export gives FET's own bytes; re-solving the export gives the same timetable as the original file; results come back exactly | Opus, high |
 | W2 | **The app, to look at**: design system, import screen, timetables list, every part of the data browsable, the timetable grid for a file with a timetable | Playwright: one example of each mode imported and every screen opened; accessibility checks pass | Sonnet, high |
 | W3 | **Editing**: every editor, constraint forms from `/schema` with the dialogs' starting values, revisions, history, compare, restore | `drive.py`'s edits made through the app give the same exported file as `model_cli` for the same edits | Sonnet, high, two |
 | W4 | **Generating**: jobs, progress, stop, limits, best-so-far on a timeout, conflicts shown | The golden cases run through the app give the original's recorded results | Opus, high |
-| W5 | **Organisations and people**: OpenID Connect sign-in, roles, invitations, row-level security | Every route tried with every role, and by a person of another organisation, is refused where the table says | Opus, xhigh |
+| W5 | **Organisations and people**: OpenID Connect sign-in, roles, invitations, the data layer that scopes every query to its organisation | Every route tried with every role, and by a person of another organisation, is refused where the table says | Opus, xhigh |
 | W6 | **Together and published**: editing at the same time, live updates, who is here, export downloads, published links, printing | Ten simulated people editing one timetable lose no edit and every revision exports and opens in FET; a published link shows only its timetable | Opus, high |
 | W7 | **Hosting**: staging and production, backups and a tested restore, monitoring, the source offer, privacy documents, an outside security test | No open serious findings. Real data only after that and the user's decision | Opus, high, and people |
 
