@@ -8,3 +8,6 @@ __pycache__/
 .DS_Store
 infra/local.env
 oracle/logs/
+node_modules/
+app/dist/
+app/data/

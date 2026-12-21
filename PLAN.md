@@ -137,8 +137,13 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
 - Paused: 5c, the generator, after six constraint families (`docs/status/5c.md`); 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W0 to W7.
-- Next: W0 then W1, so FET's examples can be imported and looked at in the app. The port's work (7b's verdicts, 5c, phase 4) can go on
+- W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
+  shows the timetable; the translator passes the three checks of `webapp.md`.
+- W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W3 to W7.
+- W3 done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore; what is not
+  yet editable is listed there.
+- Next: W4, generating (best-so-far, conflicts shown, the golden cases through the app). The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

@@ -1,0 +1,146 @@
+// The worker: takes generation jobs from the queue in the database, runs the engine on each, and stores what it wrote.
+// It needs no network: it reaches the database through the shared volume.
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { and, asc, eq } from "drizzle-orm";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { openDb, type Db } from "../db/client.js";
+import { jobFiles, jobs, revisions } from "../db/schema.js";
+import { generate, type Outcome } from "../engine/fetcl.js";
+import type { FetModel } from "../translator/model.js";
+import { readActivitiesXml, readSeeds, readSoftConflicts } from "../translator/results.js";
+import { writeFet } from "../translator/write.js";
+import { config } from "../server/config.js";
+
+const WORKER = `${os.hostname()}-${process.pid}`;
+const BASE = "timetable";
+
+function claim(db: Db) {
+  return db.transaction((tx) => {
+    const next = tx.select({ id: jobs.id }).from(jobs).where(eq(jobs.state, "queued")).orderBy(asc(jobs.createdAt)).limit(1).get();
+    if (!next) return null;
+    const r = tx.update(jobs).set({ state: "running", startedAt: new Date(), worker: WORKER }).where(and(eq(jobs.id, next.id), eq(jobs.state, "queued"))).run();
+    return r.changes === 1 ? tx.select().from(jobs).where(eq(jobs.id, next.id)).get()! : null;
+  });
+}
+
+/** A running job's progress is written every second. One silent for two minutes lost its worker: it can't be resumed,
+ * so it is marked as failed, with the reason. */
+function recover(db: Db) {
+  const stale = Date.now() - 120_000;
+  for (const j of db.select({ id: jobs.id, progress: jobs.progress, startedAt: jobs.startedAt }).from(jobs).where(eq(jobs.state, "running")).all()) {
+    const at = (j.progress as { at?: number } | null)?.at ?? j.startedAt?.getTime() ?? 0;
+    if (at < stale) {
+      db.update(jobs)
+        .set({ state: "failed", error: "The worker stopped while this job was running. Start it again.", finishedAt: new Date() })
+        .where(and(eq(jobs.id, j.id), eq(jobs.state, "running")))
+        .run();
+    }
+  }
+}
+
+export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel) {
+  if (!folder) return { outcome, placements: [], softConflicts: null, seedsBefore: null, seedsAfter: null };
+  const dir = path.join(outDir, folder);
+  const name = path.basename(folder);
+  const read = (suffix: string) => {
+    try {
+      return readFileSync(path.join(dir, `${name}_${suffix}`), "utf8");
+    } catch {
+      return null;
+    }
+  };
+  const acts = read("activities.xml");
+  const soft = read("soft_conflicts.txt");
+  const before = read("random_seed_before.txt");
+  const after = read("random_seed_after.txt");
+  return {
+    outcome,
+    folder,
+    placements: acts ? readActivitiesXml(acts, model) : [],
+    softConflicts: soft ? readSoftConflicts(soft) : null,
+    seedsBefore: before ? readSeeds(before) : null,
+    seedsAfter: after ? readSeeds(after) : null,
+  };
+}
+
+async function runJob(db: Db, job: typeof jobs.$inferSelect) {
+  const rev = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, job.timetableId), eq(revisions.number, job.revision))).get();
+  if (!rev) throw new Error("the revision of this job is gone");
+  const model = rev.model as FetModel;
+  const total = model.activities.filter((a) => a.active).length;
+  const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
+  try {
+    db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
+    const settings = job.settings as { timeLimitSeconds: number };
+    const res = await generate({
+      fet: writeFet(model),
+      baseName: BASE,
+      timeLimitSeconds: settings.timeLimitSeconds,
+      seeds: job.seeds as number[],
+      workDir,
+      onProgress: (placed) => db.update(jobs).set({ progress: { placed, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run(),
+      shouldStop: () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true, // gone: its timetable was deleted
+    });
+    let result: object | null = null;
+    let error: string | null = null;
+    try {
+      result = readResult(res.outcome, res.timetableFolder, res.outDir, model);
+    } catch (e) {
+      error = "The result files could not be read back: " + (e as Error).message;
+    }
+    const placed = (result as any)?.placements?.filter((p: any) => p.day !== null).length;
+    db.transaction((tx) => {
+      for (const f of res.files) {
+        const data = readFileSync(path.join(res.outDir, f));
+        tx.insert(jobFiles).values({ jobId: job.id, path: f, size: data.length, data }).run();
+      }
+      const state = res.outcome === "interrupted" ? "stopped" : res.outcome === "rejected" || res.outcome === "error" || error ? "failed" : "finished";
+      tx.update(jobs)
+        .set({
+          state,
+          outcome: res.outcome,
+          log: res.stdout.slice(0, 200_000),
+          result,
+          error: error ?? (state === "failed" ? res.stdout.trim().split("\n").slice(-5).join("\n") : null),
+          finishedAt: new Date(),
+          progress: { placed: placed ?? 0, total, at: Date.now() },
+        })
+        .where(eq(jobs.id, job.id))
+        .run();
+    });
+    console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
+  } finally {
+    rmSync(workDir, { recursive: true, force: true });
+  }
+}
+
+async function main() {
+  const db = openDb(config.db, config.migrations);
+  recover(db);
+  let lastRecover = Date.now();
+  console.log(`worker ${WORKER} ready`);
+  let stopping = false;
+  process.on("SIGTERM", () => (stopping = true));
+  process.on("SIGINT", () => (stopping = true));
+  while (!stopping) {
+    if (Date.now() - lastRecover > 60_000) {
+      recover(db);
+      lastRecover = Date.now();
+    }
+    const job = claim(db);
+    if (!job) {
+      await new Promise((r) => setTimeout(r, 1000));
+      continue;
+    }
+    try {
+      await runJob(db, job);
+    } catch (e) {
+      console.error(`job ${job.id} failed`, e);
+      db.update(jobs).set({ state: "failed", error: String((e as Error).message ?? e), finishedAt: new Date() }).where(eq(jobs.id, job.id)).run();
+    }
+  }
+}
+
+if (import.meta.url === `file://${process.argv[1]}` || process.argv[1]?.endsWith("worker.js")) main();

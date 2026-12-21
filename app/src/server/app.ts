@@ -1,0 +1,281 @@
+// The API, JSON under /api/v1 (docs/design/webapp.md, "The API"). Handlers only call the data layer, never the database.
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { Hono, type Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import path from "node:path";
+import { z } from "zod";
+import { randomSeeds } from "../engine/fetcl.js";
+import { contextOf, shortDescription } from "../translator/describe.js";
+import { summarize } from "../translator/model.js";
+import { applyEdit, Edit, preview } from "../edit/index.js";
+import { compareModels } from "../edit/compare.js";
+import DEFAULTS from "../edit/defaults.json" with { type: "json" };
+import { readFet } from "../translator/read.js";
+import { CONSTRAINT_TYPES } from "../translator/schema.js";
+import { writeFet } from "../translator/write.js";
+import { config } from "./config.js";
+import { HttpError, type Action, type Data } from "./data.js";
+
+const COOKIE = "fet_session";
+
+type Person = { id: string; email: string; name: string };
+type Env = { Variables: { person: Person | null } };
+
+export interface ExampleFile {
+  path: string;
+  group: string;
+  name: string;
+  size: number;
+}
+
+/** FET's own example files, shipped in the image, so that the app can be tried on real-shaped data at once. */
+export function listExamples(root: string): ExampleFile[] {
+  if (!existsSync(root)) return [];
+  const out: ExampleFile[] = [];
+  const walk = (dir: string) => {
+    for (const e of readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.name.endsWith(".fet")) {
+        const rel = path.relative(root, p).split(path.sep).join("/");
+        out.push({ path: rel, group: rel.split("/").slice(0, -1).join(" / "), name: e.name.slice(0, -4), size: statSync(p).size });
+      }
+    }
+  };
+  walk(root);
+  return out.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** A name for a new timetable, from a file name. */
+function nameFrom(fileName: string): string {
+  return path.basename(fileName).replace(/\.fet$/i, "").replace(/[_]+/g, " ").trim().slice(0, 200) || "Timetable";
+}
+
+export function makeApp(data: Data) {
+  const app = new Hono<Env>();
+  const examples = listExamples(config.examples);
+
+  app.onError((err, c) => {
+    if (err instanceof HttpError) return c.json({ error: err.message }, err.status as any);
+    if (err instanceof z.ZodError) return c.json({ error: "The request is not valid", issues: err.issues }, 400);
+    console.error(err);
+    return c.json({ error: "Something went wrong on the server" }, 500);
+  });
+
+  // Security headers for every response, and the Origin check on every change (as webapp.md asks).
+  app.use("*", async (c, next) => {
+    const method = c.req.method;
+    if (method !== "GET" && method !== "HEAD") {
+      const origin = c.req.header("origin");
+      const host = c.req.header("host");
+      const allowed = origin && (config.origins.includes(origin) || (host && (origin === `http://${host}` || origin === `https://${host}`)));
+      if (!allowed) return c.json({ error: "Changes must come from the app's own pages" }, 403);
+    }
+    await next();
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("Referrer-Policy", "same-origin");
+    c.header("X-Frame-Options", "SAMEORIGIN");
+    if (!c.res.headers.has("Content-Security-Policy")) {
+      c.header("Content-Security-Policy", "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; frame-ancestors 'self'; base-uri 'none'; form-action 'self'");
+    }
+  });
+
+  app.use("/api/*", async (c, next) => {
+    c.set("person", data.personForToken(getCookie(c, COOKIE)));
+    await next();
+    c.header("Cache-Control", "no-store");
+  });
+
+  const api = new Hono<Env>();
+  const person = (c: Context<Env>): Person => {
+    const p = c.get("person");
+    if (!p) throw new HttpError(401, "Please sign in");
+    return p;
+  };
+  const scope = (c: Context<Env>, action: Action) => data.authorize(person(c).id, c.req.param("org")!, action);
+
+  api.get("/health", (c) => c.json({ ok: true }));
+
+  api.get("/config", (c) => c.json({ devSignIn: config.devSignIn, sourceUrl: config.sourceUrl, maxTimeLimitSeconds: config.maxTimeLimitSeconds }));
+
+  api.post("/dev/sign-in", async (c) => {
+    if (!config.devSignIn) throw new HttpError(404, "Not found");
+    const body = z.object({ email: z.string().email().max(200), name: z.string().max(100).default("") }).parse(await c.req.json());
+    const { token } = data.signInDev(body.email, body.name);
+    setCookie(c, COOKIE, token, { httpOnly: true, secure: config.secureCookies, sameSite: "Lax", path: "/", maxAge: 30 * 86400 });
+    return c.json({ ok: true });
+  });
+
+  api.post("/sign-out", (c) => {
+    const t = getCookie(c, COOKIE);
+    if (t) data.signOut(t);
+    deleteCookie(c, COOKIE, { path: "/" });
+    return c.json({ ok: true });
+  });
+
+  api.get("/me", (c) => {
+    const p = person(c);
+    return c.json({ person: p, orgs: data.membershipsOf(p.id) });
+  });
+
+  api.get("/schema", (c) =>
+    c.json(
+      CONSTRAINT_TYPES.map((t) => ({
+        name: t.name, label: t.label, longLabel: t.long_label, category: t.category, space: t.space, modes: t.modes, anyWeight: t.any_weight, fields: t.fields,
+        // What FET's dialog to add one starts with, where it differs from the field's default (src/edit/defaults.json).
+        starts: (DEFAULTS as Record<string, unknown>)[t.name] ?? {},
+      })),
+    ),
+  );
+
+  api.get("/examples", (c) => {
+    person(c);
+    return c.json(examples);
+  });
+
+  // ---- timetables
+  api.get("/orgs/:org/timetables", (c) => c.json(data.listTimetables(scope(c, "view"))));
+
+  const importModel = (c: Context<Env>, bytes: Uint8Array, fileName: string, source: string, how: object) => {
+    const s = scope(c, "edit");
+    const r = readFet(bytes);
+    if (!r.ok) return c.json({ error: r.error, notSupported: r.notSupported ?? false, messages: r.messages }, 422);
+    const id = data.createTimetable(s, nameFrom(fileName), source, r.model, { ...how, messages: r.messages });
+    return c.json({ id, messages: r.messages, summary: summarize(r.model) }, 201);
+  };
+
+  api.post("/orgs/:org/timetables", async (c) => {
+    const fileName = z.string().min(1).max(300).parse(c.req.query("name") ?? "timetable.fet");
+    const length = Number(c.req.header("content-length") ?? 0);
+    if (length > config.maxUploadBytes) throw new HttpError(413, `The file is larger than ${Math.round(config.maxUploadBytes / 1048576)} MB`);
+    const buf = new Uint8Array(await c.req.arrayBuffer());
+    if (buf.length > config.maxUploadBytes) throw new HttpError(413, "The file is too large");
+    if (!buf.length) throw new HttpError(400, "The file is empty");
+    return importModel(c, buf, fileName, fileName, { kind: "upload", fileName });
+  });
+
+  api.post("/orgs/:org/timetables/from-example", async (c) => {
+    const { path: rel } = z.object({ path: z.string().max(500) }).parse(await c.req.json());
+    const ex = examples.find((e) => e.path === rel);
+    if (!ex) throw new HttpError(404, "No such example");
+    return importModel(c, readFileSync(path.join(config.examples, ex.path)), ex.name + ".fet", "FET example: " + ex.path, { kind: "example", path: ex.path });
+  });
+
+  api.get("/orgs/:org/timetables/:tt", (c) => {
+    const s = scope(c, "view");
+    const r = data.getRevision(s, c.req.param("tt"));
+    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role });
+  });
+
+  api.patch("/orgs/:org/timetables/:tt", async (c) => {
+    const s = scope(c, "edit");
+    const { name } = z.object({ name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
+    data.renameTimetable(s, c.req.param("tt"), name);
+    return c.json({ ok: true });
+  });
+
+  api.delete("/orgs/:org/timetables/:tt", (c) => {
+    data.deleteTimetable(scope(c, "manage"), c.req.param("tt"));
+    return c.json({ ok: true });
+  });
+
+  const revParam = (c: Context<Env>) => {
+    const q = c.req.query("rev");
+    return q === undefined ? undefined : z.coerce.number().int().min(1).parse(q);
+  };
+
+  api.get("/orgs/:org/timetables/:tt/model", (c) => {
+    const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    const ctx = contextOf(r.model);
+    // FET's own descriptions of the constraints, so the app shows them as FET does.
+    const describe = (list: typeof r.model.timeConstraints) => list.map((x) => shortDescription(ctx, x));
+    return c.json({ revision: r.number, model: r.model, descriptions: { time: describe(r.model.timeConstraints), space: describe(r.model.spaceConstraints) } });
+  });
+
+  api.get("/orgs/:org/timetables/:tt/fet", (c) => {
+    const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    const fileName = (r.timetable.name.replace(/[^A-Za-z0-9 _-]+/g, "").trim() || "timetable") + ".fet";
+    return c.body(writeFet(r.model), 200, { "Content-Type": "application/xml; charset=utf-8", "Content-Disposition": `attachment; filename="${fileName}"` });
+  });
+
+  // ---- editing (docs/design/webapp.md, "Editing together")
+  api.post("/orgs/:org/timetables/:tt/edits", async (c) => {
+    const s = scope(c, "edit");
+    const body = z.object({ base: z.number().int().min(1).optional(), edit: Edit }).parse(await c.req.json());
+    const revision = data.addRevision(s, c.req.param("tt"), (model) => {
+      const r = applyEdit(model, body.edit);
+      if (!r.ok) throw new HttpError(422, r.refusal);
+      return { model: r.model, edit: body.edit };
+    });
+    return c.json({ revision }, 201);
+  });
+
+  /** What a removal would take with it, so the app can ask first, as FET does. */
+  api.post("/orgs/:org/timetables/:tt/edits/preview", async (c) => {
+    const body = z.object({ edit: Edit }).parse(await c.req.json());
+    const r = data.getRevision(scope(c, "edit"), c.req.param("tt"));
+    return c.json({ revision: r.number, takes: preview(r.model, body.edit) });
+  });
+
+  api.get("/orgs/:org/timetables/:tt/revisions", (c) => c.json(data.listRevisions(scope(c, "view"), c.req.param("tt"))));
+
+  api.get("/orgs/:org/timetables/:tt/compare", (c) => {
+    const s = scope(c, "view");
+    const n = (k: string) => z.coerce.number().int().min(1).parse(c.req.query(k));
+    const a = data.getRevision(s, c.req.param("tt"), n("from"));
+    const b = data.getRevision(s, c.req.param("tt"), n("to"));
+    return c.json(compareModels(a.model, b.model));
+  });
+
+  /** An earlier revision, again as the newest: history is kept, nothing is lost. */
+  api.post("/orgs/:org/timetables/:tt/restore", async (c) => {
+    const s = scope(c, "edit");
+    const { number } = z.object({ number: z.number().int().min(1) }).parse(await c.req.json());
+    const old = data.getRevision(s, c.req.param("tt"), number);
+    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number } }));
+    return c.json({ revision }, 201);
+  });
+
+  // ---- generation
+  api.post("/orgs/:org/timetables/:tt/jobs", async (c) => {
+    const s = scope(c, "edit");
+    const body = z.object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60) }).parse(await c.req.json().catch(() => ({})));
+    const r = data.getRevision(s, c.req.param("tt"));
+    if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
+    const id = data.startJob(s, r.timetable.id, body.timeLimitSeconds, randomSeeds());
+    return c.json({ id }, 201);
+  });
+
+  api.get("/orgs/:org/timetables/:tt/jobs", (c) => c.json(data.listJobs(scope(c, "view"), c.req.param("tt"))));
+
+  api.get("/orgs/:org/jobs/:job", (c) => {
+    const j = data.getJob(scope(c, "view"), c.req.param("job"));
+    return c.json({ ...j, queuePosition: j.state === "queued" ? data.countJobsAhead(j.createdAt) + 1 : null });
+  });
+
+  api.post("/orgs/:org/jobs/:job/stop", (c) => {
+    data.stopJob(scope(c, "edit"), c.req.param("job"));
+    return c.json({ ok: true });
+  });
+
+  api.get("/orgs/:org/jobs/:job/files", (c) => c.json(data.listJobFiles(scope(c, "view"), c.req.param("job"))));
+
+  api.get("/orgs/:org/jobs/:job/files/*", (c) => {
+    const s = scope(c, "view");
+    const prefix = `/api/v1/orgs/${c.req.param("org")}/jobs/${c.req.param("job")}/files/`;
+    const rel = decodeURIComponent(c.req.path.slice(prefix.length));
+    const f = data.getJobFile(s, c.req.param("job"), rel);
+    const ext = path.extname(f.path).toLowerCase();
+    const type = { ".html": "text/html", ".css": "text/css", ".xml": "application/xml", ".csv": "text/csv", ".txt": "text/plain", ".fet": "application/xml" }[ext] ?? "application/octet-stream";
+    const headers: Record<string, string> = { "Content-Type": `${type}; charset=utf-8` };
+    // FET's own HTML pages are shown as they are, in a sandbox: no script runs, and they can't reach the app.
+    headers["Content-Security-Policy"] = "sandbox; default-src 'none'; style-src 'self' 'unsafe-inline'; img-src data:";
+    if (c.req.query("download") !== undefined || ![".html", ".css", ".txt"].includes(ext)) headers["Content-Disposition"] = `attachment; filename="${path.basename(f.path)}"`;
+    return c.body(new Uint8Array(f.data), 200, headers);
+  });
+
+  app.route("/api/v1", api);
+  app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
+  return app;
+}

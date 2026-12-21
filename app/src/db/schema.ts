@@ -1,0 +1,137 @@
+// The app's database, through Drizzle so that it can move from SQLite to Postgres (docs/design/webapp.md, "The data model").
+// Only src/server/data.ts and the worker's queue use these tables; route handlers never do.
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { sql } from "drizzle-orm";
+import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { Summary } from "../translator/model.js";
+
+const now = () => sql`(unixepoch('subsec') * 1000)`;
+const created = () => integer("created_at", { mode: "timestamp_ms" }).notNull().default(now());
+
+export const people = sqliteTable("people", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull().unique(),
+  name: text("name").notNull(),
+  createdAt: created(),
+});
+
+export const orgs = sqliteTable("orgs", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  createdAt: created(),
+});
+
+export const ROLES = ["owner", "editor", "viewer"] as const;
+export type Role = (typeof ROLES)[number];
+
+export const memberships = sqliteTable(
+  "memberships",
+  {
+    orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    personId: text("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ROLES }).notNull(),
+    createdAt: created(),
+  },
+  (t) => [primaryKey({ columns: [t.orgId, t.personId] }), index("memberships_person").on(t.personId)],
+);
+
+export const sessions = sqliteTable("sessions", {
+  /** SHA-256 of the cookie's token, so a copy of the database holds no usable session. */
+  tokenHash: text("token_hash").primaryKey(),
+  personId: text("person_id").notNull().references(() => people.id, { onDelete: "cascade" }),
+  createdAt: created(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+export const timetables = sqliteTable(
+  "timetables",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    headRevision: integer("head_revision").notNull(),
+    /** Where it came from: the uploaded file's name, or the example's path. */
+    source: text("source").notNull().default(""),
+    /** The head revision's counts, for the list (summarize() in src/translator/model.ts); null for rows made before it existed. */
+    summary: text("summary", { mode: "json" }).$type<Summary>(),
+    createdBy: text("created_by").references(() => people.id, { onDelete: "set null" }),
+    createdAt: created(),
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now()),
+  },
+  (t) => [index("timetables_org").on(t.orgId)],
+);
+
+export const revisions = sqliteTable(
+  "revisions",
+  {
+    timetableId: text("timetable_id").notNull().references(() => timetables.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    authorId: text("author_id").references(() => people.id, { onDelete: "set null" }),
+    createdAt: created(),
+    /** The whole model as JSON (src/translator/model.ts). */
+    model: text("model", { mode: "json" }).notNull(),
+    /** The edit that made it, as JSON; for revision 1, how it was imported. */
+    edit: text("edit", { mode: "json" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.timetableId, t.number] })],
+);
+
+export const JOB_STATES = ["queued", "running", "finished", "failed", "stopped"] as const;
+export type JobState = (typeof JOB_STATES)[number];
+
+export const jobs = sqliteTable(
+  "jobs",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    timetableId: text("timetable_id").notNull().references(() => timetables.id, { onDelete: "cascade" }),
+    revision: integer("revision").notNull(),
+    state: text("state", { enum: JOB_STATES }).notNull().default("queued"),
+    stopRequested: integer("stop_requested", { mode: "boolean" }).notNull().default(false),
+    /** { timeLimitSeconds } */
+    settings: text("settings", { mode: "json" }).notNull(),
+    /** The six seed components given to fet-cl, so a job can be repeated exactly. */
+    seeds: text("seeds", { mode: "json" }).notNull(),
+    /** { placed, total, at } while it runs. */
+    progress: text("progress", { mode: "json" }),
+    /** solved, impossible, timed out, interrupted, or rejected; null until it ends. */
+    outcome: text("outcome"),
+    /** fet-cl's own output. */
+    log: text("log").notNull().default(""),
+    /** Placements, soft conflicts and seeds read back from the result files. */
+    result: text("result", { mode: "json" }),
+    error: text("error"),
+    worker: text("worker"),
+    createdBy: text("created_by").references(() => people.id, { onDelete: "set null" }),
+    createdAt: created(),
+    startedAt: integer("started_at", { mode: "timestamp_ms" }),
+    finishedAt: integer("finished_at", { mode: "timestamp_ms" }),
+  },
+  (t) => [index("jobs_timetable").on(t.timetableId), index("jobs_state").on(t.state)],
+);
+
+export const jobFiles = sqliteTable(
+  "job_files",
+  {
+    jobId: text("job_id").notNull().references(() => jobs.id, { onDelete: "cascade" }),
+    /** Relative to fet-cl's output folder, such as timetables/x/x_teachers_days_horizontal.html. */
+    path: text("path").notNull(),
+    size: integer("size").notNull(),
+    data: blob("data", { mode: "buffer" }).notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.jobId, t.path] })],
+);
+
+export const audit = sqliteTable(
+  "audit",
+  {
+    id: integer("id").primaryKey({ autoIncrement: true }),
+    orgId: text("org_id"),
+    /** Ids only, never names or emails. */
+    personId: text("person_id"),
+    action: text("action").notNull(),
+    target: text("target"),
+    at: created(),
+  },
+  (t) => [index("audit_org").on(t.orgId)],
+);

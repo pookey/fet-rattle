@@ -1,0 +1,47 @@
+# The FET web app on one machine:  docker compose up --build   then open http://localhost:8080
+# Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+name: timetabler
+
+services:
+  api:
+    build:
+      context: ..
+      dockerfile: app/Dockerfile
+      target: app
+    image: timetabler:local
+    command: ["node", "dist/server/main.js"]
+    ports:
+      - "127.0.0.1:${PORT:-8080}:8080"
+    environment:
+      # Anyone who can open the page signs in by typing an email. Only for trying it on this machine.
+      FET_DEV_SIGNIN: "true"
+      FET_SOURCE_URL: ${FET_SOURCE_URL:-}
+    volumes:
+      - data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+  worker:
+    image: timetabler:local
+    command: ["node", "dist/worker/main.js"]
+    depends_on:
+      api:
+        condition: service_started
+    # The engine needs no network: the worker reaches the database through the shared volume.
+    network_mode: none
+    volumes:
+      - data:/data
+    tmpfs:
+      - /tmp:size=2g,uid=10001
+    cpus: ${WORKER_CPUS:-2}
+    mem_limit: ${WORKER_MEMORY:-4g}
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+volumes:
+  # The SQLite database: a Docker volume, not a folder of the Mac, where SQLite's locking is unreliable.
+  data:

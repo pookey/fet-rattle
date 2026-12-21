@@ -1,0 +1,443 @@
+// Edits of a timetable's data. Each is made on a copy, which is kept only if the file it gives can be written and read again as FET
+// reads it, so what is kept can always be exported and opened by FET; a refused edit says why and changes nothing.
+// A port of the port's rattle/web_edit and rattle/web_remove, whose behaviour comes from Rules::addTeacher, Rules::modifyTeacher and
+// the like in rules.cpp, and from the dialogs of src/interface.
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { z } from "zod";
+import type { Activity, Constraint, FetModel, FieldValue } from "../translator/model.js";
+import { readFet } from "../translator/read.js";
+import { TYPES } from "../translator/schema.js";
+import { writeFet } from "../translator/write.js";
+import { removeActivity, removeSubject, removeTag, removeTeacher, removeGroup, removeSubgroup, removeYear, updateConstraints } from "./remove.js";
+import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./students.js";
+
+import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
+export { BEHAVIOURS, MAX_ROOM_CAPACITY };
+
+const what = z.enum(["subject", "tag", "teacher", "students"]);
+const activityData = z.object({
+  teachers: z.array(z.string()),
+  subject: z.string(),
+  tags: z.array(z.string()),
+  students: z.array(z.string()),
+  duration: z.number().int().min(1).max(1000),
+  active: z.boolean(),
+  comments: z.string(),
+});
+const constraint = z.object({
+  type: z.string(),
+  weight: z.number().min(0).max(100),
+  active: z.boolean(),
+  comments: z.string(),
+  values: z.record(z.string(), z.unknown()),
+});
+
+const nameP = z.object({ name: z.string(), longName: z.string() });
+
+export const Edit = z.discriminatedUnion("op", [
+  z.object({ op: z.literal("general"), institution: z.string(), comments: z.string() }),
+  z.object({ op: z.literal("add"), what, name: z.string(), behavior: z.enum(BEHAVIOURS).optional() }),
+  z.object({ op: z.literal("addGroup"), year: z.string(), name: z.string() }),
+  z.object({ op: z.literal("addSubgroup"), year: z.string(), group: z.string(), name: z.string() }),
+  z.object({ op: z.literal("rename"), what, name: z.string(), newName: z.string() }),
+  z.object({ op: z.literal("remove"), what: z.enum(["subject", "tag", "teacher"]), name: z.string() }),
+  z.object({ op: z.literal("removeStudents"), year: z.string(), group: z.string(), subgroup: z.string() }),
+  z.object({ op: z.literal("addActivity"), activity: activityData }),
+  z.object({ op: z.literal("changeActivity"), id: z.number().int(), activity: activityData }),
+  z.object({ op: z.literal("removeActivity"), id: z.number().int() }),
+  z.object({ op: z.literal("addConstraint"), space: z.boolean(), constraint }),
+  z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
+  z.object({ op: z.literal("removeConstraint"), space: z.boolean(), at: z.number().int().min(0) }),
+  z.object({ op: z.literal("details"), what: z.enum(["subject", "tag", "teacher", "students", "room", "building"]), name: z.string(), longName: z.string(), code: z.string(), comments: z.string() }),
+  z.object({ op: z.literal("tagPrintable"), name: z.string(), printable: z.boolean() }),
+  z.object({ op: z.literal("teacherTarget"), name: z.string(), target: z.number().int().min(0) }),
+  z.object({ op: z.literal("teacherSubjects"), name: z.string(), subjects: z.array(z.string()) }),
+  z.object({ op: z.literal("studentsNumber"), name: z.string(), number: z.number().int().min(0) }),
+  z.object({ op: z.literal("addBuilding"), name: z.string() }),
+  z.object({ op: z.literal("renameBuilding"), name: z.string(), newName: z.string() }),
+  z.object({ op: z.literal("removeBuilding"), name: z.string() }),
+  z.object({ op: z.literal("addRoom"), name: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
+  z.object({ op: z.literal("changeRoom"), name: z.string(), newName: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
+  z.object({ op: z.literal("removeRoom"), name: z.string() }),
+  z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
+]);
+export type Edit = z.infer<typeof Edit>;
+type ActivityData = z.infer<typeof activityData>;
+
+/** A refusal, with the original's message where it has one. */
+class Refused extends Error {}
+const refuse = (why: string | null) => {
+  if (why) throw new Refused(why);
+};
+
+// ---- names: subjects, activity tags, teachers and students sets
+
+function list(m: FetModel, w: z.infer<typeof what>): { name: string }[] {
+  return w === "subject" ? m.subjects : w === "tag" ? m.activityTags : w === "teacher" ? m.teachers : m.studentsSets;
+}
+
+const exists = (m: FetModel, w: z.infer<typeof what>, name: string) => list(m, w).some((x) => x.name === name);
+const entity = (name: string) => ({ name, longName: "", code: "", comments: "" });
+
+/** Rules::addTeacher (rules.cpp 7720) and the others: refused if the name is used; added at the end. A students set added here is a
+ * year. AddTeacherForm::addTeacher (addteacherform.cpp 150): in the mornings-afternoons mode a behaviour must be chosen; in the other
+ * modes the dialog sets none. */
+function add(m: FetModel, w: z.infer<typeof what>, name: string, behavior?: string) {
+  if (w === "students") return refuse(addYear(m, name));
+  if (!name) refuse(INCORRECT_NAME);
+  if (w === "teacher" && m.mode === "Mornings_Afternoons" && !behavior) refuse("Please select an option for the mornings-afternoons behavior.");
+  if (exists(m, w, name)) refuse("Could not insert item. Must be a duplicate");
+  if (w === "subject") m.subjects.push(entity(name));
+  else if (w === "tag") m.activityTags.push({ ...entity(name), printable: true });
+  else m.teachers.push({ ...entity(name), behavior: m.mode === "Mornings_Afternoons" ? behavior! : "", target: 0, qualified: [] });
+}
+
+/** The kinds of constraint field that hold names of each list. */
+const HOLDS: Record<string, string[]> = { subject: ["Subject"], tag: ["ActivityTag", "ActivityTags"], teacher: ["Teacher"], students: ["Students"] };
+
+/** Rules::modifyTeacher (rules.cpp 7791), modifySubject (8541), modifyActivityTag (8789) and modifyStudentsSet (9853): the name in its
+ * list, in the activities, in the fields of the constraints and, for a subject, in the teachers' qualified subjects. */
+function rename(m: FetModel, w: z.infer<typeof what>, old: string, name: string) {
+  if (!name) refuse(INCORRECT_NAME);
+  if (!exists(m, w, old)) refuse("Invalid selected item");
+  if (old === name) return;
+  if (exists(m, w, name)) refuse("Could not modify item. New name must be a duplicate");
+  const swap = (xs: string[]) => xs.map((x) => (x === old ? name : x));
+  if (w === "subject") {
+    for (const s of m.subjects) if (s.name === old) s.name = name;
+    for (const t of m.teachers) t.qualified = swap(t.qualified);
+    for (const a of m.activities) if (a.subject === old) a.subject = name;
+  } else if (w === "tag") {
+    for (const t of m.activityTags) if (t.name === old) t.name = name;
+    for (const a of m.activities) a.tags = swap(a.tags);
+  } else if (w === "teacher") {
+    for (const t of m.teachers) if (t.name === old) t.name = name;
+    for (const a of m.activities) a.teachers = swap(a.teachers);
+  } else {
+    renameSet(m, old, name);
+    for (const a of m.activities) a.students = swap(a.students);
+  }
+  for (const c of [...m.timeConstraints, ...m.spaceConstraints]) {
+    for (const f of TYPES[c.type]?.fields ?? []) {
+      if (!HOLDS[w].includes(f.kind)) continue;
+      const v = c.values[f.name];
+      if (v === old) c.values[f.name] = name;
+      else if (Array.isArray(v)) c.values[f.name] = swap(v as string[]);
+    }
+  }
+}
+
+// ---- activities that aren't split
+
+/** The largest id and one more, or 1 (AddActivityForm::addActivity, addactivityform.cpp 700). */
+export function nextId(m: FetModel) {
+  let largest = 0;
+  for (const a of m.activities) if (a.id > largest) largest = a.id;
+  return largest + 1;
+}
+
+function fill(a: Activity, d: ActivityData) {
+  Object.assign(a, { teachers: [...d.teachers], subject: d.subject, tags: [...d.tags], students: [...d.students], duration: d.duration, totalDuration: d.duration, active: d.active, comments: d.comments });
+}
+
+// ---- constraints
+
+/** How Rules::addTimeConstraint (rules.cpp 12722) and addSpaceConstraint (13199) find that a constraint is there already: the fields
+ * that operator== of its type compares (the set's names in any order), whether the weight and `active` count; `any`: a second one of
+ * the type is refused whatever it holds. */
+const DUPLICATES: Record<string, { any?: boolean; fields?: number[]; set?: number; weight?: boolean; active?: boolean }> = {
+  ActivityPreferredStartingTime: { fields: [0, 1, 2], weight: true, active: true },
+  ActivityPreferredDay: { fields: [0, 1], weight: true, active: true },
+  MinDaysBetweenActivities: { fields: [1, 2], weight: true },
+  MinHalfDaysBetweenActivities: { fields: [1, 2], weight: true },
+  StudentsSetNotAvailableTimes: { fields: [0] },
+  TeacherNotAvailableTimes: { fields: [0] },
+  BreakTimes: { any: true },
+  BasicCompulsoryTime: { any: true },
+  ActivityPreferredRoom: { fields: [0, 1], set: 2, weight: true, active: true },
+  BasicCompulsorySpace: { any: true },
+};
+
+const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function isDuplicate(type: string, old: Constraint, c: Constraint): boolean {
+  const rule = DUPLICATES[type];
+  if (rule.any) return true;
+  if ((rule.weight && old.weight !== c.weight) || (rule.active && old.active !== c.active)) return false;
+  const fields = TYPES[type].fields;
+  for (const f of rule.fields ?? []) if (!sameJson(old.values[fields[f].name], c.values[fields[f].name])) return false;
+  if (rule.set !== undefined) {
+    const a = new Set(old.values[fields[rule.set].name] as string[]);
+    const b = new Set(c.values[fields[rule.set].name] as string[]);
+    return a.size === b.size && [...a].every((x) => b.has(x));
+  }
+  return true;
+}
+
+const isInt = (v: unknown) => Number.isInteger(v);
+const isSlot = (v: unknown) => typeof v === "object" && v !== null && isInt((v as any).day) && isInt((v as any).hour) && Object.keys(v).length === 2;
+const SHAPES: Record<string, (v: unknown) => boolean> = {
+  Int: isInt, ActivityId: isInt, Duration: isInt, Day: isInt, Hour: isInt, IntervalStart: isInt, IntervalEnd: isInt, RealIntervalStart: isInt, RealIntervalEnd: isInt,
+  Bool: (v) => typeof v === "boolean",
+  Teacher: (v) => typeof v === "string", Students: (v) => typeof v === "string", Subject: (v) => typeof v === "string",
+  ActivityTag: (v) => typeof v === "string", Room: (v) => typeof v === "string", Building: (v) => typeof v === "string",
+  ActivityTags: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+  Rooms: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+  RealRooms: (v) => Array.isArray(v) && v.every((x) => typeof x === "string"),
+  ActivityIds: (v) => Array.isArray(v) && v.every(isInt),
+  ActivityIdSet: (v) => Array.isArray(v) && v.every(isInt),
+  Slot: isSlot,
+  Slots: (v) => Array.isArray(v) && v.every(isSlot),
+  SlotSets: (v) => Array.isArray(v) && v.every((s) => Array.isArray(s) && s.every(isSlot)),
+};
+
+/** The constraint as the model keeps it, with exactly its type's fields, each of the shape its kind has. */
+function checked(space: boolean, c: z.infer<typeof constraint>): Constraint {
+  const type = TYPES[c.type];
+  if (!type || type.space !== space) refuse("Invalid type of constraint");
+  const values: Record<string, FieldValue> = {};
+  for (const f of type.fields) {
+    const v = c.values[f.name];
+    if (!SHAPES[f.kind]?.(v)) refuse(`Invalid value for ${f.name}`);
+    values[f.name] = v as FieldValue;
+  }
+  if (Object.keys(c.values).some((k) => !type.fields.some((f) => f.name === k))) refuse("Invalid field of constraint");
+  return { type: c.type, weight: c.weight, active: c.active, comments: c.comments, values };
+}
+
+// ---- rooms and buildings
+
+/** Rules::modifyRoom (rules.cpp 12077): a real room's new name also in the virtual rooms' sets; every constraint field naming a room
+ * (the original's list of cases covers every type with one). */
+function changeRoom(m: FetModel, old: string, name: string, building: string, capacity: number) {
+  const r = m.rooms.find((x) => x.name === old);
+  if (!r) refuse("Invalid selected room");
+  // ModifyRoomForm::ok (modifyroomform.cpp 77).
+  if (!name) refuse(INCORRECT_NAME);
+  if (old !== name && m.rooms.some((x) => x.name === name)) refuse("Name existing - please choose another");
+  if (old !== name) {
+    if (!r!.virtual) for (const v of m.rooms) if (v.virtual) v.sets = v.sets.map((set) => set.map((x) => (x === old ? name : x)));
+    for (const c of m.spaceConstraints) {
+      for (const f of TYPES[c.type]?.fields ?? []) {
+        const v = c.values[f.name];
+        if (f.kind === "Room" && v === old) c.values[f.name] = name;
+        else if ((f.kind === "Rooms" || f.kind === "RealRooms") && Array.isArray(v)) c.values[f.name] = (v as string[]).map((x) => (x === old ? name : x));
+      }
+    }
+  }
+  Object.assign(r!, { name, building, capacity });
+}
+
+/** Rules::removeRoom (rules.cpp 12021): a real room goes from the virtual rooms' sets and from the real rooms of preferred-room
+ * constraints; then the room, and the constraints that named it. */
+function removeRoom(m: FetModel, name: string) {
+  const r = m.rooms.find((x) => x.name === name);
+  if (!r) refuse("Invalid selected room");
+  if (!r!.virtual) for (const v of m.rooms) if (v.virtual) v.sets = v.sets.map((set) => set.filter((x) => x !== name));
+  for (const c of m.spaceConstraints) if (c.type === "ActivityPreferredRoom") c.values.RealRooms = (c.values.RealRooms as string[]).filter((x) => x !== name);
+  m.rooms = m.rooms.filter((x) => x !== r);
+  updateConstraints(m);
+}
+
+/** Rules::modifyBuilding (rules.cpp 12398): in the rooms and in the one type of constraint that names a building. */
+function renameBuilding(m: FetModel, old: string, name: string) {
+  const b = m.buildings.find((x) => x.name === old);
+  if (!b) refuse("Invalid selected building");
+  // ModifyBuildingForm::ok (modifybuildingform.cpp 52).
+  if (!name) refuse(INCORRECT_NAME);
+  if (old !== name && m.buildings.some((x) => x.name === name)) refuse("Name existing - please choose another");
+  for (const r of m.rooms) if (r.building === old) r.building = name;
+  for (const c of m.spaceConstraints) if (c.type === "BuildingMinActivitiesInEachAvailableTimeSlot" && c.values.Building === old) c.values.Building = name;
+  b!.name = name;
+}
+
+/** DaysForm::ok (daysform.cpp 327) and HoursForm::ok: names must be given and differ, days from days and hours from hours (and the
+ * real ones, in the mornings-afternoons mode). Only the names: changing how many there are is not supported yet. */
+function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>) {
+  const same = (a: unknown[] | null, b: unknown[] | null) => (a?.length ?? -1) === (b?.length ?? -1);
+  if (!same(e.days, m.days) || !same(e.hours, m.hours) || !same(e.realDays, m.realDays) || !same(e.realHours, m.realHours)) {
+    refuse("Changing the number of days or hours is not supported yet");
+  }
+  const check = (list: { name: string }[], what: string) => {
+    const seen = new Map<string, number>();
+    list.forEach((x, i) => {
+      if (!x.name) refuse(`Empty names not allowed (the ${what} number ${i + 1} has an empty name).`);
+      if (seen.has(x.name)) refuse(`Duplicate names not allowed (the ${what} number ${i + 1} has the same name as the ${what} number ${seen.get(x.name)! + 1}).`);
+      seen.set(x.name, i);
+    });
+  };
+  check(e.days, "day");
+  if (e.realDays) check(e.realDays, "real day");
+  check(e.hours, "hour");
+  if (e.realHours) check(e.realHours, "real hour");
+  Object.assign(m, { days: e.days, hours: e.hours, realDays: e.realDays, realHours: e.realHours });
+}
+
+// ---- applying an edit
+
+function change(m: FetModel, e: Edit) {
+  switch (e.op) {
+    case "general":
+      m.institution = e.institution;
+      m.comments = e.comments;
+      return;
+    case "add":
+      return add(m, e.what, e.name, e.behavior);
+    case "addGroup":
+      return refuse(addGroup(m, e.year, e.name));
+    case "addSubgroup":
+      return refuse(addSubgroup(m, e.year, e.group, e.name));
+    case "rename":
+      return rename(m, e.what, e.name, e.newName);
+    case "remove":
+      if (!exists(m, e.what, e.name)) refuse("Invalid selected item");
+      if (e.what === "subject") removeSubject(m, e.name);
+      else if (e.what === "tag") removeTag(m, e.name);
+      else removeTeacher(m, e.name);
+      return;
+    case "removeStudents":
+      if (!e.group) return refuse(removeYear(m, e.year));
+      if (!e.subgroup) return refuse(removeGroup(m, e.year, e.group));
+      return refuse(removeSubgroup(m, e.year, e.group, e.subgroup));
+    case "addActivity": {
+      // Rules::addSimpleActivityFast (rules.cpp 11575): a new id and group id 0, at the end. Whether its names exist is left to the
+      // reader's check, whose message is the original's.
+      const a: Activity = { id: nextId(m), groupId: 0, teachers: [], subject: "", tags: [], students: [], duration: 1, totalDuration: 1, number: null, active: true, comments: "" };
+      fill(a, e.activity);
+      m.activities.push(a);
+      return;
+    }
+    case "changeActivity": {
+      const a = m.activities.find((x) => x.id === e.id);
+      if (!a) refuse("Invalid selected activity");
+      if (a!.groupId !== 0) refuse("Changing a split activity is not supported yet");
+      fill(a!, e.activity);
+      return;
+    }
+    case "removeActivity":
+      if (!m.activities.some((a) => a.id === e.id)) refuse("Invalid selected activity");
+      return removeActivity(m, e.id);
+    case "addConstraint": {
+      const c = checked(e.space, e.constraint);
+      const list = e.space ? m.spaceConstraints : m.timeConstraints;
+      if (DUPLICATES[c.type]) {
+        for (const old of list) {
+          if (old.type === c.type && isDuplicate(c.type, old, c)) {
+            refuse(DUPLICATES[c.type].any ? "Constraint NOT added - there must be another constraint of this type. Please edit that one" : "Constraint NOT added - duplicate");
+          }
+        }
+      }
+      list.push(c);
+      return;
+    }
+    case "changeConstraint": {
+      const list = e.space ? m.spaceConstraints : m.timeConstraints;
+      if (e.at >= list.length || list[e.at].type !== e.constraint.type) refuse("Invalid selected constraint");
+      list[e.at] = checked(e.space, e.constraint);
+      return;
+    }
+    case "details": {
+      const lists: Record<string, { name: string; longName: string; code: string; comments: string }[]> = {
+        subject: m.subjects, tag: m.activityTags, teacher: m.teachers, students: m.studentsSets, room: m.rooms, building: m.buildings,
+      };
+      const x = lists[e.what].find((y) => y.name === e.name);
+      if (!x) refuse("Invalid selected item");
+      Object.assign(x!, { longName: e.longName, code: e.code, comments: e.comments });
+      return;
+    }
+    case "tagPrintable": {
+      const t = m.activityTags.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected activity tag");
+      t!.printable = e.printable;
+      return;
+    }
+    case "teacherTarget": {
+      // TeachersForm::targetNumberOfHours (teachersform.cpp 336): from 0 to the number of days times hours.
+      const t = m.teachers.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected teacher");
+      if (e.target > m.days.length * m.hours.length) refuse("Invalid target number of hours");
+      t!.target = e.target;
+      return;
+    }
+    case "teacherSubjects": {
+      // TeacherSubjectsQualificationsForm::ok (teachersubjectsqualificationsform.cpp 89): the chosen subjects, in their order.
+      const t = m.teachers.find((x) => x.name === e.name);
+      if (!t) refuse("Invalid selected teacher");
+      if (new Set(e.subjects).size !== e.subjects.length || e.subjects.some((s) => !m.subjects.some((x) => x.name === s))) refuse("Invalid subjects");
+      t!.qualified = [...e.subjects];
+      return;
+    }
+    case "studentsNumber": {
+      const x = m.studentsSets.find((y) => y.name === e.name);
+      if (!x) refuse("Invalid selected students set");
+      x!.number = e.number;
+      return;
+    }
+    case "addBuilding":
+      // AddBuildingForm::addBuilding (addbuildingform.cpp 41), Rules::addBuilding.
+      if (!e.name) refuse(INCORRECT_NAME);
+      if (m.buildings.some((x) => x.name === e.name)) refuse("Could not insert item. Must be a duplicate");
+      m.buildings.push(entity(e.name));
+      return;
+    case "renameBuilding":
+      return renameBuilding(m, e.name, e.newName);
+    case "removeBuilding":
+      // Rules::removeBuilding (rules.cpp 12370): its rooms keep no building; then the constraints that named it.
+      if (!m.buildings.some((x) => x.name === e.name)) refuse("Invalid selected building");
+      for (const r of m.rooms) if (r.building === e.name) r.building = "";
+      m.buildings = m.buildings.filter((x) => x.name !== e.name);
+      updateConstraints(m);
+      return;
+    case "addRoom":
+      // AddRoomForm::addRoom (addroomform.cpp 56), Rules::addRoom: a real room.
+      if (!e.name) refuse(INCORRECT_NAME);
+      if (e.building && !m.buildings.some((x) => x.name === e.building)) refuse("Incorrect building");
+      if (m.rooms.some((x) => x.name === e.name)) refuse("Could not insert item. Must be a duplicate");
+      m.rooms.push({ ...entity(e.name), building: e.building, capacity: e.capacity, virtual: false, sets: [] });
+      return;
+    case "changeRoom":
+      if (e.building && !m.buildings.some((x) => x.name === e.building)) refuse("Incorrect building");
+      return changeRoom(m, e.name, e.newName, e.building, e.capacity);
+    case "removeRoom":
+      return removeRoom(m, e.name);
+    case "timeNames":
+      return timeNames(m, e);
+    case "removeConstraint": {
+      const list = e.space ? m.spaceConstraints : m.timeConstraints;
+      if (e.at >= list.length) refuse("Invalid selected constraint");
+      list.splice(e.at, 1);
+      return;
+    }
+  }
+}
+
+export type Applied = { ok: true; model: FetModel } | { ok: false; refusal: string };
+
+/** The edit, if the data it gives can be written and opened again; otherwise why not. The model given is not changed. The model kept
+ * is the one read back, so that what is stored is what FET would open. */
+export function applyEdit(model: FetModel, edit: Edit): Applied {
+  const copy = structuredClone(model);
+  try {
+    change(copy, edit);
+  } catch (e) {
+    if (e instanceof Refused) return { ok: false, refusal: e.message };
+    throw e;
+  }
+  const back = readFet(writeFet(copy));
+  if (!back.ok) return { ok: false, refusal: [...back.messages.map((m) => m.text), back.error].filter(Boolean).join("\n") };
+  return { ok: true, model: back.model };
+}
+
+/** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
+ * isn't a removal or can't be made. */
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number } | null {
+  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding"].includes(edit.op)) return null;
+  const copy = structuredClone(model);
+  try {
+    change(copy, edit);
+  } catch {
+    return null;
+  }
+  const activities = model.activities.length - copy.activities.length - (edit.op === "removeActivity" ? 1 : 0);
+  return { activities: Math.max(0, activities), timeConstraints: model.timeConstraints.length - copy.timeConstraints.length, spaceConstraints: model.spaceConstraints.length - copy.spaceConstraints.length };
+}
