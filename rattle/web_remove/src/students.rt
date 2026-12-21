@@ -1,0 +1,296 @@
+//! Years, groups and subgroups: removing them as the original does, and adding an existing group to another year or an existing
+//! subgroup to another group (`AddExistingStudentsGroupsForm`, `AddExistingStudentsSubgroupsForm`). A group can be in several years
+//! and a subgroup in several groups, as one set; `renumber` keeps them numbered as `model_check` asks.
+
+use crate::{remove_activities, update_constraints};
+use model::names::Names;
+use model::rules::Rules;
+use model::text::{Text, same, text};
+
+/// The groups in the order in which the years first name them, and the subgroups in the order in which those groups first name them,
+/// which is how the reader numbers a file; what nothing names any more goes.
+pub fn renumber(rules: &mut Rules) {
+    let mut group_at: Vec<Option<usize>> = Vec::new();
+    for _ in 0..rules.groups.len() {
+        group_at.push(None);
+    }
+    let mut groups = Vec::new();
+    for y in &mut rules.years {
+        let mut list = Vec::new();
+        for &g in &y.groups {
+            if g >= group_at.len() || g >= rules.groups.len() {
+                continue;
+            }
+            let place = match group_at[g] {
+                Some(p) => p,
+                None => {
+                    let p = groups.len();
+                    group_at[g] = Some(p);
+                    groups.push(rules.groups[g].clone());
+                    p
+                }
+            };
+            list.push(place);
+        }
+        y.groups = list;
+    }
+    let mut subgroup_at: Vec<Option<usize>> = Vec::new();
+    for _ in 0..rules.subgroups.len() {
+        subgroup_at.push(None);
+    }
+    let mut subgroups = Vec::new();
+    for g in &mut groups {
+        let mut list = Vec::new();
+        for &s in &g.subgroups {
+            if s >= subgroup_at.len() || s >= rules.subgroups.len() {
+                continue;
+            }
+            let place = match subgroup_at[s] {
+                Some(p) => p,
+                None => {
+                    let p = subgroups.len();
+                    subgroup_at[s] = Some(p);
+                    subgroups.push(rules.subgroups[s].clone());
+                    p
+                }
+            };
+            list.push(place);
+        }
+        g.subgroups = list;
+    }
+    rules.groups = groups;
+    rules.subgroups = subgroups;
+}
+
+/// `Rules::updateActivitiesWhenRemovingStudents` (13368): the sets go from the activities, and an activity that had students and has
+/// none left goes. An activity's number of students is kept only when it isn't computed, so there is nothing to take from it.
+fn update_activities(rules: &mut Rules, removed: &Names) {
+    let mut ids: Vec<i32> = Vec::new();
+    for a in &mut rules.activities {
+        let had = a.students.len();
+        let mut kept = Vec::new();
+        for s in &a.students {
+            if !removed.has(s) {
+                kept.push(s.clone());
+            }
+        }
+        if had > 0 && kept.len() == 0 {
+            ids.push(a.id);
+        }
+        a.students = kept;
+    }
+    remove_activities(rules, &ids);
+}
+
+fn year_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.years.len() {
+        if same(&rules.years[i].set.entity.name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn group_name(rules: &Rules, g: usize) -> &[u8] {
+    if g < rules.groups.len() { &rules.groups[g].set.entity.name } else { b"" }
+}
+
+fn subgroup_name(rules: &Rules, s: usize) -> &[u8] {
+    if s < rules.subgroups.len() { &rules.subgroups[s].entity.name } else { b"" }
+}
+
+/// The place of the group of this name in the year.
+fn group_in(rules: &Rules, y: usize, name: &[u8]) -> Option<usize> {
+    if y >= rules.years.len() {
+        return None;
+    }
+    for &g in &rules.years[y].groups {
+        if same(group_name(rules, g), name) {
+            return Some(g);
+        }
+    }
+    None
+}
+
+/// `Rules::removeYear` (9722): with its groups and subgroups that no other year has.
+pub fn remove_year(rules: &mut Rules, year: &[u8]) -> Result<(), Text> {
+    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
+    let mut other = Names::new();
+    for i in 0..rules.years.len() {
+        if i == y {
+            continue;
+        }
+        other.add(&rules.years[i].set.entity.name);
+        for &g in &rules.years[i].groups {
+            other.add(group_name(rules, g));
+            if g < rules.groups.len() {
+                for &s in &rules.groups[g].subgroups {
+                    other.add(subgroup_name(rules, s));
+                }
+            }
+        }
+    }
+    let mut removed = Names::new();
+    removed.add(year);
+    if y < rules.years.len() {
+        for &g in &rules.years[y].groups {
+            if !other.has(group_name(rules, g)) {
+                removed.add(group_name(rules, g));
+            }
+            if g < rules.groups.len() {
+                for &s in &rules.groups[g].subgroups {
+                    if !other.has(subgroup_name(rules, s)) {
+                        removed.add(subgroup_name(rules, s));
+                    }
+                }
+            }
+        }
+    }
+    update_activities(rules, &removed);
+    if y < rules.years.len() {
+        rules.years.remove(y);
+    }
+    renumber(rules);
+    update_constraints(rules);
+    Ok(())
+}
+
+/// `Rules::removeGroup` (11156): from this year; the group itself goes only if no other year has it, and its subgroups only if no
+/// other group has them.
+pub fn remove_group(rules: &mut Rules, year: &[u8], group: &[u8]) -> Result<(), Text> {
+    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
+    let Some(g) = group_in(rules, y, group) else { return Err(text(b"Invalid selected group")) };
+    let mut other = Names::new();
+    for i in 0..rules.years.len() {
+        for &h in &rules.years[i].groups {
+            let same_group = same(group_name(rules, h), group);
+            if i != y && same_group {
+                other.add(group);
+            }
+            if (i != y || !same_group) && h < rules.groups.len() {
+                for &s in &rules.groups[h].subgroups {
+                    other.add(subgroup_name(rules, s));
+                }
+            }
+        }
+    }
+    let mut removed = Names::new();
+    if !other.has(group) {
+        removed.add(group);
+    }
+    if g < rules.groups.len() {
+        for &s in &rules.groups[g].subgroups {
+            if !other.has(subgroup_name(rules, s)) {
+                removed.add(subgroup_name(rules, s));
+            }
+        }
+    }
+    update_activities(rules, &removed);
+    if let Some(it) = rules.years.get_mut(y) {
+        let mut kept = Vec::new();
+        for &h in &it.groups {
+            if h != g {
+                kept.push(h);
+            }
+        }
+        it.groups = kept;
+    }
+    renumber(rules);
+    if removed.len() > 0 {
+        update_constraints(rules);
+    }
+    Ok(())
+}
+
+/// `Rules::removeSubgroup` (11391): from this group, which every year that has the group shares; the subgroup itself goes only if no
+/// other year or group has it.
+pub fn remove_subgroup(rules: &mut Rules, year: &[u8], group: &[u8], subgroup: &[u8]) -> Result<(), Text> {
+    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
+    let Some(g) = group_in(rules, y, group) else { return Err(text(b"Invalid selected group")) };
+    let mut found = None;
+    if g < rules.groups.len() {
+        for &s in &rules.groups[g].subgroups {
+            if same(subgroup_name(rules, s), subgroup) {
+                found = Some(s);
+            }
+        }
+    }
+    let Some(s) = found else { return Err(text(b"Invalid selected subgroup")) };
+    let mut elsewhere = false;
+    for i in 0..rules.years.len() {
+        for &h in &rules.years[i].groups {
+            if h < rules.groups.len() && (i != y || !same(group_name(rules, h), group)) {
+                for &t in &rules.groups[h].subgroups {
+                    if same(subgroup_name(rules, t), subgroup) {
+                        elsewhere = true;
+                    }
+                }
+            }
+        }
+    }
+    let mut removed = Names::new();
+    if !elsewhere {
+        removed.add(subgroup);
+    }
+    update_activities(rules, &removed);
+    if let Some(it) = rules.groups.get_mut(g) {
+        let mut kept = Vec::new();
+        for &t in &it.subgroups {
+            if t != s {
+                kept.push(t);
+            }
+        }
+        it.subgroups = kept;
+    }
+    renumber(rules);
+    if removed.len() > 0 {
+        update_constraints(rules);
+    }
+    Ok(())
+}
+
+/// `AddExistingStudentsGroupsForm::ok` (`addexistingstudentsgroupsform.cpp` 107), `Rules::addGroupFast`: a group of another year, at
+/// the end of this one's.
+pub fn add_existing_group(rules: &mut Rules, year: &[u8], group: &[u8]) -> Result<(), Text> {
+    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
+    if group_in(rules, y, group).is_some() {
+        return Err(text(b"The year has this group already"));
+    }
+    let mut found = None;
+    for g in 0..rules.groups.len() {
+        if same(group_name(rules, g), group) {
+            found = Some(g);
+        }
+    }
+    let Some(g) = found else { return Err(text(b"Invalid selected group")) };
+    if let Some(it) = rules.years.get_mut(y) {
+        it.groups.push(g);
+    }
+    renumber(rules);
+    Ok(())
+}
+
+/// `AddExistingStudentsSubgroupsForm::ok`, `Rules::addSubgroupFast`: a subgroup of another group, at the end of this one's.
+pub fn add_existing_subgroup(rules: &mut Rules, year: &[u8], group: &[u8], subgroup: &[u8]) -> Result<(), Text> {
+    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
+    let Some(g) = group_in(rules, y, group) else { return Err(text(b"Invalid selected group")) };
+    let mut found = None;
+    for s in 0..rules.subgroups.len() {
+        if same(subgroup_name(rules, s), subgroup) {
+            found = Some(s);
+        }
+    }
+    let Some(s) = found else { return Err(text(b"Invalid selected subgroup")) };
+    if g < rules.groups.len() {
+        for &t in &rules.groups[g].subgroups {
+            if t == s {
+                return Err(text(b"The group has this subgroup already"));
+            }
+        }
+    }
+    if let Some(it) = rules.groups.get_mut(g) {
+        it.subgroups.push(s);
+    }
+    renumber(rules);
+    Ok(())
+}

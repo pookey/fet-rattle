@@ -40,6 +40,8 @@ pub enum Kept {
     StudentsMaxHours(Option<Vec<usize>>, i32),
     /// Max days per week: the teacher (`None` for all) and the limit.
     TeacherMaxDays(Option<usize>, i32),
+    /// The same for students: the set's name and its subgroups (`None` for all).
+    StudentsMaxDays(Option<(Text, Vec<usize>)>, i32),
     /// An activity's one preferred start: activity, day, hour.
     StartAt(usize, usize, usize),
     /// Activities and their allowed times: starts, or with `true` times that the whole activity must be inside.
@@ -66,7 +68,7 @@ fn is(c: &Constraint, name: &[u8]) -> bool {
     same(type_name(c), name)
 }
 
-const PORTED_TIME: [&[u8]; 21] = [
+const PORTED_TIME: [&[u8]; 23] = [
     b"BasicCompulsoryTime",
     b"BreakTimes",
     b"TeacherNotAvailableTimes",
@@ -88,6 +90,8 @@ const PORTED_TIME: [&[u8]; 21] = [
     b"StudentsSetMaxHoursDaily",
     b"TeacherMaxDaysPerWeek",
     b"TeachersMaxDaysPerWeek",
+    b"StudentsSetMaxDaysPerWeek",
+    b"StudentsMaxDaysPerWeek",
 ];
 
 fn not_supported(c: &Constraint) -> Stop {
@@ -391,6 +395,19 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     }
     if is(c, b"TeachersMaxDaysPerWeek") {
         return Ok(Some(Kept::TeacherMaxDays(None, int(c, 0)?)));
+    }
+    // `timeconstraint.cpp` 35168.
+    if is(c, b"StudentsSetMaxDaysPerWeek") {
+        let set = name(c, 0)?;
+        let Some(subgroups) = internal.students.of(set) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint students set max days per week is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        return Ok(Some(Kept::StudentsMaxDays(Some((set.clone(), subgroups.clone())), int(c, 1)?)));
+    }
+    if is(c, b"StudentsMaxDaysPerWeek") {
+        return Ok(Some(Kept::StudentsMaxDays(None, int(c, 0)?)));
     }
     if crate::preferred::is_preferred(c) {
         return crate::preferred::kept(rules, internal, c, log);

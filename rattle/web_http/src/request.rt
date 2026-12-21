@@ -19,6 +19,9 @@ pub struct Request {
     pub path: Text,
     pub query: Text,
     pub body: Text,
+    /// The `Host` and `Origin` headers, without the spaces around them. A request with two of either is malformed.
+    pub host: Option<Text>,
+    pub origin: Option<Text>,
 }
 
 #[derive(Clone, Copy, Drop)]
@@ -140,12 +143,26 @@ pub fn parse(data: &[u8]) -> Result<Request, Bad> {
     }
     let Some((method, target)) = request_line(all[0]) else { return Err(Bad::Malformed) };
     let mut length = 0usize;
+    let mut host: Option<Text> = None;
+    let mut origin: Option<Text> = None;
     for i in 1..all.len() {
         if let Some(value) = header_value(all[i], b"content-length") {
             match length_of(value) {
                 Some(n) => length = n,
                 None => return Err(Bad::TooLarge),
             }
+        }
+        if let Some(value) = header_value(all[i], b"host") {
+            if host.is_some() {
+                return Err(Bad::Malformed);
+            }
+            host = Some(model::text::trim(value).to_vec());
+        }
+        if let Some(value) = header_value(all[i], b"origin") {
+            if origin.is_some() {
+                return Err(Bad::Malformed);
+            }
+            origin = Some(model::text::trim(value).to_vec());
         }
     }
     let start = end.saturating_add(4);
@@ -162,5 +179,5 @@ pub fn parse(data: &[u8]) -> Result<Request, Bad> {
             break;
         }
     }
-    Ok(Request { method, path, query, body })
+    Ok(Request { method, path, query, body, host, origin })
 }

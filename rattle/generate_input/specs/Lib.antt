@@ -1,0 +1,71 @@
+-- How large each part of the input, the state and the scratch space is, and the bounds of the numbers in it.
+--
+-- This is all that is promised: an index is always in its table. That a timetable is right, and that the search is the original's,
+-- isn't said here. `valid` checks the first, and comparing with the original's results tests the second.
+
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of, Table3Of
+from Rattle.table.types use
+    grid-Table2 as Table2, grid-Table3 as Table3, lists-Lists as Lists, row-Row as Row, stacks-Stacks as Stacks
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub any : ℕ
+any = 2 ^ 32
+
+abbrev pub ActsFit : Sizes → (order duration : Row) → (teachers subgroups counted : Lists) → (not_allowed : Table2) → Type 0
+ActsFit sizes order duration teachers subgroups counted not_allowed =
+    RowOf order sizes.acts sizes.acts
+    × RowOf duration sizes.acts (sizes.hours + 1)
+    × ListsOf teachers sizes.acts sizes.teachers
+    × ListsOf subgroups sizes.acts sizes.subgroups
+    × ListsOf counted sizes.acts sizes.teachers
+    × Table2Of not_allowed sizes.acts sizes.slots any
+
+abbrev pub PairsFit : Sizes → (groups pairs : Lists) → (days weight joined group : Row) → Type 0
+PairsFit sizes groups pairs days weight joined group =
+    (groups.items.bound ≡ sizes.acts)
+    × ListsOf pairs sizes.acts sizes.acts
+    × RowOf days (length pairs.items.items) any
+    × RowOf weight (length pairs.items.items) any
+    × RowOf joined (length pairs.items.items) 2
+    × RowOf group (length pairs.items.items) (length groups.ends)
+
+abbrev pub TeachersFit : Sizes → (weight limit hours counted : Row) → (breaks off : Table3) → Type 0
+TeachersFit sizes weight limit hours counted breaks off =
+    RowOf weight sizes.teachers any
+    × RowOf limit sizes.teachers any
+    × RowOf hours sizes.teachers any
+    × RowOf counted sizes.teachers 2
+    × Table3Of breaks 1 sizes.days sizes.hours 2
+    × Table3Of off sizes.teachers sizes.days sizes.hours 2
+
+-- Students' max gaps per week and early beginnings, their hours, and the subgroups whose timetables are counted.
+abbrev pub StudentsFit : Sizes → (gaps_weight gaps_limit early_weight early_limit hours counted : Row) → (of : Lists) → Type 0
+StudentsFit sizes gaps_weight gaps_limit early_weight early_limit hours counted of =
+    RowOf gaps_weight sizes.subgroups any × RowOf gaps_limit sizes.subgroups any
+    × RowOf early_weight sizes.subgroups any × RowOf early_limit sizes.subgroups any
+    × RowOf hours sizes.subgroups any × RowOf counted sizes.subgroups 2 × ListsOf of sizes.acts sizes.subgroups
+
+-- Min hours daily: the limits and weights of teachers, then of subgroups, and whether a subgroup may have empty days.
+abbrev pub MinHoursFit : Sizes → (t1 t0 tw1 tw0 s1 s0 sw1 sw0 empty : Row) → Type 0
+MinHoursFit sizes t1 t0 tw1 tw0 s1 s0 sw1 sw0 empty =
+    RowOf t1 sizes.teachers any × RowOf t0 sizes.teachers any × RowOf tw1 sizes.teachers any × RowOf tw0 sizes.teachers any
+    × RowOf s1 sizes.subgroups any × RowOf s0 sizes.subgroups any × RowOf sw1 sizes.subgroups any × RowOf sw0 sizes.subgroups any
+    × RowOf empty sizes.subgroups 2
+
+-- Max hours daily: two limits with their weights for each teacher, then for each subgroup.
+abbrev pub MaxHoursFit : Sizes → (t1 tw1 t2 tw2 s1 sw1 s2 sw2 : Row) → Type 0
+MaxHoursFit sizes t1 tw1 t2 tw2 s1 sw1 s2 sw2 =
+    RowOf t1 sizes.teachers any × RowOf tw1 sizes.teachers any × RowOf t2 sizes.teachers any × RowOf tw2 sizes.teachers any
+    × RowOf s1 sizes.subgroups any × RowOf sw1 sizes.subgroups any × RowOf s2 sizes.subgroups any × RowOf sw2 sizes.subgroups any
+
+-- Teachers' max days per week: the limit (or none) and weight of each teacher, and for each activity its teachers with a limit.
+abbrev pub MaxDaysFit : Sizes → (max weight : Row) → (of : Lists) → Type 0
+MaxDaysFit sizes max weight of = RowOf max sizes.teachers any × RowOf weight sizes.teachers any × ListsOf of sizes.acts sizes.teachers
+
+-- The same for subgroups.
+abbrev pub StudentDaysFit : Sizes → (max weight : Row) → (of : Lists) → Type 0
+StudentDaysFit sizes max weight of = RowOf max sizes.subgroups any × RowOf weight sizes.subgroups any × ListsOf of sizes.acts sizes.subgroups

@@ -1,0 +1,312 @@
+//! The subgroups' timetable with the activity that is being tried, and the hours, gaps and first gaps of each of their days:
+//! `newSubgroupsTimetable`, `newSubgroupsDayNHours`, `...NGaps` and `...NFirstGaps`, with the old ones; and one subgroup's week
+//! without the activities that have to go: `sbgTimetable`, `sbgDayNHours`, `sbgDayNGaps` and `sbgDayNFirstGaps`.
+//! Original: `generate.cpp`, `addAiToNewTimetable` (line 492), `removeAiFromNewTimetable` (538), `getSbgTimetable` (627),
+//! `updateSbgNHoursGaps` (745), `updateSubgroupsNHoursGaps` (933), `subgroupGetNHoursGaps` (2336) and `sbgGetNHoursGaps` (2443).
+
+use generate_input::{Problem, Sizes, Stop};
+use table::{Row, Table2, Table3};
+
+#[derive(Drop)]
+pub struct Groups {
+    sizes: Sizes,
+    cells: Table3,
+    taken: Table2,
+    gaps: Table2,
+    firsts: Table2,
+    old_cells: Table3,
+    old_taken: Table2,
+    old_gaps: Table2,
+    old_firsts: Table2,
+    ghost now: { specs.GroupDaysFit sizes cells taken gaps firsts },
+    ghost before: { specs.GroupDaysFit sizes old_cells old_taken old_gaps old_firsts },
+}
+
+impl Groups {
+    pub fn new(sizes: Sizes) -> Option<Groups>
+        ensures { (groups : types.groups-Groups) → result ≡ Some groups → groups.sizes ≡ sizes }
+    {
+        let (people, days, hours, free) = (sizes.subgroups, sizes.days, sizes.hours, sizes.acts);
+        Some(Groups {
+            sizes,
+            cells: Table3::new(people, days, hours, free + 1, free)?,
+            taken: Table2::new(people, days, hours + 1, 0)?,
+            gaps: Table2::new(people, days, hours + 1, 0)?,
+            firsts: Table2::new(people, days, hours + 1, 0)?,
+            old_cells: Table3::new(people, days, hours, free + 1, free)?,
+            old_taken: Table2::new(people, days, hours + 1, 0)?,
+            old_gaps: Table2::new(people, days, hours + 1, 0)?,
+            old_firsts: Table2::new(people, days, hours + 1, 0)?,
+        })
+    }
+
+    /// The activity that a subgroup has then, or the number of activities.
+    #[inline(always)]
+    pub fn get(&self, who: usize, day: usize, hour: usize) -> usize
+        requires { (who < self.now.sizes.subgroups) × (day < self.now.sizes.days) × (hour < self.now.sizes.hours) }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        self.cells.get(who, day, hour)
+    }
+
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let free = self.sizes.acts;
+        self.cells.fill(free);
+    }
+
+    /// Writes an activity, or no activity, in some hours.
+    pub fn write(&mut self, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { act ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.fill_hours(who, day, first, span, act);
+    }
+
+    /// Counts a subgroup's day again: `updateSubgroupsNHoursGaps` for one subgroup.
+    pub fn recount(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (taken, gaps, firsts) = count_group_day(p, &self.cells, who, who, day);
+        self.taken.set(who, day, taken);
+        self.gaps.set(who, day, gaps);
+        self.firsts.set(who, day, firsts);
+    }
+
+    /// `addAiToNewTimetable` for one subgroup.
+    pub fn add(&mut self, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { act ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.old_cells.copy_hours(&self.cells, who, day, first, span);
+        self.cells.fill_hours(who, day, first, span, act);
+        self.old_taken.set(who, day, self.taken.get(who, day));
+        self.old_gaps.set(who, day, self.gaps.get(who, day));
+        self.old_firsts.set(who, day, self.firsts.get(who, day));
+    }
+
+    /// `removeAiFromNewTimetable` for one subgroup.
+    pub fn remove(&mut self, who: usize, day: usize, first: usize, span: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.copy_hours(&self.old_cells, who, day, first, span);
+        self.taken.set(who, day, self.old_taken.get(who, day));
+        self.gaps.set(who, day, self.old_gaps.get(who, day));
+        self.firsts.set(who, day, self.old_firsts.get(who, day));
+    }
+
+    /// Hours, gaps and first gaps of a subgroup's day, with the activity that is being tried.
+    pub fn day(&self, who: usize, day: usize) -> (usize, usize, usize)
+        requires { (who < self.now.sizes.subgroups) × (day < self.now.sizes.days) }
+        ensures { (result.0 ≤ self.now.sizes.hours) × (result.1 ≤ self.now.sizes.hours) × (result.2 ≤ self.now.sizes.hours) }
+    {
+        (self.taken.get(who, day), self.gaps.get(who, day), self.firsts.get(who, day))
+    }
+
+    /// The same without it.
+    pub fn old_day(&self, who: usize, day: usize) -> (usize, usize, usize)
+        requires { (who < self.now.sizes.subgroups) × (day < self.now.sizes.days) }
+    {
+        (self.old_taken.get(who, day), self.old_gaps.get(who, day), self.old_firsts.get(who, day))
+    }
+}
+
+/// The hours, the gaps and the first gaps of a subgroup's day. An hour that isn't a break and in which the subgroup is available is
+/// a first gap before the first activity, and a gap between two. With no activity there are no first gaps. The tables are those of
+/// `which`, since it is also used for a table of one subgroup.
+pub fn count_group_day(p: &Problem, cells: &Table3, which: usize, who: usize, day: usize) -> (usize, usize, usize)
+    requires { (which < cells.now.count) × (cells.now.days ≡ p.now.sizes.days) × (cells.now.hours ≡ p.now.sizes.hours) }
+    requires { (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+    ensures { result.0 + result.1 + result.2 ≤ p.now.sizes.hours }
+{
+    let free = p.sizes.acts;
+    let mut taken = 0;
+    let mut gaps = 0;
+    let mut open = 0;
+    let mut firsts = 0;
+    for hour in 0..p.sizes.hours {
+        if cells.get(which, day, hour) != free {
+            taken += 1;
+            gaps += open;
+            open = 0;
+        } else if p.breaks.get(0, day, hour) == 0 && p.subgroup_off.get(who, day, hour) == 0 {
+            if taken > 0 {
+                open += 1;
+            } else {
+                firsts += 1;
+            }
+        }
+    }
+    if taken == 0 {
+        firsts = 0;
+    }
+    (taken, gaps, firsts)
+}
+
+/// The hours, gaps and first gaps of each day of one subgroup.
+#[derive(Drop)]
+pub struct DayCounts {
+    pub sizes: Sizes,
+    taken: Row,
+    gaps: Row,
+    firsts: Row,
+    ghost fits: { specs.DayCountsFit sizes taken gaps firsts },
+}
+
+impl DayCounts {
+    pub fn new(sizes: Sizes) -> DayCounts
+        ensures { result.sizes ≡ sizes }
+    {
+        let (days, bound) = (sizes.days, sizes.hours + 1);
+        DayCounts { sizes, taken: Row::new(days, bound, 0), gaps: Row::new(days, bound, 0), firsts: Row::new(days, bound, 0) }
+    }
+
+    pub fn get(&self, day: usize) -> (usize, usize, usize)
+        requires { day < self.now.sizes.days }
+    {
+        (self.taken.get(day), self.gaps.get(day), self.firsts.get(day))
+    }
+
+    pub fn set(&mut self, day: usize, counts: (usize, usize, usize))
+        requires { day < self.old.sizes.days }
+        requires { (counts.0 ≤ self.old.sizes.hours) × (counts.1 ≤ self.old.sizes.hours) × (counts.2 ≤ self.old.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.taken.set(day, counts.0);
+        self.gaps.set(day, counts.1);
+        self.firsts.set(day, counts.2);
+    }
+
+    /// Those of the subgroups' timetables with the activity that is being tried.
+    pub fn load(&mut self, groups: &Groups, who: usize)
+        requires { (groups.now.sizes ≡ self.old.sizes) × (who < self.old.sizes.subgroups) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for day in 0..self.sizes.days {
+            self.set(day, groups.day(who, day));
+        }
+    }
+}
+
+/// One subgroup's week without the activities that have to go.
+#[derive(Drop)]
+pub struct GroupWeek {
+    pub sizes: Sizes,
+    cells: Table3,
+    pub counts: DayCounts,
+    ghost fits: { specs.GroupWeekFits sizes cells counts },
+}
+
+impl GroupWeek {
+    pub fn new(sizes: Sizes) -> Option<GroupWeek>
+        ensures { (week : types.groups-GroupWeek) → result ≡ Some week → week.sizes ≡ sizes }
+    {
+        Some(GroupWeek {
+            sizes,
+            cells: Table3::new(1, sizes.days, sizes.hours, sizes.acts + 1, sizes.acts)?,
+            counts: DayCounts::new(sizes),
+        })
+    }
+
+    #[inline(always)]
+    pub fn get(&self, day: usize, hour: usize) -> usize
+        requires { (day < self.now.sizes.days) × (hour < self.now.sizes.hours) }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        self.cells.get(0, day, hour)
+    }
+
+    /// `getSbgTimetable` and `sbgGetNHoursGaps`
+    pub fn load(&mut self, p: &Problem, groups: &Groups, who: usize, without: &Row)
+        requires { (self.old.sizes ≡ p.now.sizes) × (groups.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for day in 0..p.sizes.days {
+            self.load_day(p, groups, who, day, without);
+        }
+    }
+
+    fn load_day(&mut self, p: &Problem, groups: &Groups, who: usize, day: usize, without: &Row)
+        requires { (self.old.sizes ≡ p.now.sizes) × (groups.now.sizes ≡ p.now.sizes) }
+        requires { (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for hour in 0..p.sizes.hours {
+            let act = groups.get(who, day, hour);
+            let goes = act != p.sizes.acts && without.contains(act);
+            self.set(day, hour, if goes { p.sizes.acts } else { act });
+        }
+        self.recount(p, who, day);
+    }
+
+    fn set(&mut self, day: usize, hour: usize, act: usize)
+        requires { (day < self.old.sizes.days) × (hour < self.old.sizes.hours) × (act ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.set(0, day, hour, act);
+    }
+
+    /// `updateSbgNHoursGaps`
+    fn recount(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let counts = count_group_day(p, &self.cells, 0, who, day);
+        self.counts.set(day, counts);
+    }
+
+    /// Hours, gaps and first gaps of a day.
+    pub fn day(&self, day: usize) -> (usize, usize, usize)
+        requires { day < self.now.sizes.days }
+    {
+        self.counts.get(day)
+    }
+
+    /// Takes an activity away: `removeAi2FromSbgTimetable` and `updateSbgNHoursGaps`.
+    pub fn remove(&mut self, p: &Problem, who: usize, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, first) = p.sizes.parts(slot);
+        let span = p.duration.get(act);
+        if first + span > p.sizes.hours {
+            return Err(Stop::Internal(22));
+        }
+        self.cells.fill_hours(0, day, first, span, p.sizes.acts);
+        self.recount(p, who, day);
+        Ok(())
+    }
+
+    /// The first activity of the day, or the number of activities.
+    pub fn first(&self, day: usize) -> usize
+        requires { day < self.now.sizes.days }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        for hour in 0..self.sizes.hours {
+            let act = self.get(day, hour);
+            if act != self.sizes.acts {
+                return act;
+            }
+        }
+        self.sizes.acts
+    }
+
+    /// The last one.
+    pub fn last(&self, day: usize) -> usize
+        requires { day < self.now.sizes.days }
+        ensures { result ≤ self.now.sizes.acts }
+    {
+        for after in 0..self.sizes.hours {
+            let act = self.get(day, self.sizes.hours - 1 - after);
+            if act != self.sizes.acts {
+                return act;
+            }
+        }
+        self.sizes.acts
+    }
+}

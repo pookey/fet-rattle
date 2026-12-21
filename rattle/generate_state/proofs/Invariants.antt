@@ -1,0 +1,80 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_state.crate.given use
+    state-impl-State-write-given, state-impl-State-write_all-given, state-impl-State-recount_group_week-given,
+    state-impl-State-undo_to-given, state-impl-State-rebuild-given, state-impl-State-join_days-given,
+    state-impl-State-leave_days-given, state-impl-State-rebuild_days-given, state-without-given,
+    state-impl-State-recount_week-given, state-impl-State-plan-given, state-impl-State-unplan-given, pick-pick_end-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub state-impl-State-write {𝓁} : state-impl-State-write-given {𝓁, _}
+state-impl-State-write = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-3 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-4 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-write_all {𝓁} : state-impl-State-write_all-given {𝓁, _}
+state-impl-State-write_all = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-recount_group_week {𝓁} : state-impl-State-recount_group_week-given {𝓁, _}
+state-impl-State-recount_group_week = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-undo_to {𝓁} : state-impl-State-undo_to-given {𝓁, _}
+state-impl-State-undo_to = record { loop-n = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-rebuild {𝓁} : state-impl-State-rebuild-given {𝓁, _}
+state-impl-State-rebuild = record {
+  loop-act = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-who = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-who-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-join_days {𝓁} : state-impl-State-join_days-given {𝓁, _}
+state-impl-State-join_days = record {
+    loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+    loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-leave_days {𝓁} : state-impl-State-leave_days-given {𝓁, _}
+state-impl-State-leave_days = record {
+    loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+    loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-rebuild_days {𝓁} : state-impl-State-rebuild_days-given {𝓁, _}
+state-impl-State-rebuild_days = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.self.old.day_count ≡ now.args.self.old.day_count);
+  loop-i-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-without {𝓁} : state-without-given {𝓁, _}
+state-without = record { loop-k = λ now. now.to.old.bound ≡ now.args.to.old.bound; }
+
+abbrev pub state-impl-State-recount_week {𝓁} : state-impl-State-recount_week-given {𝓁, _}
+state-impl-State-recount_week = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub state-impl-State-plan {𝓁} : state-impl-State-plan-given {𝓁, _}
+state-impl-State-plan = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub state-impl-State-unplan {𝓁} : state-impl-State-unplan-given {𝓁, _}
+state-impl-State-unplan = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub pick-pick_end {𝓁} : pick-pick_end-given {𝓁, _}
+pick-pick_end = record { loop-i = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }

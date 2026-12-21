@@ -1,0 +1,49 @@
+-- How large each part of the input, the state and the scratch space is, and the bounds of the numbers in it.
+--
+-- This is all that is promised: an index is always in its table. That a timetable is right, and that the search is the original's,
+-- isn't said here. `valid` checks the first, and comparing with the original's results tests the second.
+
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+from Rattle.generate_tables.types use groups-DayCounts as DayCounts, work-Week as Week
+from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of, Table3Of
+from Rattle.table.types use
+    grid-Table2 as Table2, grid-Table3 as Table3, lists-Lists as Lists, row-Row as Row, stacks-Stacks as Stacks
+from native.List use length
+from std.Path use ◌≡◌
+
+-- In a table of activities, the number of activities stands for none.
+abbrev pub DaysFit : Sizes → (cells : Table3) → (taken gaps : Table2) → Type 0
+DaysFit sizes cells taken gaps =
+    Table3Of cells sizes.teachers sizes.days sizes.hours (sizes.acts + 1)
+    × Table2Of taken sizes.teachers sizes.days (sizes.hours + 1)
+    × Table2Of gaps sizes.teachers sizes.days (sizes.hours + 1)
+
+-- The same as `DaysFit` for subgroups, with their first gaps.
+abbrev pub GroupDaysFit : Sizes → (cells : Table3) → (taken gaps firsts : Table2) → Type 0
+GroupDaysFit sizes cells taken gaps firsts =
+    Table3Of cells sizes.subgroups sizes.days sizes.hours (sizes.acts + 1)
+    × Table2Of taken sizes.subgroups sizes.days (sizes.hours + 1)
+    × Table2Of gaps sizes.subgroups sizes.days (sizes.hours + 1)
+    × Table2Of firsts sizes.subgroups sizes.days (sizes.hours + 1)
+
+abbrev pub DayCountsFit : Sizes → (taken gaps firsts : Row) → Type 0
+DayCountsFit sizes taken gaps firsts =
+    RowOf taken sizes.days (sizes.hours + 1) × RowOf gaps sizes.days (sizes.hours + 1) × RowOf firsts sizes.days (sizes.hours + 1)
+
+abbrev pub GroupWeekFits : Sizes → (cells : Table3) → DayCounts → Type 0
+GroupWeekFits sizes cells counts = Table3Of cells 1 sizes.days sizes.hours (sizes.acts + 1) × (counts.sizes ≡ sizes)
+
+abbrev pub WeekFits : Sizes → (cells : Table3) → (taken gaps : Row) → Type 0
+WeekFits sizes cells taken gaps =
+    Table3Of cells 1 sizes.days sizes.hours (sizes.acts + 1)
+    × RowOf taken sizes.days (sizes.hours + 1)
+    × RowOf gaps sizes.days (sizes.hours + 1)
+
+abbrev pub WorkFits : Sizes → (slots found : Row) → Week → (choices : Row) → Type 0
+WorkFits sizes slots found week choices =
+    RowOf slots sizes.slots (sizes.slots + 1) × (found.bound ≡ sizes.acts) × (week.sizes ≡ sizes) × (choices.bound ≡ sizes.acts)
+
+abbrev pub LevelFits : Sizes → (order : Row) → (conflicts : Stacks) → Type 0
+LevelFits sizes order conflicts = (order.bound ≡ sizes.slots) × StacksOf conflicts sizes.slots sizes.acts

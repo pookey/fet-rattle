@@ -91,7 +91,7 @@ fn main() {
             std::process::exit(4);
         }
     };
-    fs::write(format!("{}/dump", out), &dump).unwrap();
+    fs::write(format!("{}/dump", out), &dump.text).unwrap();
     println!("precomputed");
 }
 

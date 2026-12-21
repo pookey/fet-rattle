@@ -1,0 +1,331 @@
+//! Removing what activities and constraints refer to, as the original does: the activities that would be left without it go, and
+//! then the constraints that name what no longer exists (`Rules::updateConstraintsAfterRemoval`, `rules.cpp` 13402, as `table.rt`
+//! has it).
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod students;
+pub mod table;
+
+use model::names::Names;
+use model::rules::{Constraint, Rules, Value};
+use model::text::{Text, same};
+use model_schema::FieldKind;
+
+fn has_id(ids: &[i32], id: i32) -> bool {
+    for &it in ids {
+        if it == id {
+            return true;
+        }
+    }
+    false
+}
+
+/// `Rules::removeActivities` (11828): these, and every other part of the split activities that they are parts of; then the groups
+/// of activities of the generation order that keep fewer than two (`updateGroupActivitiesInInitialOrderAfterRemoval`, 13344).
+/// The constraints are left to `update_constraints`.
+pub fn remove_activities(rules: &mut Rules, ids: &[i32]) {
+    if ids.len() == 0 {
+        return;
+    }
+    let mut groups: Vec<i32> = Vec::new();
+    for a in &rules.activities {
+        if a.group > 0 && has_id(ids, a.id) && !has_id(&groups, a.group) {
+            groups.push(a.group);
+        }
+    }
+    let mut kept = Vec::new();
+    for a in &rules.activities {
+        if !(has_id(ids, a.id) || (a.group > 0 && has_id(&groups, a.group))) {
+            kept.push(a.clone());
+        }
+    }
+    rules.activities = kept;
+    let mut existing: Vec<i32> = Vec::new();
+    for a in &rules.activities {
+        existing.push(a.id);
+    }
+    let mut orders = Vec::new();
+    for o in &rules.initial_order {
+        let mut item = o.clone();
+        item.activities = Vec::new();
+        for &id in &o.activities {
+            if has_id(&existing, id) {
+                item.activities.push(id);
+            }
+        }
+        if item.activities.len() >= 2 {
+            orders.push(item);
+        }
+    }
+    rules.initial_order = orders;
+}
+
+/// `Rules::removeActivity` (11819): the activity with this id and, if it is split, all its parts, then the constraints.
+pub fn remove_activity(rules: &mut Rules, id: i32) {
+    let mut ids: Vec<i32> = Vec::new();
+    ids.push(id);
+    remove_activities(rules, &ids);
+    update_constraints(rules);
+}
+
+/// What exists, to check the constraints against.
+#[derive(Drop)]
+struct Existing {
+    teachers: Names,
+    students: Names,
+    subjects: Names,
+    tags: Names,
+    rooms: Names,
+    buildings: Names,
+    ids: Vec<i32>,
+}
+
+fn existing(rules: &Rules) -> Existing {
+    let mut e = Existing {
+        teachers: Names::new(),
+        students: Names::new(),
+        subjects: Names::new(),
+        tags: Names::new(),
+        rooms: Names::new(),
+        buildings: Names::new(),
+        ids: Vec::new(),
+    };
+    for it in &rules.teachers {
+        e.teachers.add(&it.entity.name);
+    }
+    for it in &rules.years {
+        e.students.add(&it.set.entity.name);
+    }
+    for it in &rules.groups {
+        e.students.add(&it.set.entity.name);
+    }
+    for it in &rules.subgroups {
+        e.students.add(&it.entity.name);
+    }
+    for it in &rules.subjects {
+        e.subjects.add(&it.name);
+    }
+    for it in &rules.tags {
+        e.tags.add(&it.entity.name);
+    }
+    for it in &rules.rooms {
+        e.rooms.add(&it.entity.name);
+    }
+    for it in &rules.buildings {
+        e.buildings.add(&it.name);
+    }
+    for it in &rules.activities {
+        e.ids.push(it.id);
+    }
+    e
+}
+
+fn names_for<'a>(e: &'a Existing, kind: FieldKind) -> Option<&'a Names> {
+    match kind {
+        FieldKind::Teacher => Some(&e.teachers),
+        FieldKind::Students => Some(&e.students),
+        FieldKind::Subject => Some(&e.subjects),
+        FieldKind::ActivityTag | FieldKind::ActivityTags => Some(&e.tags),
+        FieldKind::Room | FieldKind::Rooms | FieldKind::RealRooms => Some(&e.rooms),
+        FieldKind::Building => Some(&e.buildings),
+        _ => None,
+    }
+}
+
+/// Whether the field names what exists; an empty name of a field that may be empty does.
+fn exists(e: &Existing, kind: FieldKind, value: &Value, optional: bool) -> bool {
+    match value {
+        Value::Text(name) => {
+            if optional && name.len() == 0 {
+                return true;
+            }
+            match names_for(e, kind) {
+                Some(names) => names.has(name),
+                None => true,
+            }
+        }
+        Value::Int(id) => match kind {
+            FieldKind::ActivityId => has_id(&e.ids, *id),
+            _ => true,
+        },
+        _ => true,
+    }
+}
+
+/// Takes out of a list what no longer exists, and says how many are left.
+fn filter(e: &Existing, kind: FieldKind, value: &mut Value) -> usize {
+    match value {
+        Value::Texts(list) => {
+            let mut kept: Vec<Text> = Vec::new();
+            if let Some(names) = names_for(e, kind) {
+                for it in list.iter() {
+                    if names.has(it) {
+                        kept.push(it.clone());
+                    }
+                }
+            }
+            let n = kept.len();
+            *list = kept;
+            n
+        }
+        Value::Ints(list) => {
+            let mut kept: Vec<i32> = Vec::new();
+            for &id in list.iter() {
+                if has_id(&e.ids, id) {
+                    kept.push(id);
+                }
+            }
+            let n = kept.len();
+            *list = kept;
+            n
+        }
+        _ => 0,
+    }
+}
+
+fn rule_for(name: &[u8]) -> Option<&'static table::Rule> {
+    for r in &table::RULES {
+        if same(r.name, name) {
+            return Some(r);
+        }
+    }
+    None
+}
+
+/// Whether the constraint stays; its lists lose what no longer exists.
+fn keep(e: &Existing, c: &mut Constraint) -> bool {
+    let Some(kind) = model_schema::kind(c.kind) else { return true };
+    let Some(rule) = rule_for(kind.name) else { return true };
+    for &(f, optional) in rule.must {
+        if f < c.values.len() && f < kind.fields.len() && !exists(e, kind.fields[f].kind, &c.values[f], optional) {
+            return false;
+        }
+    }
+    if rule.lists.len() == 0 {
+        return true;
+    }
+    let mut short: usize = 0;
+    for &(f, least) in rule.lists {
+        if f < c.values.len() && f < kind.fields.len() {
+            let fk = kind.fields[f].kind;
+            if let Some(v) = c.values.get_mut(f) {
+                if filter(e, fk, v) < least {
+                    short = short.saturating_add(1);
+                }
+            }
+        }
+    }
+    if rule.all_lists { short < rule.lists.len() } else { short == 0 }
+}
+
+/// `Rules::updateConstraintsAfterRemoval`: the constraints that name what no longer exists go, in both lists, and the others keep their
+/// order.
+pub fn update_constraints(rules: &mut Rules) {
+    let e = existing(rules);
+    let mut time = Vec::new();
+    for c in &rules.time_constraints {
+        let mut c = c.clone();
+        if keep(&e, &mut c) {
+            time.push(c);
+        }
+    }
+    let mut space = Vec::new();
+    for c in &rules.space_constraints {
+        let mut c = c.clone();
+        if keep(&e, &mut c) {
+            space.push(c);
+        }
+    }
+    rules.time_constraints = time;
+    rules.space_constraints = space;
+}
+
+/// `Rules::removeTeacher` (7761): the name goes from the activities, and those left with no teacher go; then the teacher and the
+/// constraints.
+pub fn remove_teacher(rules: &mut Rules, name: &[u8]) {
+    let mut ids: Vec<i32> = Vec::new();
+    for a in &mut rules.activities {
+        let before = a.teachers.len();
+        let mut kept = Vec::new();
+        for t in &a.teachers {
+            if !same(t, name) {
+                kept.push(t.clone());
+            }
+        }
+        a.teachers = kept;
+        if a.teachers.len() < before && a.teachers.len() == 0 {
+            ids.push(a.id);
+        }
+    }
+    remove_activities(rules, &ids);
+    let mut kept = Vec::new();
+    for t in &rules.teachers {
+        if !same(&t.entity.name, name) {
+            kept.push(t.clone());
+        }
+    }
+    rules.teachers = kept;
+    update_constraints(rules);
+}
+
+/// `Rules::removeSubject` (8499): from the teachers' qualified subjects; its activities go; then the subject and the constraints.
+pub fn remove_subject(rules: &mut Rules, name: &[u8]) {
+    for t in &mut rules.teachers {
+        let mut kept = Vec::new();
+        for s in &t.qualified {
+            if !same(s, name) {
+                kept.push(s.clone());
+            }
+        }
+        t.qualified = kept;
+    }
+    let mut ids: Vec<i32> = Vec::new();
+    for a in &rules.activities {
+        if same(&a.subject, name) {
+            ids.push(a.id);
+        }
+    }
+    remove_activities(rules, &ids);
+    let mut kept = Vec::new();
+    for s in &rules.subjects {
+        if !same(&s.name, name) {
+            kept.push(s.clone());
+        }
+    }
+    rules.subjects = kept;
+    update_constraints(rules);
+}
+
+/// `Rules::removeActivityTag` (8762): from the activities, which stay; then the tag and the constraints.
+pub fn remove_tag(rules: &mut Rules, name: &[u8]) {
+    for a in &mut rules.activities {
+        let mut kept = Vec::new();
+        for t in &a.tags {
+            if !same(t, name) {
+                kept.push(t.clone());
+            }
+        }
+        a.tags = kept;
+    }
+    let mut kept = Vec::new();
+    for t in &rules.tags {
+        if !same(&t.entity.name, name) {
+            kept.push(t.clone());
+        }
+    }
+    rules.tags = kept;
+    update_constraints(rules);
+}
+
+/// What a removal takes with it, to show before it is made: how many activities, time constraints and space constraints.
+pub fn counts(before: &Rules, after: &Rules) -> (usize, usize, usize) {
+    (
+        before.activities.len().saturating_sub(after.activities.len()),
+        before.time_constraints.len().saturating_sub(after.time_constraints.len()),
+        before.space_constraints.len().saturating_sub(after.space_constraints.len()),
+    )
+}

@@ -1,0 +1,210 @@
+//! Teachers' max hours daily: "allowed from teachers max hours daily" in `randomSwap`.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 30839 to 31170 (the Official mode), with
+//! `teacherRemoveAnActivityFromBeginOrEndCertainDay` (line 1738) and `teacherRemoveAnActivityFromAnywhereCertainDay` (2034).
+//! Max gaps per day isn't ported, so `teachersMaxGapsPerDayPercentage` is always -1, and the trial has no fixed activities.
+
+use crate::gaps::{find_ends, remove};
+use generate_input::chance::{draw_small, skip};
+use generate_input::extra::NONE;
+use generate_input::{LEVELS, Problem, Stop};
+use generate_state::pick::pick_end;
+use generate_state::state::State;
+use generate_tables::work::Work;
+use rng::Rng;
+
+/// Finds what else has to go if `act` is on `day`, for each of its teachers' two limits. False if that isn't possible.
+pub fn limit_hours(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        let first = (p.extra.max.teacher1.get(who), p.extra.max.teacher_weight1.get(who));
+        let second = (p.extra.max.teacher2.get(who), p.extra.max.teacher_weight2.get(who));
+        if first.0 != NONE && !one_limit(p, s, work, rng, level, act, day, who, first)? {
+            return Ok(false);
+        }
+        if second.0 != NONE && !one_limit(p, s, work, rng, level, act, day, who, second)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn one_limit(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize, who: usize, limit: (usize, usize),
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    requires { who < p.now.sizes.teachers }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    let (max, weight) = limit;
+    let with_gaps = p.gap_weight.get(who) != 0;
+    let (hours, gaps) = s.planned.day(who, day);
+    let (old_hours, old_gaps) = s.planned.old_day(who, day);
+    let increased = hours > old_hours || (with_gaps && hours.saturating_add(gaps) > old_hours.saturating_add(old_gaps));
+    // The draw comes before `increased` is looked at, as in the original.
+    if skip(weight, rng) || !increased {
+        return Ok(true);
+    }
+    if max < p.duration.get(act) {
+        return Ok(false);
+    }
+    if fits_planned(p, s, who, max, day) {
+        return Ok(true);
+    }
+    if level >= LEVELS {
+        return Ok(false);
+    }
+    work.load_week(p, &s.planned, who);
+    let mut begin_end = true;
+    let mut anywhere = !with_gaps || p.gap_limit.get(who) != 0;
+    loop {
+        let fine = fits_week(p, work, who, max, day);
+        if fine {
+            return Ok(true);
+        }
+        let mut gone = None;
+        if begin_end {
+            gone = from_begin_or_end(p, s, work, rng, level, act, day)?;
+        }
+        if gone.is_none() {
+            begin_end = false;
+            if anywhere {
+                gone = from_anywhere(p, s, work, rng, level, act, day)?;
+            }
+        }
+        if gone.is_none() {
+            anywhere = false;
+            if with_gaps && work.week.day(day).0 <= max {
+                find_ends(p, s, work, act);
+                if work.choices.len() > 0 {
+                    gone = Some(pick_end(p, s, work, rng, level)?);
+                }
+            }
+        }
+        let Some(other) = gone else {
+            return Ok(false);
+        };
+        remove(p, s, work, who, other)?;
+    }
+}
+
+fn int(x: usize) -> i64 {
+    i64::try_from(x).unwrap_or(i64::MAX)
+}
+
+/// The gaps that day `d2` has beyond what `max` leaves room for.
+fn excess(hours: usize, gaps: usize, max: usize) -> i64 {
+    let e = int(gaps).saturating_add(int(hours)).saturating_sub(int(max));
+    if e > 0 { e } else { 0 }
+}
+
+/// Whether the day keeps the limit, counting the gaps that the teacher's max gaps per week can't take: `_ok` and `ok` in the original.
+fn verdict(p: &Problem, who: usize, max: usize, today: (usize, usize), others: i64) -> bool
+    requires { who < p.now.sizes.teachers }
+{
+    let (hours, gaps) = today;
+    if hours > max {
+        return false;
+    }
+    if p.gap_weight.get(who) == 0 {
+        // `hg` is the gaps less themselves, since max gaps per day isn't ported.
+        return true;
+    }
+    let mut room = int(p.gap_limit.get(who)).saturating_sub(others);
+    if room < 0 {
+        room = 0;
+    }
+    let mut left = int(gaps).saturating_sub(room);
+    if left < 0 {
+        left = 0;
+    }
+    left.saturating_add(int(hours)) <= int(max)
+}
+
+fn fits_planned(p: &Problem, s: &State, who: usize, max: usize, day: usize) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+{
+    let mut others: i64 = 0;
+    for d2 in 0..p.sizes.days {
+        if d2 != day {
+            let (hours, gaps) = s.planned.day(who, d2);
+            others = others.saturating_add(excess(hours, gaps, max));
+        }
+    }
+    verdict(p, who, max, s.planned.day(who, day), others)
+}
+
+fn fits_week(p: &Problem, work: &Work, who: usize, max: usize, day: usize) -> bool
+    requires { (work.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+{
+    let mut others: i64 = 0;
+    for d2 in 0..p.sizes.days {
+        if d2 != day {
+            let (hours, gaps) = work.week.day(d2);
+            others = others.saturating_add(excess(hours, gaps, max));
+        }
+    }
+    verdict(p, who, max, work.week.day(day), others)
+}
+
+/// The first or the last activity of the day, if it can go: `teacherRemoveAnActivityFromBeginOrEndCertainDay`.
+fn from_begin_or_end(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize,
+) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    let free = p.sizes.acts;
+    let mut first = work.week.first(day);
+    if first < free && (s.moved.get(first) == 1 || first == act) {
+        first = free;
+    }
+    let mut last = work.week.last(day);
+    if last < free && (s.moved.get(last) == 1 || last == act || last == first) {
+        last = free;
+    }
+    if first == free && last == free {
+        return Ok(None);
+    }
+    if first == free {
+        return Ok(Some(last));
+    }
+    if last == free {
+        return Ok(Some(first));
+    }
+    if level == 0 {
+        let at_first = s.tried.get(first, s.slot_of(first)?);
+        let at_last = s.tried.get(last, s.slot_of(last)?);
+        if at_last < at_first {
+            return Ok(Some(last));
+        }
+        if at_first < at_last {
+            return Ok(Some(first));
+        }
+    }
+    Ok(Some(if draw_small(rng, 2) == 0 { first } else { last }))
+}
+
+/// One of the activities of the day that can go: `teacherRemoveAnActivityFromAnywhereCertainDay`.
+fn from_anywhere(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize,
+) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    work.clear_choices();
+    for hour in 0..p.sizes.hours {
+        let other = work.week.get(day, hour);
+        if other < p.sizes.acts && s.moved.get(other) == 0 && other != act && !work.choices.contains(other) {
+            work.add_choice(other);
+        }
+    }
+    if work.choices.len() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(pick_end(p, s, work, rng, level)?))
+}

@@ -1,0 +1,7 @@
+# 5c: the students' blocks
+src/group_hours.rt |     if last < p.sizes.acts && last != act && s.moved.get(last) == 0 { Some(last) } else { None } |     if last <= p.sizes.acts && last != act { Some(last) } else { None }
+src/group_hours.rt |         let first = (p.extra.max.subgroup1.get(who), p.extra.max.subgroup_weight1.get(who)); |         let first = (p.extra.max.subgroup1.get(who + 1), p.extra.max.subgroup_weight1.get(who));
+src/group_hours.rt |     let today = s.groups.day(who, day); |     let today = s.groups.day(who, day + 1);
+src/students.rt |         let last = work.group_week.last(day);\n        if last < p.sizes.acts && last != act && s.moved.get(last) == 0 { |         let last = work.group_week.last(day);\n        if last <= p.sizes.acts && last != act {
+src/students.rt |     for hour in 0..p.sizes.hours {\n        let other = work.group_week.get(day, hour); |     for hour in 0..p.sizes.hours + 1 {\n        let other = work.group_week.get(day, hour);
+src/group_min.rt |         rules: rules_of(p, who, 0), |         rules: rules_of(p, who + 1, 0),

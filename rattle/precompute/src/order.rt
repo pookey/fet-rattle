@@ -35,9 +35,25 @@ pub fn check_fixed(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<(
     Ok(())
 }
 
+/// The hours that the max days per week of each of `who` takes, for those of weight at least `THRESHOLD`.
+fn days_lost(internal: &Internal, who: &Vec<usize>, max_days: &MaxDays) -> Result<u64, Stop> {
+    let mut total: u64 = 0;
+    for &t in who {
+        let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) };
+        if w >= THRESHOLD {
+            if max < 0 || (max as u64) > (internal.days as u64) {
+                return Err(Stop::Internal(612));
+            }
+            let lost = (internal.days as u64).saturating_sub(max as u64).saturating_mul(internal.hours as u64);
+            total = total.saturating_add(lost);
+        }
+    }
+    Ok(total)
+}
+
 /// `nIncompatible`: the durations of the activities that share a teacher or a subgroup with this one, and its forbidden
 /// times, times its duration.
-fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays) -> Result<Vec<u64>, Stop> {
+fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays) -> Result<Vec<u64>, Stop> {
     let n = internal.activities.len();
     let mut of_teacher: Vec<Vec<usize>> = Vec::new();
     for _ in 0..internal.teachers {
@@ -85,17 +101,9 @@ fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays)
                 total = total.saturating_add(1);
             }
         }
-        // Teachers max days per week (line 26727): the days that the limit takes, in hours.
-        for &t in &act.teachers {
-            let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) };
-            if w >= THRESHOLD {
-                if max < 0 || (max as u64) > (internal.days as u64) {
-                    return Err(Stop::Internal(612));
-                }
-                let lost = (internal.days as u64).saturating_sub(max as u64).saturating_mul(internal.hours as u64);
-                total = total.saturating_add(lost);
-            }
-        }
+        // Students, then teachers, max days per week (line 26719): the days that the limit takes, in hours.
+        total = total.saturating_add(days_lost(internal, &act.subgroups, students_days)?);
+        total = total.saturating_add(days_lost(internal, &act.teachers, max_days)?);
         out.push(total.saturating_mul(act.duration as u64));
     }
     Ok(out)
@@ -116,8 +124,10 @@ fn count_new(internal: &Internal, list: &Vec<usize>, seen: &mut Vec<usize>, mark
 }
 
 /// `copyOfInitialPermutation`.
-pub fn initial_order(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays) -> Result<Vec<usize>, Stop> {
-    let keys = weights(internal, not_allowed, max_days)?;
+pub fn initial_order(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays)
+    -> Result<Vec<usize>, Stop>
+{
+    let keys = weights(internal, not_allowed, max_days, students_days)?;
     stable_descending(&keys)
 }
 

@@ -50,7 +50,11 @@ pub enum Edit {
     /// A subgroup in a group of a year.
     AddSubgroup(Text, Text, Text),
     Rename(What, Text, Text),
+    /// A subject, activity tag or teacher, with what the original removes with it.
     Remove(What, Text),
+    /// A year, a group of a year or a subgroup of a group of a year: the names of the year, the group (or nothing) and the subgroup
+    /// (or nothing).
+    RemoveStudents(Text, Text, Text),
     AddActivity(ActivityData),
     ChangeActivity(i32, ActivityData),
     RemoveActivity(i32),
@@ -79,6 +83,7 @@ fn change(rules: &mut Rules, edit: &Edit) -> Result<(), Text> {
         Edit::AddSubgroup(year, group, subgroup) => students::add_subgroup(rules, year, group, subgroup),
         Edit::Rename(what, old, new) => names::rename(rules, *what, old, new),
         Edit::Remove(what, name) => names::remove(rules, *what, name),
+        Edit::RemoveStudents(year, group, subgroup) => students::remove(rules, year, group, subgroup),
         Edit::AddActivity(data) => activities::add(rules, data),
         Edit::ChangeActivity(id, data) => activities::change(rules, *id, data),
         Edit::RemoveActivity(id) => activities::remove(rules, *id),
@@ -121,10 +126,51 @@ pub fn apply(state: CheckedRules, edit: &Edit) -> Applied
     if let Err(why) = change(&mut copy, edit) {
         return Applied { rules: state, refusal: Some(why) };
     }
-    match CheckedRules::new(copy.clone()) {
-        Ok(checked) => Applied { rules: checked, refusal: None },
-        Err(fault) => Applied { rules: state, refusal: Some(why_not(&copy, fault)) },
+    let checked = match CheckedRules::new(copy.clone()) {
+        Ok(checked) => checked,
+        Err(fault) => return Applied { rules: state, refusal: Some(why_not(&copy, fault)) },
+    };
+    if let Some(why) = unreadable(&copy) {
+        return Applied { rules: state, refusal: Some(why) };
     }
+    Applied { rules: checked, refusal: None }
+}
+
+/// Why the file that would be saved can't be opened again, or nothing if it can. `model_check` doesn't ask all that the reader asks
+/// (that two activities of a constraint differ, for one), so the file is written and read again.
+fn unreadable(rules: &Rules) -> Option<Text> {
+    let Ok(file) = xml_write::write(rules) else { return Some(text(b"The file could not be written")) };
+    let outcome = xml_fet::read(&file);
+    if outcome.rules.is_some() {
+        return None;
+    }
+    let mut out = Vec::new();
+    for m in &outcome.messages {
+        if out.len() > 0 {
+            add(&mut out, b"\n");
+        }
+        add(&mut out, &m.text);
+    }
+    Some(out)
+}
+
+/// What a removal would take with it besides what it names, so that the page can ask first as the original does: the numbers of
+/// activities, time constraints and space constraints. `None` for an edit that isn't a removal, or that can't be made.
+pub fn preview(rules: &Rules, edit: &Edit) -> Option<(usize, usize, usize)> {
+    match edit {
+        Edit::Remove(_, _) | Edit::RemoveStudents(_, _, _) | Edit::RemoveActivity(_) => {}
+        _ => return None,
+    }
+    let mut copy = rules.clone();
+    if change(&mut copy, edit).is_err() {
+        return None;
+    }
+    let (a, t, s) = web_remove::counts(rules, &copy);
+    let a = match edit {
+        Edit::RemoveActivity(_) => a.saturating_sub(1),
+        _ => a,
+    };
+    Some((a, t, s))
 }
 
 /// The original's message for a name that is empty (`teachersform.cpp` 212).

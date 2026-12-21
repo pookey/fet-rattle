@@ -209,6 +209,9 @@ pub fn edit(form: &Form) -> Result<Edit, Text> {
         Ok(Edit::Rename(w, form.text(b"name"), form.text(b"new")))
     } else if same(&op, b"remove") {
         let Some(w) = what(form) else { return Err(bad) };
+        if let What::Students = w {
+            return Ok(Edit::RemoveStudents(form.text(b"year"), form.text(b"group"), form.text(b"subgroup")));
+        }
         Ok(Edit::Remove(w, form.text(b"name")))
     } else if same(&op, b"add_activity") {
         Ok(Edit::AddActivity(activity(form)?))

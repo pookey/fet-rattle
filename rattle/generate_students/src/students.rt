@@ -1,0 +1,225 @@
+//! Students' early max beginnings at second hour and max gaps per week: the first two blocks of `randomSwap` after the activity is
+//! added to the new timetables. Original: `generate.cpp`, `Generate::randomSwap`, lines 19594 to 19754 and 19763 to 19847, with
+//! `subgroupRemoveAnActivityFromEnd` (line 3546), `...FromAnywhere` (3836) and `...FromBeginOrEnd` (2553).
+//! Max gaps per day isn't ported, and the trial has no fixed activities.
+
+use crate::group_hours::{Rules, any_begin_or_end, int, remove, rules_of};
+use generate_input::chance::skip;
+use generate_input::{LEVELS, Problem, Stop};
+use generate_state::pick::pick_end;
+use generate_state::state::State;
+use generate_tables::groups::DayCounts;
+use generate_tables::work::Work;
+use rng::Rng;
+
+/// Both blocks, for each subgroup of `act`. False if the activity can't go there.
+pub fn limit_students(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        let who = p.subgroups_of.get(place);
+        if !skip(p.extra.students.early_weight.get(who), rng) && !limit_early(p, s, work, rng, level, act, who)? {
+            return Ok(false);
+        }
+    }
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        let who = p.subgroups_of.get(place);
+        if !skip(p.extra.students.gaps_weight.get(who), rng) && !limit_week_gaps(p, s, work, rng, level, act, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn counted(p: &Problem, who: usize) -> Result<(), Stop>
+    requires { who < p.now.sizes.subgroups }
+{
+    // The original's precompute counts the timetable of each subgroup with these constraints.
+    if p.extra.students.counted.get(who) == 0 { Err(Stop::Internal(23)) } else { Ok(()) }
+}
+
+fn limit_early(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, who: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (who < p.now.sizes.subgroups) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    counted(p, who)?;
+    let rules = rules_of(p, who, 0);
+    let hours = int(p.extra.students.hours.get(who));
+    work.group_days.load(&s.groups, who);
+    if early_fits(rules, hours, &work.group_days) {
+        return Ok(true);
+    }
+    if level >= LEVELS {
+        return Ok(false);
+    }
+    work.load_group_week(p, &s.groups, who);
+    loop {
+        let fine = early_fits(rules, hours, &work.group_week.counts);
+        if fine {
+            return Ok(true);
+        }
+        let mut gone = any_end(p, s, work, rng, level, act)?;
+        if gone.is_none() && rules.gaps_limit != 0 {
+            gone = anywhere_in_week(p, s, work, rng, level, act)?;
+        }
+        let Some(other) = gone else {
+            return Ok(false);
+        };
+        remove(p, s, work, who, other)?;
+    }
+}
+
+/// Whether the week keeps the limit of early beginnings, counting a late beginning as an hour and a start after the second hour as
+/// a gap and an hour, as the original does.
+fn early_fits(rules: Rules, limit: i64, counts: &DayCounts) -> bool {
+    let mut hours: i64 = 0;
+    let mut ones: i64 = 0;
+    let mut twos: i64 = 0;
+    let mut gaps: i64 = 0;
+    let mut illegal: i64 = 0;
+    for d2 in 0..counts.sizes.days {
+        let (h, g, f) = counts.get(d2);
+        hours = hours.saturating_add(int(h));
+        if f == 1 {
+            ones = ones.saturating_add(1);
+        } else if f >= 2 {
+            twos = twos.saturating_add(1);
+            illegal = illegal.saturating_add(1);
+            gaps = gaps.saturating_add(int(f)).saturating_sub(2);
+        }
+        gaps = gaps.saturating_add(int(g));
+    }
+    let mut left = rules.early_limit;
+    if left >= ones {
+        left = left.saturating_sub(ones);
+        ones = 0;
+    } else {
+        ones = ones.saturating_sub(left);
+        left = 0;
+    }
+    if left >= twos {
+        twos = 0;
+    } else {
+        twos = twos.saturating_sub(left);
+    }
+    gaps = gaps.saturating_add(twos);
+    let mut over: i64 = 0;
+    if rules.gaps && gaps > rules.gaps_limit {
+        over = gaps.saturating_sub(rules.gaps_limit);
+    }
+    hours.saturating_add(ones).saturating_add(over).saturating_add(illegal) <= limit
+}
+
+fn limit_week_gaps(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (who < p.now.sizes.subgroups) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    counted(p, who)?;
+    let rules = rules_of(p, who, 0);
+    let hours = int(p.extra.students.hours.get(who));
+    work.group_days.load(&s.groups, who);
+    if gaps_fit(rules, hours, &work.group_days) {
+        return Ok(true);
+    }
+    if level >= LEVELS {
+        return Ok(false);
+    }
+    work.load_group_week(p, &s.groups, who);
+    loop {
+        let fine = gaps_fit(rules, hours, &work.group_week.counts);
+        if fine {
+            return Ok(true);
+        }
+        let Some(other) = any_begin_or_end(p, s, work, rng, level, act)? else {
+            return Ok(false);
+        };
+        remove(p, s, work, who, other)?;
+    }
+}
+
+/// Whether the week keeps the limit of gaps, counting the first gaps that the early beginnings don't allow.
+fn gaps_fit(rules: Rules, limit: i64, counts: &DayCounts) -> bool {
+    let mut hours: i64 = 0;
+    let mut gaps: i64 = 0;
+    let mut firsts: i64 = 0;
+    for d2 in 0..counts.sizes.days {
+        let (h, g, f) = counts.get(d2);
+        hours = hours.saturating_add(int(h));
+        gaps = gaps.saturating_add(int(g));
+        firsts = firsts.saturating_add(int(f));
+    }
+    let mut first_hours: i64 = 0;
+    if rules.early && firsts > rules.early_limit {
+        first_hours = firsts.saturating_sub(rules.early_limit);
+    }
+    gaps.saturating_add(hours).saturating_add(first_hours) <= rules.gaps_limit.saturating_add(limit)
+}
+
+/// The last activity of one of the days: `subgroupRemoveAnActivityFromEnd`.
+pub fn any_end(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    work.clear_choices();
+    for day in 0..p.sizes.days {
+        let last = work.group_week.last(day);
+        if last < p.sizes.acts && last != act && s.moved.get(last) == 0 {
+            work.add_choice(last);
+        }
+    }
+    if work.choices.len() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(pick_end(p, s, work, rng, level)?))
+}
+
+/// The first activity of one of the days: `subgroupRemoveAnActivityFromBegin`.
+pub fn any_begin(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    work.clear_choices();
+    for day in 0..p.sizes.days {
+        let first = work.group_week.first(day);
+        if first < p.sizes.acts && first != act && s.moved.get(first) == 0 {
+            work.add_choice(first);
+        }
+    }
+    if work.choices.len() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(pick_end(p, s, work, rng, level)?))
+}
+
+/// Any activity of the week that can go: `subgroupRemoveAnActivityFromAnywhere`.
+pub fn anywhere_in_week(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    work.clear_choices();
+    for day in 0..p.sizes.days {
+        add_day(p, s, work, act, day);
+    }
+    if work.choices.len() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(pick_end(p, s, work, rng, level)?))
+}
+
+fn add_day(p: &Problem, s: &State, work: &mut Work, act: usize, day: usize)
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for hour in 0..p.sizes.hours {
+        let other = work.group_week.get(day, hour);
+        if other < p.sizes.acts && s.moved.get(other) == 0 && other != act && !work.choices.contains(other) {
+            work.add_choice(other);
+        }
+    }
+}

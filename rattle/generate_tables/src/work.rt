@@ -1,8 +1,11 @@
 //! Space that is used again and again, so that the search doesn't have to ask for memory.
 
-use crate::{Problem, Sizes, Stop};
+ghost { use Rattle.generate_input.specs as given };
+
+use crate::groups::{DayCounts, GroupWeek, Groups};
 use crate::planned::{Planned, count_day};
-use crate::chance::draw_small;
+use generate_input::chance::draw_small;
+use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
 use table::{ANY, Row, Stacks, Table3};
 
@@ -77,6 +80,13 @@ impl Week {
         self.gaps.set(day, gaps);
     }
 
+    /// The hours and gaps of a day: `tchDayNHours` and `tchDayNGaps`.
+    pub fn day(&self, day: usize) -> (usize, usize)
+        requires { day < self.now.sizes.days }
+    {
+        (self.taken.get(day), self.gaps.get(day))
+    }
+
     /// The hours and gaps in the week.
     pub fn total(&self) -> usize {
         let mut total: usize = 0;
@@ -138,6 +148,9 @@ pub struct Work {
     /// What has to go if the activity gets the slot that is being tried.
     pub found: Row,
     pub week: Week,
+    pub group_week: GroupWeek,
+    /// A subgroup's days with the activity that is being tried.
+    pub group_days: DayCounts,
     /// The choices that are equally good.
     pub ties: Row,
     pub choices: Row,
@@ -146,7 +159,8 @@ pub struct Work {
     /// How many more times the slots of an activity can be gone through.
     pub tries: usize,
     ghost fits: { specs.WorkFits sizes slots found week choices },
-    ghost ties_fit: { ties.bound ≡ specs.any },
+    ghost groups_fit: { (group_week.sizes ≡ sizes) × (group_days.sizes ≡ sizes) },
+    ghost ties_fit: { ties.bound ≡ given.any },
 }
 
 impl Work {
@@ -158,6 +172,8 @@ impl Work {
             slots: Row::new(sizes.slots, sizes.slots + 1, 0),
             found: Row::empty(sizes.acts),
             week: Week::new(sizes)?,
+            group_week: GroupWeek::new(sizes)?,
+            group_days: DayCounts::new(sizes),
             ties: Row::empty(ANY),
             choices: Row::empty(sizes.acts),
             fallback: sizes.slots,
@@ -170,6 +186,35 @@ impl Work {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.week.load(p, planned, who, &self.found);
+    }
+
+    /// Adds an activity to those that have to go.
+    pub fn add_found(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.found.push(act);
+    }
+
+    pub fn add_choice(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.choices.push(act);
+    }
+
+    pub fn load_group_week(&mut self, p: &Problem, groups: &Groups, who: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (groups.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.group_week.load(p, groups, who, &self.found);
+    }
+
+    pub fn remove_from_group_week(&mut self, p: &Problem, who: usize, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.group_week.remove(p, who, act, slot)
     }
 
     pub fn clear_choices(&mut self)
@@ -290,4 +335,14 @@ impl Level {
     {
         self.order.swap(i - 1, i);
     }
+}
+
+pub fn add_tie(work: &mut Work, i: usize) -> Result<(), Stop>
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    if i >= table::ANY {
+        return Err(Stop::Internal(13));
+    }
+    work.ties.push(i);
+    Ok(())
 }

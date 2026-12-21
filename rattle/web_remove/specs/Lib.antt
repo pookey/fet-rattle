@@ -1,0 +1,7 @@
+-- What removing is meant to do. No contracts yet: the crate is checked by web_server/test/drive.py, which makes the same removals
+-- in the XML as rules.cpp makes them and compares the saved files.
+--
+-- Left out: everything, for now. A first contract to add: `has_id` finds an id exactly when the list has it, and `remove_activities`
+-- keeps no activity whose id or split group was named.
+
+from Prim.Native.Nat use ℕ

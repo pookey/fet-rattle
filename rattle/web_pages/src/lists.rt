@@ -42,7 +42,7 @@ pub fn home(frame: &Frame, files: &[Text], rules: Option<&Rules>) -> Text {
             add(&mut b, &digits(n as u64));
             add(&mut b, b"</li>\n");
         }
-        add(&mut b, b"</ul>\n<h2>Generate</h2>\n<form method=\"post\" action=\"/generate\"><button>Generate</button></form>\n");
+        add(&mut b, b"</ul>\n<h2>Generate</h2>\n<p><a href=\"/generate\">Generate</a> (not supported yet)</p>\n");
     }
     page(frame, b"File", &b)
 }
@@ -161,43 +161,125 @@ fn students_count(n: i32) -> Text {
     out
 }
 
-/// Years, with their groups and subgroups.
+/// A row of the students: rename by name, and remove from its place (the year, and the group of a subgroup).
+fn students_row(b: &mut Text, name: &[u8], extra: &[u8], place: (&[u8], &[u8], &[u8])) {
+    add(b, b"<tr><td>");
+    add(b, &protect2(name));
+    add(b, extra);
+    add(b, b"</td><td>");
+    form_start(b, b"rename");
+    hidden(b, b"what", b"students");
+    hidden(b, b"name", name);
+    text_input(b, b"New name", b"new", name);
+    button(b, b"Rename");
+    add(b, b"</td><td>");
+    form_start(b, b"remove");
+    hidden(b, b"what", b"students");
+    hidden(b, b"year", place.0);
+    hidden(b, b"group", place.1);
+    hidden(b, b"subgroup", place.2);
+    button(b, b"Remove");
+    add(b, b"</td></tr>\n");
+}
+
+/// The groups of other years that a year doesn't have, in the order of the years (`AddExistingStudentsGroupsForm::sortedToggled`).
+fn other_groups(rules: &Rules, year: usize) -> Vec<Text> {
+    let mut out: Vec<Text> = Vec::new();
+    let mut own: Vec<Text> = Vec::new();
+    if year < rules.years.len() {
+        for &g in &rules.years[year].groups {
+            if g < rules.groups.len() {
+                own.push(rules.groups[g].set.entity.name.clone());
+            }
+        }
+    }
+    for y in &rules.years {
+        for &g in &y.groups {
+            if g < rules.groups.len() {
+                let n = &rules.groups[g].set.entity.name;
+                if !model::text::contains(&own, n) && !model::text::contains(&out, n) {
+                    out.push(n.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The subgroups of other groups that a group doesn't have, in the order of the groups.
+fn other_subgroups(rules: &Rules, group: usize) -> Vec<Text> {
+    let mut out: Vec<Text> = Vec::new();
+    let mut own: Vec<Text> = Vec::new();
+    if group < rules.groups.len() {
+        for &s in &rules.groups[group].subgroups {
+            if s < rules.subgroups.len() {
+                own.push(rules.subgroups[s].entity.name.clone());
+            }
+        }
+    }
+    for g in &rules.groups {
+        for &s in &g.subgroups {
+            if s < rules.subgroups.len() {
+                let n = &rules.subgroups[s].entity.name;
+                if !model::text::contains(&own, n) && !model::text::contains(&out, n) {
+                    out.push(n.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+/// A form that adds to a year or group: a new name, or one that exists elsewhere.
+fn add_in(b: &mut Text, op: &[u8], year: &[u8], group: Option<&[u8]>, label: &[u8], existing: &[Text]) {
+    form_start(b, op);
+    hidden(b, b"year", year);
+    if let Some(g) = group {
+        hidden(b, b"group", g);
+    }
+    text_input(b, label, b"name", b"");
+    button(b, b"Add");
+    if existing.len() > 0 {
+        form_start(b, op);
+        hidden(b, b"year", year);
+        if let Some(g) = group {
+            hidden(b, b"group", g);
+        }
+        select(b, if group.is_some() { b"or an existing subgroup" } else { b"or an existing group" }, b"name", existing, &[], false, false);
+        button(b, b"Add");
+    }
+}
+
+/// Years, with their groups and subgroups, each where it is, so a set that is in several places is in several rows.
 pub fn students(frame: &Frame, rules: &Rules) -> Text {
     let mut b = Vec::new();
     add_form(&mut b, What::Students, b"Year's name");
-    let mut years: Vec<Text> = Vec::new();
-    for y in &rules.years {
-        years.push(y.set.entity.name.clone());
-    }
-    form_start(&mut b, b"add_group");
-    select(&mut b, b"Year", b"year", &years, &[], false, false);
-    text_input(&mut b, b"Group's name", b"name", b"");
-    button(&mut b, b"Add group");
     add(&mut b, b"<table>\n");
-    for y in &rules.years {
-        name_row(&mut b, What::Students, &y.set.entity.name, &students_count(y.set.students));
+    for yi in 0..rules.years.len() {
+        let y = &rules.years[yi];
+        let year = &y.set.entity.name;
+        students_row(&mut b, year, &students_count(y.set.students), (year, b"", b""));
+        add(&mut b, b"<tr><td></td><td colspan=\"2\">");
+        add_in(&mut b, b"add_group", year, None, b"Group's name", &other_groups(rules, yi));
+        add(&mut b, b"</td></tr>\n");
         for &g in &y.groups {
             if g >= rules.groups.len() {
                 continue;
             }
             let group = &rules.groups[g];
             let mut label = text(b" (group of ");
-            add(&mut label, &protect2(&y.set.entity.name));
+            add(&mut label, &protect2(year));
             add(&mut label, b")");
-            name_row(&mut b, What::Students, &group.set.entity.name, &label);
+            students_row(&mut b, &group.set.entity.name, &label, (year, &group.set.entity.name, b""));
             add(&mut b, b"<tr><td></td><td colspan=\"2\">");
-            form_start(&mut b, b"add_subgroup");
-            hidden(&mut b, b"year", &y.set.entity.name);
-            hidden(&mut b, b"group", &group.set.entity.name);
-            text_input(&mut b, b"Subgroup's name", b"name", b"");
-            button(&mut b, b"Add subgroup");
+            add_in(&mut b, b"add_subgroup", year, Some(&group.set.entity.name), b"Subgroup's name", &other_subgroups(rules, g));
             add(&mut b, b"</td></tr>\n");
             for &s in &group.subgroups {
                 if s < rules.subgroups.len() {
                     let mut label = text(b" (subgroup of ");
                     add(&mut label, &protect2(&group.set.entity.name));
                     add(&mut label, b")");
-                    name_row(&mut b, What::Students, &rules.subgroups[s].entity.name, &label);
+                    students_row(&mut b, &rules.subgroups[s].entity.name, &label, (year, &group.set.entity.name, &rules.subgroups[s].entity.name));
                 }
             }
         }

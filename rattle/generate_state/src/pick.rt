@@ -1,0 +1,52 @@
+//! Picks one of the activities in `work.choices`, as the removal helpers of the original all do: at the top level one of those
+//! removed the least (`triedRemovals`), else any; each draws one number.
+//! Original: `generate.cpp`, for example `teacherRemoveAnActivityFromBeginOrEnd` (line 1621).
+
+use crate::state::State;
+use generate_input::chance::choose;
+use generate_input::{Problem, Stop};
+use generate_tables::work::Work;
+use rng::Rng;
+
+/// Picks one of them, which draws a number. At the top level it is one of those that were removed the least.
+pub fn pick_end(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize) -> Result<usize, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok act → act < p.now.sizes.acts }
+{
+    if level > 0 {
+        let pick = choose(rng, work.choices.len())?;
+        return Ok(work.choices.get(pick));
+    }
+    let mut least = usize::MAX;
+    work.clear_ties();
+    for i in 0..work.choices.len() {
+        least = compare_end(p, s, work, i, least)?;
+    }
+    let tie = choose(rng, work.ties.len())?;
+    let pick = work.ties.get(tie);
+    if pick >= work.choices.len() {
+        return Err(Stop::Internal(9));
+    }
+    Ok(work.choices.get(pick))
+}
+
+/// Keeps choice `i` if it was removed no more than the best so far. It returns the new least number of removals.
+fn compare_end(p: &Problem, s: &State, work: &mut Work, i: usize, least: usize) -> Result<usize, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    if i >= work.choices.len() || i >= table::ANY {
+        return Err(Stop::Internal(10));
+    }
+    let act = work.choices.get(i);
+    let removed = s.tried.get(act, s.slot_of(act)?);
+    if removed > least {
+        return Ok(least);
+    }
+    if removed < least {
+        work.ties.truncate(0);
+    }
+    work.ties.push(i);
+    Ok(removed)
+}

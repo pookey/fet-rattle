@@ -1,0 +1,19 @@
+# The timetables
+src/state.rt | if first + span > p.sizes.hours {\n            return Err(Stop::Internal(2)); | if first > p.sizes.hours {\n            return Err(Stop::Internal(2));
+src/state.rt | if from < p.sizes.slots { | if from <= p.sizes.slots {
+src/state.rt | if slot < self.sizes.slots { Ok(slot) } | if slot <= self.sizes.slots { Ok(slot) }
+src/state.rt | if more && count + 1 < ANY { | if more {
+src/state.rt | if !more && count > 0 { | if !more {
+src/state.rt | self.times.set(act, slot); | self.times.set(slot, act);
+src/state.rt | self.moved.set(last, 0); | self.moved.set(last, 2);
+src/state.rt | for act in 0..p.sizes.acts { | for act in 0..p.sizes.acts + 1 {
+src/state.rt | if self.calls >= 2 * self.sizes.acts {\n            return false;\n        }\n | 
+# 5c: the day lists of teachers with max days, the subgroups' timetables, the choice among activities
+src/state.rt |         if i < self.day_count { Ok(i) } else { Err(Stop::Internal(18)) } |         Ok(i)
+src/state.rt |         self.groups.write(who, day, first, span, value);\n        self.groups.recount(p, who, day); |         self.groups.write(who, day, first, span, value);\n        self.groups.recount(p, who, day + 1);
+src/state.rt |         self.groups.add(who, day, first, span, act);\n        self.groups.recount(p, who, day); |         self.groups.add(who, day, first, span, act);\n        self.groups.recount(p, who + 1, day);
+src/state.rt |             self.write_group(p, counted.get(place), day, first, span, value); |             self.write_group(p, counted.get(place), day, first + 1, span, value);
+src/state.rt |             self.unplan_group(counted.get(place), day, first, span); |             self.unplan_group(counted.get(place), day + 1, first, span);
+src/pick.rt |         return Ok(work.choices.get(pick)); |         return Ok(work.choices.get(pick) + 1);
+src/pick.rt | if pick >= work.choices.len() { | if pick > work.choices.len() {
+src/pick.rt | if i >= work.choices.len() || i | if i

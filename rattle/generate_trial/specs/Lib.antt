@@ -3,76 +3,14 @@
 -- This is all that is promised: an index is always in its table. That a timetable is right, and that the search is the original's,
 -- isn't said here. `valid` checks the first, and comparing with the original's results tests the second.
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
-from Rattle.generate_trial.types use planned-Planned as Planned, sizes-Sizes as Sizes, work-Week as Week
+
+from Prim.Native.Nat use ℕ
+from Rattle.generate_input.types use sizes-Sizes as Sizes
 from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of, Table3Of
 from Rattle.table.types use
     grid-Table2 as Table2, grid-Table3 as Table3, lists-Lists as Lists, row-Row as Row, stacks-Stacks as Stacks
 from native.List use length
 from std.Path use ◌≡◌
-
-abbrev pub any : ℕ
-any = 2 ^ 32
-
-abbrev pub ActsFit : Sizes → (order duration : Row) → (teachers subgroups counted : Lists) → (not_allowed : Table2) → Type 0
-ActsFit sizes order duration teachers subgroups counted not_allowed =
-    RowOf order sizes.acts sizes.acts
-    × RowOf duration sizes.acts (sizes.hours + 1)
-    × ListsOf teachers sizes.acts sizes.teachers
-    × ListsOf subgroups sizes.acts sizes.subgroups
-    × ListsOf counted sizes.acts sizes.teachers
-    × Table2Of not_allowed sizes.acts sizes.slots any
-
-abbrev pub PairsFit : Sizes → (groups pairs : Lists) → (days weight joined group : Row) → Type 0
-PairsFit sizes groups pairs days weight joined group =
-    (groups.items.bound ≡ sizes.acts)
-    × ListsOf pairs sizes.acts sizes.acts
-    × RowOf days (length pairs.items.items) any
-    × RowOf weight (length pairs.items.items) any
-    × RowOf joined (length pairs.items.items) 2
-    × RowOf group (length pairs.items.items) (length groups.ends)
-
-abbrev pub TeachersFit : Sizes → (weight limit hours counted : Row) → (breaks off : Table3) → Type 0
-TeachersFit sizes weight limit hours counted breaks off =
-    RowOf weight sizes.teachers any
-    × RowOf limit sizes.teachers any
-    × RowOf hours sizes.teachers any
-    × RowOf counted sizes.teachers 2
-    × Table3Of breaks 1 sizes.days sizes.hours 2
-    × Table3Of off sizes.teachers sizes.days sizes.hours 2
-
--- In a table of activities, the number of activities stands for none.
-abbrev pub DaysFit : Sizes → (cells : Table3) → (taken gaps : Table2) → Type 0
-DaysFit sizes cells taken gaps =
-    Table3Of cells sizes.teachers sizes.days sizes.hours (sizes.acts + 1)
-    × Table2Of taken sizes.teachers sizes.days (sizes.hours + 1)
-    × Table2Of gaps sizes.teachers sizes.days (sizes.hours + 1)
-
-abbrev pub PlacesFit : Sizes → (times moved : Row) → (tried : Table2) → (ranks : Row) → Type 0
-PlacesFit sizes times moved tried ranks =
-    RowOf times sizes.acts (sizes.slots + 1)
-    × RowOf moved sizes.acts 2
-    × Table2Of tried sizes.acts sizes.slots any
-    × RowOf ranks sizes.acts (sizes.acts + 1)
-
-abbrev pub CellsFit : Sizes → (teachers subgroups : Table3) → Planned → Type 0
-CellsFit sizes teachers subgroups planned =
-    Table3Of teachers sizes.teachers sizes.days sizes.hours (sizes.acts + 1)
-    × Table3Of subgroups sizes.subgroups sizes.days sizes.hours (sizes.acts + 1)
-    × (planned.sizes ≡ sizes)
-
-abbrev pub WeekFits : Sizes → (cells : Table3) → (taken gaps : Row) → Type 0
-WeekFits sizes cells taken gaps =
-    Table3Of cells 1 sizes.days sizes.hours (sizes.acts + 1)
-    × RowOf taken sizes.days (sizes.hours + 1)
-    × RowOf gaps sizes.days (sizes.hours + 1)
-
-abbrev pub WorkFits : Sizes → (slots found : Row) → Week → (choices : Row) → Type 0
-WorkFits sizes slots found week choices =
-    RowOf slots sizes.slots (sizes.slots + 1) × (found.bound ≡ sizes.acts) × (week.sizes ≡ sizes) × (choices.bound ≡ sizes.acts)
-
-abbrev pub LevelFits : Sizes → (order : Row) → (conflicts : Stacks) → Type 0
-LevelFits sizes order conflicts = (order.bound ≡ sizes.slots) × StacksOf conflicts sizes.slots sizes.acts
 
 abbrev pub RunFits : Sizes → (order kept lost : Row) → Type 0
 RunFits sizes order kept lost = RowOf order sizes.acts sizes.acts × (kept.bound ≡ sizes.acts) × (lost.bound ≡ sizes.acts)

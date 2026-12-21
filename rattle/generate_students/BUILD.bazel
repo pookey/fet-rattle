@@ -1,0 +1,14 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "generate_students",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//generate_input",
+        "//generate_state",
+        "//generate_tables",
+        "//rng",
+        "//table",
+        "@rattle//library/std",
+    ],
+)

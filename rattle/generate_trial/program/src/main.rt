@@ -1,10 +1,11 @@
-//! Runs the trial on a file that the patched original wrote:  program FILE ROUNDS TRIES
+//! Runs the trial on a file that the patched original wrote:  program FILE ROUNDS TRIES [CALLS]
 //!
 //! It prints what the original writes to its result file, and on the other output the time that `generate` took.
 //!
 //! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
-use generate_trial::{Finished, Numbers, Problem, Stop, generate};
+use generate_trial::{Finished, Numbers, Problem, Stop, Traced, generate_traced};
+use std::io::Write;
 use rng::Rng;
 use std::env;
 use std::fs;
@@ -26,7 +27,11 @@ fn main() {
         return;
     };
     let start = Instant::now();
-    let result = generate(&problem, &mut random, rounds, tries);
+    // With a fourth argument, the first 20 million calls of `randomSwap` go to that file, one line each, as the patched original
+    // writes them with FET_TRIAL_CALLS.
+    let calls = arguments.next();
+    let limit = if calls.is_some() { 20_000_000 } else { 0 };
+    let Traced { result, calls: trace } = generate_traced(&problem, &mut random, rounds, tries, limit);
     let time = start.elapsed();
     print(&result);
     let state = random.state();
@@ -38,6 +43,12 @@ fn main() {
         println!("");
     }
     eprintln!("{}", time.as_nanos());
+    if let Some(path) = calls {
+        let mut out = std::io::BufWriter::new(fs::File::create(path).unwrap());
+        for call in &trace {
+            writeln!(out, "{} {} {} {}", call.act, call.level, call.s12, call.s22).unwrap();
+        }
+    }
 }
 
 #[unconfined]

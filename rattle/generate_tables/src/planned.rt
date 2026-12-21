@@ -2,7 +2,7 @@
 //! `newTeachersTimetable`, `newTeachersDayNHours` and `newTeachersDayNGaps`.
 //! Original: `generate.cpp`, `addAiToNewTimetable` (line 492), `removeAiFromNewTimetable` (538), `getTchTimetable` (610), `updateTchNHoursGaps` (644).
 
-use crate::{Problem, Sizes};
+use generate_input::{Problem, Sizes};
 use table::{Table2, Table3};
 
 #[derive(Drop)]
@@ -90,6 +90,20 @@ impl Planned {
         self.cells.copy_hours(&self.old_cells, who, day, first, span);
         self.taken.set(who, day, self.old_taken.get(who, day));
         self.gaps.set(who, day, self.old_gaps.get(who, day));
+    }
+
+    /// A teacher's hours and gaps on a day, with the activity that is being tried: `newTeachersDayNHours` and `...NGaps`.
+    pub fn day(&self, who: usize, day: usize) -> (usize, usize)
+        requires { (who < self.now.sizes.teachers) × (day < self.now.sizes.days) }
+    {
+        (self.taken.get(who, day), self.gaps.get(who, day))
+    }
+
+    /// The same without it: `oldTeachersDayNHours` and `...NGaps`.
+    pub fn old_day(&self, who: usize, day: usize) -> (usize, usize)
+        requires { (who < self.now.sizes.teachers) × (day < self.now.sizes.days) }
+    {
+        (self.old_taken.get(who, day), self.old_gaps.get(who, day))
     }
 
     /// A teacher's hours and gaps in the week.

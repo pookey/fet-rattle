@@ -1,6 +1,6 @@
-//! Max days per week for teachers, and the choice of days that other steps make with it.
-//! Original: `generate_pre.cpp`, `computeMaxDaysPerWeekForTeachers` (line 14526); the choice is the loop on `dayAvailable` in
-//! `computeNHoursPerTeacher` (13053) and `computeTeachersMaxHoursDaily` (8025). Students' max days per week isn't ported.
+//! Max days per week for teachers and for students, and the choice of days that other steps make with it.
+//! Original: `generate_pre.cpp`, `computeMaxDaysPerWeekForTeachers` (line 14526) and `computeMaxDaysPerWeekForStudents` (14968);
+//! the choice is the loop on `dayAvailable` in `computeNHoursPerTeacher` (13053) and `computeTeachersMaxHoursDaily` (8025).
 
 use crate::FULL;
 use model::text::fill;
@@ -67,6 +67,58 @@ pub fn teachers(internal: &Internal, log: &mut Log) -> Result<MaxDays, Stop> {
             let Some(&max) = m.max.get(t) else { return Err(Stop::Internal(533)) };
             if max >= 0 {
                 list.push(t);
+            }
+        }
+        m.of.push(list);
+    }
+    Ok(m)
+}
+
+const SET_WEIGHT: &[u8] = b"Cannot optimize, because you have constraint students set max days per week with weight (percentage) below 100 for students set %1. It is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const STUDENTS_WEIGHT: &[u8] = b"Cannot optimize, because you have constraint students max days per week with weight (percentage) below 100. Please make weight 100% and try again";
+
+/// `computeMaxDaysPerWeekForStudents`: the same as the teachers', for subgroups (`subgroupsWithMaxDaysPerWeekForActivities`).
+pub fn students(internal: &Internal, log: &mut Log) -> Result<MaxDays, Stop> {
+    let n = internal.students.subgroups.len();
+    let mut m = MaxDays { max: Vec::new(), weight: Vec::new(), of: Vec::new() };
+    for _ in 0..n {
+        m.max.push(-1);
+        m.weight.push(-1);
+    }
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::StudentsMaxDays(set, limit) = &used.kept else { continue };
+        let weight = used.weight as i64;
+        match set {
+            Some((name, subgroups)) => {
+                if weight != FULL {
+                    ok = false;
+                    log.confirm(true, b"FET warning", fill(SET_WEIGHT, &[name]), skip_or_next());
+                }
+                for &s in subgroups {
+                    lower(&mut m, s, *limit, weight)?;
+                }
+            }
+            None => {
+                if weight != FULL {
+                    ok = false;
+                    log.confirm(true, b"FET warning", fill(STUDENTS_WEIGHT, &[]), skip_or_next());
+                }
+                for s in 0..n {
+                    lower(&mut m, s, *limit, weight)?;
+                }
+            }
+        }
+    }
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    for act in &internal.activities {
+        let mut list = Vec::new();
+        for &s in &act.subgroups {
+            let Some(&max) = m.max.get(s) else { return Err(Stop::Internal(540)) };
+            if max >= 0 {
+                list.push(s);
             }
         }
         m.of.push(list);

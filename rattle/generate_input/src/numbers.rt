@@ -18,9 +18,13 @@ pub enum ReadError {
     OtherFormat,
 }
 
+/// The numbers of a dump: from its text, or from precompute as they are, with no text in between.
 #[derive(Drop)]
 pub struct Numbers {
     bytes: Vec<u8>,
+    values: Vec<i64>,
+    /// Whether they come from `values`.
+    given: bool,
     at: usize,
 }
 
@@ -28,7 +32,22 @@ const LARGEST: usize = 1000000000000;
 
 impl Numbers {
     pub fn new(bytes: Vec<u8>) -> Numbers {
-        Numbers { bytes, at: 0 }
+        Numbers { bytes, values: Vec::new(), given: false, at: 0 }
+    }
+
+    /// The numbers that `precompute::dump::dump` gives with the text.
+    pub fn from_values(values: Vec<i64>) -> Numbers {
+        Numbers { bytes: Vec::new(), values, given: true, at: 0 }
+    }
+
+    /// The next of the given numbers, which may be -1.
+    fn value(&mut self) -> Result<i64, ReadError> {
+        if self.at >= self.values.len() {
+            return Err(ReadError::Ended);
+        }
+        let value = self.values[self.at];
+        self.step();
+        Ok(value)
     }
 
     /// The byte at this place, if the file isn't at its end.
@@ -50,11 +69,24 @@ impl Numbers {
     }
 
     pub fn is_at_end(&mut self) -> bool {
+        if self.given {
+            return self.at >= self.values.len();
+        }
         self.skip_space();
         self.peek().is_none()
     }
 
     pub fn next(&mut self) -> Result<usize, ReadError> {
+        if self.given {
+            let value = self.value()?;
+            if value < 0 {
+                return Err(ReadError::NotANumber(self.at));
+            }
+            if value as u64 > LARGEST as u64 {
+                return Err(ReadError::TooLarge(self.at));
+            }
+            return Ok(value as usize);
+        }
         self.skip_space();
         let mut value = 0;
         let mut digits = false;
@@ -93,6 +125,50 @@ impl Numbers {
             row.push(value);
         }
         Ok(row)
+    }
+
+    /// `count` limits: each a number below `bound - 1`, or -1 for none, which is `bound - 1` in the row.
+    pub fn limits(&mut self, count: usize, bound: usize) -> Result<Row, ReadError>
+        requires { (1 ≤ bound) × (bound ≤ 2 ^ 32) }
+        ensures { (row : tables.row-Row) → result ≡ Ok row → sized.RowOf row count bound }
+    {
+        let mut row = Row::empty(bound);
+        for i in 0..count {
+            let value = self.limit(bound)?;
+            row.push(value);
+        }
+        Ok(row)
+    }
+
+    fn limit(&mut self, bound: usize) -> Result<usize, ReadError>
+        requires { 1 ≤ bound }
+        ensures { (value : ℕ) → result ≡ Ok value → value < bound }
+    {
+        if self.given {
+            return self.given_limit(bound);
+        }
+        self.skip_space();
+        if self.peek() == Some(b'-') {
+            self.step();
+            let value = self.next()?;
+            return if value == 1 { Ok(bound - 1) } else { Err(ReadError::NotANumber(self.at)) };
+        }
+        let value = self.next()?;
+        if value < bound - 1 { Ok(value) } else { Err(ReadError::TooLarge(self.at)) }
+    }
+
+    fn given_limit(&mut self, bound: usize) -> Result<usize, ReadError>
+        requires { 1 ≤ bound }
+        ensures { (value : ℕ) → result ≡ Ok value → value < bound }
+    {
+        let value = self.value()?;
+        if value == -1 {
+            return Ok(bound - 1);
+        }
+        if value < 0 {
+            return Err(ReadError::NotANumber(self.at));
+        }
+        if (value as u64) < (bound as u64) - 1 { Ok(value as usize) } else { Err(ReadError::TooLarge(self.at)) }
     }
 
     /// `count` lists, each with its length before it.

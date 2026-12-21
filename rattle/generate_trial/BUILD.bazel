@@ -4,6 +4,11 @@ rattle_library(
     name = "generate_trial",
     visibility = ["//generate_trial:__subpackages__"],
     deps = [
+        "//generate_input",
+        "//generate_state",
+        "//generate_students",
+        "//generate_tables",
+        "//generate_teachers",
         "//rng",
         "//table",
         "@rattle//library/std",

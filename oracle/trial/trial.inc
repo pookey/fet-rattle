@@ -52,7 +52,9 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_DAILY && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_DAILY
 		 && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_DAILY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_DAILY
 		 // Since 5b: teachers' max days per week, also only in version 3.
-		 && c->type!=CONSTRAINT_TEACHER_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_DAYS_PER_WEEK)
+		 && c->type!=CONSTRAINT_TEACHER_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_DAYS_PER_WEEK
+		 // Since 5c: students' max days per week, only in version 4.
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MAX_DAYS_PER_WEEK)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)
@@ -71,10 +73,17 @@ static void trialDump(Generate& gen){
 	for(int s=0; s<r.nInternalSubgroups; s++)
 		if(subgroupsMaxHoursDailyMaxHours1[s]>=0)
 			counted=true;
+	// Version 4 is version 3 and then the students' max days per week.
+	bool studentsDays=false;
+	for(int s=0; s<r.nInternalSubgroups; s++)
+		if(subgroupsMaxDaysPerWeekMaxDays[s]>=0)
+			studentsDays=true;
+	if(studentsDays)
+		counted=true;
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -232,9 +241,17 @@ static void trialDump(Generate& gen){
 		for(int i=0; i<n; i++)
 			list(teachersWithMaxDaysPerWeekForActivities[i]);
 	}
+	if(studentsDays){
+		for(int s=0; s<r.nInternalSubgroups; s++)
+			std::fprintf(f, "%d ", subgroupsMaxDaysPerWeekMaxDays[s]);
+		std::fprintf(f, "\n");
+		for(int s=0; s<r.nInternalSubgroups; s++)
+			std::fprintf(f, "%lld ", trialWeight(subgroupsMaxDaysPerWeekWeightPercentages[s]));
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			list(subgroupsWithMaxDaysPerWeekForActivities[i]);
+	}
 	std::fclose(f);
-	if(counted)
-		trialRefuse("a constraint on the students' days (the dump is written)");
 }
 
 static std::chrono::steady_clock::time_point trialStart;

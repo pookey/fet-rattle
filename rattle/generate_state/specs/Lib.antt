@@ -1,0 +1,32 @@
+-- How large each part of the input, the state and the scratch space is, and the bounds of the numbers in it.
+--
+-- This is all that is promised: an index is always in its table. That a timetable is right, and that the search is the original's,
+-- isn't said here. `valid` checks the first, and comparing with the original's results tests the second.
+
+
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.generate_input.specs use any
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+from Rattle.generate_tables.types use groups-Groups as Groups, planned-Planned as Planned
+from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of, Table3Of
+from Rattle.table.types use
+    grid-Table2 as Table2, grid-Table3 as Table3, lists-Lists as Lists, row-Row as Row, stacks-Stacks as Stacks
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub PlacesFit : Sizes → (times moved : Row) → (tried : Table2) → (ranks : Row) → Type 0
+PlacesFit sizes times moved tried ranks =
+    RowOf times sizes.acts (sizes.slots + 1)
+    × RowOf moved sizes.acts 2
+    × Table2Of tried sizes.acts sizes.slots any
+    × RowOf ranks sizes.acts (sizes.acts + 1)
+
+abbrev pub CellsFit : Sizes → (teachers subgroups : Table3) → Planned → Groups → Type 0
+CellsFit sizes teachers subgroups planned groups =
+    Table3Of teachers sizes.teachers sizes.days sizes.hours (sizes.acts + 1)
+    × Table3Of subgroups sizes.subgroups sizes.days sizes.hours (sizes.acts + 1)
+    × (planned.sizes ≡ sizes) × (groups.sizes ≡ sizes)
+
+-- The lists of each teacher's day, and the space for changing one.
+abbrev pub DayListsFit : Sizes → (lists : Stacks) → (count : ℕ) → (spare spare2 : Row) → Type 0
+DayListsFit sizes lists count spare spare2 = StacksOf lists count sizes.acts × (spare.bound ≡ sizes.acts) × (spare2.bound ≡ sizes.acts)

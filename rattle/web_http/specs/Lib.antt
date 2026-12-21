@@ -1,10 +1,10 @@
 -- What the web server's input checks are meant to do. Texts are lists of bytes.
 --
--- Left out: the parsing of the request line and the headers (only checked not to panic), and what a browser sends for
--- characters outside ASCII, which are bytes like any other here.
+-- Left out: the parsing of the request line and the headers (only checked not to panic), what a browser sends for characters
+-- outside ASCII, which are bytes like any other here, and how `guard::refusal` puts the two checks of the guard together.
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌
-from RattleGenerated.Prelude use List, [], cond, eqb, ◌∷◌
+from RattleGenerated.Prelude use List, [], cond, eqb, ◌∷◌, ◌++◌, ◌≡◌, ◌⊎◌
 from native.Bool use leb
 from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
 
@@ -45,3 +45,17 @@ all_allowed (c ∷ rest) = allowed c && all_allowed rest
 abbrev pub safe_name : List ℕ → Bool
 safe_name [] = false
 safe_name (c ∷ rest) = cond (eqb c 46) false (all_allowed (c ∷ rest))
+
+-- `127.0.0.1:`, `localhost:` and `http://`.
+abbrev pub loopback : List ℕ
+loopback = 49 ∷ 50 ∷ 55 ∷ 46 ∷ 48 ∷ 46 ∷ 48 ∷ 46 ∷ 49 ∷ 58 ∷ []
+
+abbrev pub localhost : List ℕ
+localhost = 108 ∷ 111 ∷ 99 ∷ 97 ∷ 108 ∷ 104 ∷ 111 ∷ 115 ∷ 116 ∷ 58 ∷ []
+
+abbrev pub scheme : List ℕ
+scheme = 104 ∷ 116 ∷ 116 ∷ 112 ∷ 58 ∷ 47 ∷ 47 ∷ []
+
+-- A `Host` header that names this machine at the port whose digits are `port`.
+abbrev pub Local : List ℕ → List ℕ → Type 0
+Local port h = (h ≡ loopback ++ port) ⊎ (h ≡ localhost ++ port)

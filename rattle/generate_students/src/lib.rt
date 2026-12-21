@@ -1,0 +1,12 @@
+//! The blocks of `randomSwap` for students' constraints: early max beginnings at second hour, max gaps per week, max hours
+//! daily, min hours daily.
+//!
+//! Part of a port of FET 7.14.0, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
+//! `src/engine/generate.cpp`. The proofs say that it never panics or uses memory wrongly.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod group_hours;
+pub mod group_min;
+pub mod students;

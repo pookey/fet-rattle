@@ -1,0 +1,34 @@
+//! What the generator reads: the sizes, the dump's numbers and the problem in them, the limits of version 3, and the
+//! random decisions. Also `Stop` and `LEVELS`, which all the crates of the generator use.
+//!
+//! Part of a port of FET 7.14.0, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
+//! `src/engine/generate.cpp`. The proofs say that it never panics or uses memory wrongly.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod chance;
+pub mod extra;
+pub mod numbers;
+pub mod problem;
+pub mod sizes;
+
+pub use numbers::{Numbers, ReadError};
+pub use problem::Problem;
+pub use sizes::Sizes;
+
+/// How many activities can be moved, each because of the one before: `MAX_LEVEL`.
+pub const LEVELS: usize = 14;
+
+/// Why there is no timetable.
+#[derive(Clone, Copy)]
+pub enum Stop {
+    /// This activity has no possible time.
+    NoTime(usize),
+    /// The limit on the work was reached.
+    TooLong,
+    /// The input is too large for its tables.
+    TooLarge,
+    /// A fault in this program, with the number of the test that found it.
+    Internal(usize),
+}

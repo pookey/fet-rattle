@@ -54,6 +54,201 @@ def schema():
     return out
 
 
+def removal_table():
+    """`web_remove/src/table.rt`, which `web_remove/tools/table.py` reads from `Rules::updateConstraintsAfterRemoval`: for each type,
+    (must, lists, all_lists). The test below shares only this with the server; what is done with it is written again here."""
+    out = {}
+    text = (HERE.parent.parent / "web_remove" / "src" / "table.rt").read_text()
+    for m in re.finditer(r'name: b"(\w+)", must: &\[([^\]]*)\], lists: &\[([^\]]*)\], all_lists: (\w+)', text):
+        out[m.group(1)] = ([(int(f), o == "true") for f, o in re.findall(r"\((\d+), (\w+)\)", m.group(2))],
+                           [(int(f), int(n)) for f, n in re.findall(r"\((\d+), (\d+)\)", m.group(3))], m.group(4) == "true")
+    return out
+
+
+def count_tags():
+    """For each type of constraint: the count tag of each field, or ''."""
+    out, name = {}, None
+    for f in sorted(SCHEMA.glob("rows_*.rt")):
+        for line in f.read_text().splitlines():
+            m = re.match(r'        name: b"(\w+)",', line)
+            if m:
+                name = m.group(1)
+                out[name] = []
+            m = re.search(r'Field \{ name: b"\w+", kind: FieldKind::\w+, tag: b"[^"]*", count_tag: b"([^"]*)"', line)
+            if m and name:
+                out[name].append(m.group(1))
+    return out
+
+
+class Removal:
+    """Removals in the XML, as `rules.cpp` makes them: `removeTeacher` (7761), `removeSubject` (8499), `removeActivityTag` (8762),
+    `removeYear` (9722), `removeGroup` (11156), `removeSubgroup` (11391), `removeActivities` (11828),
+    `updateActivitiesWhenRemovingStudents` (13368) and `updateConstraintsAfterRemoval` (13402)."""
+
+    def __init__(self, root, rows, table, counts):
+        self.r, self.rows, self.table, self.counts = root, rows, table, counts
+
+    def names(self, path):
+        return {(e.text or "") for e in self.r.findall(path)}
+
+    def existing(self):
+        st = self.names("Students_List/Year/Name") | self.names("Students_List/Year/Group/Name") | self.names("Students_List/Year/Group/Subgroup/Name")
+        tags, rooms, ids = self.names("Activity_Tags_List/Activity_Tag/Name"), self.names("Rooms_List/Room/Name"), self.names("Activities_List/Activity/Id")
+        return {"Teacher": self.names("Teachers_List/Teacher/Name"), "Subject": self.names("Subjects_List/Subject/Name"), "ActivityTag": tags,
+                "ActivityTags": tags, "Room": rooms, "Rooms": rooms, "RealRooms": rooms, "Building": self.names("Buildings_List/Building/Name"),
+                "Students": st, "ActivityId": ids, "ActivityIds": ids, "ActivityIdSet": ids}
+
+    def update_constraints(self):
+        ex = self.existing()
+        for lst in ("Time_Constraints_List", "Space_Constraints_List"):
+            parent = self.r.find(lst)
+            for c in list(parent if parent is not None else []):
+                name = c.tag[len("Constraint"):]
+                if name not in self.table:
+                    continue
+                must, lists, all_lists = self.table[name]
+                fields, counts = self.rows[name], self.counts[name]
+                gone = False
+                for f, optional in must:
+                    kind, tag = fields[f]
+                    e = c.find(tag)
+                    v = (e.text or "") if e is not None else ""
+                    if not (optional and v == "") and v not in ex[kind]:
+                        gone = True
+                if not gone and lists:
+                    short = 0
+                    for f, least in lists:
+                        kind, tag = fields[f]
+                        kept = 0
+                        for e in c.findall(tag):
+                            if (e.text or "") in ex[kind]:
+                                kept += 1
+                            else:
+                                c.remove(e)
+                        if counts[f] and c.find(counts[f]) is not None:
+                            c.find(counts[f]).text = str(kept)
+                        if kept < least:
+                            short += 1
+                    gone = short == len(lists) if all_lists else short > 0
+                if gone:
+                    parent.remove(c)
+
+    def remove_activities(self, ids):
+        acts = self.r.find("Activities_List")
+        groups = {a.find("Activity_Group_Id").text for a in acts if a.find("Id").text in ids} - {"0"}
+        for a in list(acts):
+            if a.find("Id").text in ids or a.find("Activity_Group_Id").text in groups:
+                acts.remove(a)
+        left = self.names("Activities_List/Activity/Id")
+        opts = self.r.find("Timetable_Generation_Options_List")
+        for o in list(opts.findall("GroupActivitiesInInitialOrder") if opts is not None else []):
+            for e in o.findall("Activity_Id"):
+                if e.text not in left:
+                    o.remove(e)
+            n = len(o.findall("Activity_Id"))
+            o.find("Number_of_Activities").text = str(n)
+            if n < 2:
+                opts.remove(o)
+
+    def remove_activity(self, id):
+        self.remove_activities({str(id)})
+        self.update_constraints()
+
+    def drop(self, path, name):
+        parent = self.r.find(path)
+        for e in list(parent):
+            if e.find("Name").text == name:
+                parent.remove(e)
+                return
+
+    def remove_teacher(self, name):
+        ids = set()
+        for a in self.r.find("Activities_List"):
+            mine = [t for t in a.findall("Teacher") if t.text == name]
+            for t in mine:
+                a.remove(t)
+            if mine and not a.findall("Teacher"):
+                ids.add(a.find("Id").text)
+        self.remove_activities(ids)
+        self.drop("Teachers_List", name)
+        self.update_constraints()
+
+    def remove_subject(self, name):
+        for q in self.r.findall("Teachers_List/Teacher/Qualified_Subjects"):
+            for e in list(q):
+                if e.text == name:
+                    q.remove(e)
+        self.remove_activities({a.find("Id").text for a in self.r.find("Activities_List") if a.find("Subject").text == name})
+        self.drop("Subjects_List", name)
+        self.update_constraints()
+
+    def remove_tag(self, name):
+        for a in self.r.find("Activities_List"):
+            for t in a.findall("Activity_Tag"):
+                if t.text == name:
+                    a.remove(t)
+        self.drop("Activity_Tags_List", name)
+        self.update_constraints()
+
+    def update_activities(self, removed):
+        ids = set()
+        for a in self.r.find("Activities_List"):
+            had = a.findall("Students")
+            for e in had:
+                if e.text in removed:
+                    a.remove(e)
+            if had and not a.findall("Students"):
+                ids.add(a.find("Id").text)
+        self.remove_activities(ids)
+
+    def year(self, name):
+        return next(y for y in self.r.findall("Students_List/Year") if y.find("Name").text == name)
+
+    def remove_year(self, name):
+        other = set()
+        for y in self.r.findall("Students_List/Year"):
+            if y.find("Name").text != name:
+                other |= {e.text for e in y.findall("Name") + y.findall("Group/Name") + y.findall("Group/Subgroup/Name")}
+        y = self.year(name)
+        removed = {name} | {e.text for e in y.findall("Group/Name") + y.findall("Group/Subgroup/Name")} - other
+        self.update_activities(removed)
+        self.r.find("Students_List").remove(y)
+        self.update_constraints()
+
+    def remove_group(self, year, group):
+        other = set()
+        for y in self.r.findall("Students_List/Year"):
+            for g in y.findall("Group"):
+                gn = g.find("Name").text
+                if y.find("Name").text != year and gn == group:
+                    other.add(gn)
+                if y.find("Name").text != year or gn != group:
+                    other |= {e.text for e in g.findall("Subgroup/Name")}
+        y = self.year(year)
+        g = next(g for g in y.findall("Group") if g.find("Name").text == group)
+        removed = ({group} | {e.text for e in g.findall("Subgroup/Name")}) - other
+        self.update_activities(removed)
+        y.remove(g)
+        if removed:
+            self.update_constraints()
+
+    def remove_subgroup(self, year, group, subgroup):
+        elsewhere = False
+        for y in self.r.findall("Students_List/Year"):
+            for g in y.findall("Group"):
+                if (y.find("Name").text != year or g.find("Name").text != group) and subgroup in {e.text for e in g.findall("Subgroup/Name")}:
+                    elsewhere = True
+        removed = set() if elsewhere else {subgroup}
+        self.update_activities(removed)
+        for g in self.r.findall("Students_List/Year/Group"):  # the group is one, in each year that has it
+            if g.find("Name").text == group:
+                for s in g.findall("Subgroup"):
+                    if s.find("Name").text == subgroup:
+                        g.remove(s)
+        if removed:
+            self.update_constraints()
+
+
 class Server:
     def __init__(self, binary, folder, web):
         self.p = subprocess.Popen([binary, str(folder), str(web), str(PORT)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
@@ -61,11 +256,13 @@ class Server:
         if b"Listening" not in line:
             raise SystemExit("the server didn't start: %r" % line)
 
-    def request(self, method, path, fields=None):
+    def request(self, method, path, fields=None, headers=None):
+        """As a browser sends it: a POST says that it comes from this server's pages."""
         c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=120)
         body = urllib.parse.urlencode(fields or [], doseq=True)
-        headers = {"Content-Type": "application/x-www-form-urlencoded"} if method == "POST" else {}
-        c.request(method, path, body if method == "POST" else None, headers)
+        h = {"Content-Type": "application/x-www-form-urlencoded", "Origin": "http://127.0.0.1:%d" % PORT} if method == "POST" else {}
+        h.update(headers or {})
+        c.request(method, path, body if method == "POST" else None, h)
         r = c.getresponse()
         data = r.read()
         c.close()
@@ -90,8 +287,104 @@ class Server:
         self.p.wait()
 
 
+def raw(data, wait=30, drip=None):
+    """Sends bytes on a socket of its own (`drip`: one byte at a time, at that many seconds apart), and gives what comes back and how
+    long the answer took."""
+    import socket
+    import time
+    s = socket.create_connection(("127.0.0.1", PORT), timeout=wait)
+    start = time.time()
+    try:
+        if drip:
+            for b in data:
+                s.sendall(bytes([b]))
+                time.sleep(drip)
+        else:
+            s.sendall(data)
+    except OSError:
+        pass
+    out = b""
+    try:
+        while True:
+            chunk = s.recv(65536)
+            if not chunk:
+                break
+            out += chunk
+    except OSError:
+        pass
+    s.close()
+    return out, time.time() - start
+
+
+def safety(server, problems):
+    """Requests that don't name this server, changes from other sites, requests too large and too slow."""
+    host = "127.0.0.1:%d" % PORT
+
+    def expect(what, got, status):
+        if not got.startswith(b"HTTP/1.1 " + status.encode()):
+            problems.append("%s: wanted %s, got %r" % (what, status, got[:80]))
+        else:
+            print("safety: %s gives %s" % (what, status))
+    teachers = lambda: server.get("/teachers")[2]
+    before = teachers()
+    for name in ("evil.example", "evil.example:%d" % PORT, "127.0.0.1:1", "127.0.0.1", "localhost.evil.example:%d" % PORT):
+        status, _, _ = server.request("GET", "/", headers={"Host": name})
+        if status != 421:
+            problems.append("Host %s gave %d" % (name, status))
+    print("safety: 5 foreign Host headers give 421")
+    status, _, _ = server.request("GET", "/", headers={"Host": "localhost:%d" % PORT})
+    if status != 200:
+        problems.append("Host localhost gave %d" % status)
+    expect("no Host", raw(b"GET / HTTP/1.0\r\n\r\n")[0], "400")
+    expect("two Host headers", raw(("GET / HTTP/1.1\r\nHost: %s\r\nHost: evil.example\r\n\r\n" % host).encode())[0], "400")
+    for origin in ("http://evil.example", "null", "http://localhost:%d" % PORT, "https://127.0.0.1:%d" % PORT, "http://127.0.0.1:%d.evil.example" % PORT):
+        status, _, _ = server.request("POST", "/edit", [("op", "add"), ("what", "teacher"), ("name", "Evil teacher"), ("behaviour", "Unrestricted")],
+                                      headers={"Origin": origin})
+        if status != 403:
+            problems.append("Origin %s gave %d" % (origin, status))
+    status, _, _ = server.request("POST", "/save", [("name", "evil.fet")], headers={"Origin": "http://evil.example"})
+    if status != 403:
+        problems.append("a save from another site gave %d" % status)
+    if teachers() != before or b"Evil teacher" in teachers():
+        problems.append("a refused change changed the data")
+    print("safety: 6 changes from other sites give 403, and change nothing")
+    expect("Content-Length over 4 MiB", raw(("POST /edit HTTP/1.1\r\nHost: %s\r\nContent-Length: 4194305\r\n\r\n" % host).encode())[0], "413")
+    expect("a head over 4 MiB", raw(("GET / HTTP/1.1\r\nHost: %s\r\nX: " % host).encode() + b"a" * 4300000)[0], "413")
+    got, took = raw(("GET / HTTP/1.1\r\nHost: %s\r\n" % host).encode() * 3, drip=0.5)
+    if not got.startswith(b"HTTP/1.1 408") or not (19 <= took <= 26):
+        problems.append("a slow request: %r after %.1f s" % (got[:40], took))
+    else:
+        print("safety: a request sent a byte every 0.5 s gives 408 after %.1f s" % took)
+    got, took = raw(b"", wait=40)
+    if not got.startswith(b"HTTP/1.1 408") or not (19 <= took <= 26):
+        problems.append("a silent connection: %r after %.1f s" % (got[:40], took))
+    else:
+        print("safety: a connection that sends nothing gives 408 after %.1f s" % took)
+    if server.get("/")[0] != 200:
+        problems.append("the server doesn't answer after them")
+
+
+def generate(server, problems):
+    """The place for generating: the original's messages for a bad seed, and a good one kept."""
+    check_page(server, "/generate", problems)
+    bad = [("s10", "x"), ("s11", "0"), ("s12", "4294967087"), ("s20", "0"), ("s21", "0"), ("s22", "0"), ("seconds", "0")]
+    refused, message = server.post("/generate", bad)
+    for want in ("s10 is not a valid integer number.", "s12 must be >= 0 and <= 4294967086.",
+                 "Not all of component 2 values can be zero (at least one of s20, s21, or s22 must be nonzero).", "Time limit is 0 seconds"):
+        if want not in message:
+            problems.append("generate: %r not in %r" % (want, message))
+    good = [("s10", "1"), ("s11", "2"), ("s12", "3"), ("s20", "4"), ("s21", "5"), ("s22", "6"), ("seconds", "60")]
+    refused, message = server.post("/generate", good)
+    page = server.get("/generate")[2]
+    if "not supported yet" not in message or b'name="s22" value="6"' not in page or b'name="seconds" value="60"' not in page:
+        problems.append("generate: %r, and the seed isn't kept" % message)
+    else:
+        print("generate: a bad seed gives the original's 4 messages, a good one is kept and says %r" % message)
+
+
 def model_cli(binary, source, target):
     r = subprocess.run([binary, str(source), str(target)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    model_cli.output = r.stdout.decode(errors="replace")
     return r.returncode
 
 
@@ -176,7 +469,7 @@ class Example:
         self.edit([("op", "add"), ("what", "subject"), ("name", "Web subject")],
                   lambda: sub(sub(subjects, "Subject"), "Name", "Web subject"))
         self.edit([("op", "add"), ("what", "subject"), ("name", "Spare subject")], lambda: None)
-        self.edit([("op", "remove"), ("what", "subject"), ("name", "Spare subject")], lambda: None)
+        self.edit([("op", "remove"), ("what", "subject"), ("name", "Spare subject"), ("confirm", "yes")], lambda: None)
         self.edit([("op", "add"), ("what", "tag"), ("name", "Web tag")], lambda: sub(sub(tags, "Activity_Tag"), "Name", "Web tag"))
 
         def add_students():
@@ -255,9 +548,54 @@ class Example:
                         a.find("Duration").text = "2"
                         a.find("Total_Duration").text = "2"
             self.edit([("op", "change_activity"), ("id", str(new_id))] + [(k, "2" if k == "duration" else v) for k, v in activity], longer)
-        if locked:
-            self.edit([("op", "remove_activity"), ("id", str(new_id))], refused="not supported yet")
-        self.edit([("op", "remove"), ("what", "teacher"), ("name", "Web teacher")], refused="not supported yet")
+        self.removals(new_id)
+
+    def removals(self, new_id):
+        """What is in use, removed with what goes with it; first, the question that the original asks."""
+        x = Removal(self.root, self.rows, removal_table(), count_tags())
+        r = self.root
+
+        def size():
+            return (len(r.findall("Activities_List/Activity")),
+                    len(list(r.find("Time_Constraints_List"))) + len(list(r.find("Space_Constraints_List"))))
+        before = size()
+        ask = [("op", "remove"), ("what", "teacher"), ("name", "Web teacher")]
+        status, _, page = self.s.request("POST", "/edit", ask)
+        if status != 200 or b"Are you sure you want to delete this teacher and all related activities and constraints?" not in page \
+                or b"This also removes 1 activity" not in page or b'name="confirm" value="yes"' not in page:
+            self.problems.append("removing a teacher doesn't ask first: %d %r" % (status, page[-600:]))
+        yes = [("confirm", "yes")]
+        self.edit([("op", "remove_activity"), ("id", str(new_id))] + yes, lambda: x.remove_activity(new_id))
+        self.edit(ask + yes, lambda: x.remove_teacher("Web teacher"))
+        self.edit(ask + yes, refused="Invalid selected item")
+        acts = r.find("Activities_List")
+        split = [a.find("Id").text for a in acts if a.find("Activity_Group_Id").text not in ("0", a.find("Id").text)]
+        if split:
+            self.edit([("op", "remove_activity"), ("id", split[0])] + yes, lambda: x.remove_activity(split[0]))
+            self.counts["split"] = 1
+        for what, path, do in (("tag", "Activity_Tags_List/Activity_Tag/Name", x.remove_tag), ("subject", "Subjects_List/Subject/Name", x.remove_subject),
+                               ("teacher", "Teachers_List/Teacher/Name", x.remove_teacher)):
+            found = r.find(path)
+            if found is not None:
+                name = found.text
+                self.edit([("op", "remove"), ("what", what), ("name", name)] + yes, lambda: do(name))
+        years = r.findall("Students_List/Year")
+        groups = [(y.find("Name").text, g.find("Name").text, [s.find("Name").text for s in g.findall("Subgroup")]) for y in years for g in y.findall("Group")]
+        once = [g for g in groups if sum(1 for h in groups if h[1] == g[1]) == 1]
+        with_sub = [g for g in once if g[2]]
+        if with_sub:
+            y, g, subs = with_sub[0]
+            self.edit([("op", "remove"), ("what", "students"), ("year", y), ("group", g), ("subgroup", subs[0])] + yes,
+                      lambda: x.remove_subgroup(y, g, subs[0]))
+        if groups:
+            y, g, _ = groups[-1]
+            self.edit([("op", "remove"), ("what", "students"), ("year", y), ("group", g), ("subgroup", "")] + yes, lambda: x.remove_group(y, g))
+        if len(years) >= 2:
+            y = years[0].find("Name").text
+            self.edit([("op", "remove"), ("what", "students"), ("year", y), ("group", ""), ("subgroup", "")] + yes, lambda: x.remove_year(y))
+        after = size()
+        self.counts["removed_activities"] = before[0] - after[0]
+        self.counts["removed_constraints"] = before[1] - after[1]
 
 
 VOID = {"meta", "link", "input", "br", "hr", "img"}
@@ -360,6 +698,8 @@ def every_form(server, cli, folder, work, name, problems):
             lines = [l for l in message.splitlines() if l.strip() and not l.startswith("Could not read file") and not l.startswith("There is something")]
             first = re.sub(r"\d+", "N", lines[0]) if lines else message
             reasons[first[:90]] = reasons.get(first[:90], 0) + 1
+            if __import__("os").environ.get("SHOW_FORMS") and reasons[first[:90]] <= 2:
+                print("   FORM", re.search(r"<h1>(.*?)</h1>", server.get("/constraint?kind=" + kind)[2].decode()).group(1), fields, message[:200])
         else:
             kept += 1
     if kept:
@@ -372,7 +712,7 @@ def every_form(server, cli, folder, work, name, problems):
     again = work / (saved + ".cli.fet")
     code = model_cli(cli, folder / saved, again)
     if code != 0 or again.read_bytes() != (folder / saved).read_bytes():
-        problems.append("%s: after every form, model_cli gives %d and %s" % (name, code, "the same" if code == 0 and again.read_bytes() == (folder / saved).read_bytes() else "another file"))
+        problems.append("%s: after every form, model_cli gives %d and %s: %s" % (name, code, "the same" if code == 0 and again.read_bytes() == (folder / saved).read_bytes() else "another file", model_cli.output[:600]))
     print("forms of %s: %d types, %d kept, %d refused" % (name, len(kinds), kept, refused))
     for reason, n in sorted(reasons.items(), key=lambda kv: -kv[1])[:8]:
         print("   %4d refused: %s" % (n, reason))
@@ -403,7 +743,8 @@ def run(server_bin, cli, archive, web, work, every):
             if not refused:
                 raise SystemExit("the name %r was let through" % bad)
         kinds = {}
-        totals = {"same": 0, "differ": 0, "refused_both": 0, "edits": 0, "refused_edits": 0, "timetables": 0, "problems": 0}
+        totals = {"same": 0, "differ": 0, "refused_both": 0, "edits": 0, "refused_edits": 0, "timetables": 0, "problems": 0, "split_removed": 0,
+                  "removed_activities": 0, "removed_constraints": 0}
         first = None
         for name, original in names:
             want = work / (name + ".cli.fet")
@@ -440,6 +781,9 @@ def run(server_bin, cli, archive, web, work, every):
             totals["edits"] += ex.counts["edits"]
             totals["refused_edits"] += ex.counts["refused"]
             totals["timetables"] += 1 if ex.counts.get("timetable") else 0
+            totals["split_removed"] += ex.counts.get("split", 0)
+            totals["removed_activities"] += ex.counts.get("removed_activities", 0)
+            totals["removed_constraints"] += ex.counts.get("removed_constraints", 0)
             if ex.problems:
                 totals["problems"] += len(ex.problems)
                 for p in ex.problems:
@@ -467,6 +811,13 @@ def run(server_bin, cli, archive, web, work, every):
             for p in problems[:20]:
                 print("PROBLEM forms of %s (%s): %s" % (name, mode, p))
         totals["forms"] = forms
+
+        problems = []
+        generate(server, problems)
+        safety(server, problems)
+        for p in problems:
+            print("PROBLEM", p)
+        totals["problems"] += len(problems)
 
         # A file that the reader refuses: its message is shown, and the open file stays open.
         (folder / "broken.fet").write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n<Institution_Name>x</Institution_Name>\n')

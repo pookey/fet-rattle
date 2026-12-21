@@ -55,6 +55,8 @@ pub struct Dense {
     pub subgroup_max: max_hours::Two,
     /// For each teacher, max days per week and its weight; for each activity, its teachers with that limit.
     pub max_days: days::MaxDays,
+    /// The same for each subgroup, and for each activity its subgroups with that limit.
+    pub students_days: days::MaxDays,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
     pub teacher_off: Vec<Vec<Vec<bool>>>,
@@ -90,25 +92,26 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     front::basic_time(internal, log)?;
     let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
     let off = times::not_allowed(internal, log)?;
-    let subgroup_hours = hours::subgroup_hours(internal, &off, log)?;
+    let students_days = days::students(internal, log)?;
+    let subgroup_hours = hours::subgroup_hours(internal, &off, &students_days.max, log)?;
     let students = students::limits(internal, log)?;
     let max_days = days::teachers(internal, log)?;
     let teacher_hours = hours::teacher_hours(internal, &off, &max_days.max, log)?;
     let (gaps_weight, gaps_limit) = hours::gaps_per_week(rules, internal, log)?;
     let teacher_max = max_hours::teachers(internal, &off, &teacher_hours, &max_days.max, log)?;
     let teachers_min = min_hours::teachers(internal, &teacher_hours, log)?;
-    let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, log)?;
+    let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, &students_days.max, log)?;
     max_hours::check_durations(internal, &teacher_max, &subgroup_max, log)?;
     let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
-    hours::min_days_possible(rules, internal, &off, &max_days.max, log)?;
-    hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, log)?;
+    hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
+    hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     front::basic_space(internal, log)?;
     let subgroup_weights = greatest(&min_hours.subgroup_weight, &subgroup_max)?;
     let (subgroup_counted, subgroups_of) = students::counted(internal, &students, &subgroup_weights)?;
     let teacher_weights = greatest(&min_hours.teacher_weight, &teacher_max)?;
     let (teacher_counted, counted_of) = hours::counted_teachers(internal, &gaps_weight, &teacher_weights)?;
     order::check_fixed(internal, &off.not_allowed)?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days)?;
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }
@@ -135,6 +138,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         teacher_max,
         subgroup_max,
         max_days,
+        students_days,
         breaks: off.breaks,
         teacher_off: off.teacher_off,
         subgroup_off: off.subgroup_off,

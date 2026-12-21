@@ -1,0 +1,56 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_students.crate.given use
+    group_hours-limit_group_hours-given, group_hours-take_away-given, group_hours-anywhere_in_day-given,
+    group_hours-any_begin_or_end-given, students-limit_students-given, students-limit_early-given, students-limit_week_gaps-given,
+    students-any_begin-given, group_min-limit_group_min-given, group_min-group_min-given, students-any_end-given,
+    students-anywhere_in_week-given, students-add_day-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub group_hours-limit_group_hours {𝓁} : group_hours-limit_group_hours-given {𝓁, _}
+group_hours-limit_group_hours = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub group_hours-take_away {𝓁} : group_hours-take_away-given {𝓁, _}
+group_hours-take_away = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub group_hours-anywhere_in_day {𝓁} : group_hours-anywhere_in_day-given {𝓁, _}
+group_hours-anywhere_in_day = record { loop-hour = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub group_hours-any_begin_or_end {𝓁} : group_hours-any_begin_or_end-given {𝓁, _}
+group_hours-any_begin_or_end = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-limit_students {𝓁} : students-limit_students-given {𝓁, _}
+students-limit_students = record {
+  loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes;
+  loop-place-2 = λ now. now.work.old.sizes ≡ now.args.work.old.sizes;
+}
+
+abbrev pub students-limit_early {𝓁} : students-limit_early-given {𝓁, _}
+students-limit_early = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-limit_week_gaps {𝓁} : students-limit_week_gaps-given {𝓁, _}
+students-limit_week_gaps = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-any_begin {𝓁} : students-any_begin-given {𝓁, _}
+students-any_begin = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub group_min-limit_group_min {𝓁} : group_min-limit_group_min-given {𝓁, _}
+group_min-limit_group_min = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub group_min-group_min {𝓁} : group_min-group_min-given {𝓁, _}
+group_min-group_min = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-any_end {𝓁} : students-any_end-given {𝓁, _}
+students-any_end = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-anywhere_in_week {𝓁} : students-anywhere_in_week-given {𝓁, _}
+students-anywhere_in_week = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub students-add_day {𝓁} : students-add_day-given {𝓁, _}
+students-add_day = record { loop-hour = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }

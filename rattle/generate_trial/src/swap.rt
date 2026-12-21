@@ -1,13 +1,20 @@
 //! Finds a slot for an activity, and new slots for those that have to go: `randomSwap`.
-//! Original: `generate.cpp`, `Generate::randomSwap`, lines 10230 to 10544 and from 39750 to its end.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 10230 to 10544 and from 39750 to its end. The blocks of the
+//! constraints are in their own files, called in the original's order.
 
-use crate::{LEVELS, Problem, Stop};
-use crate::chance::{choose, skip};
 use crate::clashes::clear_hours;
 use crate::days::keep_apart;
-use crate::gaps::limit_gaps;
-use crate::state::State;
-use crate::work::{Level, Work};
+use generate_input::chance::{choose, skip};
+use generate_input::{LEVELS, Problem, Stop};
+use generate_state::state::State;
+use generate_students::group_hours::limit_group_hours;
+use generate_students::group_min::limit_group_min;
+use generate_students::students::limit_students;
+use generate_tables::work::{Level, Work, add_tie};
+use generate_teachers::gaps::limit_gaps;
+use generate_teachers::max_days::{limit_days, limit_student_days};
+use generate_teachers::max_hours::limit_hours;
+use generate_teachers::teacher_min::limit_teacher_min;
 use rng::Rng;
 use table::Row;
 
@@ -21,6 +28,7 @@ pub fn random_swap(p: &Problem, s: &mut State, work: &mut Work, rng: &mut Rng, l
     if levels.len() == 0 || !s.count_call() {
         return Ok(false);
     }
+    s.record(act, level, rng.state());
     let (mine, deeper) = levels.split_at_mut(1);
     let mine = &mut mine[0];
     if !mine.sizes.same(&p.sizes) {
@@ -114,7 +122,15 @@ fn is_possible(
         return Ok(false);
     }
     s.plan(p, act, day, first, span);
-    let possible = limit_gaps(p, s, work, rng, level, act)?;
+    // In the order of `randomSwap`: the students' blocks, then the teachers'.
+    let possible = limit_student_days(p, s, work, rng, level, act, day)?
+        && limit_students(p, s, work, rng, level, act)?
+        && limit_group_hours(p, s, work, rng, level, act, day)?
+        && limit_group_min(p, s, work, rng, level, act)?
+        && limit_days(p, s, work, rng, level, act, day)?
+        && limit_gaps(p, s, work, rng, level, act)?
+        && limit_hours(p, s, work, rng, level, act, day)?
+        && limit_teacher_min(p, s, work, rng, level, act)?;
     s.unplan(p, act, day, first, span);
     Ok(possible)
 }
@@ -147,15 +163,6 @@ fn find_fallback(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, mine: &
     Ok(mine.order.get(pick))
 }
 
-fn add_tie(work: &mut Work, i: usize) -> Result<(), Stop>
-    ensures { work.new.sizes ≡ work.old.sizes }
-{
-    if i >= table::ANY {
-        return Err(Stop::Internal(13));
-    }
-    work.ties.push(i);
-    Ok(())
-}
 
 /// The fewest removals of one of these activities, the sum of their removals, how many they are, and the first place in the order
 /// of one of them: `l0minWrong`, `l0nWrong`, `nConflActivities` and `l0minIndexAct`.

@@ -153,7 +153,7 @@ pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, max_
 }
 
 /// `subgroupsMaxHoursDaily...`.
-pub fn subgroups(internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, log: &mut Log) -> Result<Two, Stop> {
+pub fn subgroups(internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, max_days: &Vec<i32>, log: &mut Log) -> Result<Two, Stop> {
     let n = internal.students.subgroups.len();
     let mut two = none(n);
     let mut ok = true;
@@ -165,11 +165,7 @@ pub fn subgroups(internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, lo
         }
         ok = apply(&mut two, who, n, *limit, weight, &internal.students.subgroups, S_TOO_MANY, log)? && ok;
     }
-    let mut no_limits: Vec<i32> = Vec::new();
-    for _ in 0..n {
-        no_limits.push(-1);
-    }
-    ok = check_slots(&two, &off.subgroup_off, &off.breaks, subgroup_hours, &no_limits, &internal.students.subgroups, S_SLOTS, log)? && ok;
+    ok = check_slots(&two, &off.subgroup_off, &off.breaks, subgroup_hours, max_days, &internal.students.subgroups, S_SLOTS, log)? && ok;
     if !ok {
         return Err(Stop::Refused);
     }

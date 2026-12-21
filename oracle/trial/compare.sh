@@ -14,7 +14,14 @@ for dump in "$2"/*.dump; do
   else
     "$program" "$dump" 1000000000 2000000000 2> /dev/null | cmp -s - "$result"
   fi && equal=1 || equal=0
-  if [ "$equal" = 1 ]; then same=$((same + 1)); else other=$((other + 1)); echo "$name differs"; fi
+  if [ "$equal" = 1 ]; then same=$((same + 1)); else other=$((other + 1)); echo "$name differs"
+    # With the original's trace next to the dump, the port's goes to NAME.port-calls, and the first call of randomSwap where
+    # they part is shown.
+    if [ -f "$2/$name.calls" ] && [ "$(head -1 "$result")" != timeout ]; then
+      "$program" "$dump" 1000000000 2000000000 "$2/$name.port-calls" > /dev/null 2>&1
+      "$(dirname "$0")/first_difference.py" "$2/$name.calls" "$2/$name.port-calls" | sed 's/^/  /'
+    fi
+  fi
 done
 echo "$same equal, $other different; the original stopped at its time limit in $stopped"
 [ "$other" = 0 ] && [ "$same" != 0 ]

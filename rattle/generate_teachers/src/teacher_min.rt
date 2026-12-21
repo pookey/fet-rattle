@@ -1,0 +1,172 @@
+//! Teachers' min hours daily: "allowed from students min hours daily" and "allowed from teachers min hours
+//! daily" in `randomSwap`, the Official mode, which uses index 1 of the original's arrays.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 22296 to 22520 and 32212 to 32365, with `subgroupRemoveAnActivityFromEnd`
+//! (line 3546), `...FromBegin` (3460), `...FromAnywhere` (3836), `teacherRemoveAnActivityFromBeginOrEnd` and `...FromAnywhere`.
+//! Teachers' min days per week and max gaps per day aren't ported, so they are -1 here; the trial has no fixed activities.
+
+
+use crate::gaps::find_ends;
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::{LEVELS, Problem, Stop};
+use generate_state::pick::pick_end;
+use generate_state::state::State;
+use generate_tables::work::Work;
+use rng::Rng;
+
+fn int(x: usize) -> i64 {
+    i64::try_from(x).unwrap_or(i64::MAX)
+}
+
+/// The teachers' block, for each teacher of `act` with a limit.
+pub fn limit_teacher_min(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        let min = p.extra.min.teacher1.get(who);
+        if min != NONE && !skip(p.extra.min.teacher_weight1.get(who), rng) && !teacher_min(p, s, work, rng, level, act, who, min)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[derive(Clone, Copy, Drop)]
+struct TeacherNeed {
+    min: i64,
+    gaps: bool,
+    gap_limit: i64,
+    limit: i64,
+}
+
+/// `_reqHours` without max gaps per week; `remG` and `totalH` with them.
+#[derive(Clone, Copy, Drop)]
+struct TeacherSum {
+    needed: i64,
+    rem: i64,
+    total: i64,
+}
+
+fn teacher_min(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, who: usize, min: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (who < p.now.sizes.teachers) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    if p.is_counted.get(who) == 0 {
+        // The original's precompute counts the timetable of each teacher with this limit.
+        return Err(Stop::Internal(24));
+    }
+    let need = TeacherNeed {
+        min: int(min),
+        gaps: p.gap_weight.get(who) != 0,
+        gap_limit: int(p.gap_limit.get(who)),
+        limit: int(p.teacher_hours.get(who)),
+    };
+    if planned_fits(p, s, need, who) {
+        return Ok(true);
+    }
+    if level >= LEVELS {
+        return Ok(false);
+    }
+    work.load_week(p, &s.planned, who);
+    loop {
+        let fine = week_fits(p, work, need);
+        if fine {
+            return Ok(true);
+        }
+        find_ends(p, s, work, act);
+        let mut gone = None;
+        if work.choices.len() > 0 {
+            gone = Some(pick_end(p, s, work, rng, level)?);
+        }
+        if gone.is_none() {
+            gone = teacher_anywhere(p, s, work, rng, level, act)?;
+        }
+        let Some(other) = gone else {
+            return Ok(false);
+        };
+        crate::gaps::remove(p, s, work, who, other)?;
+    }
+}
+
+fn add_teacher_day(need: TeacherNeed, sum: TeacherSum, day: (usize, usize)) -> TeacherSum {
+    let (h, g) = (int(day.0), int(day.1));
+    let mut next = sum;
+    if !need.gaps {
+        if h > 0 {
+            next.needed = next.needed.saturating_add(if h > need.min { h } else { need.min });
+        }
+        return next;
+    }
+    let mut day_rem = g;
+    if h > 0 {
+        if h < need.min {
+            day_rem = day_rem.saturating_sub(need.min.saturating_sub(h));
+            next.total = next.total.saturating_add(need.min);
+        } else {
+            next.total = next.total.saturating_add(h);
+        }
+    }
+    if day_rem > 0 {
+        next.rem = next.rem.saturating_add(day_rem);
+    }
+    next
+}
+
+fn teacher_fits(need: TeacherNeed, sum: TeacherSum) -> bool {
+    if !need.gaps {
+        return sum.needed <= need.limit;
+    }
+    sum.rem.saturating_add(sum.total) <= need.limit.saturating_add(need.gap_limit) && sum.total <= need.limit
+}
+
+fn planned_fits(p: &Problem, s: &State, need: TeacherNeed, who: usize) -> bool
+    requires { (s.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+{
+    let mut sum = TeacherSum { needed: 0, rem: 0, total: 0 };
+    for d2 in 0..p.sizes.days {
+        sum = add_teacher_day(need, sum, s.planned.day(who, d2));
+    }
+    teacher_fits(need, sum)
+}
+
+fn week_fits(p: &Problem, work: &Work, need: TeacherNeed) -> bool
+    requires { work.now.sizes ≡ p.now.sizes }
+{
+    let mut sum = TeacherSum { needed: 0, rem: 0, total: 0 };
+    for d2 in 0..p.sizes.days {
+        sum = add_teacher_day(need, sum, work.week.day(d2));
+    }
+    teacher_fits(need, sum)
+}
+
+/// Any activity of the teacher's week that can go: `teacherRemoveAnActivityFromAnywhere`.
+fn teacher_anywhere(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize) -> Result<Option<usize>, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures sizes { work.new.sizes ≡ work.old.sizes }
+    ensures act { (other : ℕ) → result ≡ Ok (Some other) → other < p.now.sizes.acts }
+{
+    work.clear_choices();
+    for day in 0..p.sizes.days {
+        add_teacher_day_acts(p, s, work, act, day);
+    }
+    if work.choices.len() == 0 {
+        return Ok(None);
+    }
+    Ok(Some(pick_end(p, s, work, rng, level)?))
+}
+
+fn add_teacher_day_acts(p: &Problem, s: &State, work: &mut Work, act: usize, day: usize)
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for hour in 0..p.sizes.hours {
+        let other = work.week.get(day, hour);
+        if other < p.sizes.acts && s.moved.get(other) == 0 && other != act && !work.choices.contains(other) {
+            work.add_choice(other);
+        }
+    }
+}

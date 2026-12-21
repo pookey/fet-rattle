@@ -1,0 +1,23 @@
+# The timetables
+src/planned.rt | self.taken.set(who, day, taken); | self.taken.set(who, day, taken + gaps + 1);
+src/planned.rt |             open = 0;\n | 
+src/planned.rt | for hour in 0..p.sizes.hours { | for hour in 0..p.sizes.hours + 1 {
+src/planned.rt | self.old_cells.copy_hours(&self.cells, who, day, first, span); | self.old_cells.copy_hours(&self.cells, who, day, first, span + 1);
+# The scratch space
+src/work.rt | self.swap_slots(i, i + more); | self.swap_slots(i, i + more + 1);
+src/work.rt | if goes { p.sizes.acts } | if goes { p.sizes.acts + 1 }
+src/work.rt | self.get(day, self.sizes.hours - 1 - after) | self.get(day, self.sizes.hours - after)
+src/work.rt | self.order.push(slot); | self.order.push(slot + 1);
+src/work.rt | while at >= 2 && self.is_wrong | while self.is_wrong
+src/work.rt | if first + span > p.sizes.hours {\n            return Err(Stop::Internal(7)); | if span > p.sizes.hours {\n            return Err(Stop::Internal(7));
+# 5c: the subgroups' timetables and their counts
+src/groups.rt |         self.cells.get(who, day, hour)\n | self.cells.get(who, day, hour) + 1\n
+src/groups.rt |         (self.taken.get(who, day), self.gaps.get(who, day), self.firsts.get(who, day)) |         (self.taken.get(who, day), self.gaps.get(who, day) + 1, self.firsts.get(who, day))
+src/groups.rt |                 firsts += 1; |                 firsts += 2;
+src/groups.rt |             taken += 1;\n            gaps += open; |             taken += 1;\n            gaps += open + 1;
+src/groups.rt |         self.firsts.set(day, counts.2); |         self.firsts.set(day, counts.2 + 1);
+src/groups.rt |         if first + span > p.sizes.hours {\n            return Err(Stop::Internal(22)); |         if first > p.sizes.hours {\n            return Err(Stop::Internal(22));
+src/groups.rt |             let act = self.get(day, self.sizes.hours - 1 - after); |             let act = self.get(day, self.sizes.hours - after);
+src/groups.rt |         for day in 0..self.sizes.days {\n            self.set(day, groups.day(who, day)); |         for day in 0..self.sizes.days {\n            self.set(day + 1, groups.day(who, day));
+src/work.rt |         self.found.push(act);\n    } |         self.found.push(act + 1);\n    }
+src/work.rt |         self.group_week.load(p, groups, who, &self.found); |         self.group_week.load(p, groups, who + 1, &self.found);

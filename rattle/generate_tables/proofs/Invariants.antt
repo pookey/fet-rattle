@@ -1,0 +1,43 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_tables.crate.given use
+    planned-count_day-given, groups-count_group_day-given, groups-impl-GroupWeek-load-given, groups-impl-DayCounts-load-given,
+    groups-impl-GroupWeek-load_day-given, work-impl-Week-load-given, work-impl-Week-load_day-given, work-impl-Work-shuffle-given,
+    work-impl-Level-sink-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub planned-count_day {𝓁} : planned-count_day-given {𝓁, _}
+planned-count_day = record { loop-hour = λ now. now.taken + now.gaps + now.open ≤ now.hour; }
+
+abbrev pub groups-count_group_day {𝓁} : groups-count_group_day-given {𝓁, _}
+groups-count_group_day = record { loop-hour = λ now. now.taken + now.gaps + now.open + now.firsts ≤ now.hour; }
+
+abbrev pub groups-impl-GroupWeek-load {𝓁} : groups-impl-GroupWeek-load-given {𝓁, _}
+groups-impl-GroupWeek-load = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub groups-impl-DayCounts-load {𝓁} : groups-impl-DayCounts-load-given {𝓁, _}
+groups-impl-DayCounts-load = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub groups-impl-GroupWeek-load_day {𝓁} : groups-impl-GroupWeek-load_day-given {𝓁, _}
+groups-impl-GroupWeek-load_day = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Week-load {𝓁} : work-impl-Week-load-given {𝓁, _}
+work-impl-Week-load = record { loop-day = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Week-load_day {𝓁} : work-impl-Week-load_day-given {𝓁, _}
+work-impl-Week-load_day = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub work-impl-Work-shuffle {𝓁} : work-impl-Work-shuffle-given {𝓁, _}
+work-impl-Work-shuffle = record {
+  loop-slot = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub work-impl-Level-sink {𝓁} : work-impl-Level-sink-given {𝓁, _}
+work-impl-Level-sink = record { loop-at = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }

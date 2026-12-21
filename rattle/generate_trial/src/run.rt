@@ -1,10 +1,10 @@
 //! Places one activity after another, and takes back some of them when it gets stuck: `Generate::generate`.
 //! Original: `generate.cpp`, `Generate::generate`, lines 8805 to 9746.
 
-use crate::{LEVELS, Problem, Sizes, Stop};
-use crate::state::State;
 use crate::swap::random_swap;
-use crate::work::{Level, Work};
+use generate_input::{LEVELS, Problem, Sizes, Stop};
+use generate_state::state::{Call, State};
+use generate_tables::work::{Level, Work};
 use rng::Rng;
 use table::Row;
 
@@ -38,16 +38,36 @@ struct Run {
 /// Gives every activity a slot. `rounds` and `tries` limit the work, in place of the original's time limit: they are how often it
 /// tries to place an activity, and how often it goes through the slots again for an activity that has none.
 pub fn generate(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize) -> Result<Finished, Stop> {
+    generate_traced(p, rng, rounds, tries, 0).result
+}
+
+/// What `generate_traced` returns: the result, and the first calls of `randomSwap`.
+#[derive(Drop)]
+pub struct Traced {
+    pub result: Result<Finished, Stop>,
+    pub calls: Vec<Call>,
+}
+
+/// The same, keeping the first `limit` calls of `randomSwap` whatever the result.
+pub fn generate_traced(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize, limit: usize) -> Traced {
     let Some(mut s) = State::new(p) else {
-        return Err(Stop::TooLarge);
+        return Traced { result: Err(Stop::TooLarge), calls: Vec::new() };
     };
+    s.trace_up_to(limit);
+    let result = run_all(p, &mut s, rng, rounds, tries);
+    Traced { result, calls: s.into_trace() }
+}
+
+fn run_all(p: &Problem, s: &mut State, rng: &mut Rng, rounds: usize, tries: usize) -> Result<Finished, Stop>
+    requires { s.old.sizes ≡ p.now.sizes }
+{
     let Some(mut work) = Work::new(p.sizes, tries) else {
         return Err(Stop::TooLarge);
     };
     let Some(mut run) = Run::new(p) else {
         return Err(Stop::TooLarge);
     };
-    run.start(p, &mut s);
+    run.start(p, s);
     let mut levels = new_levels(p.sizes);
     let mut next = 0;
     let mut round = 0;
@@ -56,9 +76,9 @@ pub fn generate(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize) -> Resu
             return Err(Stop::TooLong);
         }
         round += 1;
-        next = place_next(p, &mut s, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
+        next = place_next(p, s, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
     }
-    Ok(Finished { slots: slots_of(p, &s), rounds: round, calls: s.all_calls, moves: s.all_moves })
+    Ok(Finished { slots: slots_of(p, s), rounds: round, calls: s.all_calls, moves: s.all_moves })
 }
 
 fn new_levels(sizes: Sizes) -> Vec<Level> {
@@ -88,6 +108,7 @@ fn place_next(
 {
     run.release(s, next);
     s.rebuild(p)?;
+    s.rebuild_days(p, &run.order, next)?;
     let act = run.order.get(next);
     s.set_moved(act, 1);
     if random_swap(p, s, work, rng, levels, act)? {

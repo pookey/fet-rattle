@@ -15,7 +15,7 @@ use model::text::Text;
 use std::fs::{self, File};
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use web_app::{Action, State};
 use web_http::request::{Bad, MAX_REQUEST, parse};
 
@@ -72,27 +72,55 @@ fn listed(folder: &str) -> Vec<Text> {
     out
 }
 
-/// The request, read until it is whole, too large or broken.
+/// How long a connection may take to send its request, in all.
+const LIMIT_SECONDS: u64 = 20;
+
+/// Why a request wasn't read.
+#[derive(Drop)]
+enum Failed {
+    Bad(Bad),
+    /// It took longer than `LIMIT_SECONDS`.
+    Slow,
+    /// The connection closed or failed.
+    Gone,
+}
+
+/// The request, read until it is whole, too large, broken or too slow.
 #[unconfined]
-fn read_request(stream: &mut TcpStream) -> Result<web_http::request::Request, Bad> {
+fn read_request(stream: &mut TcpStream) -> Result<web_http::request::Request, Failed> {
+    let Ok(start) = Instant::try_now() else { return Err(Failed::Gone) };
     let mut data: Vec<u8> = Vec::new();
     let mut chunk = [0u8; 65536];
     loop {
+        let Ok(now) = Instant::try_now() else { return Err(Failed::Gone) };
+        let left = Duration::from_secs(LIMIT_SECONDS).saturating_sub(now.saturating_duration_since(start));
+        if left.is_zero() {
+            return Err(Failed::Slow);
+        }
+        if stream.set_read_timeout(Some(left)).is_err() {
+            return Err(Failed::Gone);
+        }
         let n = match stream.read(&mut chunk) {
             Ok(n) => n,
-            Err(_) => return Err(Bad::Incomplete),
+            Err(e) => {
+                return Err(match e.kind() {
+                    io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut => Failed::Slow,
+                    _ => Failed::Gone,
+                });
+            }
         };
         if n == 0 {
-            return Err(Bad::Incomplete);
+            return Err(Failed::Gone);
         }
         data.extend_from_slice(&chunk[..n]);
         match parse(&data) {
             Err(Bad::Incomplete) => {
                 if data.len() > MAX_REQUEST {
-                    return Err(Bad::TooLarge);
+                    return Err(Failed::Bad(Bad::TooLarge));
                 }
             }
-            other => return other,
+            Err(bad) => return Err(Failed::Bad(bad)),
+            Ok(request) => return Ok(request),
         }
     }
 }
@@ -106,11 +134,11 @@ fn in_folder(folder: &str, name: &[u8]) -> Option<String> {
 }
 
 #[unconfined]
-fn answer(state: &mut State, folder: &str, css: &[u8], stream: &mut TcpStream) -> io::Result<()> {
+fn answer(state: &mut State, folder: &str, css: &[u8], port: &[u8], stream: &mut TcpStream) -> io::Result<()> {
     let reply = match read_request(stream) {
         Ok(request) => {
             let files = listed(folder);
-            match web_app::route(state, &request, &files, css) {
+            match web_app::route(state, &request, &files, css, port) {
                 Action::Reply(bytes) => bytes,
                 Action::Open(name) => {
                     let bytes = match in_folder(folder, &name) {
@@ -128,9 +156,10 @@ fn answer(state: &mut State, folder: &str, css: &[u8], stream: &mut TcpStream) -
                 }
             }
         }
-        Err(Bad::Incomplete) => return Ok(()),
-        Err(Bad::TooLarge) => web_http::response::page(b"413 Content Too Large", b"text/plain; charset=utf-8", b"The request is too large\n"),
-        Err(Bad::Malformed) => web_http::response::bad_request(b"The request can't be read"),
+        Err(Failed::Gone) | Err(Failed::Bad(Bad::Incomplete)) => return Ok(()),
+        Err(Failed::Slow) => web_http::response::page(b"408 Request Timeout", b"text/plain; charset=utf-8", b"The request took too long\n"),
+        Err(Failed::Bad(Bad::TooLarge)) => web_http::response::page(b"413 Content Too Large", b"text/plain; charset=utf-8", b"The request is too large\n"),
+        Err(Failed::Bad(Bad::Malformed)) => web_http::response::bad_request(b"The request can't be read"),
     };
     stream.write_all(&reply)?;
     stream.flush()?;
@@ -171,10 +200,17 @@ fn main() -> u8 {
     };
     let _ = io::stdout().write_all(b"Listening\n");
     let _ = io::stdout().flush();
-    let mut state = State::new();
+    let port_text = model::number::digits(port as u64);
+    let mut readings = [(0u64, 0u32); 3];
+    for r in &mut readings {
+        if let Ok(d) = std::time::UNIX_EPOCH.try_elapsed() {
+            *r = (d.as_secs(), d.subsec_nanos());
+        }
+    }
+    let mut state = State::new(web_app::generate::clock_seed(readings[0].0, readings[1].1, readings[2].1));
     loop {
         let Ok((mut stream, _)) = listener.accept() else { continue };
-        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
-        let _ = answer(&mut state, &folder, &css, &mut stream);
+        let _ = stream.set_write_timeout(Some(Duration::from_secs(LIMIT_SECONDS)));
+        let _ = answer(&mut state, &folder, &css, &port_text, &mut stream);
     }
 }

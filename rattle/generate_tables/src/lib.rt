@@ -1,0 +1,11 @@
+//! The teachers' and subgroups' timetables with the activity that is being tried, and the scratch space of `randomSwap`.
+//!
+//! Part of a port of FET 7.14.0, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
+//! `src/engine/generate.cpp`. The proofs say that it never panics or uses memory wrongly.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod groups;
+pub mod planned;
+pub mod work;

@@ -1,10 +1,10 @@
 //! Minimum days between activities: "care about min days between activities" in `randomSwap`.
 //! Original: `generate.cpp`, `Generate::randomSwap`, lines 10635 to 10716.
 
-use crate::Problem;
-use crate::chance::skip;
 use crate::clashes::claim;
-use crate::state::State;
+use generate_input::Problem;
+use generate_input::chance::skip;
+use generate_state::state::State;
 use rng::Rng;
 use table::Row;
 

@@ -1,0 +1,225 @@
+//! Teachers' and students' max days per week: "not breaking the teacher max days per week constraints" and "not breaking students
+//! (set) max days per week" in `randomSwap`.
+//! Original: `generate.cpp`, `Generate::randomSwap`, lines 26163 to 26450 and 16060 to 16340, the parts for the Official mode.
+//! The two are the same but for the names. The trial has no activities with a fixed time, so `fixedTimeActivity` is always false
+//! and isn't here.
+
+use generate_input::chance::{choose, skip};
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use generate_state::state::State;
+use generate_tables::work::Work;
+use generate_tables::work::add_tie;
+use rng::Rng;
+
+/// The original's `INF`.
+const INF: usize = 2000000000;
+
+/// What the original keeps for a day that could be emptied: whether it has an activity that isn't going already (`occupiedDay`),
+/// whether all of those can go (`canEmptyDay`), how many they are (`_nConflActivities`), and for the top level the fewest and the
+/// sum of their recent removals and the first place of one in the order (`_minWrong`, `_nWrong`, `_minIndexAct`).
+#[derive(Clone, Copy)]
+struct Day {
+    occupied: bool,
+    can_empty: bool,
+    count: usize,
+    least: usize,
+    sum: usize,
+    rank: usize,
+}
+
+/// Finds what else has to go if `act` is on `day`. False if a teacher would then have too many days.
+pub fn limit_days(p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    for place in p.extra.days.of.start(act)..p.extra.days.of.end(act) {
+        let who = p.extra.days.of.get(place);
+        if skip(p.extra.days.weight.get(who), rng) {
+            continue;
+        }
+        if !one_limit(p, s, work, rng, level, who, day, p.extra.days.max.get(who))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for the subgroups of `act` with max days per week, whose lists of days come after the teachers'.
+pub fn limit_student_days(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    let of = &p.extra.student_days.of;
+    for place in of.start(act)..of.end(act) {
+        let who = of.get(place);
+        if skip(p.extra.student_days.weight.get(who), rng) {
+            continue;
+        }
+        let max = p.extra.student_days.max.get(who);
+        if !one_limit(p, s, work, rng, level, p.sizes.teachers.saturating_add(who), day, max)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// One teacher or subgroup: `who` as `State::day_index` takes it.
+fn one_limit(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, who: usize, day: usize, max: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    // `assert(maxDays>=0)` and, when there are too many days, `assert(maxDays>0)`.
+    if max == NONE || max == 0 {
+        return Err(Stop::Internal(20));
+    }
+    if days_taken(p, s, who, day)? > max && !empty_a_day(p, s, work, rng, level, who, day, max)? {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The days on which the teacher or subgroup has an activity, and `day`: `_nOc`.
+fn days_taken(p: &Problem, s: &State, who: usize, day: usize) -> Result<usize, Stop>
+    requires { s.now.sizes ≡ p.now.sizes }
+{
+    let mut taken: usize = 0;
+    for d2 in 0..p.sizes.days {
+        let i = s.day_index(who, d2)?;
+        if s.day_acts.row(i).len() > 0 || d2 == day {
+            taken = taken.saturating_add(1);
+        }
+    }
+    Ok(taken)
+}
+
+/// If the days with an activity that isn't going already are too many, picks one whose activities can all go, and adds them to
+/// those that go. False if there is none.
+fn empty_a_day(
+    p: &Problem, s: &State, work: &mut Work, rng: &mut Rng, level: usize, who: usize, day: usize, max: usize,
+) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    let mut occupied: usize = 1;
+    let mut can_choose = false;
+    for d2 in 0..p.sizes.days {
+        if d2 != day {
+            let stats = day_stats(p, s, work, who, d2)?;
+            if stats.occupied {
+                occupied = occupied.saturating_add(1);
+                can_choose = can_choose || stats.can_empty;
+            }
+        }
+    }
+    if occupied <= max {
+        return Ok(true);
+    }
+    if !can_choose {
+        return Ok(false);
+    }
+    let best = best_day(p, s, work, who, day, level)?;
+    work.clear_ties();
+    for d2 in 0..p.sizes.days {
+        if d2 != day {
+            let stats = day_stats(p, s, work, who, d2)?;
+            if stats.can_empty && same(stats, best, level) {
+                add_tie(work, d2)?;
+            }
+        }
+    }
+    let pick = choose(rng, work.ties.len())?;
+    take_day(p, s, work, who, work.ties.get(pick))
+}
+
+/// What a day has, without the activities in `work.found`.
+fn day_stats(p: &Problem, s: &State, work: &Work, who: usize, d2: usize) -> Result<Day, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.now.sizes ≡ p.now.sizes) }
+{
+    let mut stats = Day { occupied: false, can_empty: true, count: 0, least: INF, sum: 0, rank: p.sizes.acts };
+    let i = s.day_index(who, d2)?;
+    let list = s.day_acts.row(i);
+    for k in 0..list.len() {
+        let other = list.get(k);
+        if !work.found.contains(other) {
+            stats.occupied = true;
+            if s.moved.get(other) == 1 {
+                stats.can_empty = false;
+            } else {
+                let removed = s.tried.get(other, s.slot_of(other)?);
+                stats.least = stats.least.min(removed);
+                stats.rank = stats.rank.min(s.ranks.get(other));
+                stats.sum = stats.sum.saturating_add(removed);
+                stats.count = stats.count.saturating_add(1);
+            }
+        }
+    }
+    if !stats.occupied {
+        stats.can_empty = false;
+    }
+    Ok(stats)
+}
+
+/// The best of the days that can be emptied: below the top level the one with the fewest activities, else the least by
+/// `_minWrong`, then `_nWrong`, then the count, then `_minIndexAct`.
+fn best_day(p: &Problem, s: &State, work: &Work, who: usize, day: usize, level: usize) -> Result<Day, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.now.sizes ≡ p.now.sizes) }
+{
+    let acts = p.sizes.acts;
+    let mut best = Day { occupied: true, can_empty: true, count: acts, least: INF, sum: INF, rank: acts };
+    for d2 in 0..p.sizes.days {
+        if d2 != day {
+            let stats = day_stats(p, s, work, who, d2)?;
+            if stats.can_empty && is_better(stats, best, level) {
+                best = stats;
+            }
+        }
+    }
+    Ok(best)
+}
+
+fn is_better(a: Day, b: Day, level: usize) -> bool {
+    if level > 0 {
+        return a.count < b.count;
+    }
+    if a.least != b.least {
+        return a.least < b.least;
+    }
+    if a.sum != b.sum {
+        return a.sum < b.sum;
+    }
+    if a.count != b.count {
+        return a.count < b.count;
+    }
+    a.rank < b.rank
+}
+
+fn same(a: Day, b: Day, level: usize) -> bool {
+    if level > 0 {
+        return a.count == b.count;
+    }
+    a.least == b.least && a.sum == b.sum && a.count == b.count && a.rank == b.rank
+}
+
+/// Adds the activities of that day that aren't going yet: `_activitiesForDay`.
+fn take_day(p: &Problem, s: &State, work: &mut Work, who: usize, d2: usize) -> Result<bool, Stop>
+    requires { (s.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
+    let i = s.day_index(who, d2)?;
+    let list = s.day_acts.row(i);
+    for k in 0..list.len() {
+        let other = list.get(k);
+        if !work.found.contains(other) {
+            if s.moved.get(other) == 1 {
+                return Err(Stop::Internal(21));
+            }
+            work.add_found(other);
+        }
+    }
+    Ok(true)
+}

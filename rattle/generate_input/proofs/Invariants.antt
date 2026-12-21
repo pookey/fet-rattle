@@ -1,0 +1,26 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_input.crate.given use
+    numbers-impl-Numbers-row-given, numbers-impl-Numbers-limits-given, extra-empty_lists-given, numbers-impl-Numbers-lists-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub numbers-impl-Numbers-row {𝓁} : numbers-impl-Numbers-row-given {𝓁, _}
+numbers-impl-Numbers-row = record { loop-i = λ now. RowOf now.row now.i now.bound; }
+
+abbrev pub numbers-impl-Numbers-limits {𝓁} : numbers-impl-Numbers-limits-given {𝓁, _}
+numbers-impl-Numbers-limits = record { loop-i = λ now. RowOf now.row now.i now.bound; }
+
+abbrev pub extra-empty_lists {𝓁} : extra-empty_lists-given {𝓁, _}
+extra-empty_lists = record { loop-i = λ now. ListsOf now.lists now.i now.bound; }
+
+abbrev pub numbers-impl-Numbers-lists {𝓁} : numbers-impl-Numbers-lists-given {𝓁, _}
+numbers-impl-Numbers-lists = record {
+  loop-i = λ now. ListsOf now.lists now.i now.bound;
+  loop-k = λ now. ListsOf now.lists now.i now.bound;
+}

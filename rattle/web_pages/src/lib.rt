@@ -6,6 +6,7 @@
 #![targets("x86_64-linux")]
 #![total]
 
+pub mod defaults;
 pub mod forms;
 pub mod lists;
 
@@ -23,7 +24,7 @@ pub struct Frame<'a> {
     pub refused: bool,
 }
 
-const MENU: [(&[u8], &[u8]); 8] = [
+const MENU: [(&[u8], &[u8]); 9] = [
     (b"/", b"File"),
     (b"/subjects", b"Subjects"),
     (b"/tags", b"Activity tags"),
@@ -32,6 +33,7 @@ const MENU: [(&[u8], &[u8]); 8] = [
     (b"/activities", b"Activities"),
     (b"/constraints", b"Constraints"),
     (b"/timetables/", b"Timetables"),
+    (b"/generate", b"Generate"),
 ];
 
 /// A whole page.
@@ -156,7 +158,56 @@ pub fn button(out: &mut Text, label: &[u8]) {
     add(out, b"</button></form>\n");
 }
 
-/// A page that only says something isn't there yet, such as generating.
+/// The page where generating will be: the seed (`RandomSeedForm`) and the time limit, and a button that today only keeps them.
+pub fn generate(frame: &Frame, seed: &[u64; 6], seconds: u64, open: bool) -> Text {
+    let mut b = text(b"<p>Generating is not supported yet; phase 5 adds it. The seed and the time limit are kept until then.</p>\n");
+    if !open {
+        add(&mut b, b"<p>Open a file first.</p>\n");
+        return page(frame, b"Generate", &b);
+    }
+    add(&mut b, b"<form method=\"post\" action=\"/generate\"><fieldset><legend>Random seed: component 1, each from 0 to 4294967086, not all zero; component 2, each from 0 to 4294944442, not all zero</legend>");
+    const NAMES: [&[u8]; 6] = [b"s10", b"s11", b"s12", b"s20", b"s21", b"s22"];
+    for i in 0..6 {
+        add(&mut b, b"<label>");
+        add(&mut b, NAMES[i]);
+        add(&mut b, b" <input name=\"");
+        add(&mut b, NAMES[i]);
+        add(&mut b, b"\" value=\"");
+        add(&mut b, &digits(seed[i]));
+        add(&mut b, b"\" inputmode=\"numeric\"></label> ");
+    }
+    add(&mut b, b"</fieldset><label>Time limit in seconds <input name=\"seconds\" value=\"");
+    add(&mut b, &digits(seconds));
+    add(&mut b, b"\" inputmode=\"numeric\"></label> <button>Generate</button></form>\n");
+    page(frame, b"Generate", &b)
+}
+
+/// The original's question before a removal, with what goes with it, and a form that sends the same fields again with `confirm`.
+pub fn confirm(frame: &Frame, question: &[u8], counts: Option<(usize, usize, usize)>, fields: &[(Text, Text)], back: &[u8]) -> Text {
+    let mut b = text(b"<p>");
+    add(&mut b, &export_html::protect_lines(question));
+    add(&mut b, b"</p>\n");
+    if let Some((a, t, s)) = counts {
+        add(&mut b, b"<p>This also removes ");
+        add(&mut b, &digits(a as u64));
+        add(&mut b, if a == 1 { b" activity, " } else { b" activities, " });
+        add(&mut b, &digits(t as u64));
+        add(&mut b, if t == 1 { b" time constraint and " } else { b" time constraints and " });
+        add(&mut b, &digits(s as u64));
+        add(&mut b, if s == 1 { b" space constraint.</p>\n" } else { b" space constraints.</p>\n" });
+    }
+    add(&mut b, b"<form method=\"post\" action=\"/edit\">");
+    for (name, value) in fields {
+        hidden(&mut b, &protect2(name), value);
+    }
+    hidden(&mut b, b"confirm", b"yes");
+    add(&mut b, b"<button>Yes</button></form> <a href=\"");
+    add(&mut b, back);
+    add(&mut b, b"\">No</a>\n");
+    page(frame, b"FET confirmation", &b)
+}
+
+/// A page that only says something isn't there yet.
 pub fn not_yet(frame: &Frame, what: &[u8]) -> Text {
     let mut body = text(b"<p>");
     add(&mut body, &protect2(&web_edit::not_supported(what)));

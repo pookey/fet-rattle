@@ -1,0 +1,59 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.generate_teachers.crate.given use
+    teacher_min-limit_teacher_min-given, teacher_min-teacher_min-given, teacher_min-teacher_anywhere-given,
+    teacher_min-add_teacher_day_acts-given, max_days-limit_days-given, max_days-limit_student_days-given, max_days-empty_a_day-given, max_hours-limit_hours-given,
+    max_hours-one_limit-given, max_hours-from_anywhere-given, max_days-take_day-given, gaps-limit_gaps-given,
+    gaps-find_ends-given, gaps-thin_out-given
+from Rattle.table.specs use ListsOf, RowOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub teacher_min-limit_teacher_min {𝓁} : teacher_min-limit_teacher_min-given {𝓁, _}
+teacher_min-limit_teacher_min = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub teacher_min-teacher_min {𝓁} : teacher_min-teacher_min-given {𝓁, _}
+teacher_min-teacher_min = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub teacher_min-teacher_anywhere {𝓁} : teacher_min-teacher_anywhere-given {𝓁, _}
+teacher_min-teacher_anywhere = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub teacher_min-add_teacher_day_acts {𝓁} : teacher_min-add_teacher_day_acts-given {𝓁, _}
+teacher_min-add_teacher_day_acts = record { loop-hour = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_days-limit_days {𝓁} : max_days-limit_days-given {𝓁, _}
+max_days-limit_days = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_days-limit_student_days {𝓁} : max_days-limit_student_days-given {𝓁, _}
+max_days-limit_student_days = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_days-empty_a_day {𝓁} : max_days-empty_a_day-given {𝓁, _}
+max_days-empty_a_day = record {
+  loop-d2 = λ now. now.work.old.sizes ≡ now.args.work.old.sizes;
+  loop-d2-2 = λ now. now.work.old.sizes ≡ now.args.work.old.sizes;
+}
+
+abbrev pub max_hours-limit_hours {𝓁} : max_hours-limit_hours-given {𝓁, _}
+max_hours-limit_hours = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_hours-one_limit {𝓁} : max_hours-one_limit-given {𝓁, _}
+max_hours-one_limit = record { loop-fine = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_hours-from_anywhere {𝓁} : max_hours-from_anywhere-given {𝓁, _}
+max_hours-from_anywhere = record { loop-hour = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub max_days-take_day {𝓁} : max_days-take_day-given {𝓁, _}
+max_days-take_day = record { loop-k = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub gaps-limit_gaps {𝓁} : gaps-limit_gaps-given {𝓁, _}
+gaps-limit_gaps = record { loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub gaps-find_ends {𝓁} : gaps-find_ends-given {𝓁, _}
+gaps-find_ends = record { loop-day = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }
+
+abbrev pub gaps-thin_out {𝓁} : gaps-thin_out-given {𝓁, _}
+gaps-thin_out = record { loop-work = λ now. now.work.old.sizes ≡ now.args.work.old.sizes; }

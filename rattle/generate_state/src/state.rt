@@ -1,9 +1,20 @@
 //! Where every activity is now, and the timetables that follow from it.
-//! Original: `generate.cpp`, `Generate::moveActivity` (line 9748), and the timetables that `generate` keeps.
+//! Original: `generate.cpp`, `Generate::moveActivity` (line 9748), and the timetables that `generate` keeps; the lists of each
+//! teacher's day are made again in each round at line 9373.
 
-use crate::{Problem, Sizes, Stop};
-use crate::planned::Planned;
-use table::{ANY, Row, Table2, Table3};
+use generate_input::{Problem, Sizes, Stop};
+use generate_tables::groups::Groups;
+use generate_tables::planned::Planned;
+use table::{ANY, Row, Stacks, Table2, Table3};
+
+/// A call of `randomSwap`: the activity, the level, and two of the six numbers of the random state as the call starts.
+#[derive(Clone, Copy, Drop)]
+pub struct Call {
+    pub act: usize,
+    pub level: usize,
+    pub s12: u64,
+    pub s22: u64,
+}
 
 #[derive(Drop)]
 pub struct State {
@@ -16,6 +27,8 @@ pub struct State {
     pub teacher_cells: Table3,
     pub subgroup_cells: Table3,
     pub planned: Planned,
+    /// The same for the subgroups whose timetables are counted.
+    pub groups: Groups,
     /// How often an activity was removed from a slot lately: `triedRemovals`.
     pub tried: Table2,
     /// The place of each activity in the order: `invPermutation`.
@@ -23,14 +36,28 @@ pub struct State {
     /// The activities that were moved and the slots where they were: `restoreActIndex` and `restoreTime`.
     undo_acts: Row,
     undo_times: Row,
+    /// For each day and teacher, at `day * (teachers + subgroups) + teacher`, the activities that the teacher has that day, in the
+    /// order in which they came: `teacherActivitiesOfTheDay`; then each subgroup's at `teachers + subgroup`,
+    /// `subgroupActivitiesOfTheDay`. They are kept for those in `teachersForActivitiesOfTheDay` and
+    /// `subgroupsForActivitiesOfTheDay`, which with the constraints ported are those with max days per week (the original sorts
+    /// the second, which only changes the order in which the lists of one activity are changed). `spare` and `spare2` are space for
+    /// changing a list.
+    pub day_acts: Stacks,
+    pub day_count: usize,
+    spare: Row,
+    spare2: Row,
     /// `ncallsrandomswap`
     pub calls: usize,
     /// All calls and moves since the start, to compare with the original.
     pub all_calls: usize,
+    /// One entry for each counted call of `randomSwap`, up to `trace_limit`: what `oracle/trial/patch.py` makes the original write.
+    pub trace: Vec<Call>,
+    trace_limit: usize,
     pub all_moves: usize,
     ghost for_acts: { specs.PlacesFit sizes times moved tried ranks },
-    ghost for_cells: { specs.CellsFit sizes teacher_cells subgroup_cells planned },
+    ghost for_cells: { specs.CellsFit sizes teacher_cells subgroup_cells planned groups },
     ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) },
+    ghost for_days: { specs.DayListsFit sizes day_acts day_count spare spare2 },
 }
 
 impl State {
@@ -39,6 +66,7 @@ impl State {
     {
         let sizes = p.sizes;
         let (days, hours, free) = (sizes.days, sizes.hours, sizes.acts);
+        let day_count = sizes.teachers.checked_add(sizes.subgroups)?.checked_mul(days)?;
         Some(State {
             sizes,
             times: Row::new(sizes.acts, sizes.slots + 1, sizes.slots),
@@ -46,12 +74,19 @@ impl State {
             teacher_cells: Table3::new(sizes.teachers, days, hours, free + 1, free)?,
             subgroup_cells: Table3::new(sizes.subgroups, days, hours, free + 1, free)?,
             planned: Planned::new(sizes)?,
+            groups: Groups::new(sizes)?,
             tried: Table2::new(sizes.acts, sizes.slots, ANY, 0)?,
             ranks: Row::new(sizes.acts, sizes.acts + 1, 0),
             undo_acts: Row::empty(sizes.acts),
             undo_times: Row::empty(sizes.slots + 1),
+            day_acts: Stacks::new(day_count, free),
+            day_count,
+            spare: Row::empty(free),
+            spare2: Row::empty(free),
             calls: 0,
             all_calls: 0,
+            trace: Vec::new(),
+            trace_limit: 0,
             all_moves: 0,
         })
     }
@@ -84,7 +119,20 @@ impl State {
         for place in p.counted_of.start(act)..p.counted_of.end(act) {
             self.write_planned(p, p.counted_of.get(place), day, first, span, value);
         }
+        let counted = &p.extra.students.counted_of;
+        for place in counted.start(act)..counted.end(act) {
+            self.write_group(p, counted.get(place), day, first, span, value);
+        }
         Ok(())
+    }
+
+    fn write_group(&mut self, p: &Problem, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+        requires { (first + span ≤ p.now.sizes.hours) × (value ≤ p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.groups.write(who, day, first, span, value);
+        self.groups.recount(p, who, day);
     }
 
     fn write_subgroup(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
@@ -124,12 +172,105 @@ impl State {
         }
         if from < p.sizes.slots {
             self.write(p, act, from, p.sizes.acts)?;
+            self.leave_days(p, act, from)?;
         }
         self.set_time(act, to);
         if to < p.sizes.slots {
             self.write(p, act, to, act)?;
+            self.join_days(p, act, to)?;
         }
         Ok(())
+    }
+
+    /// The place of a day in `day_acts`, of a teacher, or with `who` the number of teachers and a subgroup, of the subgroup.
+    pub fn day_index(&self, who: usize, day: usize) -> Result<usize, Stop>
+        ensures { (i : ℕ) → result ≡ Ok i → i < self.now.day_count }
+    {
+        let people = self.sizes.teachers.saturating_add(self.sizes.subgroups);
+        let i = day.saturating_mul(people).saturating_add(who);
+        if i < self.day_count { Ok(i) } else { Err(Stop::Internal(18)) }
+    }
+
+    /// Adds the activity at the end of the lists of the day of this slot.
+    fn join_days(&mut self, p: &Problem, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, _) = p.sizes.parts(slot);
+        for place in p.extra.days.of.start(act)..p.extra.days.of.end(act) {
+            self.append_day(p.extra.days.of.get(place), day, act)?;
+        }
+        let of = &p.extra.student_days.of;
+        for place in of.start(act)..of.end(act) {
+            self.append_day(p.sizes.teachers.saturating_add(of.get(place)), day, act)?;
+        }
+        Ok(())
+    }
+
+    /// Takes it out of them: `removeAll`.
+    fn leave_days(&mut self, p: &Problem, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let (day, _) = p.sizes.parts(slot);
+        for place in p.extra.days.of.start(act)..p.extra.days.of.end(act) {
+            self.remove_day(p.extra.days.of.get(place), day, act)?;
+        }
+        let of = &p.extra.student_days.of;
+        for place in of.start(act)..of.end(act) {
+            self.remove_day(p.sizes.teachers.saturating_add(of.get(place)), day, act)?;
+        }
+        Ok(())
+    }
+
+    fn append_day(&mut self, who: usize, day: usize, act: usize) -> Result<(), Stop>
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let i = self.day_index(who, day)?;
+        self.day_acts.swap_row(i, &mut self.spare);
+        self.spare.push(act);
+        self.day_acts.swap_row(i, &mut self.spare);
+        Ok(())
+    }
+
+    fn remove_day(&mut self, who: usize, day: usize, act: usize) -> Result<(), Stop>
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let i = self.day_index(who, day)?;
+        self.day_acts.swap_row(i, &mut self.spare);
+        without(&self.spare, act, &mut self.spare2);
+        self.day_acts.swap_row(i, &mut self.spare2);
+        Ok(())
+    }
+
+    /// Makes the lists of the days again, in the order of `order`: all of the first `next`, which have slots, and those of the others
+    /// that have one.
+    pub fn rebuild_days(&mut self, p: &Problem, order: &Row, next: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (order.now.bound ≡ p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for i in 0..self.day_count {
+            self.clear_day(i);
+        }
+        for i in 0..order.len() {
+            let act = order.get(i);
+            let slot = self.times.get(act);
+            if slot < p.sizes.slots {
+                self.join_days(p, act, slot)?;
+            } else if i < next {
+                return Err(Stop::Internal(19));
+            }
+        }
+        Ok(())
+    }
+
+    fn clear_day(&mut self, i: usize)
+        requires { i < self.old.day_count }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (self.new.day_count ≡ self.old.day_count) }
+    {
+        self.spare.truncate(0);
+        self.day_acts.swap_row(i, &mut self.spare);
     }
 
     pub fn set_time(&mut self, act: usize, slot: usize)
@@ -163,6 +304,27 @@ impl State {
         self.calls += 1;
         self.all_calls = self.all_calls.saturating_add(1);
         true
+    }
+
+    /// Keeps up to `limit` entries of the trace.
+    pub fn trace_up_to(&mut self, limit: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.trace_limit = limit;
+    }
+
+    /// The trace, at the end.
+    pub fn into_trace(self) -> Vec<Call> {
+        self.trace
+    }
+
+    /// Writes a call in the trace, if there is room.
+    pub fn record(&mut self, act: usize, level: usize, random: rng::State)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.trace.len() < self.trace_limit {
+            self.trace.push(Call { act, level, s12: random.s12, s22: random.s22 });
+        }
     }
 
     /// How many moves can be undone: `nRestore`.
@@ -226,7 +388,29 @@ impl State {
                 self.recount_week(p, who);
             }
         }
+        for who in 0..p.sizes.subgroups {
+            if p.extra.students.counted.get(who) == 1 {
+                self.recount_group_week(p, who);
+            }
+        }
         Ok(())
+    }
+
+    /// `subgroupGetNHoursGaps`
+    fn recount_group_week(&mut self, p: &Problem, who: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for day in 0..p.sizes.days {
+            self.recount_group_day(p, who, day);
+        }
+    }
+
+    fn recount_group_day(&mut self, p: &Problem, who: usize, day: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.groups.recount(p, who, day);
     }
 
     fn clear_cells(&mut self)
@@ -236,6 +420,7 @@ impl State {
         self.teacher_cells.fill(free);
         self.subgroup_cells.fill(free);
         self.planned.clear();
+        self.groups.clear();
         self.undo_acts.truncate(0);
         self.undo_times.truncate(0);
         self.calls = 0;
@@ -252,12 +437,21 @@ impl State {
             return Err(Stop::Internal(5));
         }
         for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
-            self.write_subgroup(p.subgroups_of.get(place), day, first, span, act);
+            self.write_group_both(p.subgroups_of.get(place), day, first, span, act);
         }
         for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
             self.write_both(p.teachers_of.get(place), day, first, span, act);
         }
         Ok(())
+    }
+
+    fn write_group_both(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        requires { value ≤ self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.subgroup_cells.fill_hours(who, day, first, span, value);
+        self.groups.write(who, day, first, span, value);
     }
 
     fn write_both(&mut self, who: usize, day: usize, first: usize, span: usize, value: usize)
@@ -294,6 +488,19 @@ impl State {
         for place in p.counted_of.start(act)..p.counted_of.end(act) {
             self.plan_one(p, p.counted_of.get(place), day, first, span, act);
         }
+        let counted = &p.extra.students.counted_of;
+        for place in counted.start(act)..counted.end(act) {
+            self.plan_group(p, counted.get(place), day, first, span, act);
+        }
+    }
+
+    fn plan_group(&mut self, p: &Problem, who: usize, day: usize, first: usize, span: usize, act: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.subgroups) × (act < p.now.sizes.acts) }
+        requires { (day < p.now.sizes.days) × (first + span ≤ p.now.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.groups.add(who, day, first, span, act);
+        self.groups.recount(p, who, day);
     }
 
     fn plan_one(&mut self, p: &Problem, who: usize, day: usize, first: usize, span: usize, act: usize)
@@ -313,6 +520,17 @@ impl State {
         for place in p.counted_of.start(act)..p.counted_of.end(act) {
             self.unplan_one(p.counted_of.get(place), day, first, span);
         }
+        let counted = &p.extra.students.counted_of;
+        for place in counted.start(act)..counted.end(act) {
+            self.unplan_group(counted.get(place), day, first, span);
+        }
+    }
+
+    fn unplan_group(&mut self, who: usize, day: usize, first: usize, span: usize)
+        requires { (who < self.old.sizes.subgroups) × (day < self.old.sizes.days) × (first + span ≤ self.old.sizes.hours) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.groups.remove(who, day, first, span);
     }
 
     fn unplan_one(&mut self, who: usize, day: usize, first: usize, span: usize)
@@ -337,5 +555,19 @@ impl State {
             return Ok(());
         }
         Err(Stop::Internal(6))
+    }
+}
+
+/// `from` without `act`, in the same order, in `to`.
+fn without(from: &Row, act: usize, to: &mut Row)
+    requires { to.old.bound ≡ from.now.bound }
+    ensures { to.new.bound ≡ to.old.bound }
+{
+    to.truncate(0);
+    for k in 0..from.len() {
+        let other = from.get(k);
+        if other != act {
+            to.push(other);
+        }
     }
 }

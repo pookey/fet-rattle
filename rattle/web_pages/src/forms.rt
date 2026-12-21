@@ -5,7 +5,7 @@ use crate::{Frame, button, check_box, form_start, hidden, number_input, page, se
 use export_html::protect2;
 use model::number::{FULL_WEIGHT, digits, write_int, write_weight};
 use model::rules::{Constraint, Mode, Rules, Slot, Value};
-use model::text::{Text, add, text};
+use model::text::{Text, add, same, text};
 use model_schema::{Field, FieldKind, Kind, Limit, Start};
 
 fn fits_mode(kind: &Kind, mode: Mode) -> bool {
@@ -82,21 +82,104 @@ pub fn constraints(frame: &Frame, rules: &Rules) -> Text {
 fn limit(rules: &Rules, l: Limit) -> i64 {
     let days = rules.days.len() as i64;
     let hours = rules.hours.len() as i64;
+    let halves = match rules.mode {
+        Mode::MorningsAfternoons => true,
+        _ => false,
+    };
     match l {
+        Limit::None => 0,
         Limit::Number(n) => n as i64,
         Limit::Days => days,
+        Limit::DaysLessOne => days.saturating_sub(1),
+        Limit::HalfDays => days / 2,
+        Limit::DaysByMode => if halves { (days / 2).saturating_sub(1) } else { days.saturating_sub(1) },
         Limit::Hours => hours,
+        Limit::TwiceHours => hours.saturating_mul(2),
         Limit::Slots => days.saturating_mul(hours),
-        _ => 0,
+        Limit::HalfSlots => days.saturating_mul(hours) / 2,
+        Limit::SlotsPerTerm => (rules.days_per_term as i64).saturating_mul(hours),
+        Limit::Terms => rules.terms as i64,
+        Limit::TermsLessOne => (rules.terms as i64).saturating_sub(1),
     }
 }
 
-/// What a field holds in a new constraint (`Start` in the table).
-fn first_value(rules: &Rules, field: &Field) -> Value {
-    match field.start {
+/// The value that the original's dialog to add a constraint starts this field with, in the file's mode (`defaults.rt`).
+fn dialog_start(rules: &Rules, name: &[u8], i: usize) -> Option<Start> {
+    let halves = match rules.mode {
+        Mode::MorningsAfternoons => true,
+        _ => false,
+    };
+    for d in &crate::defaults::DEFAULTS {
+        if d.field == i && same(d.name, name) {
+            return if halves { d.halves } else { d.other };
+        }
+    }
+    None
+}
+
+/// What the original's combo box for a name starts at: its first item (`addormodifytimeconstraint.cpp` 8668-8739,
+/// `addormodifyspaceconstraint.cpp` 2545-2650), which is an empty one where the name may be empty. The students' list starts with the
+/// first year (`populateStudentsComboBox`, `utilities.cpp` 432), and the activities' with the first activity (`filterActivitiesComboBox`,
+/// `addormodifytimeconstraint.cpp` 26969). `None` for a field that isn't one of these, or a list that is empty.
+fn first_name(rules: &Rules, field: &Field) -> Option<Value> {
+    if field.optional {
+        return None;
+    }
+    let name = match field.kind {
+        FieldKind::Teacher => rules.teachers.first().map(|t| t.entity.name.clone()),
+        FieldKind::Students => rules.years.first().map(|y| y.set.entity.name.clone()),
+        FieldKind::Subject => rules.subjects.first().map(|t| t.name.clone()),
+        FieldKind::ActivityTag => rules.tags.first().map(|t| t.entity.name.clone()),
+        FieldKind::Room => rules.rooms.first().map(|t| t.entity.name.clone()),
+        FieldKind::Building => rules.buildings.first().map(|t| t.name.clone()),
+        FieldKind::ActivityId => return rules.activities.first().map(|a| Value::Int(a.id)),
+        _ => None,
+    };
+    name.map(Value::Text)
+}
+
+/// A spin box holds a number from its least to its most (Qt's `QSpinBox::setValue`), so the dialog shows no other.
+fn in_spin_box(rules: &Rules, field: &Field, n: i64) -> i64 {
+    let mut n = n;
+    match field.min {
+        Limit::None => {}
+        l => {
+            let least = limit(rules, l);
+            if n < least {
+                n = least;
+            }
+        }
+    }
+    match field.max {
+        Limit::None => {}
+        l => {
+            let most = limit(rules, l);
+            if n > most {
+                n = most;
+            }
+        }
+    }
+    n
+}
+
+/// What field `i` holds in a new constraint: what the original's dialog starts it with, or else the reader's (`Start` in the table).
+fn first_value(rules: &Rules, kind: &Kind, i: usize) -> Value {
+    let Some(field) = kind.fields.get(i) else { return Value::Text(Vec::new()) };
+    if let Some(v) = first_name(rules, field) {
+        return v;
+    }
+    let start = match dialog_start(rules, kind.name, i) {
+        Some(s) => s,
+        None => field.start,
+    };
+    match start {
         Start::Bool(on) => Value::Bool(on),
         Start::Int(l) => {
             let n = limit(rules, l);
+            let n = match field.kind {
+                FieldKind::Int => in_spin_box(rules, field, n),
+                _ => n,
+            };
             let n = if n > 2147483647 { 2147483647 } else if n < -2147483648 { -2147483648 } else { n as i32 };
             match field.kind {
                 FieldKind::Slot => Value::Slot(Slot { day: n, hour: n }),
@@ -242,7 +325,7 @@ pub fn constraint(frame: &Frame, rules: &Rules, place: usize, at: Option<usize>)
     for i in 0..kind.fields.len() {
         let value = match old {
             Some(c) if i < c.values.len() => c.values[i].clone(),
-            _ => first_value(rules, &kind.fields[i]),
+            _ => first_value(rules, kind, i),
         };
         field_input(&mut b, rules, i, &kind.fields[i], &value);
         add(&mut b, b"<br>\n");

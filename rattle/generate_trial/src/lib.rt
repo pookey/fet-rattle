@@ -1,5 +1,6 @@
-//! A trial of porting `Generate::generate` and `Generate::randomSwap`, with four kinds of constraint: clashes of teachers and
-//! students, times that aren't allowed, minimum days between activities, and teachers' maximum gaps per week.
+//! A trial of porting `Generate::generate` and `Generate::randomSwap`: the search, `randomSwap` with its blocks in the original's
+//! order, clashes and min days between activities. The other blocks are in `generate_teachers` and `generate_students`, the
+//! state in `generate_state` and `generate_tables`, the input in `generate_input`.
 //!
 //! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
 //!
@@ -9,38 +10,14 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
-mod chance;
 mod clashes;
 mod days;
-mod gaps;
-mod numbers;
-mod planned;
-mod problem;
 mod run;
-mod sizes;
-mod state;
 mod swap;
 #[cfg(test)]
 mod tests;
-mod work;
 
-pub use numbers::{Numbers, ReadError};
-pub use problem::Problem;
-pub use run::{Finished, generate};
-pub use sizes::Sizes;
+pub use generate_input::{LEVELS, Numbers, Problem, ReadError, Sizes, Stop};
+pub use run::{Finished, Traced, generate, generate_traced};
+pub use generate_state::state::Call;
 
-/// How many activities can be moved, each because of the one before: `MAX_LEVEL`.
-pub const LEVELS: usize = 14;
-
-/// Why there is no timetable.
-#[derive(Clone, Copy)]
-pub enum Stop {
-    /// This activity has no possible time.
-    NoTime(usize),
-    /// The limit on the work was reached.
-    TooLong,
-    /// The input is too large for its tables.
-    TooLarge,
-    /// A fault in this program, with the number of the test that found it.
-    Internal(usize),
-}

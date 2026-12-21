@@ -70,65 +70,12 @@ pub fn change(rules: &mut Rules, id: i32, data: &ActivityData) -> Result<(), Tex
     Ok(())
 }
 
-fn refers(list: &Vec<Constraint>, id: i32) -> bool {
-    for c in list {
-        let Some(kind) = model_schema::kind(c.kind) else { continue };
-        for i in 0..c.values.len() {
-            if i >= kind.fields.len() {
-                continue;
-            }
-            let ids = match kind.fields[i].kind {
-                FieldKind::ActivityId | FieldKind::ActivityIds | FieldKind::ActivityIdSet => true,
-                _ => false,
-            };
-            if !ids {
-                continue;
-            }
-            match &c.values[i] {
-                Value::Int(n) => {
-                    if *n == id {
-                        return true;
-                    }
-                }
-                Value::Ints(list) => {
-                    for &n in list {
-                        if n == id {
-                            return true;
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    false
-}
-
-/// Whether a constraint or the timetable generation order names the activity.
-pub fn used(rules: &Rules, id: i32) -> bool {
-    for order in &rules.initial_order {
-        for &n in &order.activities {
-            if n == id {
-                return true;
-            }
-        }
-    }
-    refers(&rules.time_constraints, id) || refers(&rules.space_constraints, id)
-}
-
-/// Only an activity that isn't split and that nothing refers to. The original also removes the constraints that refer to it
-/// (`Rules::removeActivities`, `rules.cpp` 11828); that isn't supported yet.
+/// `Rules::removeActivity` (`rules.cpp` 11819): the activity and, if it is split, all its parts, then the constraints that named them
+/// (`web_remove`).
 pub fn remove(rules: &mut Rules, id: i32) -> Result<(), Text> {
-    let Some(i) = place_of(rules, id) else { return Err(text(b"Invalid selected activity")) };
-    if i >= rules.activities.len() {
+    if place_of(rules, id).is_none() {
         return Err(text(b"Invalid selected activity"));
     }
-    if rules.activities[i].group != 0 {
-        return Err(not_supported(b"Removing a split activity"));
-    }
-    if used(rules, id) {
-        return Err(not_supported(b"Removing an activity that constraints refer to"));
-    }
-    rules.activities.remove(i);
+    web_remove::remove_activity(rules, id);
     Ok(())
 }

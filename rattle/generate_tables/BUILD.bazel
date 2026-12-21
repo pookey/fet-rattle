@@ -1,0 +1,12 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "generate_tables",
+    visibility = ["//visibility:public"],
+    deps = [
+        "//generate_input",
+        "//rng",
+        "//table",
+        "@rattle//library/std",
+    ],
+)

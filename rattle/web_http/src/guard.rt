@@ -1,0 +1,49 @@
+//! What keeps other sites out: a browser that visits a page elsewhere can be made to send requests to this machine, so every request
+//! must name this server as its `Host`, which a page elsewhere can't fake for a name of its own, and a `POST` that says where it comes
+//! from must come from this server's own pages.
+
+use model::text::{Text, add, same, text};
+
+/// Whether the `Host` header names this server: `127.0.0.1:PORT` or `localhost:PORT`, where `port` is the port's digits.
+pub fn local_host(host: &[u8], port: &[u8]) -> bool
+    ensures local { result ≡ true → specs.Local port.now host.now }
+{
+    let mut a = text(b"127.0.0.1:");
+    add(&mut a, port);
+    if same(host, &a) {
+        return true;
+    }
+    let mut b = text(b"localhost:");
+    add(&mut b, port);
+    same(host, &b)
+}
+
+/// Whether the `Origin` header is this server's own pages, at the name that the `Host` header gave.
+pub fn same_origin(origin: &[u8], host: &[u8]) -> bool
+    ensures own { result ≡ true → origin.now ≡ specs.scheme ++ host.now }
+{
+    let mut own = text(b"http://");
+    add(&mut own, host);
+    same(origin, &own)
+}
+
+/// Why a request is refused, if it is: the status and the message.
+pub fn refusal(host: Option<&[u8]>, origin: Option<&[u8]>, post: bool, port: &[u8]) -> Option<(&'static [u8], Text)> {
+    let Some(h) = host else { return Some((b"400 Bad Request", text(b"The request has no Host header\n"))) };
+    if !local_host(h, port) {
+        let mut why = text(b"The Host header must be 127.0.0.1:");
+        add(&mut why, port);
+        add(&mut why, b" or localhost:");
+        add(&mut why, port);
+        add(&mut why, b"\n");
+        return Some((b"421 Misdirected Request", why));
+    }
+    if post {
+        if let Some(o) = origin {
+            if !same_origin(o, h) {
+                return Some((b"403 Forbidden", text(b"A change can only come from this server's own pages\n")));
+            }
+        }
+    }
+    None
+}

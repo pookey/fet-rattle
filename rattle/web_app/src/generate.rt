@@ -1,0 +1,106 @@
+//! The place where generating will be: the seed of the random number generator and the time limit, kept for phase 5.
+//!
+//! The seed is `RandomSeedForm::ok` (`randomseedform.cpp` 136): six numbers, the first three below m1 and the last three below m2, and
+//! not three zeros in either half, with the original's messages, all of them at once. The starting seed is the clock's, as
+//! `MRG32k3a::initializeMRG32k3a()` (`timetable_defs.cpp` 545) makes it. The time limit is `--timelimitseconds` of `fetcl.cpp` (1240,
+//! 4585), in seconds, 2000000000 if not given and refused if 0.
+
+use model::number::digits;
+use model::text::{Text, add, fill, text};
+use web_http::form::Form;
+
+/// The two moduli of MRG32k3a, as `rng` has them.
+pub const M1: u64 = 4294967087;
+pub const M2: u64 = 4294944443;
+pub const NO_LIMIT: u64 = 2000000000;
+
+pub const NAMES: [&[u8]; 6] = [b"s10", b"s11", b"s12", b"s20", b"s21", b"s22"];
+
+/// What generating will start from.
+#[derive(Drop, Clone, Copy)]
+pub struct Settings {
+    pub seed: [u64; 6],
+    pub seconds: u64,
+}
+
+/// The seed of `initializeMRG32k3a()`: the seconds since 1970 modulo m1 and m2 (1 for 0), and the nanoseconds of two later readings
+/// of the clock modulo 10^9, which are the readings' own nanoseconds.
+pub fn clock_seed(seconds: u64, nanos1: u32, nanos2: u32) -> Settings {
+    let s10 = seconds % M1;
+    let s20 = seconds % M2;
+    Settings {
+        seed: [if s10 == 0 { 1 } else { s10 }, (nanos1 % 1000000000) as u64, 0, if s20 == 0 { 1 } else { s20 }, (nanos2 % 1000000000) as u64, 0],
+        seconds: NO_LIMIT,
+    }
+}
+
+/// `QString::toLongLong`: a whole number, with an optional sign and spaces around it.
+fn long(t: &[u8]) -> Option<i64> {
+    let t = model::text::trim(t);
+    let (minus, rest) = if t.len() > 0 && (t[0] == 45 || t[0] == 43) { (t[0] == 45, t.split_at(1).1) } else { (false, t) };
+    if rest.len() == 0 || rest.len() > 18 {
+        return None;
+    }
+    let mut n: i64 = 0;
+    for &c in rest {
+        if c < 48 || c > 57 {
+            return None;
+        }
+        n = n.saturating_mul(10).saturating_add((c - 48) as i64);
+    }
+    Some(if minus { 0i64.saturating_sub(n) } else { n })
+}
+
+/// The settings that the form gives, or the original's messages, one to a line.
+pub fn read(form: &Form) -> Result<Settings, Text> {
+    let mut errors = Vec::new();
+    let mut seed = [0u64; 6];
+    let mut ok = [true, true];
+    for i in 0..6 {
+        let half = if i < 3 { 0 } else { 1 };
+        let m = if i < 3 { M1 } else { M2 };
+        match long(&form.text(NAMES[i])) {
+            None => {
+                add(&mut errors, &fill(b"%1 is not a valid integer number.", &[NAMES[i]]));
+                add(&mut errors, b"\n");
+                ok[half] = false;
+            }
+            Some(n) => {
+                if n < 0 || n as u64 > m - 1 {
+                    let low = digits(0);
+                    let high = digits(m - 1);
+                    add(&mut errors, &fill(b"%1 must be >= %2 and <= %3.", &[NAMES[i], &low, &high]));
+                    add(&mut errors, b"\n");
+                } else {
+                    seed[i] = n as u64;
+                }
+            }
+        }
+    }
+    if ok[0] && seed[0] == 0 && seed[1] == 0 && seed[2] == 0 {
+        add(&mut errors, b"Not all of component 1 values can be zero (at least one of s10, s11, or s12 must be nonzero).\n");
+    }
+    if ok[1] && seed[3] == 0 && seed[4] == 0 && seed[5] == 0 {
+        add(&mut errors, b"Not all of component 2 values can be zero (at least one of s20, s21, or s22 must be nonzero).\n");
+    }
+    let seconds = match long(&form.text(b"seconds")) {
+        Some(0) => {
+            add(&mut errors, b"Time limit is 0 seconds\n");
+            0
+        }
+        Some(n) if n > 0 && n <= 2147483647 => n as u64,
+        _ => {
+            add(&mut errors, b"The time limit is not a whole number of seconds from 1 to 2147483647\n");
+            0
+        }
+    };
+    if errors.len() > 0 {
+        return Err(errors);
+    }
+    Ok(Settings { seed, seconds })
+}
+
+/// What the page says when the settings are right.
+pub fn not_yet() -> Text {
+    text(b"The seed and the time limit are kept. Generating is not supported yet: phase 5 adds it.")
+}

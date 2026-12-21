@@ -23,30 +23,66 @@ fn weight(w: i64) -> Result<u64, Stop> {
     }
 }
 
-fn item(out: &mut Text, n: u64) {
-    add(out, &digits(n));
-    add(out, b" ");
+/// The dump as text, and the same numbers one by one, which the generator reads without the text in between.
+#[derive(Drop)]
+pub struct Out {
+    pub text: Text,
+    values: Vec<i64>,
+    /// A number too large for `values`, which `dump` makes an error.
+    too_large: bool,
 }
 
-fn list(out: &mut Text, items: &Vec<usize>) {
-    add(out, &digits(items.len() as u64));
-    for &x in items {
-        add(out, b" ");
-        add(out, &digits(x as u64));
+impl Out {
+    /// The numbers, for the generator.
+    pub fn into_values(self) -> Vec<i64> {
+        self.values
     }
-    add(out, b"\n");
 }
 
-fn end(out: &mut Text) {
-    add(out, b"\n");
+/// A number, with no space after it.
+fn num(out: &mut Out, n: u64) {
+    add(&mut out.text, &digits(n));
+    match i64::try_from(n) {
+        Ok(value) => out.values.push(value),
+        Err(_) => out.too_large = true,
+    }
+}
+
+/// A number that can be -1, with a space after it.
+fn int(out: &mut Out, n: i32) {
+    add(&mut out.text, &write_int(n));
+    add(&mut out.text, b" ");
+    out.values.push(i64::from(n));
+}
+
+fn space(out: &mut Out) {
+    add(&mut out.text, b" ");
+}
+
+fn item(out: &mut Out, n: u64) {
+    num(out, n);
+    space(out);
+}
+
+fn list(out: &mut Out, items: &Vec<usize>) {
+    num(out, items.len() as u64);
+    for &x in items {
+        space(out);
+        num(out, x as u64);
+    }
+    end(out);
+}
+
+fn end(out: &mut Out) {
+    add(&mut out.text, b"\n");
 }
 
 fn flag(b: bool) -> u64 {
     if b { 1 } else { 0 }
 }
 
-pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, Stop> {
-    let mut out = Vec::new();
+pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Stop> {
+    let mut out = Out { text: Vec::new(), values: Vec::new(), too_large: false };
     let mut counted = false;
     for &c in &d.subgroup_counted {
         counted = counted || c;
@@ -62,20 +98,27 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, St
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
-    add(&mut out, if counted { b"3\n" } else { b"2\n" });
+    // Version 4 is version 3 and then the students' max days per week.
+    let mut students_days = false;
+    for &m in &d.students_days.max {
+        students_days = students_days || m >= 0;
+    }
+    counted = counted || students_days;
+    num(&mut out, if students_days { 4 } else if counted { 3 } else { 2 });
+    end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
         if i > 0 {
-            add(&mut out, b" ");
+            space(&mut out);
         }
-        add(&mut out, &digits(sizes[i] as u64));
+        num(&mut out, sizes[i] as u64);
     }
     end(&mut out);
     for i in 0..6 {
         if i > 0 {
-            add(&mut out, b" ");
+            space(&mut out);
         }
-        add(&mut out, &digits(seeds[i]));
+        num(&mut out, seeds[i]);
     }
     end(&mut out);
     for &a in &d.order {
@@ -95,7 +138,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, St
     for of in &d.counted_of {
         list(&mut out, of);
     }
-    add(&mut out, &digits(d.min_groups.len() as u64));
+    num(&mut out, d.min_groups.len() as u64);
     end(&mut out);
     for group in &d.min_groups {
         list(&mut out, group);
@@ -109,8 +152,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, St
     }
     for pairs in &d.min_pairs {
         for p in pairs {
-            add(&mut out, &write_int(p.days));
-            add(&mut out, b" ");
+            int(&mut out, p.days);
         }
     }
     end(&mut out);
@@ -145,8 +187,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, St
     for t in 0..d.gaps_limit.len() {
         let (Some(&w), Some(&limit)) = (d.gaps_weight.get(t), d.gaps_limit.get(t)) else { return Err(Stop::Internal(702)) };
         let shown = if w < 0 { 0 } else { limit };
-        add(&mut out, &write_int(shown));
-        add(&mut out, b" ");
+        int(&mut out, shown);
     }
     end(&mut out);
     for &h in &d.teacher_hours {
@@ -176,18 +217,27 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, St
     if counted {
         students(&mut out, d)?;
     }
+    if students_days {
+        ints(&mut out, &d.students_days.max);
+        weights(&mut out, &d.students_days.weight)?;
+        for of in &d.students_days.of {
+            list(&mut out, of);
+        }
+    }
+    if out.too_large {
+        return Err(Stop::Internal(703));
+    }
     Ok(out)
 }
 
-fn ints(out: &mut Text, items: &Vec<i32>) {
+fn ints(out: &mut Out, items: &Vec<i32>) {
     for &n in items {
-        add(out, &write_int(n));
-        add(out, b" ");
+        int(out, n);
     }
     end(out);
 }
 
-fn weights(out: &mut Text, items: &Vec<i64>) -> Result<(), Stop> {
+fn weights(out: &mut Out, items: &Vec<i64>) -> Result<(), Stop> {
     for &w in items {
         item(out, weight(w)?);
     }
@@ -195,7 +245,7 @@ fn weights(out: &mut Text, items: &Vec<i64>) -> Result<(), Stop> {
     Ok(())
 }
 
-fn students(out: &mut Text, d: &Dense) -> Result<(), Stop> {
+fn students(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     weights(out, &d.students.gaps_weight)?;
     ints(out, &d.students.gaps_limit);
     weights(out, &d.students.early_weight)?;

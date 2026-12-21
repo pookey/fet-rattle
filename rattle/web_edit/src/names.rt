@@ -1,6 +1,6 @@
 //! Subjects, activity tags, teachers, and students sets by name: add, rename and remove.
 
-use crate::{What, incorrect_name, not_supported, students};
+use crate::{What, incorrect_name, students};
 use model::rules::{ActivityTag, Behaviour, Constraint, Entity, Mode, Rules, Teacher, Value};
 use model::text::{Text, same, text};
 use model_schema::FieldKind;
@@ -56,6 +56,9 @@ fn named(name: &[u8]) -> Entity {
 /// `Rules::addTeacher` (`rules.cpp` 7720) and the others: refused if the name is used; added at the end. A students set added here is
 /// a year (`Rules::addYear`).
 pub fn add(rules: &mut Rules, what: What, name: &[u8]) -> Result<(), Text> {
+    if let What::Students = what {
+        return students::add_year(rules, name);
+    }
     if name.len() == 0 {
         return Err(incorrect_name());
     }
@@ -189,93 +192,17 @@ pub fn rename(rules: &mut Rules, what: What, old: &[u8], new: &[u8]) -> Result<(
     Ok(())
 }
 
-fn in_constraints(list: &Vec<Constraint>, what: What, name: &[u8]) -> bool {
-    for c in list {
-        let Some(kind) = model_schema::kind(c.kind) else { continue };
-        let fields = kind.fields;
-        for i in 0..c.values.len() {
-            if i >= fields.len() || !holds(fields[i].kind, what) {
-                continue;
-            }
-            match &c.values[i] {
-                Value::Text(it) => {
-                    if same(it, name) {
-                        return true;
-                    }
-                }
-                Value::Texts(list) => {
-                    if model::text::contains(list, name) {
-                        return true;
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    false
-}
-
-/// Whether an activity, a constraint or (for a subject) a teacher's qualified subjects name it.
-pub fn used(rules: &Rules, what: What, name: &[u8]) -> bool {
-    for a in &rules.activities {
-        let found = match what {
-            What::Subject => same(&a.subject, name),
-            What::Tag => model::text::contains(&a.tags, name),
-            What::Teacher => model::text::contains(&a.teachers, name),
-            What::Students => model::text::contains(&a.students, name),
-        };
-        if found {
-            return true;
-        }
-    }
-    if let What::Subject = what {
-        for t in &rules.teachers {
-            if model::text::contains(&t.qualified, name) {
-                return true;
-            }
-        }
-    }
-    in_constraints(&rules.time_constraints, what, name) || in_constraints(&rules.space_constraints, what, name)
-}
-
-/// Only what nothing refers to. The original also removes the activities and constraints that refer to it (`Rules::removeTeacher`,
-/// `rules.cpp` 7761, then `updateConstraintsAfterRemoval`, 13402); that isn't supported yet.
+/// `Rules::removeTeacher` (`rules.cpp` 7761), `removeSubject` (8499) and `removeActivityTag` (8762), with what they take with them
+/// (`web_remove`). A students set is removed by its place, with `students::remove`.
 pub fn remove(rules: &mut Rules, what: What, name: &[u8]) -> Result<(), Text> {
     if !exists(rules, what, name) {
         return Err(text(b"Invalid selected item"));
     }
-    if used(rules, what, name) {
-        return Err(not_supported(b"Removing what activities or constraints refer to"));
-    }
     match what {
-        What::Subject => {
-            let mut kept = Vec::new();
-            for it in &rules.subjects {
-                if !same(&it.name, name) {
-                    kept.push(it.clone());
-                }
-            }
-            rules.subjects = kept;
-        }
-        What::Tag => {
-            let mut kept = Vec::new();
-            for it in &rules.tags {
-                if !same(&it.entity.name, name) {
-                    kept.push(it.clone());
-                }
-            }
-            rules.tags = kept;
-        }
-        What::Teacher => {
-            let mut kept = Vec::new();
-            for it in &rules.teachers {
-                if !same(&it.entity.name, name) {
-                    kept.push(it.clone());
-                }
-            }
-            rules.teachers = kept;
-        }
-        What::Students => return students::remove(rules, name),
+        What::Subject => web_remove::remove_subject(rules, name),
+        What::Tag => web_remove::remove_tag(rules, name),
+        What::Teacher => web_remove::remove_teacher(rules, name),
+        What::Students => return Err(text(b"Invalid selected item")),
     }
     Ok(())
 }

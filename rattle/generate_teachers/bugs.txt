@@ -1,0 +1,10 @@
+# The constraints
+src/gaps.rt | if first_goes {\n        work | if first != act {\n        work
+# 5c: max days, max hours and min hours of teachers
+src/max_days.rt | level, who, day, p.extra.days.max.get(who))? { | level, who, day, p.extra.days.max.get(who + 1))? {
+src/max_hours.rt |     if first == free {\n        return Ok(Some(last)); |     if first == free {\n        return Ok(Some(last + 1));
+src/max_hours.rt |         if other < p.sizes.acts && s.moved.get(other) == 0 && other != act && !work.choices.contains(other) { |         if other <= p.sizes.acts && other != act && !work.choices.contains(other) {
+src/teacher_min.rt |         if other < p.sizes.acts && s.moved.get(other) == 0 && other != act && !work.choices.contains(other) { |         if other <= p.sizes.acts && other != act && !work.choices.contains(other) {
+src/teacher_min.rt |         sum = add_teacher_day(need, sum, s.planned.day(who, d2)); |         sum = add_teacher_day(need, sum, s.planned.day(who + 1, d2));
+# 5c: students' max days per week
+src/max_days.rt | p.sizes.teachers.saturating_add(who), day, max)? { | p.sizes.teachers.saturating_add(who), day + 1, max)? {

@@ -1,8 +1,8 @@
 //! A teacher or a subgroup can't have two activities at once: the basic time constraints in `randomSwap`.
 //! Original: `generate.cpp`, `Generate::randomSwap`, "care about basic time constraints" (lines 10537 to 10634).
 
-use crate::Problem;
-use crate::state::State;
+use generate_input::Problem;
+use generate_state::state::State;
 use table::Row;
 
 /// Adds an activity to those that have to go. False if it can't go, since it was moved already.

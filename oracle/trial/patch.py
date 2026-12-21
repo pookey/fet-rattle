@@ -21,8 +21,11 @@ change("cl/fetcl.cpp", [
      "&maxPlacedActivityStream); //false means not threaded, true means command line\n\t\ttrialResult(gen, impossible, timeExceeded);\n"),
 ])
 change("engine/generate.cpp", [
-    ("const int MAX_LEVEL=14;\n", "const int MAX_LEVEL=14;\n\nunsigned long long trialSwaps=0, trialMoves=0, trialRounds=0;\n"),
-    ("\tncallsrandomswap++;\n", "\tncallsrandomswap++;\n\ttrialSwaps++;\n"),
+    ("const int MAX_LEVEL=14;\n", "const int MAX_LEVEL=14;\n\nunsigned long long trialSwaps=0, trialMoves=0, trialRounds=0;\n"
+     "static std::FILE* trialCalls=std::getenv(\"FET_TRIAL_CALLS\")==nullptr ? nullptr : std::fopen(std::getenv(\"FET_TRIAL_CALLS\"), \"w\");\n"),
+    # Since 5c: one line for each call of `randomSwap` that is counted, with the random state as it starts.
+    ("\tncallsrandomswap++;\n", "\tncallsrandomswap++;\n\ttrialSwaps++;\n"
+     "\tif(trialCalls!=nullptr)\n\t\tstd::fprintf(trialCalls, \"%d %d %lld %lld\\n\", ai, level, (long long)rng.s12, (long long)rng.s22);\n"),
     ("\tassert(fromRealRoomsList==c.realRoomsList[ai]);\n\t\n", "\tassert(fromRealRoomsList==c.realRoomsList[ai]);\n\ttrialMoves++;\n\t\n"),
     ("\t\trandomSwap(permutation[added_act], 0);\n", "\t\ttrialRounds++;\n\t\trandomSwap(permutation[added_act], 0);\n"
      "\t\tif(trialTrace!=nullptr)\n\t\t\tstd::fprintf(trialTrace, \"%d %d %d %d %lld %lld\\n\", added_act, int(foundGoodSwap), foundGoodSwap ? -1 : timeSlot, ncallsrandomswap, (long long)rng.s12, (long long)rng.s22);\n"),

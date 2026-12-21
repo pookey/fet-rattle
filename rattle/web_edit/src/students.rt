@@ -1,29 +1,50 @@
-//! Years, groups and subgroups. A group can be in several years and a subgroup in several groups, as one set (`read_group` in
-//! `xml_lists`); the groups are numbered in the order in which the years first name them, and the subgroups in the order in which the
-//! groups first name them (`numbered_groups` in `model_check`). An edit keeps both.
+//! Years, groups and subgroups, with the checks and messages of `AddStudentsYearForm`, `AddStudentsGroupForm` and
+//! `AddStudentsSubgroupForm`. A group can be in several years and a subgroup in several groups, as one set; `web_remove::students`
+//! keeps them numbered.
 
-use crate::{incorrect_name, not_supported};
+use crate::incorrect_name;
 use model::rules::{Entity, Group, Rules, StudentsSet, Year};
 use model::text::{Text, same, text};
+use web_remove::students::{add_existing_group, add_existing_subgroup, renumber};
 
-/// Whether a year, group or subgroup has the name.
-pub fn exists(rules: &Rules, name: &[u8]) -> bool {
+/// What a name is used by.
+#[derive(Clone, Copy, Drop)]
+enum Level {
+    Year,
+    Group,
+    Subgroup,
+}
+
+fn level_of(rules: &Rules, name: &[u8]) -> Option<Level> {
     for it in &rules.years {
         if same(&it.set.entity.name, name) {
-            return true;
+            return Some(Level::Year);
         }
     }
     for it in &rules.groups {
         if same(&it.set.entity.name, name) {
-            return true;
+            return Some(Level::Group);
         }
     }
     for it in &rules.subgroups {
         if same(&it.entity.name, name) {
-            return true;
+            return Some(Level::Subgroup);
         }
     }
-    false
+    None
+}
+
+/// Whether a year, group or subgroup has the name.
+pub fn exists(rules: &Rules, name: &[u8]) -> bool {
+    level_of(rules, name).is_some()
+}
+
+fn used_by(level: Level) -> Text {
+    text(match level {
+        Level::Year => b"This name is already used by a year - please consider another name!",
+        Level::Group => b"This name is already used by a group - please consider another name!",
+        Level::Subgroup => b"This name is already used by a subgroup - please consider another name!",
+    })
 }
 
 fn set(name: &[u8]) -> StudentsSet {
@@ -32,122 +53,113 @@ fn set(name: &[u8]) -> StudentsSet {
     StudentsSet { entity, students: 0 }
 }
 
-/// `Rules::addYear` (`rules.cpp` 9676), with what a new year has in `StudentsYear`'s constructor.
+/// `AddStudentsYearForm::addStudentsYear` (`addstudentsyearform.cpp` 47), then `Rules::addYear` with what `StudentsYear`'s
+/// constructor gives.
 pub fn add_year(rules: &mut Rules, name: &[u8]) -> Result<(), Text> {
+    if name.len() == 0 {
+        return Err(incorrect_name());
+    }
+    if let Some(level) = level_of(rules, name) {
+        return Err(used_by(level));
+    }
     rules.years.push(Year { set: set(name), categories: Vec::new(), first_is_permanent: false, separator: text(b" "), groups: Vec::new() });
     Ok(())
 }
 
-/// A name for a new group or subgroup. The original also lets one of another year or group be added again, as the same set; that
-/// isn't supported yet, so any name in use is refused.
-fn new_name(rules: &Rules, name: &[u8]) -> Result<(), Text> {
+fn year_has(rules: &Rules, year: &[u8], group: &[u8]) -> Option<bool> {
+    for y in &rules.years {
+        if same(&y.set.entity.name, year) {
+            for &g in &y.groups {
+                if g < rules.groups.len() && same(&rules.groups[g].set.entity.name, group) {
+                    return Some(true);
+                }
+            }
+            return Some(false);
+        }
+    }
+    None
+}
+
+/// `AddStudentsGroupForm::addStudentsGroup` (`addstudentsgroupform.cpp` 50): a name of a group of another year adds that group,
+/// which the original does after asking (here the form is the asking); a new one goes at the end of the year.
+pub fn add_group(rules: &mut Rules, year: &[u8], name: &[u8]) -> Result<(), Text> {
     if name.len() == 0 {
         return Err(incorrect_name());
     }
-    if exists(rules, name) {
+    let Some(has) = year_has(rules, year, name) else { return Err(text(b"Invalid selected year")) };
+    if has {
         return Err(text(b"Could not insert item. Must be a duplicate"));
     }
+    match level_of(rules, name) {
+        Some(Level::Group) => return add_existing_group(rules, year, name),
+        Some(level) => return Err(used_by(level)),
+        None => {}
+    }
+    let g = rules.groups.len();
+    rules.groups.push(Group { set: set(name), subgroups: Vec::new() });
+    for y in &mut rules.years {
+        if same(&y.set.entity.name, year) {
+            y.groups.push(g);
+            break;
+        }
+    }
+    renumber(rules);
     Ok(())
 }
 
-/// How many places the lists up to and including `last` name for the first time.
-fn named_up_to(lists: &[&Vec<usize>], last: usize) -> usize {
-    let mut next: usize = 0;
-    for i in 0..lists.len() {
-        if i > last {
-            break;
+/// The group's subgroups' names, if the year has the group.
+fn group_subgroups(rules: &Rules, year: &[u8], group: &[u8]) -> Option<Vec<Text>> {
+    for y in &rules.years {
+        if !same(&y.set.entity.name, year) {
+            continue;
         }
-        for &place in lists[i] {
-            if place == next {
-                next = next.saturating_add(1);
+        for &g in &y.groups {
+            if g < rules.groups.len() && same(&rules.groups[g].set.entity.name, group) {
+                let mut out = Vec::new();
+                for &s in &rules.groups[g].subgroups {
+                    if s < rules.subgroups.len() {
+                        out.push(rules.subgroups[s].entity.name.clone());
+                    }
+                }
+                return Some(out);
             }
         }
     }
-    next
-}
-
-/// Every place from `from` on, one further.
-fn shift_up(list: &mut Vec<usize>, from: usize) {
-    for p in list {
-        if *p >= from {
-            *p = p.saturating_add(1);
-        }
-    }
-}
-
-/// Every place after `removed`, one back.
-fn shift_down(list: &mut Vec<usize>, removed: usize) {
-    for p in list {
-        if *p > removed {
-            *p = p.saturating_sub(1);
-        }
-    }
-}
-
-fn year_place(rules: &Rules, name: &[u8]) -> Option<usize> {
-    for i in 0..rules.years.len() {
-        if same(&rules.years[i].set.entity.name, name) {
-            return Some(i);
-        }
-    }
     None
 }
 
-/// `Rules::addGroup` (11111): at the end of the year's groups.
-pub fn add_group(rules: &mut Rules, year: &[u8], name: &[u8]) -> Result<(), Text> {
-    new_name(rules, name)?;
-    let Some(y) = year_place(rules, year) else { return Err(text(b"Invalid selected year")) };
-    let mut lists: Vec<&Vec<usize>> = Vec::new();
-    for it in &rules.years {
-        lists.push(&it.groups);
-    }
-    let at = named_up_to(&lists, y);
-    if at > rules.groups.len() || y >= rules.years.len() {
-        return Err(text(b"Invalid selected year"));
-    }
-    for it in &mut rules.years {
-        shift_up(&mut it.groups, at);
-    }
-    rules.groups.insert(at, Group { set: set(name), subgroups: Vec::new() });
-    if let Some(it) = rules.years.get_mut(y) {
-        it.groups.push(at);
-    }
-    Ok(())
-}
-
-/// The group of this name, if the year has it.
-fn group_place(rules: &Rules, year: &[u8], group: &[u8]) -> Option<usize> {
-    let y = year_place(rules, year)?;
-    if y >= rules.years.len() {
-        return None;
-    }
-    for &g in &rules.years[y].groups {
-        if g < rules.groups.len() && same(&rules.groups[g].set.entity.name, group) {
-            return Some(g);
-        }
-    }
-    None
-}
-
-/// `Rules::addSubgroup` (11347): at the end of the group's subgroups, in every year that has the group.
+/// `AddStudentsSubgroupForm::addStudentsSubgroup` (`addstudentssubgroupform.cpp` 50), as for a group.
 pub fn add_subgroup(rules: &mut Rules, year: &[u8], group: &[u8], name: &[u8]) -> Result<(), Text> {
-    new_name(rules, name)?;
-    let Some(g) = group_place(rules, year, group) else { return Err(text(b"Invalid selected group")) };
-    let mut lists: Vec<&Vec<usize>> = Vec::new();
-    for it in &rules.groups {
-        lists.push(&it.subgroups);
+    if name.len() == 0 {
+        return Err(incorrect_name());
     }
-    let at = named_up_to(&lists, g);
-    if at > rules.subgroups.len() || g >= rules.groups.len() {
-        return Err(text(b"Invalid selected group"));
+    let Some(names) = group_subgroups(rules, year, group) else { return Err(text(b"Invalid selected group")) };
+    if model::text::contains(&names, name) {
+        return Err(text(b"Could not insert item. Must be a duplicate"));
     }
-    for it in &mut rules.groups {
-        shift_up(&mut it.subgroups, at);
+    match level_of(rules, name) {
+        Some(Level::Subgroup) => return add_existing_subgroup(rules, year, group, name),
+        Some(level) => return Err(used_by(level)),
+        None => {}
     }
-    rules.subgroups.insert(at, set(name));
-    if let Some(it) = rules.groups.get_mut(g) {
-        it.subgroups.push(at);
+    let s = rules.subgroups.len();
+    rules.subgroups.push(set(name));
+    let mut target = None;
+    for y in &rules.years {
+        if same(&y.set.entity.name, year) {
+            for &g in &y.groups {
+                if g < rules.groups.len() && same(&rules.groups[g].set.entity.name, group) {
+                    target = Some(g);
+                }
+            }
+        }
     }
+    if let Some(g) = target {
+        if let Some(it) = rules.groups.get_mut(g) {
+            it.subgroups.push(s);
+        }
+    }
+    renumber(rules);
     Ok(())
 }
 
@@ -170,76 +182,13 @@ pub fn rename(rules: &mut Rules, old: &[u8], new: &[u8]) {
     }
 }
 
-fn count_in(lists: &[&Vec<usize>], place: usize) -> usize {
-    let mut n: usize = 0;
-    for list in lists {
-        for &p in *list {
-            if p == place {
-                n = n.saturating_add(1);
-            }
-        }
+/// A year, a group of a year, or a subgroup of a group of a year, as the original removes them (`web_remove::students`).
+pub fn remove(rules: &mut Rules, year: &[u8], group: &[u8], subgroup: &[u8]) -> Result<(), Text> {
+    if group.len() == 0 {
+        web_remove::students::remove_year(rules, year)
+    } else if subgroup.len() == 0 {
+        web_remove::students::remove_group(rules, year, group)
+    } else {
+        web_remove::students::remove_subgroup(rules, year, group, subgroup)
     }
-    n
-}
-
-fn without(list: &Vec<usize>, place: usize) -> Vec<usize> {
-    let mut out = Vec::new();
-    for &p in list {
-        if p != place {
-            out.push(p);
-        }
-    }
-    out
-}
-
-/// A set that has nothing in it and is in only one place. The original also removes what it holds, and the activities and
-/// constraints of what is in no other place (`Rules::removeYear` 9722, `removeGroup` 11156, `removeSubgroup` 11391); that isn't
-/// supported yet.
-pub fn remove(rules: &mut Rules, name: &[u8]) -> Result<(), Text> {
-    if let Some(y) = year_place(rules, name) {
-        if y < rules.years.len() && rules.years[y].groups.len() > 0 {
-            return Err(not_supported(b"Removing a year with groups"));
-        }
-        if y < rules.years.len() {
-            rules.years.remove(y);
-        }
-        return Ok(());
-    }
-    for g in 0..rules.groups.len() {
-        if !same(&rules.groups[g].set.entity.name, name) {
-            continue;
-        }
-        let mut lists: Vec<&Vec<usize>> = Vec::new();
-        for it in &rules.years {
-            lists.push(&it.groups);
-        }
-        if rules.groups[g].subgroups.len() > 0 || count_in(&lists, g) != 1 {
-            return Err(not_supported(b"Removing a group with subgroups, or one in more than one year"));
-        }
-        for it in &mut rules.years {
-            it.groups = without(&it.groups, g);
-            shift_down(&mut it.groups, g);
-        }
-        rules.groups.remove(g);
-        return Ok(());
-    }
-    for s in 0..rules.subgroups.len() {
-        if !same(&rules.subgroups[s].entity.name, name) {
-            continue;
-        }
-        let mut lists: Vec<&Vec<usize>> = Vec::new();
-        for it in &rules.groups {
-            lists.push(&it.subgroups);
-        }
-        if count_in(&lists, s) != 1 {
-            return Err(not_supported(b"Removing a subgroup that is in more than one group"));
-        }
-        for it in &mut rules.groups {
-            it.subgroups = without(&it.subgroups, s);
-            shift_down(&mut it.subgroups, s);
-        }
-        rules.subgroups.remove(s);
-        return Ok(());
-    }
-    Err(text(b"Invalid selected item"))
 }
