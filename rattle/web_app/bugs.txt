@@ -1,0 +1,2 @@
+# total: the stem of a name shorter than ".fet"
+src/lib.rt |     if name.len() >= 4 { name.split_at(name.len() - 4).0 } else { name } |     name.split_at(name.len() - 4).0

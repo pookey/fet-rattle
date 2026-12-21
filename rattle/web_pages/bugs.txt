@@ -1,0 +1,4 @@
+# total: a value past the end of the constraint's values
+src/forms.rt |             Some(c) if i < c.values.len() => c.values[i].clone(), |             Some(c) => c.values[i].clone(),
+# total: a negative choice cast to a place
+src/lib.rt |         add(out, if chosen >= 0 && i as u64 == chosen as u64 { |         add(out, if i == chosen as usize {

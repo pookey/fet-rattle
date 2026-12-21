@@ -1,0 +1,134 @@
+//! Activities that aren't split: add, change and remove.
+
+use crate::{ActivityData, not_supported};
+use model::rules::{Activity, Constraint, Rules, Value};
+use model::text::{Text, text};
+use model_schema::FieldKind;
+
+/// The largest id and one more, or 1 (`AddActivityForm::addActivity`, `addactivityform.cpp` 700).
+pub fn next_id(rules: &Rules) -> i32 {
+    let mut largest: i32 = 0;
+    for a in &rules.activities {
+        if a.id > largest {
+            largest = a.id;
+        }
+    }
+    largest.saturating_add(1)
+}
+
+fn fill(a: &mut Activity, data: &ActivityData) {
+    a.teachers = data.teachers.clone();
+    a.subject = data.subject.clone();
+    a.tags = data.tags.clone();
+    a.students = data.students.clone();
+    a.duration = data.duration;
+    a.total_duration = data.duration;
+    a.active = data.active;
+    a.comments = data.comments.clone();
+}
+
+/// A single activity with a new id and group id 0, at the end of the list (`Rules::addSimpleActivityFast`, `rules.cpp` 11575).
+/// Whether its names exist is left to the check that every edit passes, whose message is the reader's.
+pub fn add(rules: &mut Rules, data: &ActivityData) -> Result<(), Text> {
+    let mut a = Activity {
+        id: next_id(rules),
+        group: 0,
+        teachers: Vec::new(),
+        subject: Vec::new(),
+        tags: Vec::new(),
+        students: Vec::new(),
+        duration: 1,
+        total_duration: 1,
+        number: None,
+        active: true,
+        comments: Vec::new(),
+    };
+    fill(&mut a, data);
+    rules.activities.push(a);
+    Ok(())
+}
+
+fn place_of(rules: &Rules, id: i32) -> Option<usize> {
+    for i in 0..rules.activities.len() {
+        if rules.activities[i].id == id {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// The activity with this id, if it isn't part of a split activity.
+pub fn change(rules: &mut Rules, id: i32, data: &ActivityData) -> Result<(), Text> {
+    let Some(i) = place_of(rules, id) else { return Err(text(b"Invalid selected activity")) };
+    if i >= rules.activities.len() {
+        return Err(text(b"Invalid selected activity"));
+    }
+    if rules.activities[i].group != 0 {
+        return Err(not_supported(b"Changing a split activity"));
+    }
+    fill(&mut rules.activities[i], data);
+    Ok(())
+}
+
+fn refers(list: &Vec<Constraint>, id: i32) -> bool {
+    for c in list {
+        let Some(kind) = model_schema::kind(c.kind) else { continue };
+        for i in 0..c.values.len() {
+            if i >= kind.fields.len() {
+                continue;
+            }
+            let ids = match kind.fields[i].kind {
+                FieldKind::ActivityId | FieldKind::ActivityIds | FieldKind::ActivityIdSet => true,
+                _ => false,
+            };
+            if !ids {
+                continue;
+            }
+            match &c.values[i] {
+                Value::Int(n) => {
+                    if *n == id {
+                        return true;
+                    }
+                }
+                Value::Ints(list) => {
+                    for &n in list {
+                        if n == id {
+                            return true;
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// Whether a constraint or the timetable generation order names the activity.
+pub fn used(rules: &Rules, id: i32) -> bool {
+    for order in &rules.initial_order {
+        for &n in &order.activities {
+            if n == id {
+                return true;
+            }
+        }
+    }
+    refers(&rules.time_constraints, id) || refers(&rules.space_constraints, id)
+}
+
+/// Only an activity that isn't split and that nothing refers to. The original also removes the constraints that refer to it
+/// (`Rules::removeActivities`, `rules.cpp` 11828); that isn't supported yet.
+pub fn remove(rules: &mut Rules, id: i32) -> Result<(), Text> {
+    let Some(i) = place_of(rules, id) else { return Err(text(b"Invalid selected activity")) };
+    if i >= rules.activities.len() {
+        return Err(text(b"Invalid selected activity"));
+    }
+    if rules.activities[i].group != 0 {
+        return Err(not_supported(b"Removing a split activity"));
+    }
+    if used(rules, id) {
+        return Err(not_supported(b"Removing an activity that constraints refer to"));
+    }
+    rules.activities.remove(i);
+    Ok(())
+}

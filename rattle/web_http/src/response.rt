@@ -1,0 +1,37 @@
+//! Responses. Each connection is closed after one, and nothing is kept by the browser's cache.
+
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// A response with a body.
+pub fn page(status: &[u8], content_type: &[u8], body: &[u8]) -> Text {
+    let mut out = text(b"HTTP/1.1 ");
+    add(&mut out, status);
+    add(&mut out, b"\r\nContent-Type: ");
+    add(&mut out, content_type);
+    add(&mut out, b"\r\nContent-Length: ");
+    add(&mut out, &digits(body.len() as u64));
+    add(&mut out, b"\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\r\n");
+    add(&mut out, body);
+    out
+}
+
+pub fn html(body: &[u8]) -> Text {
+    page(b"200 OK", b"text/html; charset=utf-8", body)
+}
+
+/// After a `POST`, to the page to show next, so that reloading it repeats nothing. `location` is a path of this server.
+pub fn see_other(location: &[u8]) -> Text {
+    let mut out = text(b"HTTP/1.1 303 See Other\r\nLocation: ");
+    add(&mut out, location);
+    add(&mut out, b"\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+    out
+}
+
+pub fn not_found() -> Text {
+    page(b"404 Not Found", b"text/plain; charset=utf-8", b"Not found\n")
+}
+
+pub fn bad_request(why: &[u8]) -> Text {
+    page(b"400 Bad Request", b"text/plain; charset=utf-8", why)
+}

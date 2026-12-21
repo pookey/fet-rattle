@@ -1,0 +1,7 @@
+-- `apply` has one contract, `kept`, written where it is: a refused edit gives back the rules that it was given. What it keeps is a
+-- CheckedRules, so it passed CheckedRules::new, whose own specification is in model_check.
+--
+-- Left out: that an edit does what the original does (the test script compares the saved files with model_cli's), and the
+-- messages of refusals.
+
+from Prim.Native.Nat use ℕ

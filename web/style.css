@@ -1,0 +1,23 @@
+/* The style of the web interface's pages. No script: every page is plain HTML and forms. AGPL-3.0, as the rest of the port. */
+:root { color-scheme: light dark; --line: #8884; --refused: #b3261e; --done: #2e7d32; }
+body { font: 15px/1.45 system-ui, sans-serif; margin: 0; }
+nav { display: flex; flex-wrap: wrap; gap: .25rem 1rem; padding: .6rem 1rem; border-bottom: 1px solid var(--line); }
+nav a { text-decoration: none; }
+nav a:hover, nav a:focus { text-decoration: underline; }
+nav .file { margin-left: auto; opacity: .7; }
+main { padding: 0 1rem 2rem; max-width: 72rem; }
+footer { padding: 1rem; font-size: 12px; opacity: .7; border-top: 1px solid var(--line); }
+h1 { font-size: 1.5rem; }
+h2 { font-size: 1.15rem; margin-top: 1.5rem; }
+table { border-collapse: collapse; margin: .75rem 0; }
+th, td { border-bottom: 1px solid var(--line); padding: .25rem .5rem; text-align: left; vertical-align: top; }
+tr.inactive { opacity: .55; }
+form { display: inline; }
+main > form, td > form { display: inline-flex; flex-wrap: wrap; gap: .25rem .5rem; align-items: center; margin: .25rem 0; }
+label { white-space: nowrap; }
+select[multiple] { vertical-align: top; min-width: 10rem; }
+fieldset { border: 1px solid var(--line); margin: .5rem 0; }
+table.slots td, table.slots th { border: 1px solid var(--line); text-align: center; padding: 0 .25rem; }
+p.refused { color: var(--refused); border-left: 4px solid var(--refused); padding-left: .5rem; white-space: pre-line; }
+p.done { color: var(--done); border-left: 4px solid var(--done); padding-left: .5rem; white-space: pre-line; }
+button { padding: .15rem .7rem; }

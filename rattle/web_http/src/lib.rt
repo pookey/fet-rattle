@@ -1,0 +1,96 @@
+//! What the web server reads from outside and writes back: requests, forms, file names and responses.
+//! Input from the network is checked here and nowhere else.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 (FET has no web server; this one stands in
+//! for its desktop screens).
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod form;
+pub mod request;
+pub mod response;
+
+use model::text::Text;
+
+/// The value of a hexadecimal digit, or 16 for any other byte.
+pub fn hex(c: u8) -> u8
+    ensures value { result ≡ specs.hex c }
+{
+    if c >= 48 && c <= 57 {
+        c - 48
+    } else if c >= 65 && c <= 70 {
+        c - 55
+    } else if c >= 97 && c <= 102 {
+        c - 87
+    } else {
+        16
+    }
+}
+
+/// `application/x-www-form-urlencoded` decoding of one name or value: `+` is a space and `%` with two hexadecimal digits the byte
+/// they name. A `%` that isn't followed by two of them stays as it is, with what follows.
+pub fn decode(t: &[u8]) -> Text
+    ensures value { result ≡ specs.decode t.now }
+{
+    let mut out = Vec::new();
+    let mut waiting: Vec<u8> = Vec::new();
+    for &c in t {
+        if waiting.len() == 0 {
+            if c == 37 {
+                waiting.push(37);
+            } else if c == 43 {
+                out.push(32);
+            } else {
+                out.push(c);
+            }
+        } else if waiting.len() == 1 {
+            waiting.push(c);
+        } else {
+            let high = hex(waiting[1]);
+            let low = hex(c);
+            if high <= 15 && low <= 15 {
+                out.push(high * 16 + low);
+            } else {
+                out.push(waiting[0]);
+                out.push(waiting[1]);
+                out.push(c);
+            }
+            waiting = Vec::new();
+        }
+    }
+    for &w in &waiting {
+        out.push(w);
+    }
+    out
+}
+
+fn allowed(c: u8) -> bool
+    ensures value { result ≡ specs.allowed c }
+{
+    (c >= 48 && c <= 57) || (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 45 || c == 95 || c == 46
+}
+
+/// Whether a name can only be a file directly in the server's folder: see `safe_name` in `specs/Lib.antt`.
+pub fn safe_name(name: &[u8]) -> bool
+    ensures value { result ≡ specs.safe_name name.now }
+{
+    if name.len() == 0 || name[0] == 46 {
+        return false;
+    }
+    let mut all = true;
+    for &c in name {
+        if !allowed(c) {
+            all = false;
+        }
+    }
+    all
+}
+
+/// A name of a `.fet` file in the folder: safe, and ending with `.fet`. Only the first is proved.
+pub fn fet_name(name: &[u8]) -> bool
+    ensures safe { result ≡ true → specs.safe_name name.now ≡ true }
+{
+    let n = name.len();
+    safe_name(name) && n > 4 && name[n - 4] == 46 && name[n - 3] == 102 && name[n - 2] == 101 && name[n - 1] == 116
+}

@@ -1,0 +1,166 @@
+//! A request: `METHOD TARGET VERSION`, headers, and a body of `Content-Length` bytes. Only what the server needs is kept.
+
+use model::text::Text;
+
+/// The largest request that is read, headers and body.
+pub const MAX_REQUEST: usize = 4194304;
+
+#[derive(Clone, Copy, Drop)]
+pub enum Method {
+    Get,
+    Post,
+    Other,
+}
+
+#[derive(Drop)]
+pub struct Request {
+    pub method: Method,
+    /// The target before any `?`, not decoded.
+    pub path: Text,
+    pub query: Text,
+    pub body: Text,
+}
+
+#[derive(Clone, Copy, Drop)]
+pub enum Bad {
+    /// More is to come.
+    Incomplete,
+    TooLarge,
+    Malformed,
+}
+
+/// Where the headers end: the place of the empty line's `\r\n\r\n`.
+fn head_end(data: &[u8]) -> Option<usize> {
+    if data.len() < 4 {
+        return None;
+    }
+    for i in 0..data.len() - 3 {
+        if data[i] == 13 && data[i + 1] == 10 && data[i + 2] == 13 && data[i + 3] == 10 {
+            return Some(i);
+        }
+    }
+    None
+}
+
+fn lower(c: u8) -> u8 {
+    if c >= 65 && c <= 90 { c + 32 } else { c }
+}
+
+/// Whether the line starts with this name and a colon, in any case.
+fn header_value<'a>(line: &'a [u8], name: &[u8]) -> Option<&'a [u8]> {
+    if line.len() <= name.len() || line[name.len()] != 58 {
+        return None;
+    }
+    for i in 0..name.len() {
+        if lower(line[i]) != name[i] {
+            return None;
+        }
+    }
+    Some(line.split_at(name.len() + 1).1)
+}
+
+/// A decimal number with spaces around it, at most `MAX_REQUEST`.
+fn length_of(value: &[u8]) -> Option<usize> {
+    let mut n = 0usize;
+    let mut digits = 0usize;
+    for &c in value {
+        if c >= 48 && c <= 57 {
+            n = n.saturating_mul(10).saturating_add((c - 48) as usize);
+            digits = digits.saturating_add(1);
+            if n > MAX_REQUEST {
+                return None;
+            }
+        } else if c != 32 && c != 9 {
+            return None;
+        }
+    }
+    if digits == 0 { None } else { Some(n) }
+}
+
+/// The lines of the head, without their `\r\n`.
+fn lines(head: &[u8]) -> Vec<&[u8]> {
+    let mut out = Vec::new();
+    let mut start = 0usize;
+    for i in 0..head.len().saturating_add(1) {
+        let end = i == head.len() || (head[i] == 13 && i + 1 < head.len() && head[i + 1] == 10);
+        if end {
+            if start <= i && i <= head.len() {
+                out.push(&head[start..i]);
+            }
+            start = i.saturating_add(2);
+        }
+    }
+    out
+}
+
+/// The three parts of the request line.
+fn request_line(line: &[u8]) -> Option<(Method, &[u8])> {
+    let mut spaces: Vec<usize> = Vec::new();
+    for i in 0..line.len() {
+        if line[i] == 32 {
+            spaces.push(i);
+        }
+    }
+    if spaces.len() != 2 {
+        return None;
+    }
+    let (a, b) = (spaces[0], spaces[1]);
+    let after = a.saturating_add(1);
+    if a == 0 || b <= after || b >= line.len() {
+        return None;
+    }
+    let method = &line[0..a];
+    let target = &line[after..b];
+    let version = &line[b + 1..];
+    if version != b"HTTP/1.1" && version != b"HTTP/1.0" {
+        return None;
+    }
+    let m = if method == b"GET" {
+        Method::Get
+    } else if method == b"POST" {
+        Method::Post
+    } else {
+        Method::Other
+    };
+    Some((m, target))
+}
+
+/// Reads a whole request, or says why not yet or not at all.
+pub fn parse(data: &[u8]) -> Result<Request, Bad> {
+    let Some(end) = head_end(data) else {
+        return Err(if data.len() > MAX_REQUEST { Bad::TooLarge } else { Bad::Incomplete });
+    };
+    if end > data.len() {
+        return Err(Bad::Malformed);
+    }
+    let head = &data[0..end];
+    let all = lines(head);
+    if all.len() == 0 {
+        return Err(Bad::Malformed);
+    }
+    let Some((method, target)) = request_line(all[0]) else { return Err(Bad::Malformed) };
+    let mut length = 0usize;
+    for i in 1..all.len() {
+        if let Some(value) = header_value(all[i], b"content-length") {
+            match length_of(value) {
+                Some(n) => length = n,
+                None => return Err(Bad::TooLarge),
+            }
+        }
+    }
+    let start = end.saturating_add(4);
+    if start > data.len() || data.len() - start < length {
+        return Err(if start.saturating_add(length) > MAX_REQUEST { Bad::TooLarge } else { Bad::Incomplete });
+    }
+    let body = data[start..start + length].to_vec();
+    let mut path = target.to_vec();
+    let mut query = Vec::new();
+    for i in 0..target.len() {
+        if target[i] == 63 {
+            path = target[0..i].to_vec();
+            query = target[i + 1..].to_vec();
+            break;
+        }
+    }
+    Ok(Request { method, path, query, body })
+}

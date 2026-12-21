@@ -1,0 +1,257 @@
+//! The constraints: their lists, and a form for each type made from its fields in the constraint table (`model_schema`).
+
+use crate::lists::choices;
+use crate::{Frame, button, check_box, form_start, hidden, number_input, page, select, select_place, text_input};
+use export_html::protect2;
+use model::number::{FULL_WEIGHT, digits, write_int, write_weight};
+use model::rules::{Constraint, Mode, Rules, Slot, Value};
+use model::text::{Text, add, text};
+use model_schema::{Field, FieldKind, Kind, Limit, Start};
+
+fn fits_mode(kind: &Kind, mode: Mode) -> bool {
+    match mode {
+        Mode::Official => kind.modes.official,
+        Mode::MorningsAfternoons => kind.modes.mornings_afternoons,
+        Mode::BlockPlanning => kind.modes.block_planning,
+        Mode::Terms => kind.modes.terms,
+    }
+}
+
+/// A name for a type of constraint, from its name in the table: "MinDaysBetweenActivities" is "Min days between activities". The table
+/// keeps the original's descriptions, not the titles of its dialogs.
+pub fn title(name: &[u8]) -> Text {
+    let mut out = Vec::new();
+    for i in 0..name.len() {
+        let c = name[i];
+        if c >= 65 && c <= 90 && i > 0 {
+            out.push(32);
+            out.push(c.saturating_add(32));
+        } else {
+            out.push(c);
+        }
+    }
+    out
+}
+
+fn list(b: &mut Text, rules: &Rules, space: bool) {
+    let all = if space { &rules.space_constraints } else { &rules.time_constraints };
+    add(b, b"<table>\n");
+    for i in 0..all.len() {
+        let c = &all[i];
+        add(b, if c.active { b"<tr><td>" } else { b"<tr class=\"inactive\"><td>" });
+        add(b, &digits((i as u64).saturating_add(1)));
+        add(b, b"</td><td>");
+        add(b, &protect2(&model_describe::short(rules, c)));
+        add(b, b"</td><td><a href=\"/constraint?space=");
+        add(b, if space { b"1" } else { b"0" });
+        add(b, b"&amp;at=");
+        add(b, &digits(i as u64));
+        add(b, b"\">Change</a></td><td>");
+        form_start(b, b"remove_constraint");
+        hidden(b, b"space", if space { b"1" } else { b"0" });
+        hidden(b, b"at", &digits(i as u64));
+        button(b, b"Remove");
+        add(b, b"</td></tr>\n");
+    }
+    add(b, b"</table>\n");
+    add(b, b"<form method=\"get\" action=\"/constraint\"><label>Add <select name=\"kind\">");
+    for place in 0..model_schema::COUNT {
+        let Some(kind) = model_schema::kind(place) else { continue };
+        if kind.space != space || !fits_mode(kind, rules.mode) {
+            continue;
+        }
+        add(b, b"<option value=\"");
+        add(b, &digits(place as u64));
+        add(b, b"\">");
+        add(b, &protect2(&title(kind.name)));
+        add(b, b"</option>");
+    }
+    add(b, b"</select></label> <button>New</button></form>\n");
+}
+
+/// The time and the space constraints.
+pub fn constraints(frame: &Frame, rules: &Rules) -> Text {
+    let mut b = text(b"<h2>Time constraints</h2>\n");
+    list(&mut b, rules, false);
+    add(&mut b, b"<h2>Space constraints</h2>\n");
+    list(&mut b, rules, true);
+    page(frame, b"Constraints", &b)
+}
+
+/// A number of the table, as the timetable gives it. Only the simplest are worked out; the others start at 0.
+fn limit(rules: &Rules, l: Limit) -> i64 {
+    let days = rules.days.len() as i64;
+    let hours = rules.hours.len() as i64;
+    match l {
+        Limit::Number(n) => n as i64,
+        Limit::Days => days,
+        Limit::Hours => hours,
+        Limit::Slots => days.saturating_mul(hours),
+        _ => 0,
+    }
+}
+
+/// What a field holds in a new constraint (`Start` in the table).
+fn first_value(rules: &Rules, field: &Field) -> Value {
+    match field.start {
+        Start::Bool(on) => Value::Bool(on),
+        Start::Int(l) => {
+            let n = limit(rules, l);
+            let n = if n > 2147483647 { 2147483647 } else if n < -2147483648 { -2147483648 } else { n as i32 };
+            match field.kind {
+                FieldKind::Slot => Value::Slot(Slot { day: n, hour: n }),
+                _ => Value::Int(n),
+            }
+        }
+        Start::Texts(list) => {
+            let mut out = Vec::new();
+            for it in list {
+                out.push(text(it));
+            }
+            Value::Texts(out)
+        }
+        Start::Empty => match field.kind {
+            FieldKind::ActivityTags | FieldKind::Rooms | FieldKind::RealRooms => Value::Texts(Vec::new()),
+            FieldKind::ActivityIds | FieldKind::ActivityIdSet => Value::Ints(Vec::new()),
+            FieldKind::Slots => Value::Slots(Vec::new()),
+            FieldKind::SlotSets => Value::SlotSets(Vec::new()),
+            _ => Value::Text(Vec::new()),
+        },
+    }
+}
+
+fn name_of(i: usize, after: &[u8]) -> Text {
+    let mut out = text(b"f");
+    add(&mut out, &digits(i as u64));
+    add(&mut out, after);
+    out
+}
+
+fn time_names(list: &[model::rules::Time]) -> Vec<Text> {
+    let mut out = Vec::new();
+    for t in list {
+        out.push(t.name.clone());
+    }
+    out
+}
+
+/// The input for field `i`, as `web_edit::form::value` reads it.
+fn field_input(b: &mut Text, rules: &Rules, i: usize, field: &Field, value: &Value) {
+    let name = name_of(i, b"");
+    let label = field.name;
+    let days = time_names(&rules.days);
+    let mut hours = time_names(&rules.hours);
+    match (field.kind, value) {
+        (FieldKind::Day, Value::Int(n)) => select_place(b, label, &name, &days, *n as i64),
+        (FieldKind::Hour, Value::Int(n)) | (FieldKind::IntervalStart, Value::Int(n)) => select_place(b, label, &name, &hours, *n as i64),
+        (FieldKind::IntervalEnd, Value::Int(n)) => {
+            hours.push(text(b"End of day"));
+            select_place(b, label, &name, &hours, *n as i64)
+        }
+        (_, Value::Int(n)) => number_input(b, label, &name, *n as i64),
+        (_, Value::Bool(on)) => check_box(b, label, &name, b"on", *on),
+        (_, Value::Text(t)) => {
+            let mut chosen: Vec<Text> = Vec::new();
+            chosen.push(t.clone());
+            select(b, label, &name, &choices(rules, field.kind), &chosen, false, field.optional);
+        }
+        (_, Value::Texts(list)) => select(b, label, &name, &choices(rules, field.kind), list, true, false),
+        (_, Value::Ints(ids)) => {
+            let mut t = Vec::new();
+            for j in 0..ids.len() {
+                if j > 0 {
+                    add(&mut t, b", ");
+                }
+                add(&mut t, &write_int(ids[j]));
+            }
+            text_input(b, label, &name, &t);
+        }
+        (_, Value::Slot(s)) => {
+            select_place(b, label, &name_of(i, b"d"), &days, s.day as i64);
+            select_place(b, b"", &name_of(i, b"h"), &hours, s.hour as i64);
+        }
+        (_, Value::Slots(slots)) => {
+            add(b, b"<fieldset><legend>");
+            add(b, label);
+            add(b, b"</legend><table class=\"slots\"><tr><td></td>");
+            for d in &days {
+                add(b, b"<th>");
+                add(b, &protect2(d));
+                add(b, b"</th>");
+            }
+            add(b, b"</tr>\n");
+            for h in 0..hours.len() {
+                add(b, b"<tr><th>");
+                add(b, &protect2(&hours[h]));
+                add(b, b"</th>");
+                for d in 0..days.len() {
+                    let mut on = false;
+                    for s in slots {
+                        if s.day as i64 == d as i64 && s.hour as i64 == h as i64 {
+                            on = true;
+                        }
+                    }
+                    let mut v = digits(d as u64);
+                    v.push(46);
+                    add(&mut v, &digits(h as u64));
+                    add(b, b"<td>");
+                    check_box(b, b"", &name, &v, on);
+                    add(b, b"</td>");
+                }
+                add(b, b"</tr>\n");
+            }
+            add(b, b"</table></fieldset> ");
+        }
+        (_, Value::SlotSets(_)) => {
+            add(b, b"<p>");
+            add(b, label);
+            add(b, b": ");
+            add(b, &protect2(&web_edit::not_supported(b"Editing a list of sets of times")));
+            add(b, b"</p>");
+        }
+    }
+}
+
+/// The form of a constraint of type `place`: new, or the one at `at` in its list.
+pub fn constraint(frame: &Frame, rules: &Rules, place: usize, at: Option<usize>) -> Text {
+    let Some(kind) = model_schema::kind(place) else { return page(frame, b"Constraint", b"<p>There is no such type of constraint.</p>\n") };
+    let all = if kind.space { &rules.space_constraints } else { &rules.time_constraints };
+    let old: Option<&Constraint> = match at {
+        Some(i) if i < all.len() && all[i].kind == place => Some(&all[i]),
+        Some(_) => return page(frame, b"Constraint", b"<p>There is no such constraint.</p>\n"),
+        None => None,
+    };
+    let mut b = Vec::new();
+    if let Some(c) = old {
+        add(&mut b, b"<p>");
+        add(&mut b, &export_html::protect_lines(&model_describe::long(rules, c)));
+        add(&mut b, b"</p>\n");
+    }
+    form_start(&mut b, if old.is_some() { b"change_constraint" } else { b"add_constraint" });
+    hidden(&mut b, b"kind", &digits(place as u64));
+    if let Some(i) = at {
+        hidden(&mut b, b"at", &digits(i as u64));
+    }
+    let weight = match old {
+        Some(c) => c.weight,
+        None => FULL_WEIGHT,
+    };
+    text_input(&mut b, b"Weight percentage", b"weight", &write_weight(weight));
+    check_box(&mut b, b"Active", b"active", b"on", match old { Some(c) => c.active, None => true });
+    add(&mut b, b"<br>\n");
+    for i in 0..kind.fields.len() {
+        let value = match old {
+            Some(c) if i < c.values.len() => c.values[i].clone(),
+            _ => first_value(rules, &kind.fields[i]),
+        };
+        field_input(&mut b, rules, i, &kind.fields[i], &value);
+        add(&mut b, b"<br>\n");
+    }
+    let comments = match old {
+        Some(c) => c.comments.clone(),
+        None => Vec::new(),
+    };
+    text_input(&mut b, b"Comments", b"comments", &comments);
+    button(&mut b, if old.is_some() { b"Change" } else { b"Add" });
+    page(frame, &title(kind.name), &b)
+}

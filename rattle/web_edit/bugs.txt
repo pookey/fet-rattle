@@ -1,0 +1,8 @@
+# kept: a refused edit keeps what it changed, if that can be checked
+src/lib.rt |     if let Err(why) = change(&mut copy, edit) {\n        return Applied { rules: state, refusal: Some(why) };\n    } |     if let Err(why) = change(&mut copy, edit) {\n        if let Ok(c) = CheckedRules::new(copy.clone()) {\n            return Applied { rules: c, refusal: Some(why) };\n        }\n        return Applied { rules: state, refusal: Some(why) };\n    }
+# kept: an edit that is kept says that it was refused
+src/lib.rt |         Ok(checked) => Applied { rules: checked, refusal: None }, |         Ok(checked) => Applied { rules: checked, refusal: Some(Vec::new()) },
+# total: a count that can overflow
+src/students.rt |                 next = next.saturating_add(1); |                 next = next + 1;
+# total: a field past the end of the table's fields
+src/names.rt |             if f >= fields.len() || !holds(fields[f].kind, what) { |             if !holds(fields[f].kind, what) {

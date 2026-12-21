@@ -1,0 +1,196 @@
+//! The HTML timetables of `export` for the open data, made in memory, one page at a time.
+//!
+//! Generating isn't ported yet, so the timetable is the one that the file locks: an active activity is placed where an active
+//! "activity has a preferred starting time" of 100% puts it, and in the room of an active "activity has a preferred room" of 100%; the
+//! first of each, in the order of the file. A file that the original saved as `data_and_timetable.fet` locks every activity in this way.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages are those of
+//! `TimetableExport::writeGenerationResultsCommandLine` (`timetableexport.cpp` 1760), as `export_cli` writes them.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use export_html::Html;
+use export_html::index::Page;
+use export_html_tables::pages::{Family, View, page as tables_page};
+use export_model::placement::{Placement, Placements};
+use export_model::{Internal, Unfit, internal};
+use model::names::Names;
+use model::number::FULL_WEIGHT;
+use model::rules::{Constraint, Rules, Value};
+use model::text::{Text, add, same, text};
+
+/// What the pages say instead of the time of the generation.
+const TIME: &[u8] = b"(not generated: the activities that the file locks)";
+
+fn kind_named(c: &Constraint, name: &[u8]) -> bool {
+    match model_schema::kind(c.kind) {
+        Some(kind) => same(kind.name, name),
+        None => false,
+    }
+}
+
+fn int(values: &[Value], at: usize) -> Option<i32> {
+    if at < values.len() {
+        if let Value::Int(n) = values[at] {
+            return Some(n);
+        }
+    }
+    None
+}
+
+/// The first active constraint of this type at 100% for the activity.
+fn lock<'a>(rules: &'a Rules, space: bool, name: &[u8], id: i32) -> Option<&'a Constraint> {
+    let list = if space { &rules.space_constraints } else { &rules.time_constraints };
+    for c in list {
+        if c.active && c.weight == FULL_WEIGHT && kind_named(c, name) && int(&c.values, 0) == Some(id) {
+            return Some(c);
+        }
+    }
+    None
+}
+
+/// Where the file locks the activity at `place` in `rules.activities`, if it locks it within the week.
+fn placed(rules: &Rules, rooms: &Names, place: usize) -> Option<Placement> {
+    if place >= rules.activities.len() {
+        return None;
+    }
+    let id = rules.activities[place].id;
+    let time = lock(rules, false, b"ActivityPreferredStartingTime", id)?;
+    let day = int(&time.values, 1)?;
+    let hour = int(&time.values, 2)?;
+    if day < 0 || hour < 0 || day as u64 >= rules.days.len() as u64 || hour as u64 >= rules.hours.len() as u64 {
+        return None;
+    }
+    let mut p = Placement { day: day as usize, hour: hour as usize, room: None, real_rooms: Vec::new() };
+    if let Some(space) = lock(rules, true, b"ActivityPreferredRoom", id) {
+        if 1 < space.values.len() {
+            if let Value::Text(name) = &space.values[1] {
+                p.room = rooms.find(name);
+            }
+        }
+        if 2 < space.values.len() {
+            if let Value::Texts(names) = &space.values[2] {
+                for n in names {
+                    if let Some(r) = rooms.find(n) {
+                        p.real_rooms.push(r);
+                    }
+                }
+            }
+        }
+    }
+    Some(p)
+}
+
+/// One for each active activity, in the order of `internal`.
+pub fn placements(rules: &Rules, internal: &Internal) -> Placements {
+    let mut rooms = Names::new();
+    for r in &rules.rooms {
+        rooms.add(&r.entity.name);
+    }
+    let mut out = Placements { of: Vec::new() };
+    for &place in &internal.activities {
+        out.of.push(placed(rules, &rooms, place));
+    }
+    out
+}
+
+const FAMILIES: [(Family, &[u8]); 9] = [
+    (Family::Subgroups, b"subgroups"),
+    (Family::Groups, b"groups"),
+    (Family::Years, b"years"),
+    (Family::Teachers, b"teachers"),
+    (Family::Rooms, b"rooms"),
+    (Family::Buildings, b"buildings"),
+    (Family::Subjects, b"subjects"),
+    (Family::Tags, b"activity_tags"),
+    (Family::All, b"activities"),
+];
+
+const VIEWS: [(View, &[u8]); 4] = [
+    (View::DaysHorizontal, b"days_horizontal"),
+    (View::DaysVertical, b"days_vertical"),
+    (View::TimeHorizontal, b"time_horizontal"),
+    (View::TimeVertical, b"time_vertical"),
+];
+
+fn grids(rules: &Rules, internal: &Internal, placements: &Placements) -> Result<export_html_tables::Grids, Unfit> {
+    let subgroups = export_model::grids::subgroups(rules, internal, placements)?;
+    let teachers = export_model::grids::teachers(rules, internal, placements)?;
+    let (rooms, virtual_rooms) = export_model::grids::rooms(rules, internal, placements)?;
+    let buildings = export_model::grids::buildings(rules, internal, placements);
+    let subjects = export_html_tables::lists::subjects(rules, internal);
+    let tags = export_html_tables::lists::tags(rules, internal);
+    Ok(export_html_tables::Grids { subgroups, teachers, rooms, virtual_rooms, buildings, subjects, tags })
+}
+
+/// `stem_what`.
+fn named(stem: &[u8], what: &[u8]) -> Text {
+    let mut out = text(stem);
+    add(&mut out, b"_");
+    add(&mut out, what);
+    out
+}
+
+/// A page of the timetables.
+#[derive(Drop)]
+pub struct File {
+    pub css: bool,
+    pub body: Text,
+}
+
+/// The page `name` of the timetables of the file `stem`, with the default settings of `export`; `None` if there is none of that name.
+/// Refused, with why, if the data has no timetable that the pages can show.
+pub fn file(rules: &Rules, stem: &[u8], name: &[u8]) -> Result<Option<File>, Text> {
+    let internal = match internal(rules) {
+        Ok(i) => i,
+        Err(e) => return Err(e.text),
+    };
+    let placements = placements(rules, &internal);
+    let html = Html::new();
+    let ids = export_html::Ids::new(&internal);
+    let css = export_html::css::css_string(rules, &internal, &ids, &html);
+    let page = Page { stem, placed: placements.count(), all: internal.activities.len(), html: &html };
+    let mut fet = text(stem);
+    add(&mut fet, b".fet");
+    if same(name, &named(stem, b"stylesheet.css")) {
+        return Ok(Some(File { css: true, body: export_html::css::stylesheet(&css, &fet, TIME, page.placed, page.all) }));
+    }
+    if same(name, &named(stem, b"index.html")) {
+        return Ok(Some(File { css: false, body: export_html::index::index(rules, &page, &css, TIME) }));
+    }
+    let g = match grids(rules, &internal, &placements) {
+        Ok(g) => g,
+        Err(e) => return Err(e.text),
+    };
+    let c = export_html_cells::Context::new(rules, &internal, &placements, &html, &ids);
+    for (family, family_name) in FAMILIES {
+        for (view, view_name) in VIEWS {
+            let mut what = text(family_name);
+            add(&mut what, b"_");
+            add(&mut what, view_name);
+            add(&mut what, b".html");
+            if same(name, &named(stem, &what)) {
+                return Ok(Some(File { css: false, body: tables_page(&c, &g, &page, &css, family, view, TIME) }));
+            }
+        }
+    }
+    let whole = |body: &[u8]| -> Text {
+        let mut t = export_html::index::head(rules, &page, &css, true, true);
+        add(&mut t, body);
+        add(&mut t, b"  </body>\n</html>\n");
+        t
+    };
+    let body = if same(name, &named(stem, b"teachers_free_periods_days_horizontal.html")) {
+        whole(&export_html_stats::free::page_body(&c, &g.teachers, false, TIME))
+    } else if same(name, &named(stem, b"teachers_free_periods_days_vertical.html")) {
+        whole(&export_html_stats::free::page_body(&c, &g.teachers, true, TIME))
+    } else if same(name, &named(stem, b"teachers_statistics.html")) {
+        whole(&export_html_stats::stats::teachers(&c, &g.teachers, TIME))
+    } else if same(name, &named(stem, b"students_statistics.html")) {
+        whole(&export_html_stats::stats::students(&c, &g.subgroups, TIME))
+    } else {
+        return Ok(None);
+    };
+    Ok(Some(File { css: false, body }))
+}

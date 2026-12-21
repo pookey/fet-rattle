@@ -1,0 +1,3 @@
+-- No specification of its own: only the crate's mark, `#![total]`. What it answers is checked by web_server/test/drive.py.
+
+from Prim.Native.Nat use ℕ

@@ -1,0 +1,154 @@
+//! Constraints: add, change and remove. What a constraint holds is checked with the rest of the data after the edit.
+
+use model::rules::{Constraint, Rules, Value};
+use model::text::{Text, same, text};
+
+/// How `Rules::addTimeConstraint` (`rules.cpp` 12722) and `addSpaceConstraint` (13199) find that a constraint is there already: the
+/// fields that `operator==` of its type compares (the third a set of names, if it is `Some`), and whether the weight and `active` count.
+/// `any`: a second one of the type is refused whatever it holds.
+struct Duplicate {
+    name: &'static [u8],
+    space: bool,
+    any: bool,
+    fields: &'static [usize],
+    set: Option<usize>,
+    weight: bool,
+    active: bool,
+}
+
+const DUPLICATES: [Duplicate; 10] = [
+    Duplicate { name: b"ActivityPreferredStartingTime", space: false, any: false, fields: &[0, 1, 2], set: None, weight: true, active: true },
+    Duplicate { name: b"ActivityPreferredDay", space: false, any: false, fields: &[0, 1], set: None, weight: true, active: true },
+    Duplicate { name: b"MinDaysBetweenActivities", space: false, any: false, fields: &[1, 2], set: None, weight: true, active: false },
+    Duplicate { name: b"MinHalfDaysBetweenActivities", space: false, any: false, fields: &[1, 2], set: None, weight: true, active: false },
+    Duplicate { name: b"StudentsSetNotAvailableTimes", space: false, any: false, fields: &[0], set: None, weight: false, active: false },
+    Duplicate { name: b"TeacherNotAvailableTimes", space: false, any: false, fields: &[0], set: None, weight: false, active: false },
+    Duplicate { name: b"BreakTimes", space: false, any: true, fields: &[], set: None, weight: false, active: false },
+    Duplicate { name: b"BasicCompulsoryTime", space: false, any: true, fields: &[], set: None, weight: false, active: false },
+    Duplicate { name: b"ActivityPreferredRoom", space: true, any: false, fields: &[0, 1], set: Some(2), weight: true, active: true },
+    Duplicate { name: b"BasicCompulsorySpace", space: true, any: true, fields: &[], set: None, weight: false, active: false },
+];
+
+fn same_ints(a: &[i32], b: &[i32]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        if a[i] != b[i] {
+            return false;
+        }
+    }
+    true
+}
+
+fn same_texts(a: &[Text], b: &[Text]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        if !same(&a[i], &b[i]) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The same names, in any order and counted once (`QSet<QString>` in `ConstraintActivityPreferredRoom::operator==`).
+fn same_set(a: &[Text], b: &[Text]) -> bool {
+    for it in a {
+        if !model::text::contains(b, it) {
+            return false;
+        }
+    }
+    for it in b {
+        if !model::text::contains(a, it) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The values of the fields that `operator==` compares. Days and hours are compared by number, as the original does.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Int(x), Value::Int(y)) => x == y,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Text(x), Value::Text(y)) => same(x, y),
+        (Value::Texts(x), Value::Texts(y)) => same_texts(x, y),
+        (Value::Ints(x), Value::Ints(y)) => same_ints(x, y),
+        _ => false,
+    }
+}
+
+fn is_duplicate(rule: &Duplicate, old: &Constraint, new: &Constraint) -> bool {
+    if rule.any {
+        return true;
+    }
+    if (rule.weight && old.weight != new.weight) || (rule.active && old.active != new.active) {
+        return false;
+    }
+    for &f in rule.fields {
+        if f >= old.values.len() || f >= new.values.len() || !same_value(&old.values[f], &new.values[f]) {
+            return false;
+        }
+    }
+    if let Some(f) = rule.set {
+        if f >= old.values.len() || f >= new.values.len() {
+            return false;
+        }
+        return match (&old.values[f], &new.values[f]) {
+            (Value::Texts(x), Value::Texts(y)) => same_set(x, y),
+            _ => false,
+        };
+    }
+    true
+}
+
+fn list(rules: &mut Rules, space: bool) -> &mut Vec<Constraint> {
+    if space { &mut rules.space_constraints } else { &mut rules.time_constraints }
+}
+
+/// At the end of its list, unless the original would refuse it as there already.
+pub fn add(rules: &mut Rules, space: bool, it: &Constraint) -> Result<(), Text> {
+    let Some(kind) = model_schema::kind(it.kind) else { return Err(text(b"Invalid type of constraint")) };
+    if kind.space != space {
+        return Err(text(b"Invalid type of constraint"));
+    }
+    for rule in &DUPLICATES {
+        if rule.space != space || !same(rule.name, kind.name) {
+            continue;
+        }
+        let old_list = if space { &rules.space_constraints } else { &rules.time_constraints };
+        for old in old_list {
+            if old.kind == it.kind && is_duplicate(rule, old, it) {
+                return Err(text(if rule.any {
+                    b"Constraint NOT added - there must be another constraint of this type. Please edit that one"
+                } else {
+                    b"Constraint NOT added - duplicate"
+                }));
+            }
+        }
+    }
+    list(rules, space).push(it.clone());
+    Ok(())
+}
+
+/// The constraint at this place, which keeps its type.
+pub fn change(rules: &mut Rules, space: bool, at: usize, it: &Constraint) -> Result<(), Text> {
+    let l = list(rules, space);
+    if at >= l.len() || l[at].kind != it.kind {
+        return Err(text(b"Invalid selected constraint"));
+    }
+    l[at] = it.clone();
+    Ok(())
+}
+
+/// `Rules::removeTimeConstraint` (12855): the constraint at this place.
+pub fn remove(rules: &mut Rules, space: bool, at: usize) -> Result<(), Text> {
+    let l = list(rules, space);
+    if at >= l.len() {
+        return Err(text(b"Invalid selected constraint"));
+    }
+    l.remove(at);
+    Ok(())
+}

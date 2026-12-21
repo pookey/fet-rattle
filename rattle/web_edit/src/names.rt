@@ -1,0 +1,281 @@
+//! Subjects, activity tags, teachers, and students sets by name: add, rename and remove.
+
+use crate::{What, incorrect_name, not_supported, students};
+use model::rules::{ActivityTag, Behaviour, Constraint, Entity, Mode, Rules, Teacher, Value};
+use model::text::{Text, same, text};
+use model_schema::FieldKind;
+
+/// Whether a field of a constraint holds names of this kind.
+fn holds(kind: FieldKind, what: What) -> bool {
+    match (what, kind) {
+        (What::Subject, FieldKind::Subject) => true,
+        (What::Tag, FieldKind::ActivityTag) | (What::Tag, FieldKind::ActivityTags) => true,
+        (What::Teacher, FieldKind::Teacher) => true,
+        (What::Students, FieldKind::Students) => true,
+        _ => false,
+    }
+}
+
+/// Whether the name is in the list of this kind.
+pub fn exists(rules: &Rules, what: What, name: &[u8]) -> bool {
+    match what {
+        What::Subject => {
+            for it in &rules.subjects {
+                if same(&it.name, name) {
+                    return true;
+                }
+            }
+            false
+        }
+        What::Tag => {
+            for it in &rules.tags {
+                if same(&it.entity.name, name) {
+                    return true;
+                }
+            }
+            false
+        }
+        What::Teacher => {
+            for it in &rules.teachers {
+                if same(&it.entity.name, name) {
+                    return true;
+                }
+            }
+            false
+        }
+        What::Students => students::exists(rules, name),
+    }
+}
+
+fn named(name: &[u8]) -> Entity {
+    let mut e = Entity::new();
+    e.name = text(name);
+    e
+}
+
+/// `Rules::addTeacher` (`rules.cpp` 7720) and the others: refused if the name is used; added at the end. A students set added here is
+/// a year (`Rules::addYear`).
+pub fn add(rules: &mut Rules, what: What, name: &[u8]) -> Result<(), Text> {
+    if name.len() == 0 {
+        return Err(incorrect_name());
+    }
+    if exists(rules, what, name) {
+        return Err(text(b"Could not insert item. Must be a duplicate"));
+    }
+    match what {
+        What::Subject => rules.subjects.push(named(name)),
+        What::Tag => rules.tags.push(ActivityTag { entity: named(name), printable: true }),
+        What::Teacher => return add_teacher(rules, name, None),
+        What::Students => return students::add_year(rules, name),
+    }
+    Ok(())
+}
+
+/// `AddTeacherForm::addTeacher` (`addteacherform.cpp` 150): in the mornings-afternoons mode a behaviour must be chosen; in the other
+/// modes the dialog sets none.
+pub fn add_teacher(rules: &mut Rules, name: &[u8], behaviour: Option<Behaviour>) -> Result<(), Text> {
+    if name.len() == 0 {
+        return Err(incorrect_name());
+    }
+    let behaviour = match rules.mode {
+        Mode::MorningsAfternoons => {
+            if behaviour.is_none() {
+                return Err(text(b"Please select an option for the mornings-afternoons behavior."));
+            }
+            behaviour
+        }
+        _ => None,
+    };
+    if exists(rules, What::Teacher, name) {
+        return Err(text(b"Could not insert item. Must be a duplicate"));
+    }
+    rules.teachers.push(Teacher { entity: named(name), behaviour, target_hours: 0, qualified: Vec::new() });
+    Ok(())
+}
+
+fn rename_in(list: &mut Vec<Text>, old: &[u8], new: &[u8]) {
+    for it in list {
+        if same(it, old) {
+            *it = text(new);
+        }
+    }
+}
+
+/// In every field of every constraint that holds names of this kind.
+fn rename_in_constraints(list: &mut Vec<Constraint>, what: What, old: &[u8], new: &[u8]) {
+    for c in list {
+        let Some(kind) = model_schema::kind(c.kind) else { continue };
+        let fields = kind.fields;
+        let mut i = 0usize;
+        for v in &mut c.values {
+            let f = i;
+            i = i.saturating_add(1);
+            if f >= fields.len() || !holds(fields[f].kind, what) {
+                continue;
+            }
+            match v {
+                Value::Text(name) => {
+                    if same(name, old) {
+                        *name = text(new);
+                    }
+                }
+                Value::Texts(names) => rename_in(names, old, new),
+                _ => {}
+            }
+        }
+    }
+}
+
+/// `Rules::modifyTeacher` (`rules.cpp` 7791), `modifySubject` (8541), `modifyActivityTag` (8789) and `modifyStudentsSet` (9853): the
+/// name in its list, in the activities, in the fields of the constraints and, for a subject, in the teachers' qualified subjects.
+pub fn rename(rules: &mut Rules, what: What, old: &[u8], new: &[u8]) -> Result<(), Text> {
+    if new.len() == 0 {
+        return Err(incorrect_name());
+    }
+    if !exists(rules, what, old) {
+        return Err(text(b"Invalid selected item"));
+    }
+    if same(old, new) {
+        return Ok(());
+    }
+    if exists(rules, what, new) {
+        return Err(text(b"Could not modify item. New name must be a duplicate"));
+    }
+    match what {
+        What::Subject => {
+            for it in &mut rules.subjects {
+                if same(&it.name, old) {
+                    it.name = text(new);
+                }
+            }
+            for t in &mut rules.teachers {
+                rename_in(&mut t.qualified, old, new);
+            }
+            for a in &mut rules.activities {
+                if same(&a.subject, old) {
+                    a.subject = text(new);
+                }
+            }
+        }
+        What::Tag => {
+            for it in &mut rules.tags {
+                if same(&it.entity.name, old) {
+                    it.entity.name = text(new);
+                }
+            }
+            for a in &mut rules.activities {
+                rename_in(&mut a.tags, old, new);
+            }
+        }
+        What::Teacher => {
+            for it in &mut rules.teachers {
+                if same(&it.entity.name, old) {
+                    it.entity.name = text(new);
+                }
+            }
+            for a in &mut rules.activities {
+                rename_in(&mut a.teachers, old, new);
+            }
+        }
+        What::Students => {
+            students::rename(rules, old, new);
+            for a in &mut rules.activities {
+                rename_in(&mut a.students, old, new);
+            }
+        }
+    }
+    rename_in_constraints(&mut rules.time_constraints, what, old, new);
+    rename_in_constraints(&mut rules.space_constraints, what, old, new);
+    Ok(())
+}
+
+fn in_constraints(list: &Vec<Constraint>, what: What, name: &[u8]) -> bool {
+    for c in list {
+        let Some(kind) = model_schema::kind(c.kind) else { continue };
+        let fields = kind.fields;
+        for i in 0..c.values.len() {
+            if i >= fields.len() || !holds(fields[i].kind, what) {
+                continue;
+            }
+            match &c.values[i] {
+                Value::Text(it) => {
+                    if same(it, name) {
+                        return true;
+                    }
+                }
+                Value::Texts(list) => {
+                    if model::text::contains(list, name) {
+                        return true;
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    false
+}
+
+/// Whether an activity, a constraint or (for a subject) a teacher's qualified subjects name it.
+pub fn used(rules: &Rules, what: What, name: &[u8]) -> bool {
+    for a in &rules.activities {
+        let found = match what {
+            What::Subject => same(&a.subject, name),
+            What::Tag => model::text::contains(&a.tags, name),
+            What::Teacher => model::text::contains(&a.teachers, name),
+            What::Students => model::text::contains(&a.students, name),
+        };
+        if found {
+            return true;
+        }
+    }
+    if let What::Subject = what {
+        for t in &rules.teachers {
+            if model::text::contains(&t.qualified, name) {
+                return true;
+            }
+        }
+    }
+    in_constraints(&rules.time_constraints, what, name) || in_constraints(&rules.space_constraints, what, name)
+}
+
+/// Only what nothing refers to. The original also removes the activities and constraints that refer to it (`Rules::removeTeacher`,
+/// `rules.cpp` 7761, then `updateConstraintsAfterRemoval`, 13402); that isn't supported yet.
+pub fn remove(rules: &mut Rules, what: What, name: &[u8]) -> Result<(), Text> {
+    if !exists(rules, what, name) {
+        return Err(text(b"Invalid selected item"));
+    }
+    if used(rules, what, name) {
+        return Err(not_supported(b"Removing what activities or constraints refer to"));
+    }
+    match what {
+        What::Subject => {
+            let mut kept = Vec::new();
+            for it in &rules.subjects {
+                if !same(&it.name, name) {
+                    kept.push(it.clone());
+                }
+            }
+            rules.subjects = kept;
+        }
+        What::Tag => {
+            let mut kept = Vec::new();
+            for it in &rules.tags {
+                if !same(&it.entity.name, name) {
+                    kept.push(it.clone());
+                }
+            }
+            rules.tags = kept;
+        }
+        What::Teacher => {
+            let mut kept = Vec::new();
+            for it in &rules.teachers {
+                if !same(&it.entity.name, name) {
+                    kept.push(it.clone());
+                }
+            }
+            rules.teachers = kept;
+        }
+        What::Students => return students::remove(rules, name),
+    }
+    Ok(())
+}

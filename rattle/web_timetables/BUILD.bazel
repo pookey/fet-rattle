@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "web_timetables",
+    visibility = ["//visibility:public"],
+    deps = ["//export_html", "//export_html_cells", "//export_html_stats", "//export_html_tables", "//export_model", "//model", "//model_schema", "@rattle//library/std"],
+)

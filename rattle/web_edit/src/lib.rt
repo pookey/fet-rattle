@@ -1,0 +1,140 @@
+//! Edits of the open data, as the web pages ask for them. Each is made on a copy, which is kept only if it passes `CheckedRules::new`,
+//! so the data can always be saved and opened again; a refused edit leaves the data as it was and says why.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: what an edit does comes from `Rules::addTeacher`,
+//! `Rules::modifyTeacher` and the like in `rules.cpp`, and from the dialogs of `src/interface`.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod activities;
+pub mod constraints;
+pub mod form;
+pub mod names;
+pub mod students;
+
+use model::rules::{Behaviour, Constraint, Rules};
+use model::text::{Text, add, text};
+use model_check::{CheckedRules, message};
+
+/// Which list of names an edit is about.
+#[derive(Clone, Copy, Drop)]
+pub enum What {
+    Subject,
+    Tag,
+    Teacher,
+    /// A year, group or subgroup.
+    Students,
+}
+
+/// What an activity is given in its form. Its id and group id come from the data.
+#[derive(Drop, Clone)]
+pub struct ActivityData {
+    pub teachers: Vec<Text>,
+    pub subject: Text,
+    pub tags: Vec<Text>,
+    pub students: Vec<Text>,
+    pub duration: i32,
+    pub active: bool,
+    pub comments: Text,
+}
+
+#[derive(Drop)]
+pub enum Edit {
+    /// For students, a year. A teacher has no mornings-afternoons behaviour.
+    Add(What, Text),
+    /// A teacher, with the behaviour that the mornings-afternoons mode needs.
+    AddTeacher(Text, Option<Behaviour>),
+    /// A group in a year.
+    AddGroup(Text, Text),
+    /// A subgroup in a group of a year.
+    AddSubgroup(Text, Text, Text),
+    Rename(What, Text, Text),
+    Remove(What, Text),
+    AddActivity(ActivityData),
+    ChangeActivity(i32, ActivityData),
+    RemoveActivity(i32),
+    /// Whether it is a space constraint, and the constraint.
+    AddConstraint(bool, Constraint),
+    /// Its place in its list.
+    ChangeConstraint(bool, usize, Constraint),
+    RemoveConstraint(bool, usize),
+    /// The institution's name and the comments.
+    General(Text, Text),
+}
+
+/// The data after an edit, and why it was refused if it was.
+#[derive(Drop)]
+pub struct Applied {
+    pub rules: CheckedRules,
+    pub refusal: Option<Text>,
+}
+
+/// Makes the edit on the rules, or says why it can't be made.
+fn change(rules: &mut Rules, edit: &Edit) -> Result<(), Text> {
+    match edit {
+        Edit::Add(what, name) => names::add(rules, *what, name),
+        Edit::AddTeacher(name, behaviour) => names::add_teacher(rules, name, *behaviour),
+        Edit::AddGroup(year, group) => students::add_group(rules, year, group),
+        Edit::AddSubgroup(year, group, subgroup) => students::add_subgroup(rules, year, group, subgroup),
+        Edit::Rename(what, old, new) => names::rename(rules, *what, old, new),
+        Edit::Remove(what, name) => names::remove(rules, *what, name),
+        Edit::AddActivity(data) => activities::add(rules, data),
+        Edit::ChangeActivity(id, data) => activities::change(rules, *id, data),
+        Edit::RemoveActivity(id) => activities::remove(rules, *id),
+        Edit::AddConstraint(space, it) => constraints::add(rules, *space, it),
+        Edit::ChangeConstraint(space, at, it) => constraints::change(rules, *space, *at, it),
+        Edit::RemoveConstraint(space, at) => constraints::remove(rules, *space, *at),
+        Edit::General(institution, comments) => {
+            rules.institution = institution.clone();
+            rules.comments = comments.clone();
+            Ok(())
+        }
+    }
+}
+
+/// Why rules that `CheckedRules` refused can't be kept: the messages of the reader for the file they would make, as the original
+/// would show them on opening it, or else which part can't be saved.
+fn why_not(rules: &Rules, fault: model_check::Fault) -> Text {
+    let mut out = Vec::new();
+    if let Ok(file) = xml_write::write(rules) {
+        let outcome = xml_fet::read(&file);
+        for m in &outcome.messages {
+            if out.len() > 0 {
+                add(&mut out, b"\n");
+            }
+            add(&mut out, &m.text);
+        }
+    }
+    if out.len() > 0 {
+        add(&mut out, b"\n");
+    }
+    add(&mut out, &message(fault));
+    out
+}
+
+/// The edit, if the data it gives can be saved and opened again; otherwise the data as it was, and why not.
+pub fn apply(state: CheckedRules, edit: &Edit) -> Applied
+    ensures kept { (why : _) → result.refusal ≡ Some why → result.rules ≡ state }
+{
+    let mut copy = state.get().clone();
+    if let Err(why) = change(&mut copy, edit) {
+        return Applied { rules: state, refusal: Some(why) };
+    }
+    match CheckedRules::new(copy.clone()) {
+        Ok(checked) => Applied { rules: checked, refusal: None },
+        Err(fault) => Applied { rules: state, refusal: Some(why_not(&copy, fault)) },
+    }
+}
+
+/// The original's message for a name that is empty (`teachersform.cpp` 212).
+pub fn incorrect_name() -> Text {
+    text(b"Incorrect name")
+}
+
+/// What isn't ported yet, with a clear message.
+pub fn not_supported(what: &[u8]) -> Text {
+    let mut out = text(what);
+    add(&mut out, b" is not supported yet");
+    out
+}

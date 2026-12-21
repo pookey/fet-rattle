@@ -1,0 +1,47 @@
+-- What the web server's input checks are meant to do. Texts are lists of bytes.
+--
+-- Left out: the parsing of the request line and the headers (only checked not to panic), and what a browser sends for
+-- characters outside ASCII, which are bytes like any other here.
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌-◌
+from RattleGenerated.Prelude use List, [], cond, eqb, ◌∷◌
+from native.Bool use leb
+from std.Bool use Bool, false, true, ◌&&◌, ◌||◌
+
+-- The value of a hexadecimal digit (`0`-`9`, `A`-`F`, `a`-`f`), or 16 for any other byte.
+abbrev pub hex : ℕ → ℕ
+hex c =
+    cond (leb 48 c && leb c 57) (c - 48)
+    (cond (leb 65 c && leb c 70) (c - 55)
+    (cond (leb 97 c && leb c 102) (c - 87) 16))
+
+-- A byte of a form outside an escape: `+` is a space.
+abbrev pub plain : ℕ → ℕ
+plain c = cond (eqb c 43) 32 c
+
+-- Decoding with what is waiting: nothing, a `%`, or a `%` and one byte. `%` and two hexadecimal digits are the byte they name;
+-- `%` and two other bytes stay as they are, and so does a `%` at the end with less than two bytes after it.
+abbrev pub decode_from : List ℕ → List ℕ → List ℕ
+decode_from waiting [] = waiting
+decode_from [] (c ∷ rest) = cond (eqb c 37) (decode_from (37 ∷ []) rest) (plain c ∷ decode_from [] rest)
+decode_from (x ∷ []) (c ∷ rest) = decode_from (x ∷ c ∷ []) rest
+decode_from (x ∷ a ∷ more) (c ∷ rest) =
+    cond (leb (hex a) 15 && leb (hex c) 15) ((hex a * 16 + hex c) ∷ decode_from [] rest) (x ∷ a ∷ c ∷ decode_from [] rest)
+
+-- `application/x-www-form-urlencoded` decoding of one name or value.
+abbrev pub decode : List ℕ → List ℕ
+decode t = decode_from [] t
+
+-- A byte that a file name may have: a letter, a digit, `-`, `_` or `.`.
+abbrev pub allowed : ℕ → Bool
+allowed c = (leb 48 c && leb c 57) || (leb 65 c && leb c 90) || (leb 97 c && leb c 122) || eqb c 45 || eqb c 95 || eqb c 46
+
+abbrev pub all_allowed : List ℕ → Bool
+all_allowed [] = true
+all_allowed (c ∷ rest) = allowed c && all_allowed rest
+
+-- A name that can only be a file directly in the server's folder: not empty, not starting with `.` (so neither `.` nor `..`
+-- nor hidden), and with no `/` or any other byte that isn't allowed.
+abbrev pub safe_name : List ℕ → Bool
+safe_name [] = false
+safe_name (c ∷ rest) = cond (eqb c 46) false (all_allowed (c ∷ rest))

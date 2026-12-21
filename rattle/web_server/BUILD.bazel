@@ -1,0 +1,6 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "web_server",
+    deps = ["//model", "//web_app", "//web_edit", "//web_http", "@rattle//library/std"],
+)

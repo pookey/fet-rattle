@@ -1,0 +1,2 @@
+# total: a room's value that may not be there
+src/lib.rt |         if 1 < space.values.len() {\n            if let Value::Text(name) = &space.values[1] { |         {\n            if let Value::Text(name) = &space.values[1] {

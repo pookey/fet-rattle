@@ -1,0 +1,180 @@
+//! The web interface's server: plain HTTP on this machine, one request at a time.
+//!
+//!     web_server FOLDER WEB_FOLDER [PORT]
+//!
+//! Opens and saves the `.fet` files of FOLDER, sends WEB_FOLDER/style.css, and listens on 127.0.0.1 at PORT (8080 if not given). What it
+//! answers comes from `web_app`; this only reads, writes and sends. There is no log-in: it is a prototype, for made-up data.
+//! Ends with 2 if it can't start.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+use model::text::Text;
+use std::fs::{self, File};
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+use web_app::{Action, State};
+use web_http::request::{Bad, MAX_REQUEST, parse};
+
+#[unconfined]
+fn load(path: &str) -> io::Result<Vec<u8>> {
+    let mut file = File::open(path)?;
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(bytes)
+}
+
+#[unconfined]
+fn save(path: &str, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    Ok(())
+}
+
+/// Whether `a` comes before `b`, byte by byte.
+fn before(a: &[u8], b: &[u8]) -> bool {
+    for i in 0..a.len() {
+        if i >= b.len() {
+            return false;
+        }
+        if a[i] != b[i] {
+            return a[i] < b[i];
+        }
+    }
+    a.len() < b.len()
+}
+
+/// The `.fet` files of the folder that may be opened, by name.
+#[unconfined]
+fn listed(folder: &str) -> Vec<Text> {
+    let mut out: Vec<Text> = Vec::new();
+    let Ok(entries) = fs::read_dir(folder) else { return out };
+    for entry in entries {
+        let Ok(entry) = entry else { continue };
+        let Ok(name) = entry.file_name().into_string() else { continue };
+        let name = name.into_bytes();
+        if !web_http::fet_name(&name) {
+            continue;
+        }
+        let mut at = out.len();
+        for i in 0..out.len() {
+            if before(&name, &out[i]) {
+                at = i;
+                break;
+            }
+        }
+        out.insert(at, name);
+    }
+    out
+}
+
+/// The request, read until it is whole, too large or broken.
+#[unconfined]
+fn read_request(stream: &mut TcpStream) -> Result<web_http::request::Request, Bad> {
+    let mut data: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 65536];
+    loop {
+        let n = match stream.read(&mut chunk) {
+            Ok(n) => n,
+            Err(_) => return Err(Bad::Incomplete),
+        };
+        if n == 0 {
+            return Err(Bad::Incomplete);
+        }
+        data.extend_from_slice(&chunk[..n]);
+        match parse(&data) {
+            Err(Bad::Incomplete) => {
+                if data.len() > MAX_REQUEST {
+                    return Err(Bad::TooLarge);
+                }
+            }
+            other => return other,
+        }
+    }
+}
+
+fn in_folder(folder: &str, name: &[u8]) -> Option<String> {
+    let Ok(name) = String::from_utf8(name.to_vec()) else { return None };
+    let mut path = String::from(folder);
+    path.push('/');
+    path.push_str(&name);
+    Some(path)
+}
+
+#[unconfined]
+fn answer(state: &mut State, folder: &str, css: &[u8], stream: &mut TcpStream) -> io::Result<()> {
+    let reply = match read_request(stream) {
+        Ok(request) => {
+            let files = listed(folder);
+            match web_app::route(state, &request, &files, css) {
+                Action::Reply(bytes) => bytes,
+                Action::Open(name) => {
+                    let bytes = match in_folder(folder, &name) {
+                        Some(path) => load(&path).ok(),
+                        None => None,
+                    };
+                    web_app::opened(state, &name, bytes.as_deref())
+                }
+                Action::Save(name, bytes) => {
+                    let ok = match in_folder(folder, &name) {
+                        Some(path) => save(&path, &bytes).is_ok(),
+                        None => false,
+                    };
+                    web_app::saved(state, &name, ok)
+                }
+            }
+        }
+        Err(Bad::Incomplete) => return Ok(()),
+        Err(Bad::TooLarge) => web_http::response::page(b"413 Content Too Large", b"text/plain; charset=utf-8", b"The request is too large\n"),
+        Err(Bad::Malformed) => web_http::response::bad_request(b"The request can't be read"),
+    };
+    stream.write_all(&reply)?;
+    stream.flush()?;
+    Ok(())
+}
+
+#[unconfined]
+fn main() -> u8 {
+    let mut args = Vec::new();
+    for arg in std::env::args_os() {
+        match arg.into_string() {
+            Ok(arg) => args.push(arg),
+            Err(_) => return 2,
+        }
+    }
+    if args.len() < 3 {
+        let _ = io::stderr().write_all(b"web_server FOLDER WEB_FOLDER [PORT]\n");
+        return 2;
+    }
+    let folder = args[1].clone();
+    let mut css_path = args[2].clone();
+    css_path.push_str("/style.css");
+    let Ok(css) = load(&css_path) else {
+        let _ = io::stderr().write_all(b"Can't read the style sheet\n");
+        return 2;
+    };
+    let port: u16 = if args.len() > 3 {
+        match web_edit::form::int(args[3].as_bytes()) {
+            Some(n) if n > 0 && n < 65536 => n as u16,
+            _ => return 2,
+        }
+    } else {
+        8080
+    };
+    let Ok(listener) = TcpListener::bind(("127.0.0.1", port)) else {
+        let _ = io::stderr().write_all(b"Can't listen on that port\n");
+        return 2;
+    };
+    let _ = io::stdout().write_all(b"Listening\n");
+    let _ = io::stdout().flush();
+    let mut state = State::new();
+    loop {
+        let Ok((mut stream, _)) = listener.accept() else { continue };
+        let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = answer(&mut state, &folder, &css, &mut stream);
+    }
+}

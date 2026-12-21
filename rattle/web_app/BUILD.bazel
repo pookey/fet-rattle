@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "web_app",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//model_check", "//web_edit", "//web_http", "//web_pages", "//web_timetables", "//xml_fet", "//xml_write", "@rattle//library/std"],
+)

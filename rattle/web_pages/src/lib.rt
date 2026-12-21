@@ -1,0 +1,165 @@
+//! The HTML of the web pages. Every text that comes from the data goes through `protect2`.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages stand in for the desktop dialogs of
+//! `src/interface`, and their labels are the original's.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod forms;
+pub mod lists;
+
+use export_html::protect2;
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// What every page shows around its body: the open file, the menu and the last message.
+#[derive(Drop)]
+pub struct Frame<'a> {
+    /// The open file's name, if one is open.
+    pub file: Option<&'a [u8]>,
+    pub message: &'a [u8],
+    /// Whether the message is a refusal.
+    pub refused: bool,
+}
+
+const MENU: [(&[u8], &[u8]); 8] = [
+    (b"/", b"File"),
+    (b"/subjects", b"Subjects"),
+    (b"/tags", b"Activity tags"),
+    (b"/teachers", b"Teachers"),
+    (b"/students", b"Students"),
+    (b"/activities", b"Activities"),
+    (b"/constraints", b"Constraints"),
+    (b"/timetables/", b"Timetables"),
+];
+
+/// A whole page.
+pub fn page(frame: &Frame, title: &[u8], body: &[u8]) -> Text {
+    let mut out = text(b"<!DOCTYPE html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<title>");
+    add(&mut out, &protect2(title));
+    add(&mut out, b" - FET</title>\n<link rel=\"stylesheet\" href=\"/style.css\">\n</head>\n<body>\n<nav>");
+    for (href, label) in MENU {
+        add(&mut out, b"<a href=\"");
+        add(&mut out, href);
+        add(&mut out, b"\">");
+        add(&mut out, label);
+        add(&mut out, b"</a> ");
+    }
+    add(&mut out, b"<span class=\"file\">");
+    match frame.file {
+        Some(name) => add(&mut out, &protect2(name)),
+        None => add(&mut out, b"no file open"),
+    }
+    add(&mut out, b"</span></nav>\n<main>\n<h1>");
+    add(&mut out, &protect2(title));
+    add(&mut out, b"</h1>\n");
+    if frame.message.len() > 0 {
+        add(&mut out, if frame.refused { b"<p class=\"refused\" role=\"alert\">" } else { b"<p class=\"done\" role=\"status\">" });
+        add(&mut out, &export_html::protect_lines(frame.message));
+        add(&mut out, b"</p>\n");
+    }
+    add(&mut out, body);
+    add(&mut out, b"</main>\n<footer>A port of FET 7.14.0 (Liviu Lalescu, Volker Dirr and contributors), AGPL-3.0. A prototype: not for real data.</footer>\n</body>\n</html>\n");
+    out
+}
+
+/// `<form method="post" action="/edit">` with a hidden `op`.
+pub fn form_start(out: &mut Text, op: &[u8]) {
+    add(out, b"<form method=\"post\" action=\"/edit\"><input type=\"hidden\" name=\"op\" value=\"");
+    add(out, op);
+    add(out, b"\">");
+}
+
+pub fn hidden(out: &mut Text, name: &[u8], value: &[u8]) {
+    add(out, b"<input type=\"hidden\" name=\"");
+    add(out, name);
+    add(out, b"\" value=\"");
+    add(out, &protect2(value));
+    add(out, b"\">");
+}
+
+/// A text box with its label.
+pub fn text_input(out: &mut Text, label: &[u8], name: &[u8], value: &[u8]) {
+    add(out, b"<label>");
+    add(out, label);
+    add(out, b" <input name=\"");
+    add(out, name);
+    add(out, b"\" value=\"");
+    add(out, &protect2(value));
+    add(out, b"\"></label> ");
+}
+
+pub fn number_input(out: &mut Text, label: &[u8], name: &[u8], value: i64) {
+    add(out, b"<label>");
+    add(out, label);
+    add(out, b" <input type=\"number\" name=\"");
+    add(out, name);
+    add(out, b"\" value=\"");
+    if value < 0 {
+        add(out, b"-");
+    }
+    add(out, &digits(value.unsigned_abs()));
+    add(out, b"\"></label> ");
+}
+
+pub fn check_box(out: &mut Text, label: &[u8], name: &[u8], value: &[u8], on: bool) {
+    add(out, b"<label><input type=\"checkbox\" name=\"");
+    add(out, name);
+    add(out, b"\" value=\"");
+    add(out, &protect2(value));
+    add(out, if on { b"\" checked> " } else { b"\"> " });
+    add(out, &protect2(label));
+    add(out, b"</label> ");
+}
+
+/// A `select`, of one name or (`many`) several, with an empty choice first if `empty`.
+pub fn select(out: &mut Text, label: &[u8], name: &[u8], choices: &[Text], chosen: &[Text], many: bool, empty: bool) {
+    add(out, b"<label>");
+    add(out, label);
+    add(out, b" <select name=\"");
+    add(out, name);
+    add(out, if many { b"\" multiple size=\"6\">" } else { b"\">" });
+    if empty {
+        add(out, b"<option value=\"\"></option>");
+    }
+    for c in choices {
+        add(out, b"<option value=\"");
+        add(out, &protect2(c));
+        add(out, if model::text::contains(chosen, c) { b"\" selected>" } else { b"\">" });
+        add(out, &protect2(c));
+        add(out, b"</option>");
+    }
+    add(out, b"</select></label> ");
+}
+
+/// A `select` of places, shown by their names: days or hours.
+pub fn select_place(out: &mut Text, label: &[u8], name: &[u8], names: &[Text], chosen: i64) {
+    add(out, b"<label>");
+    add(out, label);
+    add(out, b" <select name=\"");
+    add(out, name);
+    add(out, b"\">");
+    for i in 0..names.len() {
+        add(out, b"<option value=\"");
+        add(out, &digits(i as u64));
+        add(out, if chosen >= 0 && i as u64 == chosen as u64 { b"\" selected>" } else { b"\">" });
+        add(out, &protect2(&names[i]));
+        add(out, b"</option>");
+    }
+    add(out, b"</select></label> ");
+}
+
+pub fn button(out: &mut Text, label: &[u8]) {
+    add(out, b"<button>");
+    add(out, label);
+    add(out, b"</button></form>\n");
+}
+
+/// A page that only says something isn't there yet, such as generating.
+pub fn not_yet(frame: &Frame, what: &[u8]) -> Text {
+    let mut body = text(b"<p>");
+    add(&mut body, &protect2(&web_edit::not_supported(what)));
+    add(&mut body, b".</p>\n");
+    page(frame, what, &body)
+}

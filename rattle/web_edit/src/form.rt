@@ -1,0 +1,234 @@
+//! A form of the web pages as an edit. The names of the fields are those that `web_pages` writes.
+//!
+//! `op` says what to do; `what` is `subject`, `tag`, `teacher` or `students`. A constraint's fields are `f0`, `f1`, ... in the order
+//! of its type in the constraint table, written as each kind of field needs (see `value`).
+
+use crate::{ActivityData, Edit, What, not_supported};
+use model::number::{Weight, read_weight};
+use model::rules::{Behaviour, Constraint, Slot, Value};
+use model::text::{Text, add, same, text};
+use model_schema::{Field, FieldKind};
+use web_http::form::Form;
+
+/// A whole number, with an optional minus and nothing else.
+pub fn int(t: &[u8]) -> Option<i32> {
+    let t = model::text::trim(t);
+    if t.len() == 0 {
+        return None;
+    }
+    let minus = t[0] == 45;
+    let mut n: i64 = 0;
+    let mut digits = 0usize;
+    for i in 0..t.len() {
+        let c = t[i];
+        if i == 0 && minus {
+            continue;
+        }
+        if c < 48 || c > 57 {
+            return None;
+        }
+        n = n.saturating_mul(10).saturating_add((c - 48) as i64);
+        digits = digits.saturating_add(1);
+    }
+    if digits == 0 {
+        return None;
+    }
+    let v = if minus { 0i64.saturating_sub(n) } else { n };
+    if v < -2147483648 || v > 2147483647 { None } else { Some(v as i32) }
+}
+
+fn what(form: &Form) -> Option<What> {
+    let w = form.text(b"what");
+    if same(&w, b"subject") {
+        Some(What::Subject)
+    } else if same(&w, b"tag") {
+        Some(What::Tag)
+    } else if same(&w, b"teacher") {
+        Some(What::Teacher)
+    } else if same(&w, b"students") {
+        Some(What::Students)
+    } else {
+        None
+    }
+}
+
+/// The names that the file gives the behaviours (`Teacher::getXmlDescription`, `teacher.cpp` 77).
+pub const BEHAVIOURS: [&[u8]; 7] =
+    [b"Unrestricted", b"Exclusive", b"One day exception", b"Two days exception", b"Three days exception", b"Four days exception", b"Five days exception"];
+
+/// A behaviour by its name in the file, or none.
+pub fn behaviour(name: &[u8]) -> Option<Behaviour> {
+    for i in 0..BEHAVIOURS.len() {
+        if same(BEHAVIOURS[i], name) {
+            return Some(match i {
+                0 => Behaviour::Unrestricted,
+                1 => Behaviour::Exclusive,
+                _ => Behaviour::Exception((i as u8).saturating_sub(1)),
+            });
+        }
+    }
+    None
+}
+
+fn number(form: &Form, name: &[u8]) -> Result<i32, Text> {
+    match int(&form.text(name)) {
+        Some(n) => Ok(n),
+        None => {
+            let mut why = text(b"Not a whole number: ");
+            add(&mut why, name);
+            Err(why)
+        }
+    }
+}
+
+fn place(form: &Form, name: &[u8]) -> Result<usize, Text> {
+    let n = number(form, name)?;
+    if n < 0 { Err(text(b"Invalid selected item")) } else { Ok(n as usize) }
+}
+
+fn activity(form: &Form) -> Result<ActivityData, Text> {
+    Ok(ActivityData {
+        teachers: form.all(b"teachers"),
+        subject: form.text(b"subject"),
+        tags: form.all(b"tags"),
+        students: form.all(b"students"),
+        duration: number(form, b"duration")?,
+        active: form.get(b"active").is_some(),
+        comments: form.text(b"comments"),
+    })
+}
+
+/// `i` as text, for the name of a field.
+fn field_name(i: usize, after: &[u8]) -> Text {
+    let mut out = text(b"f");
+    add(&mut out, &model::number::digits(i as u64));
+    add(&mut out, after);
+    out
+}
+
+/// Numbers in one or more values, between commas or spaces.
+fn ints(values: &[Text]) -> Result<Vec<i32>, Text> {
+    let mut out = Vec::new();
+    for v in values {
+        let mut start = 0usize;
+        for i in 0..v.len().saturating_add(1) {
+            let end = i == v.len() || (i < v.len() && (v[i] == 44 || v[i] == 32));
+            if !end {
+                continue;
+            }
+            if start < i && i <= v.len() {
+                match int(&v[start..i]) {
+                    Some(n) => out.push(n),
+                    None => return Err(text(b"Not a list of activity ids")),
+                }
+            }
+            start = i.saturating_add(1);
+        }
+    }
+    Ok(out)
+}
+
+/// `d.h`, a day's and an hour's numbers.
+fn slot(t: &[u8]) -> Option<Slot> {
+    for i in 0..t.len() {
+        if t[i] == 46 {
+            let (d, h) = t.split_at(i);
+            let h = h.split_at(1).1;
+            return match (int(d), int(h)) {
+                (Some(day), Some(hour)) => Some(Slot { day, hour }),
+                _ => None,
+            };
+        }
+    }
+    None
+}
+
+/// The value of field `i` from the form: a number in `fI` for numbers, days and hours (by their place), a check box `fI` for yes or
+/// no, a name in `fI`, names in every `fI`, activity ids in `fI`, a day and an hour in `fId` and `fIh`, and check boxes `fI` worth `d.h`
+/// for a list of slots.
+pub fn value(form: &Form, i: usize, field: &Field) -> Result<Value, Text> {
+    let name = field_name(i, b"");
+    match field.kind {
+        FieldKind::Int | FieldKind::Duration | FieldKind::ActivityId | FieldKind::Day | FieldKind::Hour | FieldKind::IntervalStart
+        | FieldKind::IntervalEnd | FieldKind::RealIntervalStart | FieldKind::RealIntervalEnd => Ok(Value::Int(number(form, &name)?)),
+        FieldKind::Bool => Ok(Value::Bool(form.get(&name).is_some())),
+        FieldKind::Teacher | FieldKind::Students | FieldKind::Subject | FieldKind::ActivityTag | FieldKind::Room | FieldKind::Building => {
+            Ok(Value::Text(form.text(&name)))
+        }
+        FieldKind::ActivityTags | FieldKind::Rooms | FieldKind::RealRooms => Ok(Value::Texts(form.all(&name))),
+        FieldKind::ActivityIds | FieldKind::ActivityIdSet => Ok(Value::Ints(ints(&form.all(&name))?)),
+        FieldKind::Slot => {
+            let day = number(form, &field_name(i, b"d"))?;
+            let hour = number(form, &field_name(i, b"h"))?;
+            Ok(Value::Slot(Slot { day, hour }))
+        }
+        FieldKind::Slots => {
+            let mut out = Vec::new();
+            for v in form.all(&name) {
+                match slot(&v) {
+                    Some(s) => out.push(s),
+                    None => return Err(text(b"Not a day and an hour")),
+                }
+            }
+            Ok(Value::Slots(out))
+        }
+        FieldKind::SlotSets => Err(not_supported(b"Editing a list of sets of times")),
+    }
+}
+
+fn constraint(form: &Form) -> Result<(bool, Constraint), Text> {
+    let kind = place(form, b"kind")?;
+    let Some(row) = model_schema::kind(kind) else { return Err(text(b"Invalid type of constraint")) };
+    let weight = match read_weight(&form.text(b"weight")) {
+        Weight::Fine(w) => w,
+        _ => return Err(text(b"Invalid weight (percentage)")),
+    };
+    let mut values = Vec::new();
+    for i in 0..row.fields.len() {
+        values.push(value(form, i, &row.fields[i])?);
+    }
+    Ok((row.space, Constraint { kind, weight, active: form.get(b"active").is_some(), comments: form.text(b"comments"), values }))
+}
+
+/// The edit that a form asks for.
+pub fn edit(form: &Form) -> Result<Edit, Text> {
+    let op = form.text(b"op");
+    let bad = text(b"Unknown request");
+    if same(&op, b"add") {
+        let Some(w) = what(form) else { return Err(bad) };
+        if let What::Teacher = w {
+            return Ok(Edit::AddTeacher(form.text(b"name"), behaviour(&form.text(b"behaviour"))));
+        }
+        Ok(Edit::Add(w, form.text(b"name")))
+    } else if same(&op, b"add_group") {
+        Ok(Edit::AddGroup(form.text(b"year"), form.text(b"name")))
+    } else if same(&op, b"add_subgroup") {
+        Ok(Edit::AddSubgroup(form.text(b"year"), form.text(b"group"), form.text(b"name")))
+    } else if same(&op, b"rename") {
+        let Some(w) = what(form) else { return Err(bad) };
+        Ok(Edit::Rename(w, form.text(b"name"), form.text(b"new")))
+    } else if same(&op, b"remove") {
+        let Some(w) = what(form) else { return Err(bad) };
+        Ok(Edit::Remove(w, form.text(b"name")))
+    } else if same(&op, b"add_activity") {
+        Ok(Edit::AddActivity(activity(form)?))
+    } else if same(&op, b"change_activity") {
+        Ok(Edit::ChangeActivity(number(form, b"id")?, activity(form)?))
+    } else if same(&op, b"remove_activity") {
+        Ok(Edit::RemoveActivity(number(form, b"id")?))
+    } else if same(&op, b"add_constraint") {
+        let (space, c) = constraint(form)?;
+        Ok(Edit::AddConstraint(space, c))
+    } else if same(&op, b"change_constraint") {
+        let at = place(form, b"at")?;
+        let (space, c) = constraint(form)?;
+        Ok(Edit::ChangeConstraint(space, at, c))
+    } else if same(&op, b"remove_constraint") {
+        let space = same(&form.text(b"space"), b"1");
+        Ok(Edit::RemoveConstraint(space, place(form, b"at")?))
+    } else if same(&op, b"general") {
+        Ok(Edit::General(form.text(b"institution"), form.text(b"comments")))
+    } else {
+        Err(bad)
+    }
+}

@@ -1,0 +1,299 @@
+//! What the server answers to each request, without its input and output: `web_server` reads the request and the files, and sends
+//! what this gives. One file is open at a time; an edit is kept only if the data can still be saved (`web_edit::apply`).
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+use model::text::{Text, add, same, text};
+use model_check::CheckedRules;
+use web_edit::What;
+use web_http::form::Form;
+use web_http::request::{Method, Request};
+use web_http::response::{bad_request, html, not_found, page as response, see_other};
+use web_pages::Frame;
+
+#[derive(Drop)]
+pub struct State {
+    /// The open file's name, and its data.
+    pub file: Option<(Text, CheckedRules)>,
+    /// To be shown on the next page, then forgotten.
+    pub message: Text,
+    pub refused: bool,
+}
+
+impl State {
+    pub fn new() -> State {
+        State { file: None, message: Vec::new(), refused: false }
+    }
+
+    fn tell(&mut self, message: &[u8], refused: bool) {
+        self.message = text(message);
+        self.refused = refused;
+    }
+}
+
+/// What the server is to do for a request.
+#[derive(Drop)]
+pub enum Action {
+    Reply(Text),
+    /// Read the file of this name in the folder, and give it to `opened`.
+    Open(Text),
+    /// Write these bytes to the file of this name in the folder, and say how it went to `saved`.
+    Save(Text, Text),
+}
+
+fn css_reply(body: &[u8]) -> Text {
+    response(b"200 OK", b"text/css; charset=utf-8", body)
+}
+
+/// The page, with the message that is waiting, which it then forgets.
+fn show(state: &mut State, title_body: Text) -> Action {
+    state.message = Vec::new();
+    state.refused = false;
+    Action::Reply(html(&title_body))
+}
+
+/// The name of the file without `.fet`.
+fn stem(name: &[u8]) -> &[u8] {
+    if name.len() >= 4 { name.split_at(name.len() - 4).0 } else { name }
+}
+
+fn what_page(what: What) -> &'static [u8] {
+    match what {
+        What::Subject => b"/subjects",
+        What::Tag => b"/tags",
+        What::Teacher => b"/teachers",
+        What::Students => b"/students",
+    }
+}
+
+/// Where to go after an edit: the page that it came from.
+fn after(edit: &web_edit::Edit) -> &'static [u8] {
+    use web_edit::Edit;
+    match edit {
+        Edit::Add(w, _) | Edit::Rename(w, _, _) | Edit::Remove(w, _) => what_page(*w),
+        Edit::AddTeacher(_, _) => b"/teachers",
+        Edit::AddGroup(_, _) | Edit::AddSubgroup(_, _, _) => b"/students",
+        Edit::AddActivity(_) | Edit::ChangeActivity(_, _) | Edit::RemoveActivity(_) => b"/activities",
+        Edit::AddConstraint(_, _) | Edit::ChangeConstraint(_, _, _) | Edit::RemoveConstraint(_, _) => b"/constraints",
+        Edit::General(_, _) => b"/",
+    }
+}
+
+fn edit(state: &mut State, body: &[u8]) -> Action {
+    let form = Form::parse(body);
+    let e = match web_edit::form::edit(&form) {
+        Ok(e) => e,
+        Err(why) => {
+            state.tell(&why, true);
+            return Action::Reply(see_other(b"/"));
+        }
+    };
+    let Some((name, rules)) = state.file.take() else { return Action::Reply(see_other(b"/")) };
+    let applied = web_edit::apply(rules, &e);
+    state.file = Some((name, applied.rules));
+    match applied.refusal {
+        Some(why) => state.tell(&why, true),
+        None => state.tell(b"Done", false),
+    }
+    Action::Reply(see_other(after(&e)))
+}
+
+fn number(t: &[u8]) -> Option<usize> {
+    match web_edit::form::int(t) {
+        Some(n) if n >= 0 => Some(n as usize),
+        _ => None,
+    }
+}
+
+/// A page that needs the open file.
+fn data_page(state: &mut State, path: &[u8], query: &Form) -> Action {
+    let Some((name, checked)) = &state.file else {
+        state.tell(b"Open a file first", true);
+        return Action::Reply(see_other(b"/"));
+    };
+    let rules = checked.get();
+    let frame = Frame { file: Some(name), message: &state.message, refused: state.refused };
+    let body = if same(path, b"/subjects") {
+        web_pages::lists::names(&frame, rules, What::Subject)
+    } else if same(path, b"/tags") {
+        web_pages::lists::names(&frame, rules, What::Tag)
+    } else if same(path, b"/teachers") {
+        web_pages::lists::names(&frame, rules, What::Teacher)
+    } else if same(path, b"/students") {
+        web_pages::lists::students(&frame, rules)
+    } else if same(path, b"/activities") {
+        web_pages::lists::activities(&frame, rules)
+    } else if same(path, b"/activity") {
+        match web_edit::form::int(&query.text(b"id")) {
+            Some(id) => web_pages::lists::activity(&frame, rules, id),
+            None => return Action::Reply(bad_request(b"No activity id")),
+        }
+    } else if same(path, b"/constraints") {
+        web_pages::forms::constraints(&frame, rules)
+    } else if same(path, b"/constraint") {
+        match number(&query.text(b"kind")) {
+            Some(kind) => web_pages::forms::constraint(&frame, rules, kind, None),
+            None => {
+                let space = same(&query.text(b"space"), b"1");
+                let Some(at) = number(&query.text(b"at")) else { return Action::Reply(bad_request(b"No constraint")) };
+                let list = if space { &rules.space_constraints } else { &rules.time_constraints };
+                if at >= list.len() {
+                    return Action::Reply(not_found());
+                }
+                web_pages::forms::constraint(&frame, rules, list[at].kind, Some(at))
+            }
+        }
+    } else {
+        return Action::Reply(not_found());
+    };
+    show(state, body)
+}
+
+/// `/timetables/NAME`: a page of the timetables of the open file.
+fn timetable(state: &mut State, name: &[u8]) -> Action {
+    let Some((file, checked)) = &state.file else {
+        state.tell(b"Open a file first", true);
+        return Action::Reply(see_other(b"/"));
+    };
+    let s = stem(file);
+    if name.len() == 0 {
+        let mut to = text(b"/timetables/");
+        add(&mut to, s);
+        add(&mut to, b"_index.html");
+        return Action::Reply(see_other(&to));
+    }
+    match web_timetables::file(checked.get(), s, name) {
+        Ok(Some(f)) => Action::Reply(if f.css { css_reply(&f.body) } else { html(&f.body) }),
+        Ok(None) => Action::Reply(not_found()),
+        Err(why) => {
+            let frame = Frame { file: Some(file), message: &why, refused: true };
+            let body = web_pages::page(&frame, b"Timetables", b"<p>The timetables can't be shown.</p>\n");
+            show(state, body)
+        }
+    }
+}
+
+/// The answer to a request. `files` are the `.fet` files of the folder, `css` the style sheet.
+pub fn route(state: &mut State, request: &Request, files: &[Text], css: &[u8]) -> Action {
+    let path = &request.path;
+    let query = Form::parse(&request.query);
+    match request.method {
+        Method::Get => {
+            if same(path, b"/style.css") {
+                return Action::Reply(css_reply(css));
+            }
+            if same(path, b"/") {
+                let rules = match &state.file {
+                    Some((_, c)) => Some(c.get()),
+                    None => None,
+                };
+                let name = match &state.file {
+                    Some((n, _)) => Some(n.as_slice()),
+                    None => None,
+                };
+                let frame = Frame { file: name, message: &state.message, refused: state.refused };
+                let body = web_pages::lists::home(&frame, files, rules);
+                return show(state, body);
+            }
+            let prefix: &[u8] = b"/timetables/";
+            if path.len() >= prefix.len() && same(path.split_at(prefix.len()).0, prefix) {
+                let name = text(path.split_at(prefix.len()).1);
+                return timetable(state, &name);
+            }
+            data_page(state, path, &query)
+        }
+        Method::Post => {
+            let form = Form::parse(&request.body);
+            if same(path, b"/open") {
+                let name = form.text(b"name");
+                if !web_http::fet_name(&name) {
+                    state.tell(b"A file's name has only letters, digits, '-', '_' and '.', and ends with .fet", true);
+                    return Action::Reply(see_other(b"/"));
+                }
+                return Action::Open(name);
+            }
+            if same(path, b"/save") {
+                let name = form.text(b"name");
+                if !web_http::fet_name(&name) {
+                    state.tell(b"A file's name has only letters, digits, '-', '_' and '.', and ends with .fet", true);
+                    return Action::Reply(see_other(b"/"));
+                }
+                let Some((_, checked)) = &state.file else { return Action::Reply(see_other(b"/")) };
+                return match xml_write::write(checked.get()) {
+                    Ok(bytes) => Action::Save(name, bytes),
+                    Err(_) => {
+                        state.tell(b"The data can't be written", true);
+                        Action::Reply(see_other(b"/"))
+                    }
+                };
+            }
+            if same(path, b"/edit") {
+                return edit(state, &request.body);
+            }
+            if same(path, b"/generate") {
+                let name = match &state.file {
+                    Some((n, _)) => Some(n.as_slice()),
+                    None => None,
+                };
+                let frame = Frame { file: name, message: b"", refused: false };
+                return Action::Reply(html(&web_pages::not_yet(&frame, b"Generating")));
+            }
+            Action::Reply(not_found())
+        }
+        Method::Other => Action::Reply(response(b"405 Method Not Allowed", b"text/plain; charset=utf-8", b"Only GET and POST\n")),
+    }
+}
+
+/// The messages of the reader, one to a line.
+fn messages(outcome: &xml_fet::Outcome) -> Text {
+    let mut out = Vec::new();
+    for m in &outcome.messages {
+        if out.len() > 0 {
+            add(&mut out, b"\n");
+        }
+        add(&mut out, &m.text);
+    }
+    out
+}
+
+/// After `Action::Open`: the bytes of the file, or `None` if it can't be read. A file that the reader refuses leaves the open one open.
+pub fn opened(state: &mut State, name: &[u8], bytes: Option<&[u8]>) -> Text {
+    let Some(bytes) = bytes else {
+        state.tell(b"The file can't be read", true);
+        return see_other(b"/");
+    };
+    let outcome = xml_fet::read(bytes);
+    let said = messages(&outcome);
+    match outcome.rules {
+        Some(rules) => {
+            state.file = Some((text(name), rules));
+            let mut m = text(b"Opened ");
+            add(&mut m, name);
+            if said.len() > 0 {
+                add(&mut m, b"\n");
+                add(&mut m, &said);
+            }
+            state.tell(&m, false);
+        }
+        None => state.tell(&said, true),
+    }
+    see_other(b"/")
+}
+
+/// After `Action::Save`: whether the file was written.
+pub fn saved(state: &mut State, name: &[u8], ok: bool) -> Text {
+    if ok {
+        if let Some((n, _)) = &mut state.file {
+            *n = text(name);
+        }
+        let mut m = text(b"Saved ");
+        add(&mut m, name);
+        state.tell(&m, false);
+    } else {
+        state.tell(b"The file can't be written", true);
+    }
+    see_other(b"/")
+}

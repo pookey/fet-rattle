@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "web_edit",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//model_check", "//model_schema", "//web_http", "//xml_fet", "//xml_state", "//xml_write", "@rattle//library/std"],
+)

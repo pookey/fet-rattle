@@ -1,0 +1,340 @@
+//! The pages that list the data: the file, subjects, activity tags, teachers, students and activities.
+
+use crate::{Frame, button, check_box, form_start, hidden, number_input, page, select, text_input};
+use export_html::protect2;
+use model::number::{digits, write_int};
+use model::rules::{Activity, Rules};
+use model::text::{Text, add, text};
+use web_edit::What;
+
+/// The file page: the `.fet` files of the folder to open, saving, the institution and the comments.
+pub fn home(frame: &Frame, files: &[Text], rules: Option<&Rules>) -> Text {
+    let mut b = text(b"<h2>Open</h2>\n<form method=\"post\" action=\"/open\">");
+    select(&mut b, b"File", b"name", files, &[], false, false);
+    add(&mut b, b"<button>Open</button></form>\n");
+    if let Some(r) = rules {
+        add(&mut b, b"<h2>Save</h2>\n<form method=\"post\" action=\"/save\">");
+        let name = match frame.file {
+            Some(n) => n.to_vec(),
+            None => Vec::new(),
+        };
+        text_input(&mut b, b"File name", b"name", &name);
+        add(&mut b, b"<button>Save</button></form>\n<h2>Basic information</h2>\n");
+        form_start(&mut b, b"general");
+        text_input(&mut b, b"Institution name", b"institution", &r.institution);
+        add(&mut b, b"<label>Comments <textarea name=\"comments\" rows=\"3\" cols=\"60\">");
+        add(&mut b, &protect2(&r.comments));
+        add(&mut b, b"</textarea></label> ");
+        button(&mut b, b"Change");
+        add(&mut b, b"<h2>Data</h2>\n<ul>\n");
+        let counts: [(&[u8], usize); 6] = [
+            (b"Subjects", r.subjects.len()),
+            (b"Activity tags", r.tags.len()),
+            (b"Teachers", r.teachers.len()),
+            (b"Activities", r.activities.len()),
+            (b"Time constraints", r.time_constraints.len()),
+            (b"Space constraints", r.space_constraints.len()),
+        ];
+        for (label, n) in counts {
+            add(&mut b, b"<li>");
+            add(&mut b, label);
+            add(&mut b, b": ");
+            add(&mut b, &digits(n as u64));
+            add(&mut b, b"</li>\n");
+        }
+        add(&mut b, b"</ul>\n<h2>Generate</h2>\n<form method=\"post\" action=\"/generate\"><button>Generate</button></form>\n");
+    }
+    page(frame, b"File", &b)
+}
+
+fn what_name(what: What) -> &'static [u8] {
+    match what {
+        What::Subject => b"subject",
+        What::Tag => b"tag",
+        What::Teacher => b"teacher",
+        What::Students => b"students",
+    }
+}
+
+/// One row of a list of names: rename and remove.
+fn name_row(b: &mut Text, what: What, name: &[u8], extra: &[u8]) {
+    add(b, b"<tr><td>");
+    add(b, &protect2(name));
+    add(b, extra);
+    add(b, b"</td><td>");
+    form_start(b, b"rename");
+    hidden(b, b"what", what_name(what));
+    hidden(b, b"name", name);
+    text_input(b, b"New name", b"new", name);
+    button(b, b"Rename");
+    add(b, b"</td><td>");
+    form_start(b, b"remove");
+    hidden(b, b"what", what_name(what));
+    hidden(b, b"name", name);
+    button(b, b"Remove");
+    add(b, b"</td></tr>\n");
+}
+
+fn add_form(b: &mut Text, what: What, label: &[u8]) {
+    form_start(b, b"add");
+    hidden(b, b"what", what_name(what));
+    text_input(b, label, b"name", b"");
+    button(b, b"Add");
+}
+
+/// Subjects, activity tags or teachers.
+pub fn names(frame: &Frame, rules: &Rules, what: What) -> Text {
+    let (title, label): (&[u8], &[u8]) = match what {
+        What::Subject => (b"Subjects", b"Subject's name"),
+        What::Tag => (b"Activity tags", b"Activity tag's name"),
+        _ => (b"Teachers", b"Teacher's name"),
+    };
+    let mut b = Vec::new();
+    let halves = match rules.mode {
+        model::rules::Mode::MorningsAfternoons => true,
+        _ => false,
+    };
+    if let (What::Teacher, true) = (what, halves) {
+        form_start(&mut b, b"add");
+        hidden(&mut b, b"what", b"teacher");
+        text_input(&mut b, label, b"name", b"");
+        let mut choices: Vec<Text> = Vec::new();
+        for it in web_edit::form::BEHAVIOURS {
+            choices.push(text(it));
+        }
+        select(&mut b, b"Mornings-afternoons behavior", b"behaviour", &choices, &[], false, true);
+        button(&mut b, b"Add");
+    } else {
+        add_form(&mut b, what, label);
+    }
+    add(&mut b, b"<table>\n");
+    match what {
+        What::Subject => {
+            for it in &rules.subjects {
+                name_row(&mut b, what, &it.name, b"");
+            }
+        }
+        What::Tag => {
+            for it in &rules.tags {
+                name_row(&mut b, what, &it.entity.name, if it.printable { b"" } else { b" (not printable)" });
+            }
+        }
+        _ => {
+            for it in &rules.teachers {
+                name_row(&mut b, what, &it.entity.name, b"");
+            }
+        }
+    }
+    add(&mut b, b"</table>\n");
+    page(frame, title, &b)
+}
+
+/// The names of every year, group and subgroup, each once, in the order of the file.
+pub fn students_names(rules: &Rules) -> Vec<Text> {
+    let mut out: Vec<Text> = Vec::new();
+    for y in &rules.years {
+        if !model::text::contains(&out, &y.set.entity.name) {
+            out.push(y.set.entity.name.clone());
+        }
+        for &g in &y.groups {
+            if g >= rules.groups.len() {
+                continue;
+            }
+            let group = &rules.groups[g];
+            if !model::text::contains(&out, &group.set.entity.name) {
+                out.push(group.set.entity.name.clone());
+            }
+            for &s in &group.subgroups {
+                if s < rules.subgroups.len() && !model::text::contains(&out, &rules.subgroups[s].entity.name) {
+                    out.push(rules.subgroups[s].entity.name.clone());
+                }
+            }
+        }
+    }
+    out
+}
+
+fn students_count(n: i32) -> Text {
+    let mut out = text(b" (");
+    add(&mut out, &write_int(n));
+    add(&mut out, b" students)");
+    out
+}
+
+/// Years, with their groups and subgroups.
+pub fn students(frame: &Frame, rules: &Rules) -> Text {
+    let mut b = Vec::new();
+    add_form(&mut b, What::Students, b"Year's name");
+    let mut years: Vec<Text> = Vec::new();
+    for y in &rules.years {
+        years.push(y.set.entity.name.clone());
+    }
+    form_start(&mut b, b"add_group");
+    select(&mut b, b"Year", b"year", &years, &[], false, false);
+    text_input(&mut b, b"Group's name", b"name", b"");
+    button(&mut b, b"Add group");
+    add(&mut b, b"<table>\n");
+    for y in &rules.years {
+        name_row(&mut b, What::Students, &y.set.entity.name, &students_count(y.set.students));
+        for &g in &y.groups {
+            if g >= rules.groups.len() {
+                continue;
+            }
+            let group = &rules.groups[g];
+            let mut label = text(b" (group of ");
+            add(&mut label, &protect2(&y.set.entity.name));
+            add(&mut label, b")");
+            name_row(&mut b, What::Students, &group.set.entity.name, &label);
+            add(&mut b, b"<tr><td></td><td colspan=\"2\">");
+            form_start(&mut b, b"add_subgroup");
+            hidden(&mut b, b"year", &y.set.entity.name);
+            hidden(&mut b, b"group", &group.set.entity.name);
+            text_input(&mut b, b"Subgroup's name", b"name", b"");
+            button(&mut b, b"Add subgroup");
+            add(&mut b, b"</td></tr>\n");
+            for &s in &group.subgroups {
+                if s < rules.subgroups.len() {
+                    let mut label = text(b" (subgroup of ");
+                    add(&mut label, &protect2(&group.set.entity.name));
+                    add(&mut label, b")");
+                    name_row(&mut b, What::Students, &rules.subgroups[s].entity.name, &label);
+                }
+            }
+        }
+    }
+    add(&mut b, b"</table>\n");
+    page(frame, b"Students", &b)
+}
+
+fn joined(list: &[Text]) -> Text {
+    let mut out = Vec::new();
+    for i in 0..list.len() {
+        if i > 0 {
+            add(&mut out, b"+");
+        }
+        add(&mut out, &list[i]);
+    }
+    out
+}
+
+fn teacher_names(rules: &Rules) -> Vec<Text> {
+    let mut out = Vec::new();
+    for t in &rules.teachers {
+        out.push(t.entity.name.clone());
+    }
+    out
+}
+
+fn subject_names(rules: &Rules) -> Vec<Text> {
+    let mut out = Vec::new();
+    for s in &rules.subjects {
+        out.push(s.name.clone());
+    }
+    out
+}
+
+fn tag_names(rules: &Rules) -> Vec<Text> {
+    let mut out = Vec::new();
+    for t in &rules.tags {
+        out.push(t.entity.name.clone());
+    }
+    out
+}
+
+/// The fields of an activity's form, filled from `a` if there is one.
+fn activity_fields(b: &mut Text, rules: &Rules, a: Option<&Activity>) {
+    let none: Vec<Text> = Vec::new();
+    let (teachers, subject, tags, students, duration, active, comments) = match a {
+        Some(a) => (&a.teachers, a.subject.clone(), &a.tags, &a.students, a.duration, a.active, a.comments.clone()),
+        None => (&none, Vec::new(), &none, &none, 1, true, Vec::new()),
+    };
+    select(b, b"Teachers", b"teachers", &teacher_names(rules), teachers, true, false);
+    let mut chosen: Vec<Text> = Vec::new();
+    chosen.push(subject);
+    select(b, b"Subject", b"subject", &subject_names(rules), &chosen, false, false);
+    select(b, b"Activity tags", b"tags", &tag_names(rules), tags, true, false);
+    select(b, b"Students", b"students", &students_names(rules), students, true, false);
+    number_input(b, b"Duration", b"duration", duration as i64);
+    check_box(b, b"Active", b"active", b"on", active);
+    text_input(b, b"Comments", b"comments", &comments);
+}
+
+/// The list of activities, and a form for a new one.
+pub fn activities(frame: &Frame, rules: &Rules) -> Text {
+    let mut b = text(b"<h2>Add activity</h2>\n");
+    form_start(&mut b, b"add_activity");
+    activity_fields(&mut b, rules, None);
+    button(&mut b, b"Add");
+    add(&mut b, b"<table>\n<tr><th>Id</th><th>Teachers</th><th>Subject</th><th>Activity tags</th><th>Students</th><th>Duration</th><th>Active</th><th></th></tr>\n");
+    for a in &rules.activities {
+        add(&mut b, b"<tr><td>");
+        add(&mut b, &write_int(a.id));
+        if a.group != 0 {
+            add(&mut b, b" (split)");
+        }
+        add(&mut b, b"</td><td>");
+        add(&mut b, &protect2(&joined(&a.teachers)));
+        add(&mut b, b"</td><td>");
+        add(&mut b, &protect2(&a.subject));
+        add(&mut b, b"</td><td>");
+        add(&mut b, &protect2(&joined(&a.tags)));
+        add(&mut b, b"</td><td>");
+        add(&mut b, &protect2(&joined(&a.students)));
+        add(&mut b, b"</td><td>");
+        add(&mut b, &write_int(a.duration));
+        add(&mut b, if a.active { b"</td><td>yes</td><td>" } else { b"</td><td>no</td><td>" });
+        add(&mut b, b"<a href=\"/activity?id=");
+        add(&mut b, &write_int(a.id));
+        add(&mut b, b"\">Change</a></td></tr>\n");
+    }
+    add(&mut b, b"</table>\n");
+    page(frame, b"Activities", &b)
+}
+
+/// One activity: change or remove it.
+pub fn activity(frame: &Frame, rules: &Rules, id: i32) -> Text {
+    let mut found = None;
+    for a in &rules.activities {
+        if a.id == id {
+            found = Some(a);
+        }
+    }
+    let Some(a) = found else { return page(frame, b"Activity", b"<p>There is no activity with this id.</p>\n") };
+    let mut b = Vec::new();
+    form_start(&mut b, b"change_activity");
+    hidden(&mut b, b"id", &write_int(id));
+    activity_fields(&mut b, rules, Some(a));
+    button(&mut b, b"Change");
+    form_start(&mut b, b"remove_activity");
+    hidden(&mut b, b"id", &write_int(id));
+    button(&mut b, b"Remove");
+    let mut title = text(b"Activity ");
+    add(&mut title, &write_int(id));
+    page(frame, &title, &b)
+}
+
+/// The names that a field of a constraint can hold, for its `select`.
+pub fn choices(rules: &Rules, kind: model_schema::FieldKind) -> Vec<Text> {
+    use model_schema::FieldKind;
+    match kind {
+        FieldKind::Teacher => teacher_names(rules),
+        FieldKind::Subject => subject_names(rules),
+        FieldKind::ActivityTag | FieldKind::ActivityTags => tag_names(rules),
+        FieldKind::Students => students_names(rules),
+        FieldKind::Room | FieldKind::Rooms | FieldKind::RealRooms => {
+            let mut out = Vec::new();
+            for r in &rules.rooms {
+                out.push(r.entity.name.clone());
+            }
+            out
+        }
+        FieldKind::Building => {
+            let mut out = Vec::new();
+            for it in &rules.buildings {
+                out.push(it.name.clone());
+            }
+            out
+        }
+        _ => Vec::new(),
+    }
+}

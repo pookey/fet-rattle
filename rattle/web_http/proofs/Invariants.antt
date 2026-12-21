@@ -1,0 +1,18 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.web_http.crate.given use decode-given, safe_name-given
+from Rattle.web_http.specs use decode as spec_decode, decode_from, all_allowed
+from RattleGenerated.Prelude use ◌++◌, ◌≡◌
+from std.Bool use ◌&&◌
+
+abbrev pub decode {𝓁} : decode-given {𝓁, _}
+decode = record {
+  loop-c = λ now. now.out ++ decode_from now.waiting now.c-iterator ≡ spec_decode now.t.now;
+  loop-w = λ now. now.out ++ now.w-iterator ≡ spec_decode now.t.now;
+}
+
+abbrev pub safe_name {𝓁} : safe_name-given {𝓁, _}
+safe_name = record {
+  loop-c = λ now. (now.all && all_allowed now.c-iterator) ≡ all_allowed now.name.now;
+}

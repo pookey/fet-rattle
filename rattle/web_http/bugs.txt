@@ -1,0 +1,18 @@
+# hex: one off for the capital letters
+src/lib.rt |         c - 55 |         c - 56
+# decode: a plus kept as a plus
+src/lib.rt |                 out.push(32); |                 out.push(43);
+# decode: a broken escape loses a byte
+src/lib.rt |                 out.push(waiting[1]);\n                out.push(c); |                 out.push(c);
+# decode: a % at the end is lost
+src/lib.rt |     for &w in &waiting {\n        out.push(w);\n    } | 
+# allowed: lets a slash through
+src/lib.rt | || c == 95 || c == 46 | || c == 95 || c == 46 || c == 47
+# safe_name: a name may start with a dot
+src/lib.rt |     if name.len() == 0 || name[0] == 46 { |     if name.len() == 0 {
+# safe_name: forgets a byte that isn't allowed
+src/lib.rt |             all = false; |             all = true;
+# total: fet_name of a short name
+src/lib.rt |     safe_name(name) && n > 4 && |     safe_name(name) &&
+# safe: a .fet name that isn't safe
+src/lib.rt |     safe_name(name) && n > 4 && name[n - 4] == 46 |     (safe_name(name) || n > 4) && n > 4 && name[n - 4] == 46

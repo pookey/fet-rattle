@@ -1,0 +1,67 @@
+//! The fields of a form, as a browser sends them in the body of a `POST` or in the query of a `GET`.
+
+use crate::decode;
+use model::text::Text;
+
+/// The fields in the order they came, each name and value decoded.
+#[derive(Drop)]
+pub struct Form {
+    pub fields: Vec<(Text, Text)>,
+}
+
+fn field(part: &[u8]) -> (Text, Text) {
+    for i in 0..part.len() {
+        if part[i] == 61 {
+            let (name, value) = part.split_at(i);
+            let value = value.split_at(1).1;
+            return (decode(name), decode(value));
+        }
+    }
+    (decode(part), Vec::new())
+}
+
+impl Form {
+    /// `a=1&b=2`. Empty parts are left out.
+    pub fn parse(data: &[u8]) -> Form {
+        let mut fields = Vec::new();
+        let mut start = 0usize;
+        for i in 0..data.len().saturating_add(1) {
+            if i == data.len() || data[i] == 38 {
+                if start < i && i <= data.len() {
+                    fields.push(field(&data[start..i]));
+                }
+                start = i.saturating_add(1);
+            }
+        }
+        Form { fields }
+    }
+
+    /// The first value with this name.
+    pub fn get(&self, name: &[u8]) -> Option<&[u8]> {
+        for (n, v) in &self.fields {
+            if n.as_slice() == name {
+                return Some(v.as_slice());
+            }
+        }
+        None
+    }
+
+    /// The value with this name, or an empty text.
+    pub fn text(&self, name: &[u8]) -> Text {
+        match self.get(name) {
+            Some(v) => v.to_vec(),
+            None => Vec::new(),
+        }
+    }
+
+    /// Every value with this name, in order: what a list of check boxes or a `select multiple` sends.
+    pub fn all(&self, name: &[u8]) -> Vec<Text> {
+        let mut out = Vec::new();
+        for (n, v) in &self.fields {
+            if n.as_slice() == name {
+                out.push(v.clone());
+            }
+        }
+        out
+    }
+}
