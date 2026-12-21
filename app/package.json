@@ -52,6 +52,8 @@
     "check:w1": "tsx scripts/w1-check.ts",
     "check:w0": "tsx e2e/w0.ts",
     "check:w2": "tsx e2e/w2.ts",
+    "check:w3": "tsx e2e/w3.ts",
+    "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",
     "db:generate": "drizzle-kit generate"
   }
 }

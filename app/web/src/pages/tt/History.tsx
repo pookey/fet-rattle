@@ -1,0 +1,145 @@
+// Every revision of a timetable: who made it and what changed, compared with the one before; any of them can be restored, as a new
+// revision, so nothing is lost.
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
+import { useState } from "react";
+import { api, type Revision, type SectionDiff } from "../../api";
+import { Alert, Spinner, timeAgo } from "../../components/ui";
+import { useCanEdit } from "../../edit";
+import { useTimetableIds, useTimetableInfo } from "../../useTimetable";
+
+const WHAT: Record<string, string> = { subject: "subject", tag: "activity tag", teacher: "teacher", students: "year" };
+
+/** An edit in words. */
+export function describeEdit(e: Revision["edit"]): string {
+  const s = (k: string) => String(e[k] ?? "");
+  switch (e.op) {
+    case "general":
+      return "Changed the institution's name and comments";
+    case "add":
+      return `Added ${WHAT[s("what")] ?? s("what")} ${s("name")}`;
+    case "addGroup":
+      return `Added group ${s("name")} to ${s("year")}`;
+    case "addSubgroup":
+      return `Added subgroup ${s("name")} to ${s("group")}`;
+    case "rename":
+      return `Renamed ${s("name")} to ${s("newName")}`;
+    case "remove":
+      return `Removed ${WHAT[s("what")] ?? s("what")} ${s("name")}`;
+    case "removeStudents":
+      return s("subgroup") ? `Removed subgroup ${s("subgroup")} from ${s("group")}` : s("group") ? `Removed group ${s("group")} from ${s("year")}` : `Removed year ${s("year")}`;
+    case "addActivity":
+      return "Added an activity";
+    case "changeActivity":
+      return `Changed activity ${s("id")}`;
+    case "removeActivity":
+      return `Removed activity ${s("id")}`;
+    case "addConstraint":
+      return `Added a ${e.space ? "space" : "time"} constraint`;
+    case "changeConstraint":
+      return `Changed a ${e.space ? "space" : "time"} constraint`;
+    case "removeConstraint":
+      return `Removed a ${e.space ? "space" : "time"} constraint`;
+    case "restore":
+      return `Restored revision ${s("number")}`;
+    default:
+      return e.kind === "example" ? "Imported from FET's examples" : `Imported ${String(e.fileName ?? "")}`.trim();
+  }
+}
+
+function Changes({ from, to }: { from: number; to: number }) {
+  const { org, tt } = useTimetableIds();
+  const diff = useQuery({ queryKey: ["compare", org, tt, from, to], queryFn: () => api.get<SectionDiff[]>(`/orgs/${org}/timetables/${tt}/compare?from=${from}&to=${to}`), staleTime: Infinity });
+  if (diff.isLoading) return <Spinner />;
+  if (!diff.data?.length) return <p className="muted text-sm">No difference in the data.</p>;
+  return (
+    <div className="space-y-3">
+      {diff.data.map((d) => (
+        <div key={d.section}>
+          <h4 className="text-sm font-semibold">{d.section}</h4>
+          <ul className="mt-1 space-y-0.5 text-sm">
+            {d.added.slice(0, 50).map((x, i) => (
+              <li key={"a" + i} className="text-emerald-700 dark:text-emerald-300">
+                + {x}
+              </li>
+            ))}
+            {d.removed.slice(0, 50).map((x, i) => (
+              <li key={"r" + i} className="text-rose-700 dark:text-rose-300">
+                − {x}
+              </li>
+            ))}
+            {d.changed.slice(0, 50).map((x, i) => (
+              <li key={"c" + i} className="text-amber-800 dark:text-amber-200">
+                ~ {x}
+              </li>
+            ))}
+            {d.added.length + d.removed.length + d.changed.length > 150 && <li className="muted">and more</li>}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+export function HistoryPage() {
+  const { org, tt } = useTimetableIds();
+  const info = useTimetableInfo();
+  const can = useCanEdit();
+  const qc = useQueryClient();
+  const [openAt, setOpenAt] = useState<number | null>(null);
+  const list = useQuery({ queryKey: ["revisions", org, tt], queryFn: () => api.get<Revision[]>(`/orgs/${org}/timetables/${tt}/revisions`) });
+  const restore = useMutation({
+    mutationFn: (number: number) => api.post(`/orgs/${org}/timetables/${tt}/restore`, { number }),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: ["timetable", org, tt] });
+      qc.invalidateQueries({ queryKey: ["revisions", org, tt] });
+      qc.invalidateQueries({ queryKey: ["timetables", org] });
+    },
+  });
+  if (list.isLoading) return <Spinner />;
+  const head = info.data?.headRevision;
+  return (
+    <div className="card overflow-hidden">
+      <div className="border-b border-slate-200 px-4 py-3 dark:border-slate-800">
+        <h2 className="font-semibold">History</h2>
+        <p className="muted text-xs">Every change is kept. Restoring an earlier revision adds it again as the newest.</p>
+      </div>
+      {restore.error && (
+        <div className="p-4">
+          <Alert tone="error">{(restore.error as Error).message}</Alert>
+        </div>
+      )}
+      <ol className="divide-y divide-slate-100 dark:divide-slate-800">
+        {(list.data ?? []).map((r) => (
+          <li key={r.number} className="px-4 py-3">
+            <div className="flex flex-wrap items-center gap-3">
+              <button className="btn-ghost -ml-2 p-1" onClick={() => setOpenAt(openAt === r.number ? null : r.number)} aria-expanded={openAt === r.number} aria-label={`What changed in revision ${r.number}`} disabled={r.number === 1}>
+                {openAt === r.number ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
+              </button>
+              <span className="badge bg-slate-100 text-slate-700 tabular-nums dark:bg-slate-800 dark:text-slate-200">{r.number}</span>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium">{describeEdit(r.edit)}</span>
+              <span className="muted text-xs">
+                {r.author ?? "someone"} · {timeAgo(r.createdAt)}
+              </span>
+              {r.number === head ? (
+                <span className="badge bg-emerald-50 text-emerald-800 dark:bg-emerald-500/15 dark:text-emerald-200">Current</span>
+              ) : (
+                can && (
+                  <button className="btn-secondary py-1 text-xs" onClick={() => restore.mutate(r.number)} disabled={restore.isPending}>
+                    <RotateCcw className="size-3.5" /> Restore
+                  </button>
+                )
+              )}
+            </div>
+            {openAt === r.number && r.number > 1 && (
+              <div className="mt-3 ml-9 rounded-lg bg-slate-50 p-3 dark:bg-slate-800/40">
+                <Changes from={r.number - 1} to={r.number} />
+              </div>
+            )}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}

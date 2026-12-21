@@ -11,8 +11,8 @@ import { writeFet } from "../translator/write.js";
 import { removeActivity, removeSubject, removeTag, removeTeacher, removeGroup, removeSubgroup, removeYear } from "./remove.js";
 import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./students.js";
 
-/** The names that the file gives the mornings-afternoons behaviours (Teacher::getXmlDescription, teacher.cpp 77). */
-export const BEHAVIOURS = ["Unrestricted", "Exclusive", "One day exception", "Two days exception", "Three days exception", "Four days exception", "Five days exception"] as const;
+import { BEHAVIOURS } from "./behaviours.js";
+export { BEHAVIOURS };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
 const activityData = z.object({

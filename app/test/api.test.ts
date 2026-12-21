@@ -49,4 +49,34 @@ describe("API", () => {
     expect(up.status).toBe(422);
     expect((await up.json()).error).toContain("Id is incorrect");
   });
+
+  it("makes edits as new revisions, refuses what FET refuses, restores, and keeps organisations apart", async () => {
+    const a = await signIn("e@example.org");
+    const b = await signIn("f@example.org");
+    const headers = (who: { cookie: string }) => ({ Cookie: who.cookie, Origin: ORIGIN, Host: "localhost", "Content-Type": "application/json" });
+    const up = await app.request(`/api/v1/orgs/${a.org}/timetables?name=made-up.fet`, { method: "POST", headers: { ...headers(a), "Content-Type": "application/octet-stream" }, body: FET });
+    const { id } = await up.json();
+    const edit = (who: typeof a, org: string, e: object) => app.request(`/api/v1/orgs/${org}/timetables/${id}/edits`, { method: "POST", headers: headers(who), body: JSON.stringify({ edit: e }) });
+    const add = await edit(a, a.org, { op: "add", what: "teacher", name: "Made-up teacher" });
+    expect(add.status).toBe(201);
+    expect((await add.json()).revision).toBe(2);
+    const again = await edit(a, a.org, { op: "add", what: "teacher", name: "Made-up teacher" });
+    expect(again.status).toBe(422);
+    expect((await again.json()).error).toBe("Could not insert item. Must be a duplicate");
+    // An activity naming a subject that doesn't exist: refused with the reader's message.
+    const bad = await edit(a, a.org, { op: "addActivity", activity: { teachers: [], subject: "Nothing", tags: [], students: [], duration: 1, active: true, comments: "" } });
+    expect(bad.status).toBe(422);
+    // Another organisation can't edit it, whichever organisation they name.
+    expect((await edit(b, a.org, { op: "general", institution: "x", comments: "" })).status).toBe(404);
+    expect((await edit(b, b.org, { op: "general", institution: "x", comments: "" })).status).toBe(404);
+    const fet = async () => (await app.request(`/api/v1/orgs/${a.org}/timetables/${id}/fet`, { headers: { Cookie: a.cookie } })).text();
+    expect(await fet()).toContain("Made-up teacher");
+    const restore = await app.request(`/api/v1/orgs/${a.org}/timetables/${id}/restore`, { method: "POST", headers: headers(a), body: JSON.stringify({ number: 1 }) });
+    expect((await restore.json()).revision).toBe(3);
+    expect(await fet()).not.toContain("Made-up teacher");
+    const revisions = await (await app.request(`/api/v1/orgs/${a.org}/timetables/${id}/revisions`, { headers: { Cookie: a.cookie } })).json();
+    expect(revisions.map((r: { number: number }) => r.number)).toEqual([3, 2, 1]);
+    const diff = await (await app.request(`/api/v1/orgs/${a.org}/timetables/${id}/compare?from=1&to=2`, { headers: { Cookie: a.cookie } })).json();
+    expect(diff).toEqual([{ section: "Teachers", added: ["Made-up teacher"], removed: [], changed: [] }]);
+  });
 });

@@ -1,9 +1,11 @@
 import { useQuery } from "@tanstack/react-query";
-import { ArrowRight, BookMarked, Building2, CalendarClock, Clock, GraduationCap, Play, Shapes, Users } from "lucide-react";
+import { ArrowRight, Pencil, BookMarked, Building2, CalendarClock, Clock, GraduationCap, Play, Shapes, Users } from "lucide-react";
 import { Link } from "react-router";
 import { api, type Job, type TimetableInfo } from "../../api";
 import { MODE_NAMES, Stat, timeAgo } from "../../components/ui";
-import { useTimetableIds } from "../../useTimetable";
+import { useEffect, useState } from "react";
+import { EditDialog, TextField, useCanEdit } from "../../edit";
+import { useModel, useTimetableIds } from "../../useTimetable";
 import { OutcomeBadge } from "./Generate";
 
 export function Overview({ info }: { info: TimetableInfo }) {
@@ -11,8 +13,23 @@ export function Overview({ info }: { info: TimetableInfo }) {
   const s = info.summary;
   const jobs = useQuery({ queryKey: ["jobs", org, tt], queryFn: () => api.get<Job[]>(`/orgs/${org}/timetables/${tt}/jobs`) });
   const last = jobs.data?.[0];
+  const model = useModel();
+  const can = useCanEdit();
+  const [editing, setEditing] = useState(false);
+  const [institution, setInstitution] = useState("");
+  const [comments, setComments] = useState("");
+  useEffect(() => {
+    if (editing && model.data) {
+      setInstitution(model.data.model.institution);
+      setComments(model.data.model.comments);
+    }
+  }, [editing]);
   return (
     <div className="space-y-6">
+      <EditDialog open={editing} onOpenChange={setEditing} title="About this timetable" edit={() => ({ op: "general", institution, comments })}>
+        <TextField id="institution" label="Institution" value={institution} onChange={setInstitution} autoFocus />
+        <TextField id="comments" label="Comments" value={comments} onChange={setComments} multiline />
+      </EditDialog>
       <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
         <Stat label="Activities" value={s.activities} icon={<Shapes className="size-5" />} />
         <Stat label="Teachers" value={s.teachers} icon={<Users className="size-5" />} />
@@ -25,8 +42,17 @@ export function Overview({ info }: { info: TimetableInfo }) {
       </div>
       <div className="grid gap-4 md:grid-cols-2">
         <div className="card p-5">
-          <h2 className="font-semibold">About this timetable</h2>
+          <div className="flex items-center justify-between">
+            <h2 className="font-semibold">About this timetable</h2>
+            {can && (
+              <button className="btn-ghost -mr-2 py-1 text-sm" onClick={() => setEditing(true)}>
+                <Pencil className="size-3.5" /> Edit
+              </button>
+            )}
+          </div>
           <dl className="mt-3 grid grid-cols-[auto_1fr] gap-x-6 gap-y-2 text-sm">
+            <dt className="muted">Institution</dt>
+            <dd>{model.data?.model.institution}</dd>
             <dt className="muted">Mode</dt>
             <dd>{MODE_NAMES[s.mode] ?? s.mode}</dd>
             <dt className="muted">Years</dt>
@@ -35,6 +61,12 @@ export function Overview({ info }: { info: TimetableInfo }) {
             <dd>{s.buildings}</dd>
             <dt className="muted">Imported</dt>
             <dd>{timeAgo(info.createdAt)}</dd>
+            {model.data?.model.comments && (
+              <>
+                <dt className="muted">Comments</dt>
+                <dd className="whitespace-pre-wrap">{model.data.model.comments}</dd>
+              </>
+            )}
           </dl>
         </div>
         <div className="card flex flex-col p-5">

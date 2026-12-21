@@ -10,6 +10,7 @@ import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
 import { compareModels } from "../edit/compare.js";
+import DEFAULTS from "../edit/defaults.json" with { type: "json" };
 import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
@@ -119,7 +120,13 @@ export function makeApp(data: Data) {
   });
 
   api.get("/schema", (c) =>
-    c.json(CONSTRAINT_TYPES.map((t) => ({ name: t.name, label: t.label, longLabel: t.long_label, category: t.category, space: t.space, modes: t.modes, fields: t.fields }))),
+    c.json(
+      CONSTRAINT_TYPES.map((t) => ({
+        name: t.name, label: t.label, longLabel: t.long_label, category: t.category, space: t.space, modes: t.modes, anyWeight: t.any_weight, fields: t.fields,
+        // What FET's dialog to add one starts with, where it differs from the field's default (src/edit/defaults.json).
+        starts: (DEFAULTS as Record<string, unknown>)[t.name] ?? {},
+      })),
+    ),
   );
 
   api.get("/examples", (c) => {

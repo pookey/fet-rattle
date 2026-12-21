@@ -103,10 +103,40 @@ export interface Job {
   queuePosition?: number | null;
 }
 
+export interface FieldInfo {
+  name: string;
+  kind: string;
+  tag: string;
+  default?: number | boolean;
+  min?: number | string | null;
+  max?: number | string | null;
+  optional?: boolean;
+}
+
 export interface ConstraintTypeInfo {
   name: string;
   label: string;
   longLabel: string;
   category: string;
   space: boolean;
+  modes: string[];
+  anyWeight: boolean;
+  fields: FieldInfo[];
+  /** What FET's dialog to add one starts with: a number, a truth, or a limit such as "hours"; by field, in the other modes and in
+   * mornings and afternoons. */
+  starts: Record<string, { other: number | string | boolean | null; halves: number | string | boolean | null }>;
+}
+
+export interface Revision {
+  number: number;
+  createdAt: string;
+  author: string | null;
+  edit: { op: string; [k: string]: unknown };
+}
+
+export interface SectionDiff {
+  section: string;
+  added: string[];
+  removed: string[];
+  changed: string[];
 }

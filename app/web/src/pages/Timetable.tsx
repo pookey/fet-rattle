@@ -1,11 +1,12 @@
 import { clsx } from "clsx";
-import { BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, Users } from "lucide-react";
+import { BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
 import { Alert, Spinner } from "../components/ui";
 import { useTimetableIds, useTimetableInfo } from "../useTimetable";
 import { DataPage } from "./tt/Data";
+import { HistoryPage } from "./tt/History";
 import { GeneratePage } from "./tt/Generate";
 import { GridPage } from "./tt/Grid";
 import { Overview } from "./tt/Overview";
@@ -15,6 +16,7 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "", label: "Overview", icon: <LayoutDashboard className="size-4" /> },
   { to: "generate", label: "Generate", icon: <Play className="size-4" /> },
   { to: "view", label: "Timetable", icon: <LayoutGrid className="size-4" /> },
+  { to: "history", label: "History", icon: <History className="size-4" /> },
   { to: "data/time", label: "Days and hours", icon: <Clock className="size-4" />, section: "Data" },
   { to: "data/subjects", label: "Subjects", icon: <BookMarked className="size-4" /> },
   { to: "data/tags", label: "Activity tags", icon: <Tags className="size-4" /> },
@@ -115,6 +117,7 @@ export function TimetablePage() {
           <Route path="generate" element={<GeneratePage info={t} />} />
           <Route path="view" element={<GridPage />} />
           <Route path="data/:section" element={<DataPage />} />
+          <Route path="history" element={<HistoryPage />} />
         </Routes>
       </div>
     </div>
