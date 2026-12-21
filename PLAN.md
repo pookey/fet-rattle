@@ -73,7 +73,8 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | 6 | `export`, `cli` | Same output files | Sonnet, medium |
 | 7 | `web` | One of FET's examples opened, edited, generated and viewed in a browser | Opus, high |
 | 8 | Remaining desktop features: CSV import, statistics, activity planning, advanced locking, print, translations | Checklist in `docs/parity.md` is complete | Sonnet, medium, several |
-| 9 | Independent review of the specifications, then speed (`o3`), then the postponed proofs: XML writer then reader, whole `.fet` write then read | No open serious findings | Opus, high |
+| 9 | Independent review of the specifications, then the postponed proofs: XML writer then reader, whole `.fet` write then read | No open serious findings | Opus, high |
+| 10 | **Optimisation**, measured against the original (below) | Each change shows a gain on the benchmark with its confidence interval, and phase 5's comparison and `certify` still pass | Opus, xhigh |
 
 **The gate of phase 2 has passed** (`docs/status/2.md`). `rng` and the slice of `valid` are proved, and a clean rebuild agrees. 81 bugs planted by the agent
 and 6 by the lead are refused. Estimate for the rest of `valid`: 20 to 40 agent hours, within a factor of 3.
@@ -83,6 +84,25 @@ them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
 
 On 2026-12-21 the user decided to take `rattle/valid/specs/Lib.antt` as correct without reviewing it, so phase 4 can build on it. The proofs are only as good as that file, and the independent review of phase 9 still covers it. `Valid` allows activities
 without a place, so a finished timetable needs a second claim, `Complete`.
+
+## Optimisation (phase 10)
+Starts once phase 5 is done and the port's results match the original's. Until then, speed is measured but not worked on.
+
+- **Baseline first.** `oracle/bench/` runs the original (the `fet-oracle` image) and the port on the same machine, one at a time
+  (`infra/vm.sh --alone`), each limited to the same cores, on the same inputs and seeds. Its first result is recorded before any change.
+- **Inputs:** the golden cases that both place, plus made-up schools of three sizes (small, a typical secondary school, a large one),
+  kept in `oracle/bench/cases/`.
+- **Measures:** time to the first valid timetable, CPU time, peak memory, share of runs that place every activity within the time limit,
+  and the number of `randomSwap` calls. Each over 30 seeds, given as the median with a 95% confidence interval; one run proves nothing,
+  because the search's time varies a lot from seed to seed.
+- **Two kinds of change, kept apart:**
+  - *Faithful*: compiler settings (`o3`), data layout, fewer copies, checked accesses that a proof makes unnecessary. The results must
+    stay the same as the original's, call for call, so phase 5's comparison still passes.
+  - *Different search*: better ordering, smarter swaps, threads over several seeds. Results then differ from the original, so they are
+    judged on the measures above over many seeds, every result still goes through `certify`, and the original's search stays the default
+    until the user picks otherwise. Each is listed as a deliberate difference.
+- **Report:** `docs/status/10.md` and a table in `oracle/bench/RESULTS.md` with the date, commit, machine, and port against original for
+  each case.
 
 ## Phases of the hosted app (design: `docs/design/webapp.md`)
 W0 to W4 need only what exists now, so they can run beside phases 4 and 5. W5 needs phase 5's `generate` and phase 4's `certify`.
@@ -102,7 +122,7 @@ W0 to W4 need only what exists now, so they can run beside phases 4 and 5. W5 ne
 - Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
 - Paused: 5c, the generator, after six constraint families (`docs/status/5c.md`); 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 and 9, and W0 to W7.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W0 to W7.
 - Suggested order: finish 7b's verdicts and bugs; W0 (a gate, since it tests what Rattle can carry); then W1 and W2 beside phase 4,
   with 5c going on; W3 once W1's API is fixed.
 
