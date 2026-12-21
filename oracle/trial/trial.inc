@@ -36,7 +36,23 @@ static void trialDump(Generate& gen){
 	for(TimeConstraint* c : std::as_const(r.timeConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_TIME && c->type!=CONSTRAINT_MIN_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_BREAK_TIMES
 		 && c->type!=CONSTRAINT_TEACHER_NOT_AVAILABLE_TIMES && c->type!=CONSTRAINT_STUDENTS_SET_NOT_AVAILABLE_TIMES
-		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_WEEK)
+		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_WEEK
+		 // Since 5b: preferred times, which only change notAllowedTimesPercentages.
+		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIME && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIMES
+		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_TIME_SLOTS && c->type!=CONSTRAINT_ACTIVITIES_PREFERRED_STARTING_TIMES
+		 && c->type!=CONSTRAINT_ACTIVITIES_PREFERRED_TIME_SLOTS
+		 // Since 5b: students' gaps and early beginnings, which only the dump of version 3 has. The trial doesn't run them.
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_WEEK
+		 && c->type!=CONSTRAINT_STUDENTS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 && c->type!=CONSTRAINT_STUDENTS_SET_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 // Since 5b: min hours daily, also only in version 3.
+		 && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_DAILY && c->type!=CONSTRAINT_TEACHERS_MIN_HOURS_DAILY
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_HOURS_DAILY && c->type!=CONSTRAINT_STUDENTS_SET_MIN_HOURS_DAILY
+		 // Since 5b: max hours daily, also only in version 3.
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_DAILY && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_DAILY
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_DAILY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_DAILY
+		 // Since 5b: teachers' max days per week, also only in version 3.
+		 && c->type!=CONSTRAINT_TEACHER_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_DAYS_PER_WEEK)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)
@@ -45,13 +61,20 @@ static void trialDump(Generate& gen){
 	for(int i=0; i<n; i++)
 		if(fixedTimeActivity[i] || !unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
 			trialRefuse("an activity with a fixed time or a room");
+	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)
-			trialRefuse("a constraint on the students' days");
+			counted=true;
+	for(int t=0; t<r.nInternalTeachers; t++)
+		if(teachersMinHoursDailyMinHours[t][1]>=0 || teachersMaxHoursDailyMaxHours1[t]>=0 || teachersMaxDaysPerWeekMaxDays[t]>=0)
+			counted=true;
+	for(int s=0; s<r.nInternalSubgroups; s++)
+		if(subgroupsMaxHoursDailyMaxHours1[s]>=0)
+			counted=true;
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "2\n%d %d %d %d %d\n", r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -135,7 +158,83 @@ static void trialDump(Generate& gen){
 				std::fprintf(f, "%d ", subgroupNotAvailableDayHour(s,d,h) ? 1 : 0);
 		std::fprintf(f, "\n");
 	}
+	if(counted){
+		int ns=r.nInternalSubgroups;
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%lld ", trialWeight(subgroupsMaxGapsPerWeekPercentage[s]));
+		std::fprintf(f, "\n");
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%d ", subgroupsMaxGapsPerWeekMaxGaps[s]);
+		std::fprintf(f, "\n");
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%lld ", trialWeight(subgroupsEarlyMaxBeginningsAtSecondHourPercentage[s]));
+		std::fprintf(f, "\n");
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%d ", subgroupsEarlyMaxBeginningsAtSecondHourMaxBeginnings[s]);
+		std::fprintf(f, "\n");
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%d ", nHoursPerSubgroup[s]);
+		std::fprintf(f, "\n");
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%d ", mustComputeTimetableSubgroup[s] ? 1 : 0);
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			list(mustComputeTimetableSubgroups[i]);
+		for(int k : {1, 0}){
+			for(int t=0; t<r.nInternalTeachers; t++)
+				std::fprintf(f, "%d ", teachersMinHoursDailyMinHours[t][k]);
+			std::fprintf(f, "\n");
+		}
+		for(int k : {1, 0}){
+			for(int t=0; t<r.nInternalTeachers; t++)
+				std::fprintf(f, "%lld ", trialWeight(teachersMinHoursDailyPercentages[t][k]));
+			std::fprintf(f, "\n");
+		}
+		for(int k : {1, 0}){
+			for(int s=0; s<ns; s++)
+				std::fprintf(f, "%d ", subgroupsMinHoursDailyMinHours[s][k]);
+			std::fprintf(f, "\n");
+		}
+		for(int k : {1, 0}){
+			for(int s=0; s<ns; s++)
+				std::fprintf(f, "%lld ", trialWeight(subgroupsMinHoursDailyPercentages[s][k]));
+			std::fprintf(f, "\n");
+		}
+		for(int s=0; s<ns; s++)
+			std::fprintf(f, "%d ", subgroupsMinHoursDailyAllowEmptyDays[s] ? 1 : 0);
+		std::fprintf(f, "\n");
+		auto two=[f](int count, Matrix1D<int>& m1, Matrix1D<double>& w1, Matrix1D<int>& m2, Matrix1D<double>& w2){
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%d ", m1[i]);
+			std::fprintf(f, "\n");
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%lld ", trialWeight(w1[i]));
+			std::fprintf(f, "\n");
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%d ", m2[i]);
+			std::fprintf(f, "\n");
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%lld ", trialWeight(w2[i]));
+			std::fprintf(f, "\n");
+		};
+		two(r.nInternalTeachers, teachersMaxHoursDailyMaxHours1, teachersMaxHoursDailyPercentages1, teachersMaxHoursDailyMaxHours2,
+		 teachersMaxHoursDailyPercentages2);
+		two(ns, subgroupsMaxHoursDailyMaxHours1, subgroupsMaxHoursDailyPercentages1, subgroupsMaxHoursDailyMaxHours2,
+		 subgroupsMaxHoursDailyPercentages2);
+		std::fprintf(f, "%d %d \n", thereAreTeachersWithMaxHoursDailyOrPerRealDayWithUnder100Weight ? 1 : 0,
+		 thereAreSubgroupsWithMaxHoursDailyOrPerRealDayWithUnder100Weight ? 1 : 0);
+		for(int t=0; t<r.nInternalTeachers; t++)
+			std::fprintf(f, "%d ", teachersMaxDaysPerWeekMaxDays[t]);
+		std::fprintf(f, "\n");
+		for(int t=0; t<r.nInternalTeachers; t++)
+			std::fprintf(f, "%lld ", trialWeight(teachersMaxDaysPerWeekWeightPercentages[t]));
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			list(teachersWithMaxDaysPerWeekForActivities[i]);
+	}
 	std::fclose(f);
+	if(counted)
+		trialRefuse("a constraint on the students' days (the dump is written)");
 }
 
 static std::chrono::steady_clock::time_point trialStart;

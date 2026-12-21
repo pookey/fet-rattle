@@ -1,0 +1,243 @@
+#!/usr/bin/env python3
+"""Writes small made-up .fet files, each of which makes precompute give one kind of message:  messages.py OUT_FOLDER
+
+Every name is made up. Each case is a base school with one change; the comments say which message it is for.
+"""
+import os
+import sys
+
+DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
+HOURS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+
+
+def students(years):
+    """years: list of (name, groups), groups a list of (name, subgroups)."""
+    out = []
+    for name, groups in years:
+        out.append('<Year><Name>%s</Name><Number_of_Students>20</Number_of_Students>' % name)
+        for g, subs in groups:
+            out.append('<Group><Name>%s</Name><Number_of_Students>10</Number_of_Students>' % g)
+            for s in subs:
+                out.append('<Subgroup><Name>%s</Name><Number_of_Students>5</Number_of_Students></Subgroup>' % s)
+            out.append('</Group>')
+        out.append('</Year>')
+    return ''.join(out)
+
+
+def activity(i, teacher, students_, duration=1, total=None, group=None, active=True, subject='S0'):
+    total = duration if total is None else total
+    group = 0 if group is None else group
+    ts = ''.join('<Teacher>%s</Teacher>' % t for t in ([teacher] if isinstance(teacher, str) else teacher))
+    ss = ''.join('<Students>%s</Students>' % s for s in ([students_] if isinstance(students_, str) else students_))
+    return ('<Activity>%s<Subject>%s</Subject>%s<Duration>%d</Duration><Total_Duration>%d</Total_Duration><Id>%d</Id>'
+            '<Activity_Group_Id>%d</Activity_Group_Id><Active>%s</Active><Comments></Comments></Activity>'
+            % (ts, subject, ss, duration, total, i, group, 'true' if active else 'false'))
+
+
+def weight(w):
+    return '<Weight_Percentage>%s</Weight_Percentage>' % w
+
+
+def basic_time(w=100):
+    return '<ConstraintBasicCompulsoryTime>%s<Active>true</Active><Comments></Comments></ConstraintBasicCompulsoryTime>' % weight(w)
+
+
+def basic_space(w=100):
+    return '<ConstraintBasicCompulsorySpace>%s<Active>true</Active><Comments></Comments></ConstraintBasicCompulsorySpace>' % weight(w)
+
+
+def times(tag, slots):
+    return ''.join('<%s><Day>%s</Day><Hour>%s</Hour></%s>' % (tag, DAYS[d], HOURS[h], tag) for d, h in slots)
+
+
+def teacher_off(t, slots, w=100):
+    return ('<ConstraintTeacherNotAvailableTimes>%s<Teacher>%s</Teacher><Number_of_Not_Available_Times>%d</Number_of_Not_Available_Times>%s'
+            '<Active>true</Active><Comments></Comments></ConstraintTeacherNotAvailableTimes>' % (weight(w), t, len(slots), times('Not_Available_Time', slots)))
+
+
+def students_off(s, slots, w=100):
+    return ('<ConstraintStudentsSetNotAvailableTimes>%s<Students>%s</Students><Number_of_Not_Available_Times>%d</Number_of_Not_Available_Times>%s'
+            '<Active>true</Active><Comments></Comments></ConstraintStudentsSetNotAvailableTimes>' % (weight(w), s, len(slots), times('Not_Available_Time', slots)))
+
+
+def breaks(slots, w=100):
+    return ('<ConstraintBreakTimes>%s<Number_of_Break_Times>%d</Number_of_Break_Times>%s<Active>true</Active><Comments></Comments></ConstraintBreakTimes>'
+            % (weight(w), len(slots), times('Break_Time', slots)))
+
+
+def min_days(ids, days, w=95, consecutive=True, active=True):
+    return ('<ConstraintMinDaysBetweenActivities>%s<Consecutive_If_Same_Day>%s</Consecutive_If_Same_Day><Number_of_Activities>%d</Number_of_Activities>%s'
+            '<MinDays>%d</MinDays><Active>%s</Active><Comments></Comments></ConstraintMinDaysBetweenActivities>'
+            % (weight(w), 'true' if consecutive else 'false', len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), days,
+               'true' if active else 'false'))
+
+
+def teacher_gaps(t, n, w=100):
+    return ('<ConstraintTeacherMaxGapsPerWeek>%s<Teacher_Name>%s</Teacher_Name><Max_Gaps>%d</Max_Gaps><Active>true</Active><Comments></Comments>'
+            '</ConstraintTeacherMaxGapsPerWeek>' % (weight(w), t, n))
+
+
+def teachers_gaps(n, w=100):
+    return '<ConstraintTeachersMaxGapsPerWeek>%s<Max_Gaps>%d</Max_Gaps><Active>true</Active><Comments></Comments></ConstraintTeachersMaxGapsPerWeek>' % (weight(w), n)
+
+
+def real_days_inactive():
+    return ('<ConstraintTeachersMaxHoursDailyRealDays>%s<Maximum_Hours_Daily>7</Maximum_Hours_Daily><Active>false</Active><Comments></Comments>'
+            '</ConstraintTeachersMaxHoursDailyRealDays>' % weight(100))
+
+
+def preferred_start(i, d, h, w=90):
+    return ('<ConstraintActivityPreferredStartingTime>%s<Activity_Id>%d</Activity_Id><Preferred_Day>%s</Preferred_Day><Preferred_Hour>%s</Preferred_Hour>'
+            '<Permanently_Locked>false</Permanently_Locked><Active>true</Active><Comments></Comments></ConstraintActivityPreferredStartingTime>'
+            % (weight(w), i, DAYS[d], HOURS[h]))
+
+
+def preferred_slots(slots, teacher='', students_='', subject='', tag='', duration='', w=100):
+    return ('<ConstraintActivitiesPreferredTimeSlots>%s<Teacher_Name>%s</Teacher_Name><Students_Name>%s</Students_Name><Subject_Name>%s</Subject_Name>'
+            '<Activity_Tag_Name>%s</Activity_Tag_Name><Duration>%s</Duration><Number_of_Preferred_Time_Slots>%d</Number_of_Preferred_Time_Slots>%s'
+            '<Active>true</Active><Comments></Comments></ConstraintActivitiesPreferredTimeSlots>'
+            % (weight(w), teacher, students_, subject, tag, duration, len(slots), times('Preferred_Time_Slot', slots).replace('<Day>', '<Preferred_Day>')
+               .replace('</Day>', '</Preferred_Day>').replace('<Hour>', '<Preferred_Hour>').replace('</Hour>', '</Preferred_Hour>')))
+
+
+def students_gaps(n, s=None, w=100):
+    if s is None:
+        return ('<ConstraintStudentsMaxGapsPerWeek>%s<Max_Gaps>%d</Max_Gaps><Active>true</Active><Comments></Comments>'
+                '</ConstraintStudentsMaxGapsPerWeek>' % (weight(w), n))
+    return ('<ConstraintStudentsSetMaxGapsPerWeek>%s<Max_Gaps>%d</Max_Gaps><Students>%s</Students><Active>true</Active><Comments></Comments>'
+            '</ConstraintStudentsSetMaxGapsPerWeek>' % (weight(w), n, s))
+
+
+def students_early(n, s=None, w=100):
+    if s is None:
+        return ('<ConstraintStudentsEarlyMaxBeginningsAtSecondHour>%s<Max_Beginnings_At_Second_Hour>%d</Max_Beginnings_At_Second_Hour>'
+                '<Active>true</Active><Comments></Comments></ConstraintStudentsEarlyMaxBeginningsAtSecondHour>' % (weight(w), n))
+    return ('<ConstraintStudentsSetEarlyMaxBeginningsAtSecondHour>%s<Max_Beginnings_At_Second_Hour>%d</Max_Beginnings_At_Second_Hour>'
+            '<Students>%s</Students><Active>true</Active><Comments></Comments></ConstraintStudentsSetEarlyMaxBeginningsAtSecondHour>' % (weight(w), n, s))
+
+
+def teacher_min(n, t=None, w=100, empty=True):
+    e = '<Allow_Empty_Days>%s</Allow_Empty_Days><Active>true</Active><Comments></Comments>' % ('true' if empty else 'false')
+    if t is None:
+        return '<ConstraintTeachersMinHoursDaily>%s<Minimum_Hours_Daily>%d</Minimum_Hours_Daily>%s</ConstraintTeachersMinHoursDaily>' % (weight(w), n, e)
+    return ('<ConstraintTeacherMinHoursDaily>%s<Teacher_Name>%s</Teacher_Name><Minimum_Hours_Daily>%d</Minimum_Hours_Daily>%s'
+            '</ConstraintTeacherMinHoursDaily>' % (weight(w), t, n, e))
+
+
+def students_min(n, s=None, w=100, empty=True):
+    e = '<Allow_Empty_Days>%s</Allow_Empty_Days><Active>true</Active><Comments></Comments>' % ('true' if empty else 'false')
+    if s is None:
+        return '<ConstraintStudentsMinHoursDaily>%s<Minimum_Hours_Daily>%d</Minimum_Hours_Daily>%s</ConstraintStudentsMinHoursDaily>' % (weight(w), n, e)
+    return ('<ConstraintStudentsSetMinHoursDaily>%s<Minimum_Hours_Daily>%d</Minimum_Hours_Daily><Students>%s</Students>%s'
+            '</ConstraintStudentsSetMinHoursDaily>' % (weight(w), n, s, e))
+
+
+def max_hours(n, who=None, w=100, students_=False):
+    if students_:
+        kind, tag = ('StudentsSetMaxHoursDaily', 'Students') if who else ('StudentsMaxHoursDaily', None)
+    else:
+        kind, tag = ('TeacherMaxHoursDaily', 'Teacher_Name') if who else ('TeachersMaxHoursDaily', None)
+    who_xml = '<%s>%s</%s>' % (tag, who, tag) if tag else ''
+    return ('<Constraint%s>%s%s<Maximum_Hours_Daily>%d</Maximum_Hours_Daily><Active>true</Active><Comments></Comments></Constraint%s>'
+            % (kind, weight(w), who_xml, n, kind))
+
+
+def max_days(n, who=None, w=100):
+    kind, who_xml = ('TeacherMaxDaysPerWeek', '<Teacher>%s</Teacher>' % who) if who else ('TeachersMaxDaysPerWeek', '')
+    return ('<Constraint%s>%s%s<Max_Days_Per_Week>%d</Max_Days_Per_Week><Active>true</Active><Comments></Comments></Constraint%s>'
+            % (kind, weight(w), who_xml, n, kind))
+
+
+def school(acts, time, space=None, years=None, teachers=4):
+    years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] if years is None else years
+    space = [basic_space()] if space is None else space
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n<Mode>Official</Mode>\n<Institution_Name>Example</Institution_Name>\n'
+            '<Comments></Comments>\n<Days_List><Number_of_Days>%d</Number_of_Days>%s</Days_List>\n'
+            '<Hours_List><Number_of_Hours>%d</Number_of_Hours>%s</Hours_List>\n'
+            '<Subjects_List><Subject><Name>S0</Name></Subject><Subject><Name>S1</Name></Subject></Subjects_List>\n'
+            '<Activity_Tags_List><Activity_Tag><Name>A0</Name></Activity_Tag></Activity_Tags_List>\n'
+            '<Teachers_List>%s</Teachers_List>\n<Students_List>%s</Students_List>\n'
+            '<Activities_List>%s</Activities_List>\n<Buildings_List></Buildings_List>\n<Rooms_List></Rooms_List>\n'
+            '<Time_Constraints_List>%s</Time_Constraints_List>\n<Space_Constraints_List>%s</Space_Constraints_List>\n</fet>\n'
+            % (len(DAYS), ''.join('<Day><Name>%s</Name></Day>' % d for d in DAYS), len(HOURS), ''.join('<Hour><Name>%s</Name></Hour>' % h for h in HOURS),
+               ''.join('<Teacher><Name>T%d</Name></Teacher>' % t for t in range(teachers)), students(years), ''.join(acts), ''.join(time), ''.join(space)))
+
+
+def base_acts():
+    return [activity(1, 'T0', 'C0', 1, 3, 1), activity(2, 'T0', 'C0', 1, 3, 1), activity(3, 'T0', 'C0', 1, 3, 1),
+            activity(4, 'T1', 'C1', 2), activity(5, 'T2', ['C1a', 'C2']), activity(6, ['T2', 'T3'], 'C1b1'), activity(7, 'T3', 'C1b2', 2)]
+
+
+def cases():
+    acts = base_acts()
+    c = {}
+    c['plain'] = school(acts, [basic_time(), min_days([1, 2, 3], 1)])
+    c['no-basic-time'] = school(acts, [min_days([1, 2, 3], 1)])
+    c['basic-time-90'] = school(acts, [basic_time(90)])
+    c['no-basic-space'] = school(acts, [basic_time()], space=[])
+    c['teacher-hours'] = school(acts + [activity(10 + i, 'T1', 'C2') for i in range(29)], [basic_time()])
+    c['teacher-off'] = school(acts, [basic_time(), teacher_off('T3', [(d, h) for d in range(5) for h in range(6) if (d, h) != (0, 0)])])
+    c['teacher-off-90'] = school(acts, [basic_time(), teacher_off('T1', [(0, 0)], 90), teacher_off('T2', [(0, 0)], 80)])
+    c['students-off-90'] = school(acts, [basic_time(), students_off('C1', [(1, 1)], 90)])
+    c['students-off'] = school(acts, [basic_time(), students_off('C1', [(d, h) for d in range(5) for h in range(6) if d > 0])])
+    c['break-90'] = school(acts, [basic_time(), breaks([(2, 3)], 50)])
+    c['break'] = school(acts, [basic_time(), breaks([(d, 5) for d in range(5)]), min_days([1, 2, 3], 2, 100)])
+    c['students-hours'] = school(acts + [activity(10 + i, 'T%d' % (i % 4), 'C1b2') for i in range(30)], [basic_time()])
+    c['min-days-duplicate'] = school(acts, [basic_time(), min_days([1, 2, 1], 1), min_days([4, 4], 1)])
+    c['min-days-impossible'] = school(acts + [activity(10 + i, 'T1', 'C2') for i in range(3)], [basic_time(), min_days([1, 2, 3, 10, 11, 12], 1, 100)])
+    c['min-days-teacher-days'] = school(acts, [basic_time(), teacher_off('T0', [(d, h) for d in range(3) for h in range(6)]), min_days([1, 2, 3], 1, 100)])
+    c['min-days-subgroup-days'] = school(acts, [basic_time(), students_off('C0', [(d, h) for d in range(4) for h in range(6)]), min_days([1, 2, 3], 1, 100)])
+    c['min-days-two-a-day'] = school(acts, [basic_time(), teacher_off('T0', [(d, h) for d in range(4) for h in range(6)]), min_days([1, 2, 3], 1, 50)])
+    c['gaps-weights'] = school(acts, [basic_time(), teachers_gaps(3), teacher_gaps('T0', 2, 90), teachers_gaps(1, 80)])
+    c['gaps'] = school(acts, [basic_time(), teachers_gaps(3), teacher_gaps('T0', 2), teacher_gaps('T1', 5)])
+    inactive = acts[:2] + [activity(3, 'T0', 'C0', 1, 3, 1, active=False)] + acts[3:]
+    c['inactive-min-days'] = school(inactive, [basic_time(), min_days([1, 3], 1), min_days([2, 3], 1), min_days([1, 2, 3], 1)])
+    same = [activity(1, 'T0', ['C0', 'C2']), activity(2, 'T1', ['C0', 'C2']), activity(3, 'T2', 'C1'), activity(4, 'T3', 'C1')]
+    c['equivalent'] = school(same, [basic_time()])
+    automatic = [('C0', []), ('C1', [('C0 Automatic Group', ['C0 Automatic Group Automatic Subgroup'])]), ('C2', [('C2a', [])])]
+    c['automatic-names'] = school([activity(1, 'T0', ['C0', 'C1']), activity(2, 'T1', 'C2')], [basic_time()], years=automatic)
+    c['incompatible-mode'] = school(acts, [basic_time(), real_days_inactive()])
+    c['no-allowed-time'] = school(acts, [basic_time(), teacher_off('T1', [(d, h) for d in range(5) for h in range(1, 6)])])
+    week = [(d, h) for d in range(5) for h in range(5)]
+    c['preferred-useless'] = school(acts, [basic_time(), preferred_slots(week, teacher='T3', subject='S1'), preferred_slots(week, students_='C1b')])
+    c['preferred-inactive'] = school(inactive, [basic_time(), preferred_start(3, 1, 1), preferred_slots(week, teacher='T0', duration='1', w=80),
+                                               preferred_slots(week, students_='C0', w=60), preferred_start(1, 1, 1)])
+    c['preferred-many'] = school(acts, [basic_time(), preferred_slots(week, students_='C1', w=100), preferred_slots(week[:20], students_='C1b2', w=50),
+                                        preferred_start(4, 0, 0, 99), preferred_start(4, 0, 0, 95)])
+    c['students-weights'] = school(acts, [basic_time(), students_gaps(2, 'C1', 90), students_gaps(1, 'C1b2'), students_early(1, 'C0', 99.5),
+                                          students_early(3, 'C1b')])
+    c['students-limits'] = school(acts, [basic_time(), students_gaps(5), students_gaps(2, 'C1b'), students_early(4), students_early(1, 'C0')])
+    c['min-hours-weights'] = school(acts, [basic_time(), teacher_min(2, 'T1', 90), teacher_min(2, w=95), students_min(2, w=50), students_min(2, 'C1b', 99)])
+    c['min-hours-empty'] = school(acts, [basic_time(), teacher_min(2, 'T0', empty=False), teacher_min(3, empty=False)])
+    c['min-hours-totals'] = school(acts, [basic_time(), teacher_min(5, 'T2'), students_min(1), students_min(3, 'C1b2')])
+    c['min-hours-no-empty'] = school(acts, [basic_time(), students_off('C1', [(1, h) for h in range(5)]), students_min(2, 'C1', empty=False),
+                                           students_min(1, 'C0', empty=False)])
+    c['min-hours'] = school(acts, [basic_time(), teacher_min(2), teacher_min(1, 'T0'), students_min(2), students_min(3, 'C1')])
+    c['max-hours-too-many'] = school(acts, [basic_time(), max_hours(6), max_hours(5, 'T1', 95), max_hours(4, 'T1', 90),
+                                            max_hours(6, students_=True), max_hours(5, 'C1', 95, True), max_hours(4, 'C1b', 90, True)])
+    c['max-hours-slots'] = school(acts + [activity(10 + i, 'T2', 'C2') for i in range(8)], [basic_time(), max_hours(1, 'T2'),
+                                  max_hours(1, 'C2', students_=True)])
+    c['max-hours-duration'] = school(acts + [activity(20, 'T3', 'C1b1', duration=3)], [basic_time(), max_hours(2, 'T3'), max_hours(2, 'C1', students_=True),
+                                     max_hours(1, 'T3', 90)])
+    c['max-hours'] = school(acts, [basic_time(), max_hours(5), max_hours(4, 'T0', 99), max_hours(5, 'C0', 90, True)])
+    c['max-days-weights'] = school(acts, [basic_time(), max_days(2, 'T1', 95), max_days(3, w=90)])
+    c['max-days-hours'] = school(acts + [activity(30 + i, 'T2', 'C2') for i in range(12)], [basic_time(), max_days(2, 'T2')])
+    free = [(0, 0), (1, 0)] + [(2, h) for h in range(6)]
+    c['max-days-slots'] = school(acts + [activity(30 + i, 'T2', 'C2') for i in range(6)],
+                                 [basic_time(), max_days(2, 'T2'), teacher_off('T2', [(d, h) for d in range(5) for h in range(6) if (d, h) not in free])])
+    c['max-days-max-hours'] = school(acts, [basic_time(), max_days(2, 'T0'), max_hours(1, 'T0')])
+    c['max-days-min-days'] = school(acts, [basic_time(), max_days(2, 'T0'), min_days([1, 2, 3], 1, w=100)])
+    c['max-days-two-on-a-day'] = school(acts, [basic_time(), max_days(1, 'T0'), min_days([1, 2, 3], 1)])
+    c['max-days'] = school(acts, [basic_time(), max_days(4), max_days(2, 'T1'), max_days(3, 'T3')])
+    return c
+
+
+def main():
+    out = sys.argv[1]
+    os.makedirs(out, exist_ok=True)
+    for name, text in cases().items():
+        with open(os.path.join(out, name + '.fet'), 'w') as f:
+            f.write(text)
+
+
+main()

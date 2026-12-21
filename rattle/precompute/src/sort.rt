@@ -1,0 +1,103 @@
+//! The two sorts of the original, both `std::stable_sort`: subgroups by their activities, and activities by how constrained
+//! they are. A stable sort keeps the order of equal items, so its result is the only order of that kind: this file's merge
+//! sort and the original's give the same.
+
+use precompute_internal::Stop;
+
+/// `findEquivalentSubgroupsCompareFunction`: fewer activities first, then by the first activity that differs.
+fn less(a: &Vec<usize>, b: &Vec<usize>) -> bool {
+    if a.len() != b.len() {
+        return a.len() < b.len();
+    }
+    for i in 0..a.len() {
+        let (Some(&x), Some(&y)) = (a.get(i), b.get(i)) else { return false };
+        if x != y {
+            return x < y;
+        }
+    }
+    false
+}
+
+/// The places of `lists`, sorted stably by `less`.
+pub fn stable_by_lists(lists: &Vec<Vec<usize>>) -> Result<Vec<usize>, Stop> {
+    let n = lists.len();
+    let mut order: Vec<usize> = Vec::new();
+    for i in 0..n {
+        order.push(i);
+    }
+    let mut width: usize = 1;
+    for _ in 0..64 {
+        if width >= n {
+            break;
+        }
+        let mut merged: Vec<usize> = Vec::new();
+        let mut start: usize = 0;
+        for _ in 0..n {
+            if start >= n {
+                break;
+            }
+            let middle = start.saturating_add(width).min(n);
+            let end = middle.saturating_add(width).min(n);
+            merge(lists, &order, start, middle, end, &mut merged)?;
+            start = end;
+        }
+        order = merged;
+        width = width.saturating_mul(2);
+    }
+    Ok(order)
+}
+
+/// Adds to `out` the merge of `order[start..middle]` and `order[middle..end]`, taking from the left one when equal.
+fn merge(lists: &Vec<Vec<usize>>, order: &Vec<usize>, start: usize, middle: usize, end: usize, out: &mut Vec<usize>)
+    -> Result<(), Stop>
+{
+    let mut i = start;
+    let mut j = middle;
+    for _ in start..end {
+        let take_right = if i >= middle {
+            true
+        } else if j >= end {
+            false
+        } else {
+            let (Some(&a), Some(&b)) = (order.get(i), order.get(j)) else { return Err(Stop::Internal(301)) };
+            let (Some(la), Some(lb)) = (lists.get(a), lists.get(b)) else { return Err(Stop::Internal(302)) };
+            less(lb, la)
+        };
+        if take_right {
+            let Some(&b) = order.get(j) else { return Err(Stop::Internal(303)) };
+            out.push(b);
+            j = j.saturating_add(1);
+        } else {
+            let Some(&a) = order.get(i) else { return Err(Stop::Internal(304)) };
+            out.push(a);
+            i = i.saturating_add(1);
+        }
+    }
+    Ok(())
+}
+
+/// The places of `keys`, with greater keys first and equal ones in their order: `compareFunctionGeneratePre` when no
+/// activity has a fixed time, since `nMinDaysConstraintsBroken` is 0 then. Keys and places are below 2^31, as the
+/// original's `int`s.
+pub fn stable_descending(keys: &Vec<u64>) -> Result<Vec<usize>, Stop> {
+    let limit: u64 = 2147483648;
+    let n = keys.len();
+    if n as u64 >= limit {
+        return Err(Stop::Internal(305));
+    }
+    let mut combined: Vec<u64> = Vec::new();
+    for i in 0..n {
+        let Some(&key) = keys.get(i) else { return Err(Stop::Internal(306)) };
+        if key >= limit {
+            return Err(Stop::Internal(307));
+        }
+        // Greater keys give smaller numbers; the place breaks ties.
+        combined.push((limit - 1 - key) * limit + i as u64);
+    }
+    combined.sort_unstable();
+    let mut out = Vec::new();
+    for &c in &combined {
+        out.push((c % limit) as usize);
+    }
+    Ok(out)
+}

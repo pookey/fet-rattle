@@ -1,0 +1,27 @@
+//! The limits that the constraints put on each slot, teacher and subgroup: the steps of `processTimeSpaceConstraints` in
+//! `generate_pre.cpp` that `precompute` calls between the basic constraints and the initial order. Each file says which.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod days;
+pub mod hours;
+pub mod students;
+pub mod times;
+
+/// A weight in millionths of a percent, or `NONE` for no constraint (the original's -1).
+pub const NONE: i64 = -1;
+pub const FULL: i64 = 100000000;
+
+/// Two activities of a constraint of minimum days, seen from the first.
+#[derive(Clone, Copy)]
+pub struct Pair {
+    pub other: usize,
+    pub days: i32,
+    pub weight: i64,
+    pub consecutive: bool,
+    /// The place of the constraint among those of minimum days.
+    pub group: usize,
+}

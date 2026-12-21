@@ -1,0 +1,116 @@
+//! From a `.fet` file to what generating starts from:  program FILE OUT S10 S11 S12 S20 S21 S22
+//!
+//! Writes into the folder OUT what the original writes into `logs/`: `warnings.txt`, `errors.txt` and `initial_order.txt`,
+//! with only the messages of computing the internal structure and of precomputing; the messages of reading go to `read.txt`.
+//! Then `dump`, which is what the patched original writes for the generator trial, and which the trial's program reads.
+//! It prints what happened. `program --thresholds FROM TO` prints the threshold of each weight from FROM to TO millionths
+//! of a percent, one a line, for a check against the original's arithmetic.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use precompute_internal::Stop;
+use precompute_internal::log::{Log, file};
+use std::env;
+use std::fs;
+
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+#[unconfined]
+fn main() {
+    let arguments: Vec<String> = env::args().skip(1).collect();
+    if let [mode, from, to] = arguments.as_slice() {
+        if mode == "--thresholds" {
+            thresholds(from.parse().unwrap(), to.parse().unwrap());
+            return;
+        }
+    }
+    let [input, out, s10, s11, s12, s20, s21, s22] = arguments.as_slice() else {
+        eprintln!("usage: program FILE OUT S10 S11 S12 S20 S21 S22");
+        std::process::exit(2);
+    };
+    let seeds = [s10.parse().unwrap(), s11.parse().unwrap(), s12.parse().unwrap(), s20.parse().unwrap(), s21.parse().unwrap(), s22.parse().unwrap()];
+    fs::create_dir_all(out).unwrap();
+    let data = fs::read(input).unwrap();
+    let outcome = xml_fet::read(&data);
+    let mut read = Vec::new();
+    for m in &outcome.messages {
+        read.extend_from_slice(if m.is_warning { b"warning: " } else { b"error: " });
+        read.extend_from_slice(&m.text);
+        read.push(b'\n');
+    }
+    fs::write(format!("{}/read.txt", out), &read).unwrap();
+    let Some(checked) = outcome.rules else {
+        println!("unreadable");
+        std::process::exit(1);
+    };
+    let rules = checked.get();
+    let mut active = false;
+    for a in &rules.activities {
+        if a.active {
+            active = true;
+        }
+    }
+    if !active {
+        println!("Please input at least one active activity before generating");
+        std::process::exit(1);
+    }
+    let mut log = Log::new();
+    let result = match precompute_internal::compute(rules, &mut log) {
+        Ok(internal) => match precompute::compute(rules, &internal, &mut log) {
+            Ok(dense) => {
+                let mut order = BOM.to_vec();
+                order.extend_from_slice(&dense.initial_order);
+                fs::write(format!("{}/initial_order.txt", out), &order).unwrap();
+                match precompute::dump::dump(&internal, &dense, &seeds) {
+                    Ok(dump) => Ok(dump),
+                    Err(stop) => Err(stop),
+                }
+            }
+            Err(stop) => Err(stop),
+        },
+        Err(Stop::Refused) => {
+            write_logs(out, &log);
+            println!("Cannot compute internal structure - aborting");
+            std::process::exit(1);
+        }
+        Err(stop) => Err(stop),
+    };
+    write_logs(out, &log);
+    let dump = match result {
+        Ok(dump) => dump,
+        Err(Stop::Refused) => {
+            println!("Cannot precompute - data is wrong - aborting");
+            std::process::exit(1);
+        }
+        Err(Stop::NotSupported(what)) => {
+            println!("not supported yet: {}", String::from_utf8_lossy(&what));
+            std::process::exit(3);
+        }
+        Err(Stop::Internal(test)) => {
+            println!("internal error {}", test);
+            std::process::exit(4);
+        }
+    };
+    fs::write(format!("{}/dump", out), &dump).unwrap();
+    println!("precomputed");
+}
+
+#[unconfined]
+fn write_logs(out: &str, log: &Log) {
+    for (error, name) in [(false, "warnings.txt"), (true, "errors.txt")] {
+        let text = file(log, error);
+        if text.len() > 0 {
+            fs::write(format!("{}/{}", out, name), &text).unwrap();
+        }
+    }
+}
+
+#[unconfined]
+fn thresholds(from: u32, to: u32) {
+    use std::io::Write;
+    let mut out = std::io::BufWriter::new(std::io::stdout());
+    for m in from..to {
+        let t = precompute::weight::threshold(m).unwrap();
+        writeln!(out, "{}", t).unwrap();
+    }
+}

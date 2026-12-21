@@ -1,0 +1,17 @@
+# Level 1: each makes an overflow, a bad index or a cast out of range possible, so the build must refuse it.
+src/lib.rt | count = count.saturating_add(1); | count += 1;
+src/lib.rt | place = place.saturating_add(1); | place += 1;
+src/lib.rt | let activity = &rules.activities[source]; | let activity = &rules.activities[source + 1];
+src/students.rt | let tries = (taken.len() as u64).saturating_add(2); | let tries = taken.len() as u64 + 2;
+src/students.rt | let Some(group) = rules.groups.get(g) else { return Err(Stop::Internal(101)) }; | let group = &rules.groups[g];
+src/students.rt | let Some(place) = internal.get_mut(s) else { return Err(Stop::Internal(107)) }; | let place = &mut internal[s];
+src/constraints.rt | inactive = inactive.saturating_add(1); | inactive += 1;
+src/constraints.rt | Ok(ids.len().saturating_sub(inactive) <= 1) | Ok(ids.len() - inactive <= 1)
+src/constraints.rt | let c = &rules.time_constraints[place];\n        if !c.active {\n            continue; | let c = &rules.time_constraints[place + 1];\n        if !c.active {\n            continue;
+src/ids.rt | let key = *self.keys.get(middle)?; | let key = self.keys[middle];
+src/ids.rt | let middle = low + (high - low) / 2; | let middle = (low + high) / 2;
+src/ids.rt | if id >= 1 && (number as u64) < HALF { | if id >= 1 {
+src/preferred.rt | all = all.saturating_add(1); | all += 1;
+src/preferred.rt | if slot.day < 0 || slot.hour < 0 || | if slot.hour < 0 ||
+src/log.rt | if b.texts[i].len() > 0 { | if b.texts[i + 1].len() > 0 {
+src/log.rt | line(&mut out, labels[i], &b.texts[i]); | line(&mut out, labels[i + 1], &b.texts[i]);

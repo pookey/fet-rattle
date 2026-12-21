@@ -12,6 +12,10 @@ docker run --rm --network none --cpus 1 -v "$work:/w" -e FET_TRIAL_DUMP=/w/dump 
   "${IMAGE:-fet-trial:arm64}" --inputfile=/w/in.fet --outputdir=/w/out --timelimitseconds="$seconds" \
   --randomseeds10="$1" --randomseeds11="$2" --randomseeds12="$3" --randomseeds20="$4" --randomseeds21="$5" --randomseeds22="$6" \
   > "$work/log" 2>&1 || code=$?
+if [ "$code" = 3 ] && [ -f "$work/dump" ] && grep -q 'the dump is written' "$work/log"; then
+  # Version 3: the trial doesn't run it, so there is only the dump.
+  mv "$work/dump" "$out/$name.dump"; rm -r "$work"; echo "$name: dump only"; exit 0
+fi
 if [ "$code" != 0 ] || [ ! -f "$work/result" ]; then
   echo "$name: failed with exit code $code; see $work/log" >&2
   tail -5 "$work/log" >&2

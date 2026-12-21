@@ -1,0 +1,213 @@
+//! Max hours daily, for teachers and for students, and activities longer than such a limit.
+//! Original: `generate_pre.cpp`, `computeTeachersMaxHoursDaily` (line 8025), `computeSubgroupsMaxHoursDaily` (3403) and
+//! `checkMaxHoursForActivityDuration` (6541), their parts for the Official mode. A teacher's days are chosen with max days per
+//! week; students' max days isn't ported, so every day is available to a subgroup. The parts on max hours continuously and on
+//! activity tags have no constraint to check.
+
+use model::number::{digits, write_int};
+use model::text::{Text, add, fill, text};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_limits::days::{best_days, free_per_day};
+use precompute_limits::times::Off;
+
+/// For each teacher or subgroup, at most two limits that the constraints compress to, with their weights; -1 for none.
+#[derive(Drop)]
+pub struct Two {
+    pub max1: Vec<i32>,
+    pub weight1: Vec<i64>,
+    pub max2: Vec<i32>,
+    pub weight2: Vec<i64>,
+    /// `thereAreTeachersWithMaxHoursDailyOrPerRealDayWithUnder100Weight` or its subgroups' form.
+    pub under_full: bool,
+}
+
+fn none(n: usize) -> Two {
+    let mut two = Two { max1: Vec::new(), weight1: Vec::new(), max2: Vec::new(), weight2: Vec::new(), under_full: false };
+    for _ in 0..n {
+        two.max1.push(-1);
+        two.weight1.push(-1);
+        two.max2.push(-1);
+        two.weight2.push(-1);
+    }
+    two
+}
+
+/// One constraint for one teacher or subgroup: the original's compression into two. False when it can't.
+fn compress(two: &mut Two, i: usize, limit: i32, weight: i64) -> Result<bool, Stop> {
+    let (Some(m1), Some(w1), Some(m2), Some(w2)) = (two.max1.get_mut(i), two.weight1.get_mut(i), two.max2.get_mut(i), two.weight2.get_mut(i))
+    else { return Err(Stop::Internal(1001)) };
+    if *m1 == -1 || (*m1 >= limit && *w1 <= weight) {
+        *m1 = limit;
+        *w1 = weight;
+    } else if *m1 <= limit && *w1 >= weight {
+    } else if *m2 == -1 || (*m2 >= limit && *w2 <= weight) {
+        *m2 = limit;
+        *w2 = weight;
+    } else if *m2 <= limit && *w2 >= weight {
+    } else {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn signed(n: i64) -> Text {
+    let mut t = text(b"");
+    if n < 0 {
+        add(&mut t, b"-");
+    }
+    add(&mut t, &digits(n.unsigned_abs()));
+    t
+}
+
+/// The free slots of one grid, each day at most `max`, on the days that max days per week (`max_days`, -1 for none) chooses.
+fn available(grid: &Vec<Vec<bool>>, breaks: &Vec<Vec<bool>>, max: i32, max_days: i32) -> Result<i64, Stop> {
+    let mut counts = Vec::new();
+    for free in free_per_day(breaks, grid)? {
+        counts.push(free.min(max as i64));
+    }
+    best_days(&counts, max_days)
+}
+
+// The texts that differ between teachers and subgroups.
+const T_TOO_MANY: &[u8] = b"Cannot optimize for teacher %1, because there are too many constraints of type max hours daily relating to him/her, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a teacher, but their resultant must be maximum 2 constraints of type max hours daily.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const T_SLOTS: &[u8] = b"Cannot optimize for teacher %1, because there is a constraint of type max %2 hours daily with 100% weight which cannot be respected because of number of days per week, number of hours per day, teacher max days per week, teacher not available and/or breaks. The number of total hours for this teacher is %3 and the number of available slots is, considering max hours daily and all other constraints, %4.\n\nPlease modify your data accordingly and try again";
+const S_TOO_MANY: &[u8] = b"Cannot optimize for subgroup %1, because there are too many constraints of type max hours daily relating to it, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup, but their resultant must be maximum 2 constraints of type max hours daily.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const S_SLOTS: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint of type max %2 hours daily with 100% weight which cannot be respected because of number of days per week, number of hours per day, students (set) max days per week, students set not available and/or breaks. The number of total hours for this subgroup is %3 and the number of available slots is, considering max hours daily and all other constraints, %4.\n\nPlease modify your data accordingly and try again";
+
+/// The constraints of one kind, for all or for some: `who` is `None` for all of the `n`.
+fn apply(two: &mut Two, who: &Option<Vec<usize>>, n: usize, limit: i32, weight: i64, names: &Vec<Text>, too_many: &[u8], log: &mut Log)
+    -> Result<bool, Stop>
+{
+    let mut all: Vec<usize> = Vec::new();
+    let list = match who {
+        Some(list) => list,
+        None => {
+            for i in 0..n {
+                all.push(i);
+            }
+            &all
+        }
+    };
+    let mut ok = true;
+    for &i in list {
+        if !compress(two, i, limit, weight)? {
+            ok = false;
+            let Some(name) = names.get(i) else { return Err(Stop::Internal(1004)) };
+            log.confirm(true, b"FET warning", fill(too_many, &[name]), skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
+/// The two loops on available slots, the first limit then the second.
+fn check_slots(two: &Two, grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>, hours: &Vec<usize>, max_days: &Vec<i32>, names: &Vec<Text>,
+    slots: &[u8], log: &mut Log) -> Result<bool, Stop>
+{
+    let mut ok = true;
+    for second in [false, true] {
+        for i in 0..names.len() {
+            let (max, weight) = if second { (two.max2.get(i), two.weight2.get(i)) } else { (two.max1.get(i), two.weight1.get(i)) };
+            let (Some(&max), Some(&weight), Some(grid), Some(&n), Some(name), Some(&nd)) = (max, weight, grids.get(i), hours.get(i), names.get(i), max_days.get(i))
+            else { return Err(Stop::Internal(1005)) };
+            if weight != FULL {
+                continue;
+            }
+            let total = available(grid, breaks, max, nd)?;
+            if total < 0 || (total as u64) < (n as u64) {
+                ok = false;
+                log.confirm(true, b"FET warning", fill(slots, &[name, &write_int(max), &digits(n as u64), &signed(total)]), skip_or_next());
+            }
+        }
+    }
+    Ok(ok)
+}
+
+/// `teachersMaxHoursDaily...`.
+pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, max_days: &Vec<i32>, log: &mut Log) -> Result<Two, Stop> {
+    let n = internal.teachers;
+    let mut two = none(n);
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::TeacherMaxHours(teacher, limit) = &used.kept else { continue };
+        let weight = used.weight as i64;
+        if weight < FULL {
+            two.under_full = true;
+        }
+        let who = match teacher {
+            Some(t) => {
+                let mut one = Vec::new();
+                one.push(*t);
+                Some(one)
+            }
+            None => None,
+        };
+        ok = apply(&mut two, &who, n, *limit, weight, &internal.teacher_names, T_TOO_MANY, log)? && ok;
+    }
+    ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, max_days, &internal.teacher_names, T_SLOTS, log)? && ok;
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok(two)
+}
+
+/// `subgroupsMaxHoursDaily...`.
+pub fn subgroups(internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, log: &mut Log) -> Result<Two, Stop> {
+    let n = internal.students.subgroups.len();
+    let mut two = none(n);
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::StudentsMaxHours(who, limit) = &used.kept else { continue };
+        let weight = used.weight as i64;
+        if weight < FULL {
+            two.under_full = true;
+        }
+        ok = apply(&mut two, who, n, *limit, weight, &internal.students.subgroups, S_TOO_MANY, log)? && ok;
+    }
+    let mut no_limits: Vec<i32> = Vec::new();
+    for _ in 0..n {
+        no_limits.push(-1);
+    }
+    ok = check_slots(&two, &off.subgroup_off, &off.breaks, subgroup_hours, &no_limits, &internal.students.subgroups, S_SLOTS, log)? && ok;
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok(two)
+}
+
+const TEACHER_LONGER: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint teacher(s) max %3 hours daily with weight = 100% for the teacher %4. The activity's duration is higher than the teacher's max hours daily. Please correct and try again.";
+const SUBGROUP_LONGER: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint students (set) max %3 hours daily with weight = 100% for the subgroup %4. The activity's duration is higher than the subgroup's max hours daily. Please correct and try again.";
+
+/// The two limits of one teacher or subgroup against one activity.
+fn longer(two: &Two, i: usize, id: i32, duration: usize, template: &[u8], name: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for second in [false, true] {
+        let (max, weight) = if second { (two.max2.get(i), two.weight2.get(i)) } else { (two.max1.get(i), two.weight1.get(i)) };
+        let (Some(&max), Some(&weight)) = (max, weight) else { return Err(Stop::Internal(1006)) };
+        if weight == FULL && (max < 0 || (duration as u64) > (max as u64)) {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(template, &[&write_int(id), &digits(duration as u64), &write_int(max), name]), skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
+/// `checkMaxHoursForActivityDuration`.
+pub fn check_durations(internal: &Internal, teachers: &Two, subgroups: &Two, log: &mut Log) -> Result<(), Stop> {
+    let mut ok = true;
+    for act in &internal.activities {
+        for &t in &act.teachers {
+            let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1007)) };
+            ok = longer(teachers, t, act.id, act.duration, TEACHER_LONGER, name, log)? && ok;
+        }
+        for &s in &act.subgroups {
+            let Some(name) = internal.students.subgroups.get(s) else { return Err(Stop::Internal(1008)) };
+            ok = longer(subgroups, s, act.id, act.duration, SUBGROUP_LONGER, name, log)? && ok;
+        }
+    }
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok(())
+}

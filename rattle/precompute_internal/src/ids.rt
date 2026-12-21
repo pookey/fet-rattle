@@ -1,0 +1,54 @@
+//! Activities by id: `activitiesHash` and `inactiveActivities` in `rules.cpp`. Ids are at least 1 in rules that `model_check`
+//! accepted, and each is used once.
+
+/// Each id with a number, sorted by id: the id in the high half of a key, the number in the low half.
+#[derive(Drop)]
+pub struct Ids {
+    keys: Vec<u64>,
+}
+
+const HALF: u64 = 4294967296;
+
+impl Ids {
+    /// Pairs with an id below 1 or a number from 2^32 on are left out; neither can happen here.
+    pub fn new(pairs: &Vec<(i32, usize)>) -> Ids {
+        let mut keys = Vec::new();
+        for &(id, number) in pairs {
+            if id >= 1 && (number as u64) < HALF {
+                keys.push(id as u64 * HALF + number as u64);
+            }
+        }
+        keys.sort_unstable();
+        Ids { keys }
+    }
+
+    pub fn find(&self, id: i32) -> Option<usize> {
+        if id < 1 {
+            return None;
+        }
+        let id = id as u64;
+        let mut low = 0;
+        let mut high = self.keys.len();
+        for _ in 0..64 {
+            if low >= high {
+                break;
+            }
+            let middle = low + (high - low) / 2;
+            let key = *self.keys.get(middle)?;
+            let found = key / HALF;
+            if found == id {
+                return Some((key % HALF) as usize);
+            }
+            if found < id {
+                low = middle + 1;
+            } else {
+                high = middle;
+            }
+        }
+        None
+    }
+
+    pub fn has(&self, id: i32) -> bool {
+        self.find(id).is_some()
+    }
+}

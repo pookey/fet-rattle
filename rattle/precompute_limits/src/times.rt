@@ -1,0 +1,258 @@
+//! Minimum days between activities, and the times at which an activity can't start.
+//! Original: `generate_pre.cpp`, `computeMinDays` (line 16792) and `computeNotAllowedTimesPercentages` (16316), with
+//! `breakDayHour`, `teacherNotAvailableDayHour` and `subgroupNotAvailableDayHour`; preferred times at lines 16515 to 16750. The
+//! model has no preferred time without a day or an hour, so the original's message for one can't happen.
+
+use crate::{FULL, NONE, Pair};
+use model::rules::Rules;
+use model::text::{Text, fill, same};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+
+/// For each activity, the pairs that it is in.
+pub fn min_days(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(Vec<Vec<usize>>, Vec<Vec<Pair>>), Stop> {
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    let mut pairs: Vec<Vec<Pair>> = Vec::new();
+    for _ in 0..internal.activities.len() {
+        pairs.push(Vec::new());
+    }
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::MinDays(acts, days, consecutive) = &used.kept else { continue };
+        let group = groups.len();
+        groups.push(acts.clone());
+        let mut told = false;
+        for j in 0..acts.len() {
+            for k in 0..acts.len() {
+                if j == k {
+                    continue;
+                }
+                let (Some(&a1), Some(&a2)) = (acts.get(j), acts.get(k)) else { return Err(Stop::Internal(401)) };
+                if a1 == a2 {
+                    ok = false;
+                    if !told {
+                        told = true;
+                        let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(402)) };
+                        let description = model_describe::long(rules, c);
+                        let s = fill(b"Cannot optimize, because you have a constraint min days between activities with duplicate activities. The constraint is: %1. Please correct that.", &[&description]);
+                        log.confirm(true, b"FET warning", s, skip_or_next());
+                    }
+                }
+                let Some(list) = pairs.get_mut(a1) else { return Err(Stop::Internal(403)) };
+                list.push(Pair { other: a2, days: *days, weight: used.weight as i64, consecutive: *consecutive, group });
+            }
+        }
+    }
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok((groups, pairs))
+}
+
+#[derive(Drop)]
+pub struct Off {
+    pub not_allowed: Vec<Vec<i64>>,
+    /// By day, then hour; teachers and subgroups first.
+    pub breaks: Vec<Vec<bool>>,
+    pub teacher_off: Vec<Vec<Vec<bool>>>,
+    pub subgroup_off: Vec<Vec<Vec<bool>>>,
+}
+
+fn grid(days: usize, hours: usize) -> Vec<Vec<bool>> {
+    let mut out = Vec::new();
+    for _ in 0..days {
+        let mut row = Vec::new();
+        for _ in 0..hours {
+            row.push(false);
+        }
+        out.push(row);
+    }
+    out
+}
+
+fn mark(grid: &mut Vec<Vec<bool>>, day: usize, hour: usize) -> Result<(), Stop> {
+    let Some(row) = grid.get_mut(day) else { return Err(Stop::Internal(404)) };
+    let Some(cell) = row.get_mut(hour) else { return Err(Stop::Internal(405)) };
+    *cell = true;
+    Ok(())
+}
+
+/// Raises the weight of each start that would make the activity cover the time.
+fn forbid(row: &mut Vec<i64>, days: usize, duration: usize, day: usize, hour: usize, weight: i64) -> Result<(), Stop> {
+    let end = hour.saturating_add(1);
+    let first = end.saturating_sub(duration);
+    for h in first..end {
+        let Some(place) = h.checked_mul(days) else { return Err(Stop::Internal(414)) };
+        let Some(place) = place.checked_add(day) else { return Err(Stop::Internal(415)) };
+        let Some(cell) = row.get_mut(place) else { return Err(Stop::Internal(406)) };
+        if *cell < weight {
+            *cell = weight;
+        }
+    }
+    Ok(())
+}
+
+fn forbid_all(row: &mut Vec<i64>, days: usize, duration: usize, times: &Vec<(usize, usize)>, weight: i64) -> Result<(), Stop> {
+    for &(day, hour) in times {
+        forbid(row, days, duration, day, hour, weight)?;
+    }
+    Ok(())
+}
+
+/// The original asserts that no set has two constraints, and that no time is twice in one.
+fn check_students_sets(internal: &Internal) -> Result<(), Stop> {
+    let mut seen: Vec<&Text> = Vec::new();
+    for used in &internal.time {
+        let Kept::StudentsOff(name, _, times) = &used.kept else { continue };
+        for &other in &seen {
+            if same(other, name) {
+                return Err(Stop::NotSupported(model::text::text(b"two constraints students set not available times for one set (the original stops on an assertion)")));
+            }
+        }
+        seen.push(name);
+        for i in 0..times.len() {
+            for j in 0..i {
+                if times.get(i) == times.get(j) {
+                    return Err(Stop::NotSupported(model::text::text(b"a time twice in a constraint students set not available times (the original stops on an assertion)")));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+pub fn not_allowed(internal: &Internal, log: &mut Log) -> Result<Off, Stop> {
+    let (days, hours) = (internal.days, internal.hours);
+    let week = days.checked_mul(hours).ok_or(Stop::Internal(407))?;
+    check_students_sets(internal)?;
+    let mut off = Off { not_allowed: Vec::new(), breaks: grid(days, hours), teacher_off: Vec::new(), subgroup_off: Vec::new() };
+    for _ in 0..internal.teachers {
+        off.teacher_off.push(grid(days, hours));
+    }
+    for _ in 0..internal.students.subgroups.len() {
+        off.subgroup_off.push(grid(days, hours));
+    }
+    for act in &internal.activities {
+        let mut row = Vec::new();
+        for t in 0..week {
+            let h = t / days;
+            row.push(if h.saturating_add(act.duration) <= hours { NONE } else { FULL });
+        }
+        off.not_allowed.push(row);
+    }
+    for used in &internal.time {
+        let weight = used.weight as i64;
+        match &used.kept {
+            Kept::TeacherOff(teacher, times) => {
+                for a in 0..internal.activities.len() {
+                    let (Some(act), Some(row)) = (internal.activities.get(a), off.not_allowed.get_mut(a)) else { return Err(Stop::Internal(408)) };
+                    if act.teachers.contains(teacher) {
+                        forbid_all(row, days, act.duration, times, weight)?;
+                    }
+                }
+                if weight != FULL {
+                    let Some(t) = internal.teacher_names.get(*teacher) else { return Err(Stop::Internal(409)) };
+                    log.inform(true, b"FET warning", fill(b"Cannot optimize, because you have constraints of type teacher not available with weight percentage less than 100% for teacher %1. Currently, FET can only optimize with constraints teacher not available with 100% weight (or no constraint). Please modify your data accordingly and try again.", &[t]));
+                    return Err(Stop::Refused);
+                }
+                let Some(grid) = off.teacher_off.get_mut(*teacher) else { return Err(Stop::Internal(410)) };
+                for &(day, hour) in times {
+                    mark(grid, day, hour)?;
+                }
+            }
+            Kept::StudentsOff(name, subgroups, times) => {
+                for a in 0..internal.activities.len() {
+                    let (Some(act), Some(row)) = (internal.activities.get(a), off.not_allowed.get_mut(a)) else { return Err(Stop::Internal(411)) };
+                    for s in &act.subgroups {
+                        for t in subgroups {
+                            if s == t {
+                                forbid_all(row, days, act.duration, times, weight)?;
+                            }
+                        }
+                    }
+                }
+                if weight != FULL {
+                    log.inform(true, b"FET warning", fill(b"Cannot optimize, because you have constraints of type students set not available with weight percentage less than 100% for students set %1. Currently, FET can only optimize with constraints students set not available with 100% weight (or no constraint). Please modify your data accordingly and try again.", &[name]));
+                    return Err(Stop::Refused);
+                }
+                for &s in subgroups {
+                    let Some(grid) = off.subgroup_off.get_mut(s) else { return Err(Stop::Internal(412)) };
+                    for &(day, hour) in times {
+                        mark(grid, day, hour)?;
+                    }
+                }
+            }
+            Kept::Break(times) => {
+                for a in 0..internal.activities.len() {
+                    let (Some(act), Some(row)) = (internal.activities.get(a), off.not_allowed.get_mut(a)) else { return Err(Stop::Internal(413)) };
+                    forbid_all(row, days, act.duration, times, weight)?;
+                }
+                if weight != FULL {
+                    log.inform(true, b"FET warning", model::text::text(b"Cannot optimize, because you have constraints of type break with weight percentage less than 100%. Currently, FET can only optimize with constraints break with 100% weight (or no constraint). Please modify your data accordingly and try again."));
+                    return Err(Stop::Refused);
+                }
+                for &(day, hour) in times {
+                    mark(&mut off.breaks, day, hour)?;
+                }
+            }
+            Kept::StartAt(a, day, hour) => {
+                let Some(row) = off.not_allowed.get_mut(*a) else { return Err(Stop::Internal(416)) };
+                for t in 0..week {
+                    if t % days != *day || t / days != *hour {
+                        raise(row, t, weight)?;
+                    }
+                }
+            }
+            Kept::Starts(acts, times, whole) => {
+                let mut allowed: Vec<bool> = Vec::new();
+                for _ in 0..week {
+                    allowed.push(false);
+                }
+                for &(day, hour) in times {
+                    let Some(place) = hour.checked_mul(days) else { return Err(Stop::Internal(417)) };
+                    let Some(cell) = allowed.get_mut(place.saturating_add(day)) else { return Err(Stop::Internal(418)) };
+                    *cell = true;
+                }
+                for &a in acts {
+                    let (Some(act), Some(row)) = (internal.activities.get(a), off.not_allowed.get_mut(a)) else { return Err(Stop::Internal(419)) };
+                    for t in 0..week {
+                        let fits = if *whole { inside(&allowed, days, hours, act.duration, t)? } else { allowed.get(t) == Some(&true) };
+                        if !fits {
+                            raise(row, t, weight)?;
+                        }
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(off)
+}
+
+fn raise(row: &mut Vec<i64>, t: usize, weight: i64) -> Result<(), Stop> {
+    let Some(cell) = row.get_mut(t) else { return Err(Stop::Internal(420)) };
+    if *cell < weight {
+        *cell = weight;
+    }
+    Ok(())
+}
+
+/// Whether an activity that starts at `t` is inside allowed times, for as long as it is inside the day.
+fn inside(allowed: &Vec<bool>, days: usize, hours: usize, duration: usize, t: usize) -> Result<bool, Stop> {
+    if days == 0 {
+        return Err(Stop::Internal(421));
+    }
+    let day = t % days;
+    let hour = t / days;
+    for d in 0..duration {
+        let h = hour.saturating_add(d);
+        if h >= hours {
+            break;
+        }
+        let Some(place) = h.checked_mul(days) else { return Err(Stop::Internal(422)) };
+        if allowed.get(place.saturating_add(day)) != Some(&true) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

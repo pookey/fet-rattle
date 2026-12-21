@@ -1,0 +1,30 @@
+use crate::Ids;
+use crate::log::{Log, file, skip_or_next};
+use model::text::text;
+
+#[partial]
+#[test]
+fn ids_are_found() {
+    let mut pairs = Vec::new();
+    pairs.push((7, 0));
+    pairs.push((3, 1));
+    pairs.push((12, 2));
+    let ids = Ids::new(&pairs);
+    assert!(ids.find(3) == Some(1) && ids.find(7) == Some(0) && ids.find(12) == Some(2));
+    assert!(ids.find(4).is_none() && ids.find(0).is_none() && ids.find(-1).is_none());
+}
+
+/// As `commandLineMessage` in `src/cl/messageboxescl.cpp` writes them.
+#[partial]
+#[test]
+fn messages_are_written_as_the_command_line_does() {
+    let mut log = Log::new();
+    log.inform(false, b"FET warning", text(b"one"));
+    log.inform(true, b"FET warning", text(b"two"));
+    log.confirm(false, b"FET information", text(b"three"), skip_or_next());
+    let warnings = file(&log, false);
+    let expected: &[u8] = b"\xef\xbb\xbfTitle: FET warning\nMessage: one\n\nTitle: FET information\nMessage: three\nButton 0 text: Skip rest\nButton 1 text: See next\nDefault button: 1\nEscape button: 0\nPressing default button 1\n\n";
+    assert!(warnings.as_slice() == expected);
+    assert!(file(&log, true).as_slice() == b"\xef\xbb\xbfTitle: FET warning\nMessage: two\n\n");
+    assert!(file(&Log::new(), true).len() == 0);
+}

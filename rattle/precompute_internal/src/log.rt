@@ -1,0 +1,86 @@
+//! The messages that the command line writes to `logs/warnings.txt` and `logs/errors.txt`: `commandLineMessage` in
+//! `src/cl/messageboxescl.cpp`. A confirmation there always gets its default button.
+
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// The buttons of a confirmation, with the places of the default and the escape button.
+#[derive(Drop, Clone)]
+pub struct Buttons {
+    pub texts: [Text; 3],
+    pub default: usize,
+    pub escape: usize,
+}
+
+#[derive(Drop, Clone)]
+pub struct Message {
+    /// `errors.txt` if true, `warnings.txt` if not.
+    pub error: bool,
+    pub title: Text,
+    pub text: Text,
+    pub buttons: Option<Buttons>,
+}
+
+#[derive(Drop)]
+pub struct Log {
+    pub messages: Vec<Message>,
+}
+
+/// The buttons of the original's usual confirmation: "Skip rest", "See next", with "See next" as the default.
+pub fn skip_or_next() -> Buttons {
+    Buttons { texts: [text(b"Skip rest"), text(b"See next"), Vec::new()], default: 1, escape: 0 }
+}
+
+impl Log {
+    pub fn new() -> Log {
+        Log { messages: Vec::new() }
+    }
+
+    pub fn inform(&mut self, error: bool, title: &[u8], message: Text) {
+        self.messages.push(Message { error, title: text(title), text: message, buttons: None });
+    }
+
+    /// Returns the button that was pressed, which is always the default.
+    pub fn confirm(&mut self, error: bool, title: &[u8], message: Text, buttons: Buttons) -> usize {
+        let pressed = buttons.default;
+        self.messages.push(Message { error, title: text(title), text: message, buttons: Some(buttons) });
+        pressed
+    }
+}
+
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+fn line(out: &mut Text, label: &[u8], value: &[u8]) {
+    add(out, label);
+    add(out, value);
+    add(out, b"\n");
+}
+
+/// What the command line writes to `errors.txt` (if `error`) or `warnings.txt`. Empty if no message goes there, since the
+/// original creates the file only for a message; the byte order mark is written when it creates it.
+pub fn file(log: &Log, error: bool) -> Text {
+    let mut out = Vec::new();
+    for m in &log.messages {
+        if m.error != error {
+            continue;
+        }
+        if out.len() == 0 {
+            add(&mut out, BOM);
+        }
+        line(&mut out, b"Title: ", &m.title);
+        line(&mut out, b"Message: ", &m.text);
+        if let Some(b) = &m.buttons {
+            let labels: [&[u8]; 3] = [b"Button 0 text: ", b"Button 1 text: ", b"Button 2 text: "];
+            for i in 0..3 {
+                if b.texts[i].len() > 0 {
+                    line(&mut out, labels[i], &b.texts[i]);
+                }
+            }
+            line(&mut out, b"Default button: ", &digits(b.default as u64));
+            line(&mut out, b"Escape button: ", &digits(b.escape as u64));
+            line(&mut out, b"Pressing default button ", &digits(b.default as u64));
+        }
+        add(&mut out, b"\n");
+    }
+    out
+}

@@ -1,0 +1,27 @@
+# Level 1: each makes an overflow, a bad index, a division by zero or a cast out of range possible, so the build must refuse it.
+src/weight.rt | count = count.saturating_add(1); | count += 1;
+src/weight.rt | let k = bits(q).checked_sub(53)?; | let k = bits(q) - 53;
+src/weight.rt | if u_exponent >= 0 || u_exponent < -127 { | if u_exponent < -127 {
+src/weight.rt | if k == 0 || k >= 127 { | if k >= 127 {
+src/weight.rt | if num < BIT_126 { | if num <= BIT_126 * 2 {
+src/weight.rt | if shifted > 18446744073709551615 {\n        return None;\n    }\n | 
+src/weight.rt | let tt = whole.checked_mul(M1)?.checked_add(HALF_MULTIPLICANT)? / MULTIPLICANT; | let tt = (whole * M1 + HALF_MULTIPLICANT) / MULTIPLICANT;
+src/sort.rt | if key >= limit {\n            return Err(Stop::Internal(307));\n        } | 
+src/sort.rt | let (Some(&x), Some(&y)) = (a.get(i), b.get(i)) else { return false }; | let (x, y) = (a[i], b[i + 1]);
+src/weight.rt | for _ in 0..128 {\n        if rest > 0 { | while rest >= 0 {\n        if rest > 0 {
+# Not bugs, so accepted, rightly: q >> k (k < 127), top + 1 (top < 2^54), start + width, j + 1 and width * 2 (each below a vector's length).
+src/order.rt | out.push(total.saturating_mul(act.duration as u64)); | out.push(total * act.duration as u64);
+src/order.rt | add(to, &items[i]); | add(to, &items[i + 1]);
+src/dump.rt | add(&mut out, &digits(sizes[i] as u64)); | add(&mut out, &digits(sizes[i + 1] as u64));
+src/dump.rt | add(&mut out, &digits(seeds[i])); | add(&mut out, &digits(seeds[i + 1]));
+src/front.rt | for i in 1..sorted.len() { | for i in 0..sorted.len() {
+src/front.rt | add(&mut s, &lines[i]); | add(&mut s, &lines[i + 1]);
+
+# The students' limits and the dump of version 3.
+src/dump.rt | item(out, weight(w)?); | item(out, w as u64);
+
+# Min hours daily.
+src/lib.rt | let (Some(&a), Some(&b), Some(&c)) = (min_weight.get(i), max.weight1.get(i), max.weight2.get(i)) else { return Err(Stop::Internal(1101)) }; | let (a, b, c) = (min_weight[i], max.weight1[i], max.weight2[i]);
+src/order.rt | let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) }; | let (max, w) = (max_days.max[t], max_days.weight[t]);
+src/order.rt | if max < 0 || (max as u64) > (internal.days as u64) { | if (max as u64) > (internal.days as u64) {
+src/order.rt | .saturating_sub(max as u64).saturating_mul(internal.hours as u64); | .saturating_sub(max as u64) * (internal.hours as u64);

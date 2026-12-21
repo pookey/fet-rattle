@@ -1,0 +1,116 @@
+//! The limits on students' gaps per week and early beginnings, and which subgroups' timetables the generator keeps.
+//! Original: `generate_pre.cpp`, `computeSubgroupsEarlyAndMaxGapsPercentages` (line 15601) and
+//! `computeMustComputeTimetableSubgroups` (24925). The constraints of gaps per day, which `computeSubgroupsMaxGapsPerDayPercentages`
+//! (15780) adds to these, aren't ported; nor are the other constraints that make a subgroup counted.
+
+use crate::FULL;
+use model::number::{digits, write_int};
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+
+/// For each subgroup: the weight and the limit of gaps per week, then of beginnings at the second hour. -1 where there is none.
+#[derive(Drop)]
+pub struct Limits {
+    pub gaps_weight: Vec<i64>,
+    pub gaps_limit: Vec<i32>,
+    pub early_weight: Vec<i64>,
+    pub early_limit: Vec<i32>,
+}
+
+/// The original keeps the greatest weight and, apart from it, the least limit.
+fn raise(weight: &mut i64, limit: &mut i32, new_weight: i64, new_limit: i32) {
+    if *weight < new_weight {
+        *weight = new_weight;
+    }
+    if *limit == -1 || *limit > new_limit {
+        *limit = new_limit;
+    }
+}
+
+fn apply(weights: &mut Vec<i64>, limits: &mut Vec<i32>, subgroups: &Option<Vec<usize>>, weight: i64, limit: i32) -> Result<(), Stop> {
+    match subgroups {
+        None => {
+            for s in 0..weights.len() {
+                let (Some(w), Some(l)) = (weights.get_mut(s), limits.get_mut(s)) else { return Err(Stop::Internal(801)) };
+                raise(w, l, weight, limit);
+            }
+        }
+        Some(list) => {
+            for &s in list {
+                let (Some(w), Some(l)) = (weights.get_mut(s), limits.get_mut(s)) else { return Err(Stop::Internal(802)) };
+                raise(w, l, weight, limit);
+            }
+        }
+    }
+    Ok(())
+}
+
+const GAPS_WEIGHT: &[u8] = b"Cannot optimize for subgroup %1, because you have a max gaps constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint max gaps or existing with 100% weight for it. Please modify your data correspondingly and try again";
+const EARLY_WEIGHT: &[u8] = b"Cannot optimize for subgroup %1, because you have an early max beginnings at second hour constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint early m.b.a.s.h. or existing with 100% weight for it. Please modify your data correspondingly and try again";
+const EARLY_DAYS: &[u8] = b"Cannot optimize for subgroup %1, because early max beginnings at second hour constraint has max beginnings at second hour %2, and the number of days per week is %3, which is less. It must be that the number of days per week must be greater or equal with the max beginnings at second hour\nPlease modify your data correspondingly and try again";
+
+pub fn limits(internal: &Internal, log: &mut Log) -> Result<Limits, Stop> {
+    let n = internal.students.subgroups.len();
+    let mut l = Limits { gaps_weight: Vec::new(), gaps_limit: Vec::new(), early_weight: Vec::new(), early_limit: Vec::new() };
+    for _ in 0..n {
+        l.gaps_weight.push(-1);
+        l.gaps_limit.push(-1);
+        l.early_weight.push(-1);
+        l.early_limit.push(-1);
+    }
+    for used in &internal.time {
+        let weight = used.weight as i64;
+        match &used.kept {
+            Kept::StudentsGaps(subgroups, limit) => apply(&mut l.gaps_weight, &mut l.gaps_limit, subgroups, weight, *limit)?,
+            Kept::StudentsEarly(subgroups, limit) => apply(&mut l.early_weight, &mut l.early_limit, subgroups, weight, *limit)?,
+            _ => {}
+        }
+    }
+    let mut ok = true;
+    for s in 0..n {
+        let (Some(name), Some(&gw), Some(&ew), Some(&el)) =
+            (internal.students.subgroups.get(s), l.gaps_weight.get(s), l.early_weight.get(s), l.early_limit.get(s))
+        else { return Err(Stop::Internal(803)) };
+        if gw >= 0 && gw != FULL {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(GAPS_WEIGHT, &[name]), skip_or_next());
+        }
+        if ew >= 0 && ew != FULL {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(EARLY_WEIGHT, &[name]), skip_or_next());
+        }
+        if el >= 0 && (el as u64) > (internal.days as u64) {
+            ok = false;
+            let (limit, days) = (write_int(el), digits(internal.days as u64));
+            log.confirm(true, b"FET warning", fill(EARLY_DAYS, &[name, &limit, &days]), skip_or_next());
+        }
+    }
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok(l)
+}
+
+/// `mustComputeTimetableSubgroup` and `mustComputeTimetableSubgroups`: of the ported constraints, these two and min hours
+/// daily need a subgroup's timetable.
+pub fn counted(internal: &Internal, l: &Limits, min_weight: &Vec<i64>) -> Result<(Vec<bool>, Vec<Vec<usize>>), Stop> {
+    let mut counted: Vec<bool> = Vec::new();
+    for _ in 0..internal.students.subgroups.len() {
+        counted.push(false);
+    }
+    let mut of: Vec<Vec<usize>> = Vec::new();
+    for act in &internal.activities {
+        let mut list = Vec::new();
+        for &s in &act.subgroups {
+            let (Some(&gw), Some(&ew), Some(&mw)) = (l.gaps_weight.get(s), l.early_weight.get(s), min_weight.get(s)) else { return Err(Stop::Internal(804)) };
+            if gw >= 0 || ew >= 0 || mw >= 0 {
+                list.push(s);
+                let Some(c) = counted.get_mut(s) else { return Err(Stop::Internal(805)) };
+                *c = true;
+            }
+        }
+        of.push(list);
+    }
+    Ok((counted, of))
+}

@@ -1,0 +1,172 @@
+//! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
+//! Original: `generate_pre.cpp`, `computeFixedActivities` (line 25851) and `sortActivities` (26567 to 27401). Without fixed
+//! activities, same starting times, consecutive or grouped pairs, rooms and grouping in the initial order, which aren't ported,
+//! an activity's weight is its conflicts and forbidden times, and `nMinDaysConstraintsBroken` is 0.
+
+use crate::FULL;
+use crate::sort::stable_descending;
+use model::number::write_int;
+use model::rules::Rules;
+use model::text::{Text, add, text};
+use precompute_limits::days::MaxDays;
+use precompute_internal::{Internal, Stop};
+
+/// The original's `THRESHOLD=80.0`, in millionths of a percent.
+const THRESHOLD: i64 = 80000000;
+
+/// An activity with no allowed time gets a message that describes it, which isn't ported; one with a single allowed time is
+/// fixed, which the generator trial doesn't do.
+pub fn check_fixed(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<(), Stop> {
+    let week = internal.days.saturating_mul(internal.hours);
+    for row in not_allowed {
+        let mut count: usize = 0;
+        for &w in row {
+            if w == FULL {
+                count = count.saturating_add(1);
+            }
+        }
+        if count == week {
+            return Err(Stop::NotSupported(text(b"an activity with no allowed time")));
+        }
+        if count.saturating_add(1) == week {
+            return Err(Stop::NotSupported(text(b"an activity with only one allowed time")));
+        }
+    }
+    Ok(())
+}
+
+/// `nIncompatible`: the durations of the activities that share a teacher or a subgroup with this one, and its forbidden
+/// times, times its duration.
+fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays) -> Result<Vec<u64>, Stop> {
+    let n = internal.activities.len();
+    let mut of_teacher: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..internal.teachers {
+        of_teacher.push(Vec::new());
+    }
+    let mut of_subgroup: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..internal.students.subgroups.len() {
+        of_subgroup.push(Vec::new());
+    }
+    for a in 0..n {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(601)) };
+        for &t in &act.teachers {
+            let Some(list) = of_teacher.get_mut(t) else { return Err(Stop::Internal(602)) };
+            list.push(a);
+        }
+        for &s in &act.subgroups {
+            let Some(list) = of_subgroup.get_mut(s) else { return Err(Stop::Internal(603)) };
+            list.push(a);
+        }
+    }
+    // `seen[j] == i + 1` once activity j is counted for activity i.
+    let mut seen: Vec<usize> = Vec::new();
+    for _ in 0..n {
+        seen.push(0);
+    }
+    let mut out = Vec::new();
+    for i in 0..n {
+        let Some(act) = internal.activities.get(i) else { return Err(Stop::Internal(604)) };
+        let mut total: u64 = 0;
+        let mark = i.saturating_add(1);
+        if let Some(s) = seen.get_mut(i) {
+            *s = mark;
+        }
+        for &t in &act.teachers {
+            let Some(list) = of_teacher.get(t) else { return Err(Stop::Internal(605)) };
+            total = total.saturating_add(count_new(internal, list, &mut seen, mark)?);
+        }
+        for &s in &act.subgroups {
+            let Some(list) = of_subgroup.get(s) else { return Err(Stop::Internal(606)) };
+            total = total.saturating_add(count_new(internal, list, &mut seen, mark)?);
+        }
+        let Some(row) = not_allowed.get(i) else { return Err(Stop::Internal(607)) };
+        for &w in row {
+            if w >= THRESHOLD {
+                total = total.saturating_add(1);
+            }
+        }
+        // Teachers max days per week (line 26727): the days that the limit takes, in hours.
+        for &t in &act.teachers {
+            let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) };
+            if w >= THRESHOLD {
+                if max < 0 || (max as u64) > (internal.days as u64) {
+                    return Err(Stop::Internal(612));
+                }
+                let lost = (internal.days as u64).saturating_sub(max as u64).saturating_mul(internal.hours as u64);
+                total = total.saturating_add(lost);
+            }
+        }
+        out.push(total.saturating_mul(act.duration as u64));
+    }
+    Ok(out)
+}
+
+/// The durations of the activities in `list` not counted yet, which it marks.
+fn count_new(internal: &Internal, list: &Vec<usize>, seen: &mut Vec<usize>, mark: usize) -> Result<u64, Stop> {
+    let mut total: u64 = 0;
+    for &j in list {
+        let Some(s) = seen.get_mut(j) else { return Err(Stop::Internal(608)) };
+        if *s != mark {
+            *s = mark;
+            let Some(other) = internal.activities.get(j) else { return Err(Stop::Internal(609)) };
+            total = total.saturating_add(other.duration as u64);
+        }
+    }
+    Ok(total)
+}
+
+/// `copyOfInitialPermutation`.
+pub fn initial_order(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays) -> Result<Vec<usize>, Stop> {
+    let keys = weights(internal, not_allowed, max_days)?;
+    stable_descending(&keys)
+}
+
+fn join(to: &mut Text, items: &Vec<Text>) {
+    for i in 0..items.len() {
+        if i > 0 {
+            add(to, b", ");
+        }
+        add(to, &items[i]);
+    }
+}
+
+/// `initialOrderOfActivities`.
+pub fn describe(rules: &Rules, internal: &Internal, order: &Vec<usize>) -> Result<Text, Stop> {
+    let mut s = text(b"This is the initial evaluation order of activities computed by FET. If the generation gets stuck after a certain number of activities, please check the activity corresponding to this number+1. You might find errors in your input.\n\nThe initial order of activities (id-s):\n\n");
+    for i in 0..order.len() {
+        let Some(&a) = order.get(i) else { return Err(Stop::Internal(610)) };
+        let Some(internal_act) = internal.activities.get(a) else { return Err(Stop::Internal(611)) };
+        let Some(act) = rules.activities.get(internal_act.source) else { return Err(Stop::Internal(612)) };
+        add(&mut s, b"No: ");
+        add(&mut s, &model::number::digits(i as u64 + 1));
+        add(&mut s, b", Id: ");
+        add(&mut s, &write_int(act.id));
+        add(&mut s, b", ");
+        let split = act.total_duration != act.duration;
+        let first = act.id == act.group;
+        if split && !first {
+            add(&mut s, b"    ");
+        }
+        add(&mut s, b"Duration: ");
+        add(&mut s, &write_int(act.duration));
+        if split {
+            add(&mut s, b"/");
+            add(&mut s, &write_int(act.total_duration));
+        }
+        add(&mut s, b", ");
+        if split && first {
+            add(&mut s, b"    ");
+        }
+        add(&mut s, b"Teachers: ");
+        join(&mut s, &act.teachers);
+        add(&mut s, b", Subject: ");
+        add(&mut s, &act.subject);
+        add(&mut s, b", Activity tags: ");
+        join(&mut s, &act.tags);
+        add(&mut s, b", Students: ");
+        join(&mut s, &act.students);
+        add(&mut s, b"\n");
+    }
+    add(&mut s, b"End - the order of activities (id-s)\n");
+    Ok(s)
+}

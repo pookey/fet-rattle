@@ -1,0 +1,88 @@
+//! The number that a draw is compared with for a weight, as `skipRandom` in `generate.cpp` (line 4287) computes it from a double:
+//! `tt = qint64((w / 100.0) * 1e8)`, then `(tt * m1 + 5e7) / 1e8`. The two double operations round, so this follows them bit
+//! by bit with integers: a double is a mantissa from 2^52 to 2^53 and a power of 2.
+//! The weight's double is the one nearest to the millionths, as the original reads them (`model::number`).
+
+/// `MRG32k3a::m1`.
+const M1: u64 = 4294967087;
+const MULTIPLICANT: u64 = 100000000;
+const HALF_MULTIPLICANT: u64 = 50000000;
+const MILLION: u128 = 1000000;
+const BIT_52: u128 = 4503599627370496;
+const BIT_53: u128 = 9007199254740992;
+const BIT_126: u128 = 85070591730234615865843651857942052864;
+
+/// The number of bits of `q`.
+fn bits(q: u128) -> u32 {
+    let mut rest = q;
+    let mut count: u32 = 0;
+    for _ in 0..128 {
+        if rest > 0 {
+            rest = rest / 2;
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+/// The double nearest to `(q + f) * 2^exponent`, where `0 <= f < 1` is not 0 exactly when `more`. Ties go to an even mantissa.
+/// `q` has at least 54 bits.
+fn round(q: u128, more: bool, exponent: i32) -> Option<(u128, i32)> {
+    let k = bits(q).checked_sub(53)?;
+    if k == 0 || k >= 127 {
+        return None;
+    }
+    let mut top = q.checked_shr(k)?;
+    let dropped = q.checked_sub(top.checked_shl(k)?)?;
+    let half = 1u128.checked_shl(k - 1)?;
+    let odd = top % 2 == 1;
+    let mut exponent = exponent.checked_add(k as i32)?;
+    if dropped > half || (dropped == half && (more || odd)) {
+        top = top.checked_add(1)?;
+        if top == BIT_53 {
+            top = BIT_52;
+            exponent = exponent.checked_add(1)?;
+        }
+    }
+    Some((top, exponent))
+}
+
+/// The double nearest to `num / den * 2^exponent`, for `num > 0` and `0 < den < 2^21`.
+fn divide(num: u128, den: u128, exponent: i32) -> Option<(u128, i32)> {
+    if num == 0 || den == 0 || den >= 2097152 {
+        return None;
+    }
+    let mut num = num;
+    let mut shift: i32 = 0;
+    for _ in 0..127 {
+        if num < BIT_126 {
+            num = num * 2;
+            shift = shift.saturating_add(1);
+        }
+    }
+    let q = num / den;
+    let more = num % den != 0;
+    round(q, more, exponent.checked_sub(shift)?)
+}
+
+/// The number for a weight in millionths of a percent, from 0 to 100% exclusive. `None` can't happen in that range.
+pub fn threshold(weight: u32) -> Option<u64> {
+    if weight == 0 {
+        // tt = 0, and (0 + 5e7) / 1e8 = 0.
+        return Some(1);
+    }
+    let (w, w_exponent) = divide(weight as u128, MILLION, 0)?;
+    let (t, t_exponent) = divide(w, 100, w_exponent)?;
+    let (u, u_exponent) = round(t.checked_mul(MULTIPLICANT as u128)?, false, t_exponent)?;
+    // The value is below 1e8, so its exponent is negative and the whole part is a shift.
+    if u_exponent >= 0 || u_exponent < -127 {
+        return None;
+    }
+    let shifted = u.checked_shr((-u_exponent) as u32)?;
+    if shifted > 18446744073709551615 {
+        return None;
+    }
+    let whole = shifted as u64;
+    let tt = whole.checked_mul(M1)?.checked_add(HALF_MULTIPLICANT)? / MULTIPLICANT;
+    tt.checked_add(1)
+}

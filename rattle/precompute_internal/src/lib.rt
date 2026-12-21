@@ -1,0 +1,197 @@
+//! What generating starts from: the active activities, the subgroups and the constraints in use, with names replaced by places.
+//! Original: `rules.cpp`, `Rules::computeInternalStructure`, lines 6589 to 7409, and the `computeInternalStructure` of each
+//! constraint in `timeconstraint.cpp` and `spaceconstraint.cpp`.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod log;
+pub mod students;
+mod constraints;
+mod ids;
+mod preferred;
+mod tests;
+
+pub use constraints::{Kept, Used};
+pub use ids::Ids;
+
+use log::Log;
+use model::names::Names;
+use model::number::digits;
+use model::rules::{Mode, Rules};
+use model::text::{Text, add, fill, text};
+use students::Students;
+
+/// Why there is nothing to generate from.
+#[derive(Drop, Clone)]
+pub enum Stop {
+    /// The original refuses the data. The messages say why.
+    Refused,
+    /// The original would go on, but the port doesn't do this yet.
+    NotSupported(Text),
+    /// A fault of the port: a test that can't fail failed.
+    Internal(usize),
+}
+
+/// An active activity.
+#[derive(Drop, Clone)]
+pub struct Act {
+    /// Its place in `Rules::activities`.
+    pub source: usize,
+    pub id: i32,
+    pub group: i32,
+    pub duration: usize,
+    pub total_duration: i32,
+    /// Places of teachers in `Rules::teachers`, and internal subgroups, in the original's order, without repeats.
+    pub teachers: Vec<usize>,
+    pub subgroups: Vec<usize>,
+}
+
+#[derive(Drop)]
+pub struct Internal {
+    pub days: usize,
+    pub hours: usize,
+    pub teachers: usize,
+    /// The teachers' names, in the file's order.
+    pub teacher_names: Vec<Text>,
+    pub students: Students,
+    pub activities: Vec<Act>,
+    /// The ids of the active activities, and of the others.
+    pub active: Ids,
+    pub inactive: Ids,
+    /// The constraints that generating uses, in the file's order.
+    pub time: Vec<Used>,
+    pub space: Vec<Used>,
+}
+
+const MAX_TOTAL_SUBGROUPS: usize = 30000;
+const MAX_ACTIVITIES: usize = 500000;
+const MAX_BUILDINGS: usize = 30000;
+const MAX_ROOMS: usize = 30000;
+
+fn too_many(log: &mut Log, what: &[u8], limit: usize) -> Stop {
+    let number = digits(limit as u64);
+    log.inform(true, b"FET information", fill(what, &[&number]));
+    Stop::Refused
+}
+
+/// `Rules::computeInternalStructure`, after the command line's check that some activity is active.
+pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
+    match rules.mode {
+        Mode::Official => {}
+        _ => return Err(Stop::NotSupported(text(b"a mode other than Official"))),
+    }
+    if rules.initial_order.len() > 0 {
+        return Err(Stop::NotSupported(text(b"grouping activities in the initial order")));
+    }
+    for room in &rules.rooms {
+        if room.is_virtual {
+            return Err(Stop::NotSupported(text(b"virtual rooms")));
+        }
+    }
+    let students = students::compute(rules)?;
+    if students.subgroups.len() > MAX_TOTAL_SUBGROUPS {
+        return Err(too_many(log, b"You have too many total subgroups. You need to increase the variable MAX_TOTAL_SUBGROUPS (which is currently %1).", MAX_TOTAL_SUBGROUPS));
+    }
+    let mut count: usize = 0;
+    for activity in &rules.activities {
+        if activity.active {
+            count = count.saturating_add(1);
+        }
+    }
+    if count > MAX_ACTIVITIES {
+        return Err(too_many(log, b"You have too many active activities. You need to increase the variable MAX_ACTIVITIES (which is currently %1).", MAX_ACTIVITIES));
+    }
+    if rules.buildings.len() > MAX_BUILDINGS {
+        return Err(too_many(log, b"You have too many buildings. You need to increase the variable MAX_BUILDINGS (which is currently %1).", MAX_BUILDINGS));
+    }
+    if rules.rooms.len() > MAX_ROOMS {
+        return Err(too_many(log, b"You have too many rooms. You need to increase the variable MAX_ROOMS (which is currently %1).", MAX_ROOMS));
+    }
+    let mut teachers = Names::new();
+    let mut teacher_names = Vec::new();
+    for teacher in &rules.teachers {
+        if !teachers.has(&teacher.entity.name) {
+            teachers.add(&teacher.entity.name);
+        }
+        teacher_names.push(text(&teacher.entity.name));
+    }
+    let activities = activities(rules, &teachers, &students)?;
+    let mut active = Vec::new();
+    let mut inactive = Vec::new();
+    let mut place: usize = 0;
+    for activity in &rules.activities {
+        if activity.active {
+            active.push((activity.id, place));
+            place = place.saturating_add(1);
+        } else {
+            inactive.push((activity.id, 0));
+        }
+    }
+    let mut internal = Internal {
+        days: rules.days.len(),
+        hours: rules.hours.len(),
+        teachers: rules.teachers.len(),
+        teacher_names,
+        students,
+        activities,
+        active: Ids::new(&active),
+        inactive: Ids::new(&inactive),
+        time: Vec::new(),
+        space: Vec::new(),
+    };
+    let ok = constraints::compute(rules, &teachers, &mut internal, log)?;
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    Ok(internal)
+}
+
+/// The active activities. Names that don't exist can't happen in rules that `model_check` accepted.
+fn activities(rules: &Rules, teachers: &Names, students: &Students) -> Result<Vec<Act>, Stop> {
+    let mut out = Vec::new();
+    for source in 0..rules.activities.len() {
+        let activity = &rules.activities[source];
+        if !activity.active {
+            continue;
+        }
+        let mut of_teachers = Vec::new();
+        for name in &activity.teachers {
+            let Some(t) = teachers.find(name) else { return Err(Stop::Internal(1)) };
+            if !of_teachers.contains(&t) {
+                of_teachers.push(t);
+            }
+        }
+        let mut of_students = Vec::new();
+        for name in &activity.students {
+            let Some(set) = students.of(name) else { return Err(Stop::Internal(2)) };
+            for &s in set {
+                if !of_students.contains(&s) {
+                    of_students.push(s);
+                }
+            }
+        }
+        if activity.duration < 1 {
+            return Err(Stop::Internal(3));
+        }
+        out.push(Act {
+            source,
+            id: activity.id,
+            group: activity.group,
+            duration: activity.duration as usize,
+            total_duration: activity.total_duration,
+            teachers: of_teachers,
+            subgroups: of_students,
+        });
+    }
+    Ok(out)
+}
+
+/// The text of a message with a description of a constraint after it.
+pub fn with_description(start: &[u8], description: &[u8]) -> Text {
+    let mut out = text(start);
+    add(&mut out, description);
+    out
+}

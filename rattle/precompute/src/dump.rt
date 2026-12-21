@@ -1,0 +1,246 @@
+//! The data as the patched original writes it for the generator trial: `trialDump` in `oracle/trial/trial.inc`.
+//! Numbers are followed by a space on the lines of one value each, and a list is its length and then its items.
+//! Version 3, which the generator trial doesn't read, adds the limits on subgroups and min hours daily when a subgroup is
+//! counted, or a teacher has min or max hours daily, or a subgroup has max hours daily; else it is 2. Of each min hours array it has index 1 then index 0, which are the same.
+
+use crate::weight::threshold;
+use crate::{Dense, FULL};
+use model::number::{digits, write_int};
+use model::text::{Text, add};
+use precompute_internal::{Internal, Stop};
+
+/// `trialWeight`: 0 for no constraint, 2^32 - 1 for 100%, else what `threshold` says.
+fn weight(w: i64) -> Result<u64, Stop> {
+    if w < 0 {
+        return Ok(0);
+    }
+    if w >= FULL {
+        return Ok(4294967295);
+    }
+    match threshold(w as u32) {
+        Some(t) => Ok(t),
+        None => Err(Stop::Internal(701)),
+    }
+}
+
+fn item(out: &mut Text, n: u64) {
+    add(out, &digits(n));
+    add(out, b" ");
+}
+
+fn list(out: &mut Text, items: &Vec<usize>) {
+    add(out, &digits(items.len() as u64));
+    for &x in items {
+        add(out, b" ");
+        add(out, &digits(x as u64));
+    }
+    add(out, b"\n");
+}
+
+fn end(out: &mut Text) {
+    add(out, b"\n");
+}
+
+fn flag(b: bool) -> u64 {
+    if b { 1 } else { 0 }
+}
+
+pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Text, Stop> {
+    let mut out = Vec::new();
+    let mut counted = false;
+    for &c in &d.subgroup_counted {
+        counted = counted || c;
+    }
+    for &m in &d.min_hours.teacher_min {
+        counted = counted || m >= 0;
+    }
+    for two in [&d.teacher_max, &d.subgroup_max] {
+        for &m in &two.max1 {
+            counted = counted || m >= 0;
+        }
+    }
+    for &m in &d.max_days.max {
+        counted = counted || m >= 0;
+    }
+    add(&mut out, if counted { b"3\n" } else { b"2\n" });
+    let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
+    for i in 0..5 {
+        if i > 0 {
+            add(&mut out, b" ");
+        }
+        add(&mut out, &digits(sizes[i] as u64));
+    }
+    end(&mut out);
+    for i in 0..6 {
+        if i > 0 {
+            add(&mut out, b" ");
+        }
+        add(&mut out, &digits(seeds[i]));
+    }
+    end(&mut out);
+    for &a in &d.order {
+        item(&mut out, a as u64);
+    }
+    end(&mut out);
+    for act in &internal.activities {
+        item(&mut out, act.duration as u64);
+    }
+    end(&mut out);
+    for act in &internal.activities {
+        list(&mut out, &act.teachers);
+    }
+    for act in &internal.activities {
+        list(&mut out, &act.subgroups);
+    }
+    for of in &d.counted_of {
+        list(&mut out, of);
+    }
+    add(&mut out, &digits(d.min_groups.len() as u64));
+    end(&mut out);
+    for group in &d.min_groups {
+        list(&mut out, group);
+    }
+    for pairs in &d.min_pairs {
+        let mut others = Vec::new();
+        for p in pairs {
+            others.push(p.other);
+        }
+        list(&mut out, &others);
+    }
+    for pairs in &d.min_pairs {
+        for p in pairs {
+            add(&mut out, &write_int(p.days));
+            add(&mut out, b" ");
+        }
+    }
+    end(&mut out);
+    for pairs in &d.min_pairs {
+        for p in pairs {
+            item(&mut out, weight(p.weight)?);
+        }
+    }
+    end(&mut out);
+    for pairs in &d.min_pairs {
+        for p in pairs {
+            item(&mut out, flag(p.consecutive));
+        }
+    }
+    end(&mut out);
+    for pairs in &d.min_pairs {
+        for p in pairs {
+            item(&mut out, p.group as u64);
+        }
+    }
+    end(&mut out);
+    for row in &d.not_allowed {
+        for &w in row {
+            item(&mut out, weight(w)?);
+        }
+        end(&mut out);
+    }
+    for &w in &d.gaps_weight {
+        item(&mut out, weight(w)?);
+    }
+    end(&mut out);
+    for t in 0..d.gaps_limit.len() {
+        let (Some(&w), Some(&limit)) = (d.gaps_weight.get(t), d.gaps_limit.get(t)) else { return Err(Stop::Internal(702)) };
+        let shown = if w < 0 { 0 } else { limit };
+        add(&mut out, &write_int(shown));
+        add(&mut out, b" ");
+    }
+    end(&mut out);
+    for &h in &d.teacher_hours {
+        item(&mut out, h as u64);
+    }
+    end(&mut out);
+    for &c in &d.teacher_counted {
+        item(&mut out, flag(c));
+    }
+    end(&mut out);
+    for row in &d.breaks {
+        for &b in row {
+            item(&mut out, flag(b));
+        }
+    }
+    end(&mut out);
+    for grids in [&d.teacher_off, &d.subgroup_off] {
+        for grid in grids {
+            for row in grid {
+                for &b in row {
+                    item(&mut out, flag(b));
+                }
+            }
+            end(&mut out);
+        }
+    }
+    if counted {
+        students(&mut out, d)?;
+    }
+    Ok(out)
+}
+
+fn ints(out: &mut Text, items: &Vec<i32>) {
+    for &n in items {
+        add(out, &write_int(n));
+        add(out, b" ");
+    }
+    end(out);
+}
+
+fn weights(out: &mut Text, items: &Vec<i64>) -> Result<(), Stop> {
+    for &w in items {
+        item(out, weight(w)?);
+    }
+    end(out);
+    Ok(())
+}
+
+fn students(out: &mut Text, d: &Dense) -> Result<(), Stop> {
+    weights(out, &d.students.gaps_weight)?;
+    ints(out, &d.students.gaps_limit);
+    weights(out, &d.students.early_weight)?;
+    ints(out, &d.students.early_limit);
+    for &h in &d.subgroup_hours {
+        item(out, h as u64);
+    }
+    end(out);
+    for &c in &d.subgroup_counted {
+        item(out, flag(c));
+    }
+    end(out);
+    for of in &d.subgroups_of {
+        list(out, of);
+    }
+    let m = &d.min_hours;
+    for mins in [&m.teacher_min, &m.teacher_min] {
+        ints(out, mins);
+    }
+    for w in [&m.teacher_weight, &m.teacher_weight] {
+        weights(out, w)?;
+    }
+    for mins in [&m.subgroup_min, &m.subgroup_min] {
+        ints(out, mins);
+    }
+    for w in [&m.subgroup_weight, &m.subgroup_weight] {
+        weights(out, w)?;
+    }
+    for &e in &m.subgroup_empty {
+        item(out, flag(e));
+    }
+    end(out);
+    for two in [&d.teacher_max, &d.subgroup_max] {
+        ints(out, &two.max1);
+        weights(out, &two.weight1)?;
+        ints(out, &two.max2);
+        weights(out, &two.weight2)?;
+    }
+    item(out, flag(d.teacher_max.under_full));
+    item(out, flag(d.subgroup_max.under_full));
+    end(out);
+    ints(out, &d.max_days.max);
+    weights(out, &d.max_days.weight)?;
+    for of in &d.max_days.of {
+        list(out, of);
+    }
+    Ok(())
+}

@@ -1,0 +1,13 @@
+load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
+
+rattle_library(
+    name = "precompute",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//model_describe", "//model_schema", "//precompute_daily", "//precompute_internal", "//precompute_limits", "@rattle//library/std"],
+)
+
+rattle_test(
+    name = "precompute_test",
+    size = "small",
+    crate = ":precompute",
+)

@@ -1,0 +1,15 @@
+# Level 1: each makes an overflow, a bad index or a cast out of range possible, so the build must refuse it.
+src/min_hours.rt | let (Some(m), Some(w)) = (min.get_mut(t), weight.get_mut(t)) else { return Err(Stop::Internal(901)) }; | let (m, w) = (&mut min[t], &mut weight[t]);
+src/min_hours.rt | let too_many = *limit < 0 || (*limit as u64) > (internal.hours as u64);\n        match teacher { | let too_many = (*limit as u64) > (internal.hours as u64);\n        match teacher {
+src/min_hours.rt | if w == FULL && n > 0 && m >= 0 && (m as u64) > (n as u64) { | if w == FULL && n > 0 && (m as u64) > (n as u64) {
+src/min_hours.rt | let Some(row) = grid.get(day) else { return Err(Stop::Internal(906)) }; | let row = &grid[day];
+src/min_hours.rt | if (internal.days as u64).saturating_mul(min as u64) > hours as u64 { | if (internal.days as u64) * (min as u64) > hours as u64 {
+src/min_hours.rt | if min < 0 {\n        return Ok(true);\n    } | 
+src/min_hours.rt | let Some(&hours) = subgroup_hours.get(s) else { return Err(Stop::Internal(910)) }; | let hours = subgroup_hours[s];
+# Max hours daily.
+src/max_hours.rt | let (Some(m1), Some(w1), Some(m2), Some(w2)) = (two.max1.get_mut(i), two.weight1.get_mut(i), two.max2.get_mut(i), two.weight2.get_mut(i))\n    else { return Err(Stop::Internal(1001)) }; | let (m1, w1, m2, w2) = (&mut two.max1[i], &mut two.weight1[i], &mut two.max2[i], &mut two.weight2[i]);
+src/max_hours.rt | add(&mut t, &digits(n.unsigned_abs())); | add(&mut t, &digits(n as u64));
+src/max_hours.rt | if total < 0 || (total as u64) < (n as u64) { | if (total as u64) < (n as u64) {
+src/max_hours.rt | if weight == FULL && (max < 0 || (duration as u64) > (max as u64)) { | if weight == FULL && (duration as u64) > (max as u64) {
+src/max_hours.rt | let Some(name) = names.get(i) else { return Err(Stop::Internal(1004)) }; | let name = &names[i];
+src/max_hours.rt | let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1007)) }; | let name = &internal.teacher_names[t];

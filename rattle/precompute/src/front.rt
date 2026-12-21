@@ -1,0 +1,143 @@
+//! The checks before the first constraint: the mode, subgroups with the same activities, and the two basic constraints.
+//! Original: `generate_pre.cpp`, `processTimeSpaceConstraints` lines 1637 to 1742 with `findEquivalentSubgroupsCompareFunction`
+//! (1586); `computeActivitiesConflictingPercentage` (17320) for the basic time constraint, and `computeBasicSpace` (22217).
+
+use crate::FULL;
+use crate::sort::stable_by_lists;
+use model::number::digits;
+use model::rules::Rules;
+use model::text::{Text, add, fill, text};
+use model_schema::kind;
+use precompute_internal::log::Log;
+use precompute_internal::{Internal, Kept, Stop};
+
+/// Constraints that the mode can't use, inactive ones too. Only the official mode gets here, `precompute_internal` refuses
+/// the others.
+pub fn check_modes(rules: &Rules, log: &mut Log) -> Result<(), Stop> {
+    let mut wrong = Vec::new();
+    for c in &rules.time_constraints {
+        if !official(c.kind) {
+            wrong.push(model_describe::long(rules, c));
+        }
+    }
+    for c in &rules.space_constraints {
+        if !official(c.kind) {
+            wrong.push(model_describe::long(rules, c));
+        }
+    }
+    if wrong.len() == 0 {
+        return Ok(());
+    }
+    let mut s = text(b"You have constraints which are incompatible with the current mode. Please remove them from the all time/space constraint dialogs or change the mode. If this is a FET bug, please report it. These constraints are listed below:\n\n");
+    for description in &wrong {
+        add(&mut s, description);
+        add(&mut s, b"\n");
+    }
+    log.inform(true, b"FET warning", s);
+    Err(Stop::Refused)
+}
+
+fn official(place: usize) -> bool {
+    match kind(place) {
+        Some(k) => k.modes.official,
+        None => false,
+    }
+}
+
+/// The activities of each subgroup, in the internal order: `activitiesForSubgroup`.
+pub fn activities_of_subgroups(internal: &Internal) -> Result<Vec<Vec<usize>>, Stop> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..internal.students.subgroups.len() {
+        out.push(Vec::new());
+    }
+    for a in 0..internal.activities.len() {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(201)) };
+        for &s in &act.subgroups {
+            let Some(list) = out.get_mut(s) else { return Err(Stop::Internal(202)) };
+            list.push(a);
+        }
+    }
+    Ok(out)
+}
+
+const TIP: &[u8] = b"Optimization tip: There are %1 subgroups (from the total of %2 subgroups) which have the same activities as other subgroups. They are listed below. If the constraints relating to these subgroups are also the same, you can make the generation (directly proportional) faster by completely removing the subgroups which are equivalent to other subgroups (leaving only one representative for each equivalence set). (The generation algorithm will not completely remove the equivalent subgroups automatically.)\n\nIf you did not add all the activities yet or if the number of equivalent subgroups compared to the total number of subgroups is small, probably you can safely ignore this message.\n\nYou can deactivate this message from the 'Settings' menu.\n\n";
+
+/// The command line shows this tip: `SHOW_WARNING_FOR_SUBGROUPS_WITH_THE_SAME_ACTIVITIES` is true there.
+pub fn equivalent_subgroups(internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    let lists = activities_of_subgroups(internal)?;
+    let sorted = stable_by_lists(&lists)?;
+    let names = &internal.students.subgroups;
+    let mut lines: Vec<Text> = Vec::new();
+    for i in 1..sorted.len() {
+        let (Some(&s1), Some(&s2)) = (sorted.get(i - 1), sorted.get(i)) else { return Err(Stop::Internal(203)) };
+        let (Some(l1), Some(l2)) = (lists.get(s1), lists.get(s2)) else { return Err(Stop::Internal(204)) };
+        if same_list(l1, l2) {
+            let (Some(n1), Some(n2)) = (names.get(s1), names.get(s2)) else { return Err(Stop::Internal(205)) };
+            lines.push(fill(b"Subgroup %1 has the same activities as subgroup %2.", &[n2, n1]));
+        }
+    }
+    if lines.len() == 0 {
+        return Ok(());
+    }
+    let count = digits(lines.len() as u64);
+    let total = digits(names.len() as u64);
+    let mut s = fill(TIP, &[&count, &total]);
+    for i in 0..lines.len() {
+        if i > 0 {
+            add(&mut s, b"\n");
+        }
+        add(&mut s, &lines[i]);
+    }
+    log.inform(false, b"FET warning", s);
+    Ok(())
+}
+
+fn same_list(a: &Vec<usize>, b: &Vec<usize>) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    for i in 0..a.len() {
+        if a.get(i) != b.get(i) {
+            return false;
+        }
+    }
+    true
+}
+
+const BASIC_END: &[u8] = b"\n\nExplanation: Each time you create a new file, it contains an automatically added constraint of this type. For complete flexibility, you are allowed to remove it (even if this is a wrong idea). Maybe you removed it by mistake from your file. By adding it again, everything should be all right.";
+
+pub fn basic_time(internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    let mut best: i64 = -1;
+    for used in &internal.time {
+        if let Kept::BasicTime = used.kept {
+            if used.weight as i64 > best {
+                best = used.weight as i64;
+            }
+        }
+    }
+    if best < FULL {
+        let mut s = text(b"Cannot generate, because you do not have a constraint of type basic compulsory time or its weight is lower than 100.0%. Please add a constraint of this type with weight 100%. You can add this constraint from the menu Data -> Time constraints -> Miscellaneous -> Basic compulsory time constraints.");
+        add(&mut s, BASIC_END);
+        log.inform(true, b"FET warning", s);
+        return Err(Stop::Refused);
+    }
+    Ok(())
+}
+
+pub fn basic_space(internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    let mut best: i64 = -1;
+    for used in &internal.space {
+        if let Kept::BasicSpace = used.kept {
+            if used.weight as i64 > best {
+                best = used.weight as i64;
+            }
+        }
+    }
+    if best < FULL {
+        let mut s = text(b"Cannot generate, because you do not have a constraint of type basic compulsory space or its weight is lower than 100.0%. Please add a constraint of this type with weight 100%. You can add this constraint from the menu Data -> Space constraints -> Miscellaneous -> Basic compulsory space constraints.");
+        add(&mut s, BASIC_END);
+        log.inform(true, b"FET warning", s);
+        return Err(Stop::Refused);
+    }
+    Ok(())
+}

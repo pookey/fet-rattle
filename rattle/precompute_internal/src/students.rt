@@ -1,0 +1,188 @@
+//! The students sets as generating sees them: a year without groups gets an automatic group, a group without subgroups an
+//! automatic subgroup, and the subgroups are numbered in the order in which the years and their groups name them.
+//! Original: `rules.cpp`, `Rules::computeInternalStructure`, lines 6640 to 6828 and 6893 to 6920; `Activity::computeInternalStructure`
+//! in `activity.cpp` and `populateInternalSubgroupsList` in `timeconstraint.cpp` for the subgroups of a set.
+
+use crate::Stop;
+use model::names::Names;
+use model::rules::Rules;
+use model::text::{Text, add, text};
+use model::number::digits;
+
+/// Every students set by name, with its subgroups in the original's order and without repeats.
+#[derive(Drop)]
+pub struct Students {
+    /// The internal subgroups, in order.
+    pub subgroups: Vec<Text>,
+    names: Names,
+    /// For each name in `names`, in the same order.
+    sets: Vec<Vec<usize>>,
+}
+
+impl Students {
+    /// The subgroups of a set, or `None` if there is no set of this name.
+    pub fn of(&self, name: &[u8]) -> Option<&Vec<usize>> {
+        let place = self.names.find(name)?;
+        self.sets.get(place)
+    }
+}
+
+/// A group or a subgroup in the augmented copy: its name and what it contains.
+#[derive(Drop)]
+struct Part {
+    name: Text,
+    inside: Vec<usize>,
+}
+
+/// The tr() text that the original adds, in English.
+const AUTOMATIC_GROUP: &[u8] = b" Automatic Group";
+const AUTOMATIC_SUBGROUP: &[u8] = b" Automatic Subgroup";
+
+/// A name that isn't taken yet: `base`, or `base 2`, `base 3` and so on. The original tries without end; this stops after
+/// as many tries as there are names, since one of them must be free.
+fn free_name(taken: &Names, base: &[u8]) -> Text {
+    if !taken.has(base) {
+        return text(base);
+    }
+    let tries = (taken.len() as u64).saturating_add(2);
+    for i in 2..tries.saturating_add(1) {
+        let mut name = text(base);
+        add(&mut name, b" ");
+        let number = digits(i);
+        add(&mut name, &number);
+        if !taken.has(&name) {
+            return name;
+        }
+    }
+    text(base)
+}
+
+fn note(taken: &mut Names, name: &[u8]) {
+    if !taken.has(name) {
+        taken.add(name);
+    }
+}
+
+pub fn compute(rules: &Rules) -> Result<Students, Stop> {
+    // The augmented copy. Groups and subgroups keep the model's places, which share them between years and groups as the
+    // original's names do, and automatic ones come after them.
+    let mut taken = Names::new();
+    let mut years: Vec<Vec<usize>> = Vec::new();
+    let mut groups: Vec<Part> = Vec::new();
+    let mut subgroups: Vec<Text> = Vec::new();
+    for g in &rules.groups {
+        groups.push(Part { name: text(&g.set.entity.name), inside: g.subgroups.clone() });
+    }
+    for s in &rules.subgroups {
+        subgroups.push(text(&s.entity.name));
+    }
+    for y in &rules.years {
+        note(&mut taken, &y.set.entity.name);
+        for &g in &y.groups {
+            let Some(group) = rules.groups.get(g) else { return Err(Stop::Internal(101)) };
+            note(&mut taken, &group.set.entity.name);
+            for &s in &group.subgroups {
+                let Some(subgroup) = rules.subgroups.get(s) else { return Err(Stop::Internal(102)) };
+                note(&mut taken, &subgroup.entity.name);
+            }
+        }
+        years.push(y.groups.clone());
+    }
+    for y in 0..rules.years.len() {
+        let Some(year) = rules.years.get(y) else { return Err(Stop::Internal(103)) };
+        let Some(year_groups) = years.get_mut(y) else { return Err(Stop::Internal(104)) };
+        if year_groups.len() == 0 {
+            let mut base = text(&year.set.entity.name);
+            add(&mut base, AUTOMATIC_GROUP);
+            let name = free_name(&taken, &base);
+            note(&mut taken, &name);
+            year_groups.push(groups.len());
+            groups.push(Part { name, inside: Vec::new() });
+        }
+        for &g in year_groups.iter() {
+            let Some(group) = groups.get_mut(g) else { return Err(Stop::Internal(105)) };
+            if group.inside.len() == 0 {
+                let mut base = text(&group.name);
+                add(&mut base, AUTOMATIC_SUBGROUP);
+                let name = free_name(&taken, &base);
+                note(&mut taken, &name);
+                group.inside.push(subgroups.len());
+                subgroups.push(name);
+            }
+        }
+    }
+    number(rules, &years, &groups, &subgroups)
+}
+
+/// Numbers the subgroups in the order of the years and their groups, and lists the subgroups of each set.
+fn number(rules: &Rules, years: &Vec<Vec<usize>>, groups: &Vec<Part>, subgroups: &Vec<Text>) -> Result<Students, Stop> {
+    let none = subgroups.len();
+    let mut internal: Vec<usize> = Vec::new();
+    for _ in 0..subgroups.len() {
+        internal.push(none);
+    }
+    let mut order: Vec<Text> = Vec::new();
+    for year in years {
+        for &g in year {
+            let Some(group) = groups.get(g) else { return Err(Stop::Internal(106)) };
+            for &s in &group.inside {
+                let Some(place) = internal.get_mut(s) else { return Err(Stop::Internal(107)) };
+                if *place == none {
+                    *place = order.len();
+                    let Some(name) = subgroups.get(s) else { return Err(Stop::Internal(108)) };
+                    order.push(text(name));
+                }
+            }
+        }
+    }
+    let mut students = Students { subgroups: order, names: Names::new(), sets: Vec::new() };
+    // `studentsHash`: each year, its groups and their subgroups. A name seen again is the same set.
+    for y in 0..years.len() {
+        let Some(year) = years.get(y) else { return Err(Stop::Internal(111)) };
+        let Some(model_year) = rules.years.get(y) else { return Err(Stop::Internal(112)) };
+        let mut of_year = Vec::new();
+        for &g in year {
+            let of_group = subgroups_of(groups, &internal, g)?;
+            for &s in &of_group {
+                if !of_year.contains(&s) {
+                    of_year.push(s);
+                }
+            }
+        }
+        students.name(&model_year.set.entity.name, of_year);
+        for &g in year {
+            let Some(group) = groups.get(g) else { return Err(Stop::Internal(113)) };
+            let of_group = subgroups_of(groups, &internal, g)?;
+            students.name(&group.name, of_group);
+            for &s in &group.inside {
+                let Some(&place) = internal.get(s) else { return Err(Stop::Internal(114)) };
+                let Some(name) = subgroups.get(s) else { return Err(Stop::Internal(115)) };
+                let mut one = Vec::new();
+                one.push(place);
+                students.name(name, one);
+            }
+        }
+    }
+    Ok(students)
+}
+
+impl Students {
+    fn name(&mut self, name: &[u8], subgroups: Vec<usize>) {
+        if !self.names.has(name) {
+            self.names.add(name);
+            self.sets.push(subgroups);
+        }
+    }
+}
+
+fn subgroups_of(groups: &Vec<Part>, internal: &Vec<usize>, g: usize) -> Result<Vec<usize>, Stop> {
+    let Some(group) = groups.get(g) else { return Err(Stop::Internal(109)) };
+    let mut out = Vec::new();
+    for &s in &group.inside {
+        let Some(&place) = internal.get(s) else { return Err(Stop::Internal(110)) };
+        if !out.contains(&place) {
+            out.push(place);
+        }
+    }
+    Ok(out)
+}

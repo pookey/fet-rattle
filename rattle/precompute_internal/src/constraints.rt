@@ -1,0 +1,399 @@
+//! Which constraints generating uses, and their names replaced by places. Only the types below are ported; any other active one
+//! gives "not supported yet".
+//! Original: `rules.cpp`, `Rules::computeInternalStructure`, lines 7177 to 7334 (inactive activities, then each constraint's
+//! `computeInternalStructure`); in `timeconstraint.cpp`, `ConstraintBreakTimes::computeInternalStructure` (line 16936),
+//! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
+//! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
+//! Preferred times are in `preferred.rt`.
+
+use crate::log::{Buttons, Log};
+use crate::{Internal, Stop, with_description};
+use model::names::Names;
+use model::rules::{Constraint, Rules, Slot, Value};
+use model::text::{Text, add, same, text};
+use model_schema::kind;
+
+/// What a constraint in use says, with places in place of names.
+#[derive(Drop, Clone)]
+pub enum Kept {
+    BasicTime,
+    BasicSpace,
+    /// Days and hours, each inside the week.
+    Break(Vec<(usize, usize)>),
+    TeacherOff(usize, Vec<(usize, usize)>),
+    /// The name of the set, its internal subgroups, and the times.
+    StudentsOff(Text, Vec<usize>, Vec<(usize, usize)>),
+    /// The internal activities that are active, in the constraint's order, the number of days, and whether two on the same day
+    /// must follow each other.
+    MinDays(Vec<usize>, i32, bool),
+    TeacherGaps(usize, i32),
+    TeachersGaps(i32),
+    /// Students' gaps per week and early beginnings: the subgroups (`None` for all) and the limit.
+    StudentsGaps(Option<Vec<usize>>, i32),
+    StudentsEarly(Option<Vec<usize>>, i32),
+    /// Min hours daily: the teacher (`None` for all) and the limit; for students, the set's name and subgroups (`None` for all),
+    /// the limit, and whether empty days are allowed.
+    TeacherMinHours(Option<usize>, i32),
+    StudentsMinHours(Option<(Text, Vec<usize>)>, i32, bool),
+    /// Max hours daily: the teacher or the subgroups (`None` for all) and the limit.
+    TeacherMaxHours(Option<usize>, i32),
+    StudentsMaxHours(Option<Vec<usize>>, i32),
+    /// Max days per week: the teacher (`None` for all) and the limit.
+    TeacherMaxDays(Option<usize>, i32),
+    /// An activity's one preferred start: activity, day, hour.
+    StartAt(usize, usize, usize),
+    /// Activities and their allowed times: starts, or with `true` times that the whole activity must be inside.
+    Starts(Vec<usize>, Vec<(usize, usize)>, bool),
+}
+
+#[derive(Drop, Clone)]
+pub struct Used {
+    /// Its place in `Rules::time_constraints` or `Rules::space_constraints`.
+    pub source: usize,
+    /// In millionths of a percent.
+    pub weight: u32,
+    pub kept: Kept,
+}
+
+fn type_name(c: &Constraint) -> &'static [u8] {
+    match kind(c.kind) {
+        Some(k) => k.name,
+        None => b"",
+    }
+}
+
+fn is(c: &Constraint, name: &[u8]) -> bool {
+    same(type_name(c), name)
+}
+
+const PORTED_TIME: [&[u8]; 21] = [
+    b"BasicCompulsoryTime",
+    b"BreakTimes",
+    b"TeacherNotAvailableTimes",
+    b"StudentsSetNotAvailableTimes",
+    b"MinDaysBetweenActivities",
+    b"TeacherMaxGapsPerWeek",
+    b"TeachersMaxGapsPerWeek",
+    b"StudentsMaxGapsPerWeek",
+    b"StudentsSetMaxGapsPerWeek",
+    b"StudentsEarlyMaxBeginningsAtSecondHour",
+    b"StudentsSetEarlyMaxBeginningsAtSecondHour",
+    b"TeacherMinHoursDaily",
+    b"TeachersMinHoursDaily",
+    b"StudentsMinHoursDaily",
+    b"StudentsSetMinHoursDaily",
+    b"TeacherMaxHoursDaily",
+    b"TeachersMaxHoursDaily",
+    b"StudentsMaxHoursDaily",
+    b"StudentsSetMaxHoursDaily",
+    b"TeacherMaxDaysPerWeek",
+    b"TeachersMaxDaysPerWeek",
+];
+
+fn not_supported(c: &Constraint) -> Stop {
+    let mut what = text(b"the constraint ");
+    add(&mut what, type_name(c));
+    Stop::NotSupported(what)
+}
+
+/// Refuses any active constraint of a type that isn't ported. Inactive ones are left out by the original too.
+fn check_ported(rules: &Rules) -> Result<(), Stop> {
+    for c in &rules.time_constraints {
+        if c.active {
+            let mut known = false;
+            for name in PORTED_TIME {
+                if is(c, name) {
+                    known = true;
+                }
+            }
+            if !known && !crate::preferred::is_preferred(c) {
+                return Err(not_supported(c));
+            }
+        }
+    }
+    for c in &rules.space_constraints {
+        if c.active && !is(c, b"BasicCompulsorySpace") {
+            return Err(not_supported(c));
+        }
+    }
+    Ok(())
+}
+
+/// Returns false if a constraint is wrong, as the original's `ok`. The messages say which.
+pub fn compute(rules: &Rules, teachers: &Names, internal: &mut Internal, log: &mut Log) -> Result<bool, Stop> {
+    check_ported(rules)?;
+    let mut ok = true;
+    // The original first leaves out the inactive constraints and those that refer to inactive activities, then computes the rest.
+    let mut kept_places = Vec::new();
+    for place in 0..rules.time_constraints.len() {
+        let c = &rules.time_constraints[place];
+        if !c.active {
+            continue;
+        }
+        if has_inactive_activities(rules, c, internal)? {
+            let description = model_describe::long(rules, c);
+            let message = with_description(b"The following time constraint is ignored, because it refers to inactive activities:\n", &description);
+            let buttons = Buttons { texts: [text(b"Skip rest"), text(b"See next"), Vec::new()], default: 1, escape: 0 };
+            log.confirm(false, b"FET information", message, buttons);
+        } else {
+            kept_places.push(place);
+        }
+    }
+    for &place in &kept_places {
+        let Some(c) = rules.time_constraints.get(place) else { return Err(Stop::Internal(10)) };
+        match time_constraint(rules, teachers, internal, c, log)? {
+            Some(kept) => internal.time.push(Used { source: place, weight: c.weight, kept }),
+            None => ok = false,
+        }
+    }
+    for place in 0..rules.space_constraints.len() {
+        let c = &rules.space_constraints[place];
+        if c.active {
+            internal.space.push(Used { source: place, weight: c.weight, kept: Kept::BasicSpace });
+        }
+    }
+    Ok(ok)
+}
+
+/// Minimum days is left out when at most one of its activities is active.
+fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -> Result<bool, Stop> {
+    if crate::preferred::is_preferred(c) {
+        return crate::preferred::has_inactive(rules, internal, c);
+    }
+    if !is(c, b"MinDaysBetweenActivities") {
+        return Ok(false);
+    }
+    let ids = ints(c, 1)?;
+    let mut inactive: usize = 0;
+    for &id in ids {
+        if internal.inactive.has(id) {
+            inactive = inactive.saturating_add(1);
+        }
+    }
+    Ok(ids.len().saturating_sub(inactive) <= 1)
+}
+
+pub fn value(c: &Constraint, field: usize) -> Result<&Value, Stop> {
+    match c.values.get(field) {
+        Some(v) => Ok(v),
+        None => Err(Stop::Internal(11)),
+    }
+}
+
+pub fn ints(c: &Constraint, field: usize) -> Result<&Vec<i32>, Stop> {
+    match value(c, field)? {
+        Value::Ints(v) => Ok(v),
+        _ => Err(Stop::Internal(12)),
+    }
+}
+
+pub fn int(c: &Constraint, field: usize) -> Result<i32, Stop> {
+    match value(c, field)? {
+        Value::Int(v) => Ok(*v),
+        _ => Err(Stop::Internal(13)),
+    }
+}
+
+pub fn flag(c: &Constraint, field: usize) -> Result<bool, Stop> {
+    match value(c, field)? {
+        Value::Bool(v) => Ok(*v),
+        _ => Err(Stop::Internal(14)),
+    }
+}
+
+pub fn name(c: &Constraint, field: usize) -> Result<&Text, Stop> {
+    match value(c, field)? {
+        Value::Text(v) => Ok(v),
+        _ => Err(Stop::Internal(15)),
+    }
+}
+
+pub fn slots(c: &Constraint, field: usize) -> Result<&Vec<Slot>, Stop> {
+    match value(c, field)? {
+        Value::Slots(v) => Ok(v),
+        _ => Err(Stop::Internal(16)),
+    }
+}
+
+/// The times of a constraint, or `None` after the message that the original gives for a day or an hour outside the week.
+/// `what` is how the message names the type.
+fn times(rules: &Rules, c: &Constraint, field: usize, days: usize, hours: usize, what: &[u8], log: &mut Log)
+    -> Result<Option<Vec<(usize, usize)>>, Stop>
+{
+    let mut out = Vec::new();
+    for slot in slots(c, field)? {
+        if slot.day < 0 || slot.hour < 0 {
+            return Err(Stop::Internal(17));
+        }
+        let day = slot.day as usize;
+        let hour = slot.hour as usize;
+        if day >= days {
+            let mut m = text(b"Constraint ");
+            add(&mut m, what);
+            add(&mut m, b" is wrong because it refers to removed day. Please correct and try again. Correcting means editing the constraint and updating information. Constraint is:\n");
+            let description = model_describe::long(rules, c);
+            add(&mut m, &description);
+            log.inform(true, b"FET information", m);
+            return Ok(None);
+        }
+        if hour >= hours {
+            let mut m = text(b"Constraint ");
+            add(&mut m, what);
+            add(&mut m, b" is wrong because an hour is too late (after the last acceptable slot). Please correct and try again. Correcting means editing the constraint and updating information. Constraint is:\n");
+            let description = model_describe::long(rules, c);
+            add(&mut m, &description);
+            log.inform(true, b"FET information", m);
+            return Ok(None);
+        }
+        out.push((day, hour));
+    }
+    Ok(Some(out))
+}
+
+/// `ConstraintTeacherMinHoursDaily::computeInternalStructure` (`timeconstraint.cpp` 26995) and the teachers' (26740): the
+/// original refuses empty days not allowed, and asserts that the teacher exists.
+fn teacher_min_hours(rules: &Rules, teachers: &Names, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let one = is(c, b"TeacherMinHoursDaily");
+    let first: usize = if one { 1 } else { 0 };
+    let (min, allow) = (int(c, first)?, flag(c, first.saturating_add(1))?);
+    if !allow {
+        let start: &[u8] = if one {
+            b"Cannot generate a timetable with a constraint teacher min hours daily with allow empty days=false. Please modify it, so that it allows empty days. If you need a facility like that, please use constraint teacher min days per week\n\nConstraint is:\n"
+        } else {
+            b"Cannot generate a timetable with a constraint teachers min hours daily with allow empty days=false. Please modify it, so that it allows empty days. If you need a facility like that, please use constraint teachers min days per week\n\nConstraint is:\n"
+        };
+        let description = model_describe::long(rules, c);
+        log.inform(true, b"FET warning", with_description(start, &description));
+        return Ok(None);
+    }
+    if !one {
+        return Ok(Some(Kept::TeacherMinHours(None, min)));
+    }
+    let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(19)) };
+    Ok(Some(Kept::TeacherMinHours(Some(teacher), min)))
+}
+
+/// A constraint's internal structure, or `None` if it is wrong.
+fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let (days, hours) = (internal.days, internal.hours);
+    if is(c, b"BasicCompulsoryTime") {
+        return Ok(Some(Kept::BasicTime));
+    }
+    if is(c, b"BreakTimes") {
+        let Some(times) = times(rules, c, 0, days, hours, b"break times", log)? else { return Ok(None) };
+        return Ok(Some(Kept::Break(times)));
+    }
+    if is(c, b"TeacherNotAvailableTimes") {
+        let Some(teacher) = teachers.find(name(c, 0)?) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint teacher not available times is wrong because it refers to nonexistent teacher. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        let Some(times) = times(rules, c, 1, days, hours, b"teacher not available times", log)? else { return Ok(None) };
+        return Ok(Some(Kept::TeacherOff(teacher, times)));
+    }
+    if is(c, b"StudentsSetNotAvailableTimes") {
+        let set = name(c, 0)?;
+        let Some(subgroups) = internal.students.of(set) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint students set not available is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        let Some(times) = times(rules, c, 1, days, hours, b"students set not available times", log)? else { return Ok(None) };
+        return Ok(Some(Kept::StudentsOff(text(set), subgroups.clone(), times)));
+    }
+    if is(c, b"MinDaysBetweenActivities") {
+        let mut acts = Vec::new();
+        for &id in ints(c, 1)? {
+            if let Some(a) = internal.active.find(id) {
+                acts.push(a);
+            }
+        }
+        if acts.len() <= 1 {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because you need 2 or more activities). Please correct it:\n", &description));
+            return Ok(None);
+        }
+        return Ok(Some(Kept::MinDays(acts, int(c, 2)?, flag(c, 0)?)));
+    }
+    if is(c, b"TeacherMaxGapsPerWeek") {
+        // The original asserts that the teacher exists.
+        let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(18)) };
+        return Ok(Some(Kept::TeacherGaps(teacher, int(c, 1)?)));
+    }
+    if is(c, b"TeachersMaxGapsPerWeek") {
+        return Ok(Some(Kept::TeachersGaps(int(c, 0)?)));
+    }
+    // `timeconstraint.cpp`: the constraints for all students have no internal structure; those of a set have its subgroups
+    // (`populateInternalSubgroupsList`, lines 17372 and 17909).
+    if is(c, b"StudentsMaxGapsPerWeek") {
+        return Ok(Some(Kept::StudentsGaps(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsEarlyMaxBeginningsAtSecondHour") {
+        return Ok(Some(Kept::StudentsEarly(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsSetMaxGapsPerWeek") || is(c, b"StudentsSetEarlyMaxBeginningsAtSecondHour") {
+        let gaps = is(c, b"StudentsSetMaxGapsPerWeek");
+        let Some(subgroups) = internal.students.of(name(c, 1)?) else {
+            let description = model_describe::long(rules, c);
+            let start: &[u8] = if gaps {
+                b"Constraint students set max gaps per week is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n"
+            } else {
+                b"Constraint students set early is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n"
+            };
+            log.inform(true, b"FET warning", with_description(start, &description));
+            return Ok(None);
+        };
+        let limit = int(c, 0)?;
+        if gaps {
+            return Ok(Some(Kept::StudentsGaps(Some(subgroups.clone()), limit)));
+        }
+        return Ok(Some(Kept::StudentsEarly(Some(subgroups.clone()), limit)));
+    }
+    if is(c, b"TeacherMinHoursDaily") || is(c, b"TeachersMinHoursDaily") {
+        return teacher_min_hours(rules, teachers, c, log);
+    }
+    if is(c, b"StudentsMinHoursDaily") {
+        return Ok(Some(Kept::StudentsMinHours(None, int(c, 0)?, flag(c, 1)?)));
+    }
+    if is(c, b"StudentsSetMinHoursDaily") {
+        let set = name(c, 1)?;
+        let Some(subgroups) = internal.students.of(set) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint students set min hours daily is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        return Ok(Some(Kept::StudentsMinHours(Some((set.clone(), subgroups.clone())), int(c, 0)?, flag(c, 2)?)));
+    }
+    // `timeconstraint.cpp` 13640 and 18500: the teacher's is asserted to exist.
+    if is(c, b"TeacherMaxHoursDaily") {
+        let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(20)) };
+        return Ok(Some(Kept::TeacherMaxHours(Some(teacher), int(c, 1)?)));
+    }
+    if is(c, b"TeachersMaxHoursDaily") {
+        return Ok(Some(Kept::TeacherMaxHours(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsMaxHoursDaily") {
+        return Ok(Some(Kept::StudentsMaxHours(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsSetMaxHoursDaily") {
+        let Some(subgroups) = internal.students.of(name(c, 1)?) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint students set max hours daily is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        return Ok(Some(Kept::StudentsMaxHours(Some(subgroups.clone()), int(c, 0)?)));
+    }
+    // `timeconstraint.cpp` 14934: the teacher is asserted to exist.
+    if is(c, b"TeacherMaxDaysPerWeek") {
+        let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(21)) };
+        return Ok(Some(Kept::TeacherMaxDays(Some(teacher), int(c, 1)?)));
+    }
+    if is(c, b"TeachersMaxDaysPerWeek") {
+        return Ok(Some(Kept::TeacherMaxDays(None, int(c, 0)?)));
+    }
+    if crate::preferred::is_preferred(c) {
+        return crate::preferred::kept(rules, internal, c, log);
+    }
+    Err(not_supported(c))
+}

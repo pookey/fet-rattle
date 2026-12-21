@@ -1,0 +1,143 @@
+//! The data that generating uses, computed from the rules and checked: `processTimeSpaceConstraints` in `generate_pre.cpp`,
+//! lines 1633 to 3402, which calls one function for each kind of constraint, in a fixed order. Only the steps that the ported
+//! constraint types need are here (`precompute_internal` refuses the other types); each other step does nothing without its types.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod dump;
+mod front;
+mod order;
+mod sort;
+pub mod weight;
+mod tests;
+
+use model::rules::Rules;
+use model::text::{Text, text};
+use precompute_internal::log::{Buttons, Log};
+use precompute_internal::{Internal, Stop};
+
+pub use precompute_limits::{FULL, NONE, Pair};
+use precompute_daily::{max_hours, min_hours};
+use precompute_limits::{days, hours, students, times};
+
+/// Places are the internal ones: activities, teachers, subgroups. A slot is `day + hour * days`, as in the original.
+#[derive(Drop)]
+pub struct Dense {
+    pub days: usize,
+    pub hours: usize,
+    pub teachers: usize,
+    pub subgroups: usize,
+    /// The activities in the order of placing: `copyOfInitialPermutation`.
+    pub order: Vec<usize>,
+    /// For each activity, for each slot: `notAllowedTimesPercentages`.
+    pub not_allowed: Vec<Vec<i64>>,
+    /// The activities of each constraint of minimum days, and for each activity its pairs.
+    pub min_groups: Vec<Vec<usize>>,
+    pub min_pairs: Vec<Vec<Pair>>,
+    /// For each teacher: the weight of the limit on gaps per week, and the limit.
+    pub gaps_weight: Vec<i64>,
+    pub gaps_limit: Vec<i32>,
+    pub teacher_hours: Vec<usize>,
+    /// `mustComputeTimetableTeacher` and `mustComputeTimetableTeachers`.
+    pub teacher_counted: Vec<bool>,
+    pub counted_of: Vec<Vec<usize>>,
+    /// For each subgroup: `nHoursPerSubgroup`, the limits of `students::Limits`, and `mustComputeTimetableSubgroup`;
+    /// for each activity, `mustComputeTimetableSubgroups`.
+    pub subgroup_hours: Vec<usize>,
+    pub students: students::Limits,
+    pub subgroup_counted: Vec<bool>,
+    pub subgroups_of: Vec<Vec<usize>>,
+    pub min_hours: min_hours::MinHours,
+    pub teacher_max: max_hours::Two,
+    pub subgroup_max: max_hours::Two,
+    /// For each teacher, max days per week and its weight; for each activity, its teachers with that limit.
+    pub max_days: days::MaxDays,
+    /// For each day, for each hour; then also for each teacher or subgroup first.
+    pub breaks: Vec<Vec<bool>>,
+    pub teacher_off: Vec<Vec<Vec<bool>>>,
+    pub subgroup_off: Vec<Vec<Vec<bool>>>,
+    /// What the original writes to `logs/initial_order.txt`, without the byte order mark.
+    pub initial_order: Text,
+}
+
+/// For each teacher or subgroup, the greatest weight of min hours and max hours daily: one is at least 0 when any is, which is
+/// what `computeMustComputeTimetable...` asks of each.
+fn greatest(min_weight: &Vec<i64>, max: &max_hours::Two) -> Result<Vec<i64>, Stop> {
+    let mut out = Vec::new();
+    for i in 0..min_weight.len() {
+        let (Some(&a), Some(&b), Some(&c)) = (min_weight.get(i), max.weight1.get(i), max.weight2.get(i)) else { return Err(Stop::Internal(1101)) };
+        out.push(a.max(b).max(c));
+    }
+    Ok(out)
+}
+
+/// `generate_pre.cpp` line 3312, after `sortActivities`. The command line turns `SHOW_WARNING_FOR_MAX_HOURS_DAILY_WITH_UNDER_100_WEIGHT`
+/// on unless `--warnifusingmaxhoursdailywithlessthan100percentweight` says otherwise (`fetcl.cpp` 1971, 2136); the program has no such
+/// option yet, so it is always on. Pressing the default button, Continue, goes on.
+fn under_full_warning(log: &mut Log) {
+    let message = text(b"Your file contains constraints of type teacher(s)/students (set) max hours daily or per real day (where applicable) with a weight less than 100%. This is not recommended, because in this case the algorithm is not implemented perfectly (even if it might work well in practice). You are advised to use constraints of this type only with weight 100%.\n\nAre you sure you want to continue?\n\nNote: You can deactivate this warning from the Settings menu.");
+    let buttons = Buttons { texts: [text(b"Continue"), text(b"Cancel"), Vec::new()], default: 0, escape: 1 };
+    log.confirm(false, b"FET warning", message, buttons);
+}
+
+/// `processTimeSpaceConstraints`. `Stop::Refused` is the original's `false`; the messages say why.
+pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dense, Stop> {
+    front::check_modes(rules, log)?;
+    front::equivalent_subgroups(internal, log)?;
+    front::basic_time(internal, log)?;
+    let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
+    let off = times::not_allowed(internal, log)?;
+    let subgroup_hours = hours::subgroup_hours(internal, &off, log)?;
+    let students = students::limits(internal, log)?;
+    let max_days = days::teachers(internal, log)?;
+    let teacher_hours = hours::teacher_hours(internal, &off, &max_days.max, log)?;
+    let (gaps_weight, gaps_limit) = hours::gaps_per_week(rules, internal, log)?;
+    let teacher_max = max_hours::teachers(internal, &off, &teacher_hours, &max_days.max, log)?;
+    let teachers_min = min_hours::teachers(internal, &teacher_hours, log)?;
+    let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, log)?;
+    max_hours::check_durations(internal, &teacher_max, &subgroup_max, log)?;
+    let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
+    hours::min_days_possible(rules, internal, &off, &max_days.max, log)?;
+    hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, log)?;
+    front::basic_space(internal, log)?;
+    let subgroup_weights = greatest(&min_hours.subgroup_weight, &subgroup_max)?;
+    let (subgroup_counted, subgroups_of) = students::counted(internal, &students, &subgroup_weights)?;
+    let teacher_weights = greatest(&min_hours.teacher_weight, &teacher_max)?;
+    let (teacher_counted, counted_of) = hours::counted_teachers(internal, &gaps_weight, &teacher_weights)?;
+    order::check_fixed(internal, &off.not_allowed)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days)?;
+    if teacher_max.under_full || subgroup_max.under_full {
+        under_full_warning(log);
+    }
+    let initial_order = order::describe(rules, internal, &order)?;
+    Ok(Dense {
+        days: internal.days,
+        hours: internal.hours,
+        teachers: internal.teachers,
+        subgroups: internal.students.subgroups.len(),
+        order,
+        not_allowed: off.not_allowed,
+        min_groups,
+        min_pairs,
+        gaps_weight,
+        gaps_limit,
+        teacher_hours,
+        teacher_counted,
+        counted_of,
+        subgroup_hours,
+        students,
+        subgroup_counted,
+        subgroups_of,
+        min_hours,
+        teacher_max,
+        subgroup_max,
+        max_days,
+        breaks: off.breaks,
+        teacher_off: off.teacher_off,
+        subgroup_off: off.subgroup_off,
+        initial_order,
+    })
+}

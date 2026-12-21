@@ -1,0 +1,163 @@
+//! The preferred times of activities: which activities a constraint is about, and its times.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintActivityPreferredStartingTime`
+//! (lines 20568 and 20613), `ConstraintActivityPreferredTimeSlots` (20855, 20910), `ConstraintActivitiesPreferredTimeSlots`
+//! (21242, 21332), `ConstraintActivityPreferredStartingTimes` (22436, 22482) and `ConstraintActivitiesPreferredStartingTimes`
+//! (22809, 22892).
+//! The model keeps only days and hours inside the week (`model_check`), so the original's messages for a removed day or hour, and
+//! its times with only a day or only an hour, can't happen here. Students match when their subgroups meet, in the augmented sets;
+//! the original's `hasInactiveActivities` uses the sets as they are in the file, which differ only for a year or group with nothing
+//! in it.
+
+use crate::constraints::{Kept, int, name, slots};
+use crate::log::Log;
+use crate::students::Students;
+use crate::{Internal, Stop, with_description};
+use model::rules::{Activity, Constraint, Rules, Slot};
+use model::text::{contains, same};
+use model_schema::kind;
+
+pub const TYPES: [&[u8]; 5] = [
+    b"ActivityPreferredStartingTime",
+    b"ActivityPreferredStartingTimes",
+    b"ActivityPreferredTimeSlots",
+    b"ActivitiesPreferredStartingTimes",
+    b"ActivitiesPreferredTimeSlots",
+];
+
+fn type_name(c: &Constraint) -> &'static [u8] {
+    match kind(c.kind) {
+        Some(k) => k.name,
+        None => b"",
+    }
+}
+
+pub fn is_preferred(c: &Constraint) -> bool {
+    let name = type_name(c);
+    for t in TYPES {
+        if same(name, t) {
+            return true;
+        }
+    }
+    false
+}
+
+/// For one activity, or for those that match.
+fn of_one(c: &Constraint) -> bool {
+    let name = type_name(c);
+    same(name, b"ActivityPreferredStartingTime") || same(name, b"ActivityPreferredStartingTimes") || same(name, b"ActivityPreferredTimeSlots")
+}
+
+/// Times that the whole activity must be inside, not starts.
+fn of_slots(c: &Constraint) -> bool {
+    let name = type_name(c);
+    same(name, b"ActivityPreferredTimeSlots") || same(name, b"ActivitiesPreferredTimeSlots")
+}
+
+fn meet(a: &Vec<usize>, b: &Vec<usize>) -> bool {
+    for x in a {
+        if b.contains(x) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The filters of an "activities" constraint: teacher, students, subject, tag and duration, each if it is given.
+fn matches(students: &Students, c: &Constraint, activity: &Activity) -> Result<bool, Stop> {
+    let teacher = name(c, 0)?;
+    if teacher.len() > 0 && !contains(&activity.teachers, teacher) {
+        return Ok(false);
+    }
+    let set = name(c, 1)?;
+    if set.len() > 0 {
+        let Some(of_set) = students.of(set) else { return Err(Stop::Internal(801)) };
+        let mut common = false;
+        for st in &activity.students {
+            let Some(of_activity) = students.of(st) else { return Err(Stop::Internal(802)) };
+            if meet(of_activity, of_set) {
+                common = true;
+                break;
+            }
+        }
+        if !common {
+            return Ok(false);
+        }
+    }
+    let subject = name(c, 2)?;
+    if subject.len() > 0 && !same(&activity.subject, subject) {
+        return Ok(false);
+    }
+    let tag = name(c, 3)?;
+    if tag.len() > 0 && !contains(&activity.tags, tag) {
+        return Ok(false);
+    }
+    let duration = int(c, 4)?;
+    Ok(!(duration >= 1 && activity.duration != duration))
+}
+
+/// `hasInactiveActivities`: the activity is inactive, or every activity that matches is.
+pub fn has_inactive(rules: &Rules, internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
+    if of_one(c) {
+        return Ok(internal.inactive.has(int(c, 0)?));
+    }
+    let mut active: usize = 0;
+    let mut all: usize = 0;
+    for activity in &rules.activities {
+        if matches(&internal.students, c, activity)? {
+            all = all.saturating_add(1);
+            if !internal.inactive.has(activity.id) {
+                active = active.saturating_add(1);
+            }
+        }
+    }
+    Ok(active == 0 && all > 0)
+}
+
+fn place(internal: &Internal, slot: &Slot) -> Result<(usize, usize), Stop> {
+    if slot.day < 0 || slot.hour < 0 || slot.day as usize >= internal.days || slot.hour as usize >= internal.hours {
+        return Err(Stop::Internal(803));
+    }
+    Ok((slot.day as usize, slot.hour as usize))
+}
+
+/// The internal structure, or `None` after the original's message.
+pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let slot_kind = of_slots(c);
+    if of_one(c) {
+        let Some(a) = internal.active.find(int(c, 0)?) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because it refers to invalid activity id). Please correct it (maybe removing it is a solution):\n", &description));
+            return Ok(None);
+        };
+        if same(type_name(c), b"ActivityPreferredStartingTime") {
+            let slot = Slot { day: int(c, 1)?, hour: int(c, 2)? };
+            let (day, hour) = place(internal, &slot)?;
+            return Ok(Some(Kept::StartAt(a, day, hour)));
+        }
+        let mut times = Vec::new();
+        for slot in slots(c, 1)? {
+            times.push(place(internal, slot)?);
+        }
+        let mut acts = Vec::new();
+        acts.push(a);
+        return Ok(Some(Kept::Starts(acts, times, slot_kind)));
+    }
+    let mut acts = Vec::new();
+    for a in 0..internal.activities.len() {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(804)) };
+        let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(805)) };
+        if matches(&internal.students, c, activity)? {
+            acts.push(a);
+        }
+    }
+    let mut times = Vec::new();
+    for slot in slots(c, 5)? {
+        times.push(place(internal, slot)?);
+    }
+    if acts.len() == 0 {
+        let description = model_describe::long(rules, c);
+        log.inform(true, b"FET - useless constraint", with_description(b"The following constraint does not affect any activity (it is useless). Please modify, deactivate, or remove it:\n", &description));
+        return Ok(None);
+    }
+    Ok(Some(Kept::Starts(acts, times, slot_kind)))
+}
