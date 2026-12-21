@@ -1,6 +1,6 @@
 # The multi-tenant web app
 
-Proposed on 2026-12-21, and reshaped the same day: **the web app comes first, built on the original FET.** Nothing here is built yet.
+Proposed on 2026-12-21, and reshaped the same day: **the web app comes first, built on the original FET.** W0 and W1 are built (`app/`, `docs/status/W0-W1.md`).
 
 The user's aim is a web interface that makes timetabling feel like a modern, usable web app. So the app is built against stock
 FET 7.14.0's command-line engine (`fet-cl`), run as a black box, with the app's own data model and a translation layer between the two.
@@ -64,7 +64,7 @@ the stock program and a Rattle binary are interchangeable.
 
 | Operation | Today (stock FET) | Rattle part that can replace it | Ready? |
 |---|---|---|---|
-| Read and check a `.fet` file | `fet-cl` with a time limit of 0 seconds, and its messages | `xml_fet` / `model_cli`: same bytes and messages on 16,822 files | Yes (phase 3) |
+| Read and check a `.fet` file | The app's translator, which gives FET's result and messages (W1). `fet-cl` can't do it: it refuses a time limit of 0 seconds | `xml_fet` / `model_cli`: same bytes and messages on 16,822 files | Yes (phase 3) |
 | Prepare: impossible-data checks before generating | `fet-cl`'s precompute messages | `precompute` | Partly (5b) |
 | Generate | `fet-cl --inputfile --outputdir --timelimitseconds --randomseed...`, reading `*_data_and_timetable.fet` and `*_activities.xml`, or `out-highest/` on a timeout | `generate` | No (5c paused) |
 | Certify: every hard constraint holds | Nothing in stock FET; the app trusts its result | `valid::certify` | Pilot only (phase 4) |
@@ -74,7 +74,9 @@ the stock program and a Rattle binary are interchangeable.
   (shadow runs: both run, the stock result is used, differences are logged). A setting per operation chooses which runs.
 - `certify` is the first Rattle part the app gains from, since stock FET has none: once phase 4 is done, every generated timetable is
   certified before it is shown.
-- The 0-second check and the job's command line are checked against `fet-cl` in W0, not assumed.
+- Checked in W0 against `fet-cl`'s source and by running it (`app/src/engine/fetcl.ts`): it refuses a 0-second limit, prints one of four
+  outcomes and exits 0 for each, exits 1 when it refuses the input, writes `NAME-highest/` and `NAME-current/` when it stops early, and
+  logs its progress in `logs/max_placed_activities.txt`. SIGTERM stops it with the best timetable written; SIGINT without.
 
 ## The data model (SQLite, through the ORM)
 - The schema and every query are written with the ORM and its migrations, never SQLite's own SQL, so moving to Postgres is a change of

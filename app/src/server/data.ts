@@ -1,0 +1,199 @@
+// The data layer: the only code that touches the database for requests. Every function that reads or changes an
+// organisation's data takes a Scope, which only `authorize` makes, and adds its organisation to every query. That is the
+// wall between organisations (docs/design/webapp.md, "Security and personal data").
+// Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import type { Db } from "../db/client.js";
+import { audit, jobFiles, jobs, memberships, orgs, people, revisions, sessions, timetables, type Role } from "../db/schema.js";
+import type { FetModel } from "../translator/model.js";
+
+export class HttpError extends Error {
+  constructor(public readonly status: number, message: string) {
+    super(message);
+  }
+}
+
+/** What a role may do (the table "Roles" of webapp.md). */
+export type Action = "view" | "edit" | "manage";
+const ALLOWED: Record<Role, Action[]> = { owner: ["view", "edit", "manage"], editor: ["view", "edit"], viewer: ["view"] };
+
+declare const scopeBrand: unique symbol;
+export interface Scope {
+  readonly orgId: string;
+  readonly personId: string;
+  readonly role: Role;
+  readonly [scopeBrand]: true;
+}
+
+const SESSION_DAYS = 30;
+const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+export function makeData(db: Db) {
+  const log = (orgId: string | null, personId: string | null, action: string, target: string | null = null) =>
+    db.insert(audit).values({ orgId, personId, action, target }).run();
+
+  return {
+    // ---- people and sessions (not part of any organisation)
+
+    /** The development sign-in: finds or makes the person, and gives a new person an organisation of their own. */
+    signInDev(email: string, name: string): { token: string; personId: string } {
+      const clean = email.trim().toLowerCase();
+      return db.transaction((tx) => {
+        let person = tx.select().from(people).where(eq(people.email, clean)).get();
+        if (!person) {
+          person = { id: randomUUID(), email: clean, name: name.trim() || clean.split("@")[0], createdAt: new Date() };
+          tx.insert(people).values(person).run();
+          const orgId = randomUUID();
+          tx.insert(orgs).values({ id: orgId, name: `${person.name}'s organisation` }).run();
+          tx.insert(memberships).values({ orgId, personId: person.id, role: "owner" }).run();
+          tx.insert(audit).values({ orgId, personId: person.id, action: "org.create" }).run();
+        }
+        const token = randomBytes(32).toString("base64url");
+        tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
+        tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
+        return { token, personId: person.id };
+      });
+    },
+
+    personForToken(token: string | undefined) {
+      if (!token) return null;
+      const row = db
+        .select({ id: people.id, email: people.email, name: people.name })
+        .from(sessions)
+        .innerJoin(people, eq(people.id, sessions.personId))
+        .where(and(eq(sessions.tokenHash, hash(token)), gt(sessions.expiresAt, new Date())))
+        .get();
+      return row ?? null;
+    },
+
+    signOut(token: string) {
+      db.delete(sessions).where(eq(sessions.tokenHash, hash(token))).run();
+    },
+
+    membershipsOf(personId: string) {
+      return db
+        .select({ id: orgs.id, name: orgs.name, role: memberships.role })
+        .from(memberships)
+        .innerJoin(orgs, eq(orgs.id, memberships.orgId))
+        .where(eq(memberships.personId, personId))
+        .orderBy(asc(orgs.createdAt))
+        .all();
+    },
+
+    /** The only way to get a Scope: the person's membership of the organisation, if their role allows the action.
+     * A person who isn't a member gets "not found", so ids of other organisations reveal nothing. */
+    authorize(personId: string, orgId: string, action: Action): Scope {
+      const m = db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.personId, personId))).get();
+      if (!m) throw new HttpError(404, "No such organisation");
+      if (!ALLOWED[m.role].includes(action)) throw new HttpError(403, "Your role in this organisation doesn't allow that");
+      return { orgId, personId, role: m.role } as Scope;
+    },
+
+    // ---- timetables
+
+    listTimetables(s: Scope) {
+      return db
+        .select({ id: timetables.id, name: timetables.name, headRevision: timetables.headRevision, source: timetables.source, createdAt: timetables.createdAt, updatedAt: timetables.updatedAt })
+        .from(timetables)
+        .where(eq(timetables.orgId, s.orgId))
+        .orderBy(desc(timetables.updatedAt))
+        .all();
+    },
+
+    createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object) {
+      const id = randomUUID();
+      db.transaction((tx) => {
+        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, createdBy: s.personId }).run();
+        tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
+        tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
+      });
+      return id;
+    },
+
+    getTimetable(s: Scope, id: string) {
+      const t = db.select().from(timetables).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).get();
+      if (!t) throw new HttpError(404, "No such timetable");
+      return t;
+    },
+
+    /** The model of a revision (the newest if none is given). */
+    getRevision(s: Scope, id: string, number?: number) {
+      const t = this.getTimetable(s, id);
+      const n = number ?? t.headRevision;
+      const r = db
+        .select({ number: revisions.number, createdAt: revisions.createdAt, model: revisions.model, authorId: revisions.authorId })
+        .from(revisions)
+        .where(and(eq(revisions.timetableId, t.id), eq(revisions.number, n)))
+        .get();
+      if (!r) throw new HttpError(404, "No such revision");
+      return { timetable: t, number: r.number, createdAt: r.createdAt, model: r.model as FetModel };
+    },
+
+    renameTimetable(s: Scope, id: string, name: string) {
+      this.getTimetable(s, id);
+      db.update(timetables).set({ name, updatedAt: new Date() }).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();
+      log(s.orgId, s.personId, "timetable.rename", id);
+    },
+
+    deleteTimetable(s: Scope, id: string) {
+      this.getTimetable(s, id);
+      db.delete(timetables).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();
+      log(s.orgId, s.personId, "timetable.delete", id);
+    },
+
+    // ---- generation jobs
+
+    startJob(s: Scope, timetableId: string, timeLimitSeconds: number, seeds: number[]) {
+      const t = this.getTimetable(s, timetableId);
+      const id = randomUUID();
+      db.insert(jobs).values({ id, orgId: s.orgId, timetableId: t.id, revision: t.headRevision, settings: { timeLimitSeconds }, seeds, createdBy: s.personId }).run();
+      log(s.orgId, s.personId, "job.start", id);
+      return id;
+    },
+
+    listJobs(s: Scope, timetableId: string) {
+      this.getTimetable(s, timetableId);
+      return db
+        .select({ id: jobs.id, revision: jobs.revision, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress, settings: jobs.settings, createdAt: jobs.createdAt, startedAt: jobs.startedAt, finishedAt: jobs.finishedAt })
+        .from(jobs)
+        .where(and(eq(jobs.timetableId, timetableId), eq(jobs.orgId, s.orgId)))
+        .orderBy(desc(jobs.createdAt))
+        .all();
+    },
+
+    getJob(s: Scope, jobId: string) {
+      const j = db.select().from(jobs).where(and(eq(jobs.id, jobId), eq(jobs.orgId, s.orgId))).get();
+      if (!j) throw new HttpError(404, "No such job");
+      return j;
+    },
+
+    stopJob(s: Scope, jobId: string) {
+      const j = this.getJob(s, jobId);
+      if (j.state === "queued") {
+        db.update(jobs).set({ state: "stopped", outcome: "interrupted", finishedAt: new Date() }).where(and(eq(jobs.id, jobId), eq(jobs.orgId, s.orgId), eq(jobs.state, "queued"))).run();
+      } else if (j.state === "running") {
+        db.update(jobs).set({ stopRequested: true }).where(and(eq(jobs.id, jobId), eq(jobs.orgId, s.orgId))).run();
+      }
+      log(s.orgId, s.personId, "job.stop", jobId);
+    },
+
+    listJobFiles(s: Scope, jobId: string) {
+      this.getJob(s, jobId);
+      return db.select({ path: jobFiles.path, size: jobFiles.size }).from(jobFiles).where(eq(jobFiles.jobId, jobId)).orderBy(asc(jobFiles.path)).all();
+    },
+
+    getJobFile(s: Scope, jobId: string, filePath: string) {
+      this.getJob(s, jobId);
+      const f = db.select().from(jobFiles).where(and(eq(jobFiles.jobId, jobId), eq(jobFiles.path, filePath))).get();
+      if (!f) throw new HttpError(404, "No such file");
+      return f;
+    },
+
+    countJobsAhead(createdAt: Date) {
+      return db.select({ n: sql<number>`count(*)` }).from(jobs).where(and(eq(jobs.state, "queued"), sql`${jobs.createdAt} < ${createdAt.getTime()}`)).get()?.n ?? 0;
+    },
+  };
+}
+
+export type Data = ReturnType<typeof makeData>;

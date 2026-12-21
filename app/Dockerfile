@@ -1,0 +1,66 @@
+# syntax=docker/dockerfile:1
+# The FET web app: the API, the worker and the unmodified FET 7.14.0 command-line engine (fet-cl), in one image.
+# Build from the repository's root folder:  docker build -f app/Dockerfile .   (compose.yaml does this for you)
+# Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+
+ARG FET_VERSION=7.14.0
+ARG FET_SHA256=989557008fd32aa5b441d073274f701c15931aa876f104cfcd93acbe8b5f0f85
+
+# ---- FET's source, checked against its known hash
+FROM ubuntu:26.04 AS fet-source
+ARG FET_VERSION
+ARG FET_SHA256
+RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
+RUN curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/fet-${FET_VERSION}.tar.xz" \
+ && echo "${FET_SHA256}  /fet.tar.xz" | sha256sum -c - \
+ && mkdir /fet && tar -xJf /fet.tar.xz -C /fet --strip-components=1 && rm /fet.tar.xz
+
+# ---- the unmodified command-line program
+FROM ubuntu:26.04 AS engine-build
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev && rm -rf /var/lib/apt/lists/*
+COPY --from=fet-source /fet /fet
+RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /b --parallel \
+ && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
+
+# ---- for tests only: the same engine with a small main() that reads and writes .fet files (tools/schema/reference)
+FROM engine-build AS readwrite-build
+COPY tools/schema/reference/driver.cpp /fet/src/cl/driver.cpp
+RUN sed -i 's/^int main(int argc/int fet_cl_main(int argc/' /fet/src/cl/fetcl.cpp \
+ && sed -i 's/    fetcl.cpp fetcl.h/    fetcl.cpp fetcl.h driver.cpp/' /fet/src/cl/CMakeLists.txt \
+ && cmake -G Ninja -S /fet -B /b2 -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
+ && cmake --build /b2 --parallel \
+ && find /b2 -name fet-cl -type f -exec cp {} /fet-readwrite \;
+
+FROM ubuntu:26.04 AS readwrite
+RUN apt-get update && apt-get install -y --no-install-recommends libqt6core6t64 && rm -rf /var/lib/apt/lists/*
+COPY --from=readwrite-build /fet-readwrite /usr/local/bin/fet-readwrite
+COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl
+ENTRYPOINT ["fet-readwrite"]
+
+# ---- the app: interface, API and worker
+FROM ubuntu:26.04 AS app-build
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs npm python3 build-essential ca-certificates && rm -rf /var/lib/apt/lists/*
+WORKDIR /src/app
+COPY app/package.json app/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY tools/schema/schema.json tools/schema/reading.json /src/tools/schema/
+COPY app/ ./
+RUN npm run build && npm prune --omit=dev --no-audit --no-fund
+
+FROM ubuntu:26.04 AS app
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs libqt6core6t64 tini && rm -rf /var/lib/apt/lists/* \
+ && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
+COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl
+COPY --from=fet-source /fet/examples /opt/fet/examples
+COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
+WORKDIR /app
+COPY --from=app-build /src/app/node_modules ./node_modules
+COPY --from=app-build /src/app/dist ./dist
+COPY --from=app-build /src/app/drizzle ./drizzle
+COPY --from=app-build /src/app/package.json ./
+ENV NODE_ENV=production LANG=C.UTF-8 PORT=8080 FET_DB=/data/fet.db FET_EXAMPLES=/opt/fet/examples FET_CL=/usr/local/bin/fet-cl
+USER fet
+EXPOSE 8080
+ENTRYPOINT ["/usr/bin/tini", "--"]
+CMD ["node", "dist/server/main.js"]

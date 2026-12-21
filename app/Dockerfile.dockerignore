@@ -1,0 +1,10 @@
+# Only what the image needs goes into the build: the app and the constraint table.
+*
+!app/
+!tools/schema/schema.json
+!tools/schema/reading.json
+!tools/schema/reference/driver.cpp
+app/node_modules
+app/dist
+app/data
+app/test-results
