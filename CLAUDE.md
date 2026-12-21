@@ -2,7 +2,7 @@
 Read `PLAN.md` first. This is a port of FET 7.14.0 (C++/Qt) to Rattle, written to use Rattle's contracts and proofs.
 
 ## Where things are
-- `rattle/` the port, a Bazel module. `app/` the hosted app's interface in TypeScript (`docs/design/webapp.md`). `oracle/` the original program and recorded results. `docs/status/` one status file per work item.
+- `rattle/` the port, a Bazel module. `app/` the web app in TypeScript: interface, API, worker and translator (`docs/design/webapp.md`). `oracle/` the original program and recorded results. `docs/status/` one status file per work item.
 - `upstream/fet-7.14.0` original source (read-only). `upstream/rattle` Rattle's source and docs (read-only).
 - Original program: `docker run --rm --network none --cpus 2 -v DIR:/w fet-oracle:7.14.0 --inputfile=/w/x.fet --outputdir=/w/out ...`
 
@@ -14,7 +14,7 @@ before a crate over a few hundred lines, `upstream/rattle/skills/rattle/referenc
   Agents share the VM. Measure speed only with `infra/vm.sh --alone NAME '..'`, which waits for the others and holds them back, so keep it short.
 - Plain Rattle only: `.rt` files. No `.rs`, no `#![dialect(..)]`, no `proved = False` or `unproved` except a test target named `*_unproved`, no `axioms`,
   no `unsafe` without the lead's agreement. `tools/check_shortcuts.sh` must pass.
-- The one exception: `app/` is TypeScript, outside the proofs. It is a client and is never trusted: every check stays in Rattle on the server.
+- The one exception: `app/` is TypeScript, outside the proofs. It runs stock FET as its engine until a Rattle part has been swapped in (`PLAN.md`).
 - `#![total]` or `#![never_panics]` at the top of each library crate. Bad input returns an error.
 - Specifications go in `specs/`, short and readable, since people review those and not proofs. Say in a comment what each leaves out.
 - Never make a build pass by weakening a contract or adding a `requires` that callers can't meet. If a goal can't be proved, say which and why.
