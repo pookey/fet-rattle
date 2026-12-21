@@ -1,0 +1,169 @@
+# The multi-tenant web app
+
+Proposed on 2026-12-21, and reshaped the same day: **the web app comes first, built on the original FET.** Nothing here is built yet.
+
+The user's aim is a web interface that makes timetabling feel like a modern, usable web app. So the app is built against stock
+FET 7.14.0's command-line engine (`fet-cl`), run as a black box, with the app's own data model and a translation layer between the two.
+The Rattle port goes on as a second track. Its proved parts are swapped in behind the same seam, one at a time, once each matches the
+original. `docs/design/web.md` describes the earlier single-user prototype in Rattle, which stays as a test bed for the port.
+
+The first thing to work is **importing FET's example files** into the app's data model and showing them in the interface, so the app
+can be tried on real-shaped data from the start.
+
+Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+## What it is
+- An **organisation** (a tenant: a school, a group of schools, or a person trying it out) has **members** and **timetables**.
+- A **person** signs in once and can be a member of several organisations, with a role in each.
+- A **timetable** is the data of one FET file (days, hours, subjects, teachers, students, rooms, activities, constraints) with its
+  history: every revision, and the edits between them, with who made them and when.
+- Several members can edit the same timetable at once and see each other's changes as they happen.
+- Generating runs as a job in the background. Its progress shows in the app, and it can be stopped.
+- Timetables can be **published**: a read-only view for staff, by link or to members with the viewer role.
+- `.fet` files are the format for import and export, so the desktop FET opens anything the app saves, and the other way round.
+
+## Shape
+
+    browser: the app (TypeScript, React)
+        |  HTTPS
+    edge: TLS, static files, rate limits
+        |
+    api (TypeScript): sign-in, organisations, roles, the data model, edits, live updates  <->  SQLite, through an ORM
+        |  job queue (in the database)
+    worker: model -> .fet (translator) -> engine -> result files -> translator -> model
+                                          |
+                                          engine = stock fet-cl in a container, today;
+                                          Rattle parts, swapped in one at a time, later
+
+| Part | What and why |
+|---|---|
+| The app | TypeScript, React, Vite, Radix primitives, Tailwind, TanStack Query and Table. A modern interface needs script in the browser: tables that filter as you type, a timetable grid with drag and drop, live updates |
+| `api` | TypeScript on Node, the same language as the app, so types are shared. It owns the data model, who may do what, and editing together |
+| Database | SQLite, through an ORM that also speaks Postgres (Drizzle), so the database can be changed later without rewriting queries. It holds the data model, the history, the job queue and the audit log. One file, nothing always on, so the trial costs nothing while idle |
+| `worker` | Takes jobs from the queue. Writes the timetable as a `.fet` file, runs the engine in a container with no network and a CPU and time limit, and reads the results back |
+| Translator | A TypeScript library: `.fet` to data model and back, and FET's result files to placements. Driven by `tools/schema/schema.json` and `reading.json`, which already describe every constraint type's XML |
+| Engine | Today: the unmodified `fet-cl` image that `oracle/Dockerfile` builds. Later: the Rattle port's binaries, behind the same interface |
+
+## The translator, and how it is tested
+- `.fet` to model and back, from `schema.json` and `reading.json`. `tools/schema/model.py` already does this in Python and writes the
+  same bytes as FET on 16,822 files (`docs/status/1a.md`), so the translator is a port of it to TypeScript, tested the same way.
+- Results back: the placements of `*_activities.xml` (day, hour, room per activity), the soft conflicts, and the seeds before and after.
+- What FET holds that the app doesn't show yet is kept as it is, so nothing is lost on the way through.
+- **Three checks, run on every example file and every golden case (`oracle/golden/`):**
+  1. *Import and export*: import the file into the database, export it, and compare byte for byte with what FET itself writes when it
+     opens and saves that file (the reader's rewrite, already recorded for phase 3).
+  2. *Re-solve*: run `fet-cl` on the exported file and on the original file with the same seeds and time limit. The timetables, soft
+     conflicts and seeds after must be the same, which shows the export means to FET exactly what the original did.
+  3. *Results back*: import the generated `*_data_and_timetable.fet`; every activity's place in the app equals its place in
+     `*_activities.xml`, and exporting that gives FET's file again.
+- A file the translator can't read yet is refused with "not supported yet" and what it is, never imported with parts dropped.
+
+## The seam: what the engine does
+The worker calls the engine only through these operations. Each is a program run in a container, with files in and files out, so
+the stock program and a Rattle binary are interchangeable.
+
+| Operation | Today (stock FET) | Rattle part that can replace it | Ready? |
+|---|---|---|---|
+| Read and check a `.fet` file | `fet-cl` with a time limit of 0 seconds, and its messages | `xml_fet` / `model_cli`: same bytes and messages on 16,822 files | Yes (phase 3) |
+| Prepare: impossible-data checks before generating | `fet-cl`'s precompute messages | `precompute` | Partly (5b) |
+| Generate | `fet-cl --inputfile --outputdir --timelimitseconds --randomseed...`, reading `*_data_and_timetable.fet` and `*_activities.xml`, or `out-highest/` on a timeout | `generate` | No (5c paused) |
+| Certify: every hard constraint holds | Nothing in stock FET; the app trusts its result | `valid::certify` | Pilot only (phase 4) |
+| Export HTML, CSV, XML | `fet-cl`'s own output files | `export_cli`: same 58 kinds of file | Yes (phase 6) |
+
+- A part is swapped in only after it gives the same results as stock FET on the golden cases and on the app's own recorded jobs
+  (shadow runs: both run, the stock result is used, differences are logged). A setting per operation chooses which runs.
+- `certify` is the first Rattle part the app gains from, since stock FET has none: once phase 4 is done, every generated timetable is
+  certified before it is shown.
+- The 0-second check and the job's command line are checked against `fet-cl` in W0, not assumed.
+
+## The data model (SQLite, through the ORM)
+- The schema and every query are written with the ORM and its migrations, never SQLite's own SQL, so moving to Postgres is a change of
+  driver and a migration run, tested by running the whole test suite against both before the switch.
+- SQLite in WAL mode: one writer at a time, which suits a trial; the API's lock per timetable already puts edits in order.
+  Revisit at many organisations or when the API runs on more than one machine.
+- `people`, `orgs`, `memberships` (role), `invitations`, `audit`.
+- `timetables` (org, name, head revision, published, the published link's id), `revisions` (number, author, time, the whole model as
+  JSON, and the edit that made it), `jobs` (state, settings, seed, progress, log, result).
+- The model inside a revision follows `docs/design/model.md`: entities in the order of the file, since order decides FET's output
+  and its tie-breaking. Constraints are `{type, weight, fields, active, comments}`, with `fields` checked against `schema.json`.
+- A revision holds the whole model: a school's data is a few megabytes at most, so this keeps history, compare and restore simple.
+  Revisit if storage grows.
+
+## Signing in, and who is who
+- OpenID Connect, with Google and Microsoft accounts (what most schools use), and one-time codes by email for people without either.
+  A maintained library in the API, not hand-written code.
+- Sessions in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, and an `Origin` check on every change, as 7b does.
+- Invitations: an owner adds an email with a role, and the person gets the membership when they sign in with that verified email.
+
+## Roles
+| Action | Owner | Editor | Viewer | Published link |
+|---|---|---|---|---|
+| See the organisation's timetables list | yes | yes | yes | no |
+| Open the data of a timetable | yes | yes | yes | no |
+| Edit data, start and stop a generation, restore a revision | yes | yes | no | no |
+| See a published timetable | yes | yes | yes | that one only |
+| Publish or unpublish, delete a timetable | yes | no | no | no |
+| Add or remove members, change roles, rename or delete the organisation | yes | no | no | no |
+
+- An organisation always keeps at least one owner.
+- A platform administrator can see that organisations exist and how much they use, and can suspend one, but can't open their timetables.
+
+## Editing together
+- Each edit is a command ("rename teacher A to B", "add this constraint") sent with the revision it was made on. The API applies it to
+  the newest revision and checks the result as FET's reader would, so what is kept can always be exported and opened by FET.
+  Most edits made at the same time both go through; one that no longer applies is refused with a clear message.
+- The app follows each open timetable over server-sent events: new revisions, who made them, who else is looking, and job progress.
+- History: open any revision, compare two (which entities and constraints differ), restore one as a new revision.
+
+## The API
+JSON under `/api/v1`: `/me`; `/orgs`, `/orgs/ORG`, `.../members`; `.../timetables` (list, create, import a `.fet`);
+`.../timetables/TT?rev=N`; `POST .../edits` with `{base, edit}`; `.../revisions` and the `.fet` of any revision; `.../events`;
+`.../jobs` (start, follow, stop); `.../timetable?view=teachers` (placements) and export downloads; `/schema` (the constraint table, so
+the app makes every constraint's form from data); `/p/LINK` (a published timetable, no sign-in).
+
+## The app
+- Screens: sign in; choose an organisation; the timetables list with import; a timetable, with a side menu like FET's own (basics,
+  days and hours, subjects, activity tags, teachers, students, rooms and buildings, activities, time constraints, space constraints);
+  generate; the timetable grid by teacher, students set and room; history; members; settings.
+- Data tables with search, sort, filters and editing in place. Constraint forms from `/schema`, with the original dialogs' starting
+  values and limits (7b's `defaults.py` read them from the source).
+- The grid: activities by day and hour, coloured by subject, conflicts and unplaced activities shown, and locking by drag and drop.
+- Look: one set of design tokens (colour, type, spacing), light and dark, WCAG 2.2 AA, every action reachable by keyboard. Made for a
+  desktop screen; the published views also work on a phone.
+- Tests: Playwright against a real API and engine, with FET's examples and made-up data.
+
+## Security and personal data
+- The failure that matters most is one organisation seeing another's data. SQLite has no row-level security, so the API is the only
+  wall, and it is kept narrow: handlers never use the ORM directly, only a data layer whose every function takes an organisation that
+  `authorize` returned, and adds it to every query. A lint rule refuses ORM imports outside that layer, and a test tries every route with
+  every role and with a person of another organisation. Row-level security can be added if the database moves to Postgres.
+- The engine runs with no network, as an unprivileged user, with a CPU, memory and time limit, on a copy of one timetable's file.
+- Uploads are limited in size and parsed by the translator's XML parser, with entities and external references turned off.
+- The app: a strict Content-Security-Policy, no HTML from data, no third-party scripts.
+- A school's data names staff, and its students sets often name classes. Real use needs at least a privacy notice, a data processing
+  agreement, hosting in the UK or EU, export and deletion of everything an organisation holds, and the audit log. Not legal advice;
+  to be checked before any real school.
+- The stock engine is mature, so real data no longer waits on Rattle. It waits on the security review and the user's decision (W7).
+
+## Licence
+FET is AGPL-3.0, and so is this app. The footer links to the source of the running version of the app, the translator and the engine,
+as section 13 asks of a hosted program. The engine is unmodified FET, run as a separate program.
+
+## Running it
+- **First on the user's Mac, under Docker Compose:** the edge, `api` and one or two workers, with the SQLite file on a named Docker
+  volume (not a folder of the Mac shared into the container, where SQLite's locking is unreliable). The worker's image holds the `fet-cl`
+  binary, built as `oracle/Dockerfile` builds it but for the Mac's arm64, so the worker runs it as a child process with a time and memory
+  limit; the worker needs no network, as it reaches the database through the shared volume. No cloud costs while it runs.
+- Later, hosting: the same images on one small Linux machine, or on a service that starts on demand. Decided at W7.
+- The Rattle binaries need x86-64-v3 Linux. On the Mac they would run under Docker's x86-64 emulation, which their machine model
+  may not cover, so the shadow runs of a swapped-in part run on the build VM or the hosting machine until that is checked.
+- Backups: the SQLite file copied with its backup command every night, encrypted, kept off the machine, and a tested restore.
+- Logs without personal data: ids, not names or emails.
+
+## Open options for later
+- **Changing FET so it talks to a database.** Not now. The data is small and generation is a batch job, so a file in and files out costs
+  little, while a fork of FET's C++ must be carried across every FET release. The translator and the seam keep this open: a patched
+  engine would be one more implementation of the same operations.
+- A faster engine: phase 10 of `PLAN.md`, measured against stock FET.
+- Billing and self-service sign-up. Until then an administrator adds organisations.
+- Translations of the app's own text; it starts in English, with FET's messages where it shows them.

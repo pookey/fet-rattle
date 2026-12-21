@@ -4,6 +4,13 @@ Goal: port FET 7.14.0 (timetabling, C++/Qt) to Rattle with full feature parity, 
 desktop screens with a web interface that a secondary school can use to design its timetables.
 First use is a local prototype with made-up data. No real staff or pupil data goes in this repository.
 
+**Changed on 2026-12-21: the web app comes first.** The user's primary goal is a hosted, multi-tenant web app that feels modern and
+usable: organisations with members and roles, several people editing one timetable, generation as a background job, published
+read-only timetables. It is built on stock FET's command-line engine, run as a black box, with the app's own data model in SQLite (through an ORM, so it can move to Postgres) and
+a translation layer between the two. Importing FET's example files comes first, so the app can be tried at once.
+The port goes on as a second track, and its parts are swapped in behind the same seam once each matches the original.
+Design: `docs/design/webapp.md`. Phases: W0 to W7, then the port's phases, then optimisation (phase 10).
+
 ## What Rattle is for here
 A timetable that looks right but double-books a teacher is the failure that matters. Rattle lets us prove that can't be returned.
 The generator is a heuristic search, so we don't prove that it finds a timetable. We prove that whatever it returns is valid:
@@ -34,6 +41,13 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | Reject what isn't supported yet, with a clear error | Silently ignoring a constraint would give a wrong timetable |
 | Licence AGPL-3.0 | The port is a derivative of FET. Hosted users must be offered the source |
 | Not for production | Rattle is an unaudited, unmaintained research preview with known holes |
+| Web app first, on stock `fet-cl` as a black box (the user, 2026-12-21) | The aim is a usable app soon. The port isn't needed for that, and stock FET is mature |
+| The web app in TypeScript in `app/`: interface, API, worker and translator, outside the proofs (the user, 2026-12-21) | A modern interface needs script, and one language for the app and its server shares the types. The rule "plain Rattle only" stays for `rattle/` |
+| The app's own data model in SQLite through an ORM (Drizzle), with a translator to and from `.fet` (the user, 2026-12-21) | Several users, history and roles need a database. SQLite costs nothing while idle and runs on the Mac; the ORM keeps a move to Postgres open. `.fet` stays the format of import, export and the engine |
+| Runs first on the user's Mac under Docker, `fet-cl` inside the worker's image (the user, 2026-12-21) | A small trial: no always-on cloud costs |
+| Don't change FET to talk to a database, for now (open option) | The data is small and generating is a batch job, so a file in and out costs little; a fork of FET must follow every release |
+| Rattle parts replace stock FET's one operation at a time, after shadow runs agree | `certify` first, since stock FET has none; then read, export, generate |
+| Real school data only after an outside security test and the user's decision | Real use means staff names, so personal-data law applies |
 
 ## Crates (`rattle/NAME`, each with `src/`, `specs/`, `proofs/`, `BUILD.bazel`)
 | Crate | Contents | Original |
@@ -48,6 +62,7 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | `cli` | Command line, same options as the original | src/cl |
 | `web` | HTTP server, JSON API, static pages | src/interface |
 
+
 ## Phases
 | # | Work | Done when | Agent |
 |---|---|---|---|
@@ -60,9 +75,10 @@ a proved program can still run out of memory or stack, and none of this makes Ra
 | 5a | **Generator trial**: the recursion with the basic constraints and one hard one | Level 1 cost, speed against the original, and sameness of results are measured. **Gate** | Opus, xhigh |
 | 5 | `precompute`, `generate` | Golden cases match the original, and every result is certified | Opus, xhigh |
 | 6 | `export`, `cli` | Same output files | Sonnet, medium |
-| 7 | `web` | One of FET's examples opened, edited, generated and viewed in a browser | Opus, high |
+| 7 | `web`, the single-user prototype (the hosted app is W0 to W7) | One of FET's examples opened, edited, generated and viewed in a browser | Opus, high |
 | 8 | Remaining desktop features: CSV import, statistics, activity planning, advanced locking, print, translations | Checklist in `docs/parity.md` is complete | Sonnet, medium, several |
-| 9 | Independent review of the specifications, then speed (`o3`), then the postponed proofs: XML writer then reader, whole `.fet` write then read | No open serious findings | Opus, high |
+| 9 | Independent review of the specifications, then the postponed proofs: XML writer then reader, whole `.fet` write then read | No open serious findings | Opus, high |
+| 10 | **Optimisation**, measured against the original (below) | Each change shows a gain on the benchmark with its confidence interval, and phase 5's comparison and `certify` still pass | Opus, xhigh |
 
 **The gate of phase 2 has passed** (`docs/status/2.md`). `rng` and the slice of `valid` are proved, and a clean rebuild agrees. 81 bugs planted by the agent
 and 6 by the lead are refused. Estimate for the rest of `valid`: 20 to 40 agent hours, within a factor of 3.
@@ -73,8 +89,61 @@ them. So phase 5 starts with a trial, 5a, and its size is decided on the result.
 On 2026-12-21 the user decided to take `rattle/valid/specs/Lib.antt` as correct without reviewing it, so phase 4 can build on it. The proofs are only as good as that file, and the independent review of phase 9 still covers it. `Valid` allows activities
 without a place, so a finished timetable needs a second claim, `Complete`.
 
+## Optimisation (phase 10)
+Starts once phase 5 is done and the port's results match the original's. Until then, speed is measured but not worked on.
+
+- **Baseline first.** `oracle/bench/` runs the original (the `fet-oracle` image) and the port on the same machine, one at a time
+  (`infra/vm.sh --alone`), each limited to the same cores, on the same inputs and seeds. Its first result is recorded before any change.
+- **Inputs:** the golden cases that both place, plus made-up schools of three sizes (small, a typical secondary school, a large one),
+  kept in `oracle/bench/cases/`.
+- **Measures:** time to the first valid timetable, CPU time, peak memory, share of runs that place every activity within the time limit,
+  and the number of `randomSwap` calls. Each over 30 seeds, given as the median with a 95% confidence interval; one run proves nothing,
+  because the search's time varies a lot from seed to seed.
+- **Two kinds of change, kept apart:**
+  - *Faithful*: compiler settings (`o3`), data layout, fewer copies, checked accesses that a proof makes unnecessary. The results must
+    stay the same as the original's, call for call, so phase 5's comparison still passes.
+  - *Different search*: better ordering, smarter swaps, threads over several seeds. Results then differ from the original, so they are
+    judged on the measures above over many seeds, every result still goes through `certify`, and the original's search stays the default
+    until the user picks otherwise. Each is listed as a deliberate difference.
+- **Report:** `docs/status/10.md` and a table in `oracle/bench/RESULTS.md` with the date, commit, machine, and port against original for
+  each case.
+
+## Phases of the web app (design: `docs/design/webapp.md`)
+These come first. They need only stock FET and what is in this repository; the port's phases go on beside them.
+
+| # | Work | Done when | Agent |
+|---|---|---|---|
+| W0 | **Skeleton**: `app/` with the interface, API, worker and SQLite under Docker Compose on the Mac; a sign-in for development; the worker runs stock `fet-cl` on a file and keeps its results. Check `fet-cl`'s command line, exit codes and files for each case the worker meets | One example generates through the worker in a browser session, and its result files are stored | Opus, high |
+| W1 | **Import and the translator**: `.fet` into the data model and back, from `tools/schema/`, and FET's results back into placements | The three checks of `webapp.md` on every example and golden case: import then export gives FET's own bytes; re-solving the export gives the same timetable as the original file; results come back exactly | Opus, high |
+| W2 | **The app, to look at**: design system, import screen, timetables list, every part of the data browsable, the timetable grid for a file with a timetable | Playwright: one example of each mode imported and every screen opened; accessibility checks pass | Sonnet, high |
+| W3 | **Editing**: every editor, constraint forms from `/schema` with the dialogs' starting values, revisions, history, compare, restore | `drive.py`'s edits made through the app give the same exported file as `model_cli` for the same edits | Sonnet, high, two |
+| W4 | **Generating**: jobs, progress, stop, limits, best-so-far on a timeout, conflicts shown | The golden cases run through the app give the original's recorded results | Opus, high |
+| W5 | **Organisations and people**: OpenID Connect sign-in, roles, invitations, the data layer that scopes every query to its organisation | Every route tried with every role, and by a person of another organisation, is refused where the table says | Opus, xhigh |
+| W6 | **Together and published**: editing at the same time, live updates, who is here, export downloads, published links, printing | Ten simulated people editing one timetable lose no edit and every revision exports and opens in FET; a published link shows only its timetable | Opus, high |
+| W7 | **Hosting**: staging and production, backups and a tested restore, monitoring, the source offer, privacy documents, an outside security test | No open serious findings. Real data only after that and the user's decision | Opus, high, and people |
+
+### Swapping in the port
+Each Rattle part replaces one engine operation of `webapp.md`'s seam, after shadow runs (both run, stock FET's result is used, differences
+logged) agree on the golden cases and on the app's recorded jobs. A setting per operation chooses which runs.
+
+| Operation | Rattle part | When |
+|---|---|---|
+| Certify every generated timetable (new: stock FET has none) | `valid::certify` | After phase 4 |
+| Read and check a `.fet` file | `model_cli` | Any time after W1; ready now |
+| Export HTML, CSV, XML | `export_cli` | Any time after W4; ready now |
+| Generate | `generate` | After phase 5 |
+
+## Where things stand (2026-12-21)
+- Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
+- Paused: 5c, the generator, after six constraint families (`docs/status/5c.md`); 7b, the prototype's second slice, which has no
+  verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W0 to W7.
+- Next: W0 then W1, so FET's examples can be imported and looked at in the app. The port's work (7b's verdicts, 5c, phase 4) can go on
+  beside it, at a slower pace; `certify` is the first part the app will use.
+
 ## Out of scope for now
 Setting up any particular school's timetable. That is a later stage with its own agent. Until then the work is the port itself, tested with FET's examples and made-up cases.
+Billing and self-service sign-up for organisations: an administrator adds them until it matters.
 
 ## Build VM
 `infra/builder.sh` creates, starts, stops and destroys one AWS VM (m7a.4xlarge, eu-west-1). Keep it stopped or
