@@ -1,0 +1,290 @@
+//! Whole cells: the opening tag, free slots, one activity, several activities.
+
+use crate::Context;
+use crate::names::{number, room, students, subject_and_tags, subject_place, tag_is_printable, teacher_place, teachers};
+use export_html::{BREAK_SLOT, EMPTY_SLOT, NOT_AVAILABLE_SLOT};
+use model::number::digits;
+use model::rules::Activity;
+use model::text::{Text, add, same, text};
+
+pub fn start_td(c: &Context, act: &Activity, detailed: bool, colspan: bool, rowspan: bool) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if !detailed {
+        add(&mut out, b"          ");
+    }
+    add(&mut out, b"<td");
+    if act.duration > 1 && c.html.use_span && (rowspan || colspan) {
+        add(&mut out, if rowspan { b" rowspan=\"" } else { b" colspan=\"" });
+        add(&mut out, &digits(act.duration as u64));
+        add(&mut out, b"\"");
+    }
+    let html = c.html;
+    let has_tags = html.print_activity_tags && act.tags.len() > 0;
+    if level == 6 && (html.print_subjects || has_tags || (html.print_teachers && act.teachers.len() > 0) || (html.print_students && act.students.len() > 0)) {
+        let mut classes: Vec<Text> = Vec::new();
+        if html.print_subjects && act.subject.len() > 0 {
+            let mut s = text(b"s_");
+            if let Some(i) = subject_place(c.rules, &act.subject) {
+                add(&mut s, &number(i));
+            }
+            classes.push(s);
+        }
+        if has_tags {
+            for t in &act.tags {
+                if let Some(i) = tag_is_printable(c.rules, t) {
+                    let mut s = text(b"at_");
+                    add(&mut s, &number(i));
+                    classes.push(s);
+                }
+            }
+        }
+        if html.print_students {
+            for st in &act.students {
+                let mut s = text(b"ss_");
+                add(&mut s, &c.ids.student(st));
+                classes.push(s);
+            }
+        }
+        if html.print_teachers {
+            for t in &act.teachers {
+                let mut s = text(b"t_");
+                if let Some(i) = teacher_place(c.rules, t) {
+                    add(&mut s, &number(i));
+                }
+                classes.push(s);
+            }
+        }
+        add(&mut out, b" class=\"");
+        for k in 0..classes.len() {
+            if k > 0 {
+                add(&mut out, b" ");
+            }
+            add(&mut out, &classes[k]);
+        }
+        if detailed {
+            add(&mut out, b" detailed");
+        }
+        add(&mut out, b"\"");
+    }
+    if detailed && level >= 1 && level <= 5 {
+        add(&mut out, b" class=\"detailed\"");
+    }
+    add(&mut out, b">");
+    out
+}
+
+fn slot_cell(level: u32, class: &[u8], what: &[u8]) -> Text {
+    let mut out = text(b"          <td");
+    match level {
+        3 | 4 | 7 | 5 | 6 => {
+            add(&mut out, b" class=\"");
+            add(&mut out, class);
+            add(&mut out, b"\"><span class=\"");
+            add(&mut out, class);
+            add(&mut out, b"\"");
+            if level == 5 || level == 6 {
+                add(&mut out, b" onmouseover=\"highlight('");
+                add(&mut out, class);
+                add(&mut out, b"')\"");
+            }
+            add(&mut out, b">");
+            add(&mut out, what);
+            add(&mut out, b"</span></td>\n");
+        }
+        _ => {
+            add(&mut out, b">");
+            add(&mut out, what);
+            add(&mut out, b"</td>\n");
+        }
+    }
+    out
+}
+
+/// `writeEmpty`.
+pub fn empty_cell(c: &Context) -> Text {
+    slot_cell(c.html.level, b"empty", EMPTY_SLOT)
+}
+
+/// A slot with no activity: not available, a break, or empty, in that order, as the settings allow.
+pub fn free_cell(c: &Context, not_available: bool, day: usize, hour: usize) -> Text {
+    let level = c.html.level;
+    if not_available && c.html.print_not_available {
+        slot_cell(level, b"notAvailable", NOT_AVAILABLE_SLOT)
+    } else if c.is_break(day, hour) && c.html.print_break {
+        slot_cell(level, b"break", BREAK_SLOT)
+    } else {
+        slot_cell(level, b"empty", EMPTY_SLOT)
+    }
+}
+
+/// The lines of a cell, in their order, for each kind of timetable.
+#[derive(Clone, Copy, Drop)]
+pub enum Line {
+    Students,
+    Teachers,
+    SubjectAndTags,
+    Room,
+}
+
+/// Whose timetable it is: what its cells leave out and how they order their lines.
+#[derive(Clone, Copy, Drop)]
+pub enum Owner {
+    /// The line of students is left out if it names only this set.
+    Students,
+    Teachers,
+    Rooms,
+    /// Cells of several activities only: `writeActivitiesBuildings`, the same rows as rooms.
+    Buildings,
+    /// `writeActivitiesSubjects`: the subject of the first activity isn't repeated, only its tags.
+    Subjects,
+    /// `writeActivitiesActivityTags`.
+    Tags,
+}
+
+fn lines_of(owner: Owner) -> [(Line, &'static [u8]); 4] {
+    match owner {
+        Owner::Students => [
+            (Line::Students, b" class=\"studentsset line0\""),
+            (Line::SubjectAndTags, b" class=\"line1\""),
+            (Line::Teachers, b" class=\"teacher line2\""),
+            (Line::Room, b" class=\"room line3\""),
+        ],
+        Owner::Teachers => [
+            (Line::Teachers, b" class=\"teacher line0\""),
+            (Line::Students, b" class=\"studentsset line1\""),
+            (Line::SubjectAndTags, b" class=\"line2\""),
+            (Line::Room, b" class=\"room line3\""),
+        ],
+        Owner::Rooms | Owner::Buildings | Owner::Subjects | Owner::Tags => [
+            (Line::Students, b" class=\"studentsset line1\""),
+            (Line::Teachers, b" class=\"teacher line2\""),
+            (Line::SubjectAndTags, b" class=\"line3\""),
+            (Line::Room, b""),
+        ],
+    }
+}
+
+fn line(c: &Context, act: &Activity, i: usize, which: Line, div: bool, attribute: &[u8]) -> Text {
+    let html = c.html;
+    match which {
+        Line::Students if html.print_students => students(c, act, div, attribute),
+        Line::Teachers if html.print_teachers => teachers(c, act, div, attribute),
+        Line::SubjectAndTags if html.print_subjects || (html.print_activity_tags && act.tags.len() > 0) => {
+            subject_and_tags(c, act, div, attribute, !html.print_subjects)
+        }
+        Line::Room if html.print_rooms => room(c, i, div, attribute),
+        _ => Vec::new(),
+    }
+}
+
+/// `writeActivityStudents` and the like: one activity, or a free slot. `skip` is the owner's name, whose line isn't printed if it is the only one.
+pub fn single(c: &Context, owner: Owner, activity: Option<usize>, day: usize, hour: usize, not_available: bool, colspan: bool, rowspan: bool, skip: &[u8]) -> Text {
+    let Some(i) = activity else { return free_cell(c, not_available, day, hour) };
+    if !c.starts(i, day, hour) {
+        return text(b"          <!-- span -->\n");
+    }
+    let Some(act) = c.activity(i) else { return Vec::new() };
+    let mut out = start_td(c, act, false, colspan, rowspan);
+    let lines = lines_of(owner);
+    for k in 0..4 {
+        let (which, attribute) = lines[k];
+        if k == 0 {
+            let only = match (owner, which) {
+                (Owner::Students, _) => act.students.len() == 1 && same(&act.students[0], skip),
+                (Owner::Teachers, _) => act.teachers.len() == 1 && same(&act.teachers[0], skip),
+                _ => false,
+            };
+            if only {
+                continue;
+            }
+        }
+        if let (Owner::Rooms, Line::Room) = (owner, which) {
+            continue;
+        }
+        add(&mut out, &line(c, act, i, which, true, attribute));
+    }
+    add(&mut out, b"</td>\n");
+    out
+}
+
+/// `writeActivitiesStudents`, `writeActivitiesTeachers` and `writeActivitiesRooms`: a table of the activities in the slot, a row for each
+/// kind of name, in the owner's order, without free entries.
+pub fn several(c: &Context, owner: Owner, list: &[Option<usize>]) -> Text {
+    let html = c.html;
+    let level = html.level;
+    let mut acts: Vec<(usize, &Activity)> = Vec::new();
+    for entry in list {
+        if let Some(i) = entry {
+            if let Some(a) = c.activity(*i) {
+                acts.push((*i, a));
+            }
+        }
+    }
+    let mut any_teachers = false;
+    let mut any_students = false;
+    let mut any_rooms = false;
+    let mut any_tags = false;
+    for (i, a) in &acts {
+        any_teachers = any_teachers || a.teachers.len() > 0;
+        any_students = any_students || a.students.len() > 0;
+        any_rooms = any_rooms || c.room_of(*i).is_some();
+        any_tags = any_tags || a.tags.len() > 0;
+    }
+    let mut out = text(if level >= 1 { b"          <td><table class=\"detailed\">" } else { b"          <td><table>" });
+    let show_subjects = (html.print_subjects || html.print_activity_tags) && (html.print_subjects || any_tags);
+    let show_students = html.print_students && any_students;
+    let show_teachers = html.print_teachers && any_teachers;
+    let show_rooms = html.print_rooms && any_rooms;
+    let rows: [(Line, bool, &[u8]); 4] = match owner {
+        Owner::Students => [
+            (Line::Students, show_students, b"<tr class=\"studentsset line0\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line1\">"),
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line2\">"),
+            (Line::Room, show_rooms, b"<tr class=\"room line3\">"),
+        ],
+        Owner::Teachers => [
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line0\">"),
+            (Line::Students, show_students, b"<tr class=\"studentsset line1\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line2\">"),
+            (Line::Room, show_rooms, b"<tr class=\"room line3\">"),
+        ],
+        Owner::Subjects | Owner::Tags => [
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line0\">"),
+            (Line::Students, show_students, b"<tr class=\"studentsset line1\">"),
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line2\">"),
+            (Line::Room, show_rooms, b"<tr class=\"room line3\">"),
+        ],
+        Owner::Rooms | Owner::Buildings => [
+            (Line::Room, show_rooms, b"<tr class=\"room line0\">"),
+            (Line::Students, show_students, b"<tr class=\"studentsset line1\">"),
+            (Line::Teachers, show_teachers, b"<tr class=\"teacher line2\">"),
+            (Line::SubjectAndTags, show_subjects, b"<tr class=\"line3\">"),
+        ],
+    };
+    for (which, shown, tr) in rows {
+        if !shown {
+            continue;
+        }
+        add(&mut out, if level >= 3 { tr } else { b"<tr>" });
+        let first_subject: &[u8] = if acts.len() > 0 { &acts[0].1.subject } else { b"" };
+        for (i, a) in &acts {
+            add(&mut out, &start_td(c, a, true, false, false));
+            let own = match owner {
+                Owner::Subjects => same(&a.subject, first_subject),
+                _ => false,
+            };
+            let inner = match which {
+                Line::Students => students(c, a, false, b""),
+                Line::SubjectAndTags => subject_and_tags(c, a, false, b"", own || !html.print_subjects),
+                Line::Teachers => teachers(c, a, false, b""),
+                Line::Room => room(c, *i, false, b""),
+            };
+            add(&mut out, &inner);
+            add(&mut out, b"</td>");
+        }
+        add(&mut out, b"</tr>");
+    }
+    add(&mut out, b"</table></td>\n");
+    out
+}

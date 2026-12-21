@@ -3,7 +3,7 @@
 
 use crate::tables::{days_table, time_horizontal, time_vertical};
 use crate::{Grids, Set, Who};
-use export_html::cells::Context;
+use export_html_cells::Context;
 use export_html::index::{Page, head};
 use export_html::{protect2, protect_lines};
 use model::text::{Text, add};
@@ -15,6 +15,11 @@ pub enum Family {
     Years,
     Teachers,
     Rooms,
+    Buildings,
+    Subjects,
+    /// Only printable tags have tables.
+    Tags,
+    All,
 }
 
 #[derive(Clone, Copy, Drop)]
@@ -65,6 +70,24 @@ pub fn sets_of<'a>(c: &Context<'a>, family: Family) -> Vec<Who<'a>> {
                 out.push(Who::Room(r));
             }
         }
+        Family::Buildings => {
+            for b in 0..c.rules.buildings.len() {
+                out.push(Who::Building(b));
+            }
+        }
+        Family::Subjects => {
+            for s in 0..c.rules.subjects.len() {
+                out.push(Who::Subject(s));
+            }
+        }
+        Family::Tags => {
+            for t in 0..c.rules.tags.len() {
+                if c.rules.tags[t].printable {
+                    out.push(Who::Tag(t));
+                }
+            }
+        }
+        Family::All => out.push(Who::All),
     }
     out
 }
@@ -92,9 +115,29 @@ fn flat_contents(c: &Context, sets: &[Who]) -> Text {
     out
 }
 
+/// The table of contents of subjects or tags: each in an item of its own, after a word.
+fn named_contents(c: &Context, word: &[u8], sets: &[Who]) -> Text {
+    let mut out = Vec::new();
+    add(&mut out, b"    <p><strong>Table of contents</strong></p>\n    <ul>\n");
+    for who in sets {
+        add(&mut out, b"      <li>\n        ");
+        add(&mut out, word);
+        add(&mut out, b" <a href=\"#table_");
+        add(&mut out, &who.id(c));
+        add(&mut out, b"\">");
+        add(&mut out, &protect2(who.name(c)));
+        add(&mut out, b"</a>\n      </li>\n");
+    }
+    add(&mut out, b"    </ul>\n    <p>&nbsp;</p>\n");
+    out
+}
+
 fn contents(c: &Context, family: Family, sets: &[Who]) -> Text {
     match family {
-        Family::Teachers | Family::Rooms => return flat_contents(c, sets),
+        Family::Teachers | Family::Rooms | Family::Buildings => return flat_contents(c, sets),
+        Family::Subjects => return named_contents(c, b"Subject", sets),
+        Family::Tags => return named_contents(c, b"Activity Tag", sets),
+        Family::All => return Vec::new(),
         _ => {}
     }
     let st = &c.internal.students;
@@ -152,12 +195,22 @@ pub fn page(c: &Context, grids: &Grids, page: &Page, css: &[u8], family: Family,
         View::DaysHorizontal | View::DaysVertical => true,
         _ => false,
     };
-    let mut out = head(c.rules, page, css, true, days);
-    if let Family::Rooms = family {
-        if c.rules.rooms.len() == 0 {
-            let mut message = model::text::text(b"No rooms recorded in FET for ");
+    // The daily views print the institution in the head, as the days views do (`writeHead(true, placedActivities, true)`).
+    let mut out = head(c.rules, page, css, true, days || c.html.divide_time_axis_by_days);
+    let none: Option<&[u8]> = match family {
+        Family::Rooms if c.rules.rooms.len() == 0 => Some(b"No rooms recorded in FET for "),
+        Family::Buildings if c.rules.buildings.len() == 0 => Some(b"No buildings recorded in FET for "),
+        _ => None,
+    };
+    if let Some(words) = none {
+        {
+            let mut message = model::text::text(words);
             add(&mut message, &c.rules.institution);
             add(&mut message, b".");
+            // The daily views list the days first (`writeRoomsTimetableTimeVerticalDailyHtml`).
+            if !days && c.html.divide_time_axis_by_days {
+                add(&mut out, &crate::daily::contents(c));
+            }
             add(&mut out, b"    <h1>");
             add(&mut out, &protect_lines(&message));
             add(&mut out, b"</h1>\n  </body>\n</html>\n");
@@ -171,19 +224,53 @@ pub fn page(c: &Context, grids: &Grids, page: &Page, css: &[u8], family: Family,
             _ => false,
         };
         for i in 0..sets.len() {
-            add(&mut out, &days_table(c, grids, &sets[i], i, vertical, time));
+            // The odd and even tables count every tag, printable or not.
+            let place = match sets[i] {
+                Who::Tag(t) => t,
+                _ => i,
+            };
+            // Groups and years write `???` for several activities when not detailed (`singleGroupsTimetableDaysHorizontalHtml` 9624).
+            let less_detailed = match family {
+                Family::Groups | Family::Years => true,
+                _ => false,
+            };
+            add(&mut out, &days_table(c, grids, &sets[i], place, vertical, less_detailed, time));
+            if let Family::All = family {
+                continue;
+            }
             add(&mut out, b"    <p class=\"back\"><a href=\"#top\">back to the top</a></p>\n");
         }
     } else {
         let merged = match family {
+            Family::Groups | Family::Years | Family::Subjects | Family::Tags => true,
+            _ => false,
+        };
+        let back = match family {
             Family::Groups | Family::Years => true,
             _ => false,
         };
-        match view {
-            View::TimeHorizontal => add(&mut out, &time_horizontal(c, grids, &sets, merged, time)),
-            _ => add(&mut out, &time_vertical(c, grids, &sets, merged, time)),
+        let horizontal = match view {
+            View::TimeHorizontal => true,
+            _ => false,
+        };
+        if c.html.divide_time_axis_by_days {
+            // `write...TimetableTimeVerticalDailyHtml`: the days listed, then a table for each, each followed by a back link.
+            add(&mut out, &crate::daily::contents(c));
+            let axes = crate::Axes::new(c.rules);
+            for d in 0..axes.shown_days {
+                if horizontal {
+                    add(&mut out, &crate::daily::horizontal(c, grids, &sets, merged, d, time));
+                } else {
+                    add(&mut out, &crate::daily::vertical(c, grids, &sets, merged, d, time));
+                }
+                add(&mut out, b"    <p class=\"back\"><a href=\"#top\">back to the top</a></p>\n");
+            }
+        } else if horizontal {
+            add(&mut out, &time_horizontal(c, grids, &sets, merged, time));
+        } else {
+            add(&mut out, &time_vertical(c, grids, &sets, merged, time));
         }
-        if merged {
+        if back && !c.html.divide_time_axis_by_days {
             add(&mut out, b"    <p class=\"back\"><a href=\"#top\">back to the top</a></p>\n");
         }
     }

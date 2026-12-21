@@ -1,3 +1,2 @@
 src/lib.rt | add(&mut out, b"&gt;"); | add(&mut out, b"&lt;");
 src/lib.rt |         if c == 10 {\n            add(&mut out, b"<br /> |         if c == 13 {\n            add(&mut out, b"<br />
-src/cells.rt |     if i < list.len() {\n        list[i] = true;\n    } |     list[i] = true;

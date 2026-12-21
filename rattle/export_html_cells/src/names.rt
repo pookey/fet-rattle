@@ -1,0 +1,238 @@
+//! The names in a cell: subject and tags, students, teachers, room, with the spans of levels 4 to 6.
+
+use crate::Context;
+use export_html::{NAMES_ONLY, entity_string, protect2};
+use model::number::digits;
+use model::rules::{Activity, Rules};
+use model::text::{Text, add, same, text};
+
+pub fn number(i: usize) -> Text {
+    digits((i as u64).saturating_add(1))
+}
+
+pub fn subject_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.subjects.len() {
+        if same(&rules.subjects[i].name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+pub fn tag_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.tags.len() {
+        if same(&rules.tags[i].entity.name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+pub fn teacher_place(rules: &Rules, name: &[u8]) -> Option<usize> {
+    for i in 0..rules.teachers.len() {
+        if same(&rules.teachers[i].entity.name, name) {
+            return Some(i);
+        }
+    }
+    None
+}
+
+/// A name in the span of levels 4 to 6, for highlighting.
+pub fn span(level: u32, prefix: &[u8], id: &[u8], tt: &[u8]) -> Text {
+    let mut out = Vec::new();
+    if level == 4 || level == 5 || level == 6 {
+        add(&mut out, b"<span class=\"");
+        add(&mut out, prefix);
+        add(&mut out, id);
+        add(&mut out, b"\"");
+        if level != 4 {
+            add(&mut out, b" onmouseover=\"highlight('");
+            add(&mut out, prefix);
+            add(&mut out, id);
+            add(&mut out, b"')\"");
+        }
+        add(&mut out, b">");
+        add(&mut out, tt);
+        add(&mut out, b"</span>");
+    } else {
+        add(&mut out, tt);
+    }
+    out
+}
+
+pub fn tag_is_printable(rules: &Rules, name: &[u8]) -> Option<usize> {
+    match tag_place(rules, name) {
+        Some(i) if i < rules.tags.len() && rules.tags[i].printable => Some(i),
+        _ => None,
+    }
+}
+
+pub fn open_div(out: &mut Text, level: u32, div: bool, attribute: &[u8]) {
+    if div && level >= 3 {
+        add(out, b"<div");
+        add(out, attribute);
+        add(out, b">");
+    }
+}
+
+pub fn close_div(out: &mut Text, level: u32, div: bool) {
+    if div {
+        add(out, if level >= 3 { b"</div>" } else { b"<br />" });
+    }
+}
+
+/// `writeSubjectAndActivityTags`, with names only.
+pub fn subject_and_tags(c: &Context, act: &Activity, div: bool, attribute: &[u8], tags_only: bool) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.subject.len() == 0 && act.tags.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old: Text = Vec::new();
+    if act.subject.len() > 0 && !tags_only {
+        let tt = match subject_place(c.rules, &act.subject) {
+            Some(i) if i < c.rules.subjects.len() => entity_string(&c.rules.subjects[i], NAMES_ONLY),
+            _ => Vec::new(),
+        };
+        let id = match subject_place(c.rules, &act.subject) {
+            Some(i) => number(i),
+            None => Vec::new(),
+        };
+        match level {
+            3 | 7 => {
+                add(&mut out, b"<span class=\"subject\">");
+                add(&mut out, &tt);
+                add(&mut out, b"</span>");
+            }
+            4 | 5 | 6 => {
+                add(&mut out, b"<span class=\"subject\">");
+                add(&mut out, &span(level, b"s_", &id, &tt));
+                add(&mut out, b"</span>");
+            }
+            _ => add(&mut out, &tt),
+        }
+        old = tt;
+    }
+    let mut printable = false;
+    for t in &act.tags {
+        if tag_is_printable(c.rules, t).is_some() {
+            printable = true;
+        }
+    }
+    if act.tags.len() > 0 && c.html.print_activity_tags && printable {
+        if level >= 3 {
+            add(&mut out, b"<span class=\"activitytag\">");
+        }
+        let mut first = true;
+        for t in &act.tags {
+            let Some(i) = tag_is_printable(c.rules, t) else { continue };
+            if i >= c.rules.tags.len() {
+                continue;
+            }
+            let tt = entity_string(&c.rules.tags[i].entity, NAMES_ONLY);
+            if old.len() > 0 {
+                add(&mut out, if first { b" " } else { b", " });
+            }
+            old = text(&tt);
+            if level == 3 {
+                add(&mut out, &tt);
+            } else {
+                add(&mut out, &span(level, b"at_", &number(i), &tt));
+            }
+            first = false;
+        }
+        if level >= 3 {
+            add(&mut out, b"</span>");
+        }
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeStudents`, with names only.
+pub fn students(c: &Context, act: &Activity, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.students.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old_empty = true;
+    for name in &act.students {
+        let tt = protect2(name);
+        if !old_empty {
+            add(&mut out, b", ");
+        }
+        old_empty = tt.len() == 0;
+        add(&mut out, &span(level, b"ss_", &c.ids.student(name), &tt));
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeTeachers`, with names only.
+pub fn teachers(c: &Context, act: &Activity, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    if act.teachers.len() == 0 {
+        return out;
+    }
+    open_div(&mut out, level, div, attribute);
+    let mut old_empty = true;
+    for name in &act.teachers {
+        let place = teacher_place(c.rules, name);
+        let tt = match place {
+            Some(i) if i < c.rules.teachers.len() => entity_string(&c.rules.teachers[i].entity, NAMES_ONLY),
+            _ => protect2(name),
+        };
+        if !old_empty {
+            add(&mut out, b", ");
+        }
+        old_empty = tt.len() == 0;
+        let id = match place {
+            Some(i) => number(i),
+            None => Vec::new(),
+        };
+        add(&mut out, &span(level, b"t_", &id, &tt));
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+pub fn room_string(c: &Context, r: usize) -> Text {
+    if r < c.rules.rooms.len() {
+        span(c.html.level, b"r_", &number(r), &entity_string(&c.rules.rooms[r].entity, NAMES_ONLY))
+    } else {
+        Vec::new()
+    }
+}
+
+/// `writeRoom`, with names only: the room, or the real rooms of a virtual one, between commas.
+pub fn room(c: &Context, i: usize, div: bool, attribute: &[u8]) -> Text {
+    let level = c.html.level;
+    let mut out = Vec::new();
+    let Some((r, real)) = c.room_of(i) else { return out };
+    open_div(&mut out, level, div, attribute);
+    if r < c.rules.rooms.len() && !c.rules.rooms[r].is_virtual {
+        add(&mut out, &room_string(c, r));
+    } else {
+        if c.html.show_virtual_rooms {
+            add(&mut out, &room_string(c, r));
+            add(&mut out, b" (");
+        }
+        for k in 0..real.len() {
+            if k > 0 {
+                add(&mut out, b", ");
+            }
+            add(&mut out, &room_string(c, real[k]));
+        }
+        if c.html.show_virtual_rooms {
+            add(&mut out, b")");
+        }
+    }
+    close_div(&mut out, level, div);
+    out
+}
+
+/// `writeStartTagTDofActivities` for colour by subject (the level 7 colours aren't ported).

@@ -1,8 +1,8 @@
 //! The four views, for any list of students sets.
 
 use crate::{Axes, Grids, Who, cell, foot, shown_day, shown_hour};
-use export_html::cells::Context;
-use export_html::{institution, protect2, protect2vert};
+use export_html_cells::Context;
+use export_html::{institution, protect2, protect2vert, protect_lines};
 use model::number::digits;
 use model::text::{Text, add, text};
 
@@ -14,7 +14,10 @@ fn caption_of(c: &Context, who: &Who) -> Text {
         add(&mut s, b"</span>");
         parts.push(s);
     }
-    let name = protect2(who.name(c));
+    let name = match who {
+        Who::Building(b) => building_name(c, *b),
+        _ => protect2(who.name(c)),
+    };
     if name.len() > 0 {
         let mut s = text(b"<span class=\"name\">");
         add(&mut s, &name);
@@ -32,7 +35,40 @@ fn caption_of(c: &Context, who: &Who) -> Text {
     out
 }
 
+/// `getNonemptyBuildingString(building, true, true, true)`, as the caption of a building's days views has it: the name, the long name
+/// and the code, those that aren't empty, joined by a space (`SETTINGS_TIMETABLES_SEPARATE_BUILDINGS_NAME_LONG_NAME_CODE_BY_BREAK` is false).
+fn building_name(c: &Context, b: usize) -> Text {
+    if b >= c.rules.buildings.len() {
+        return Vec::new();
+    }
+    let e = &c.rules.buildings[b];
+    let mut parts: Vec<Text> = Vec::new();
+    if e.name.len() > 0 {
+        parts.push(protect2(&e.name));
+    }
+    if e.long_name.len() > 0 {
+        parts.push(protect_lines(&e.long_name));
+    }
+    if e.code.len() > 0 {
+        parts.push(protect2(&e.code));
+    }
+    let mut out = Vec::new();
+    for i in 0..parts.len() {
+        if i > 0 {
+            out.push(32);
+        }
+        add(&mut out, &parts[i]);
+    }
+    out
+}
+
 fn table_start(out: &mut Text, c: &Context, who: &Who, place: usize) {
+    if let Who::All = who {
+        add(out, b"    <table border=\"1\">\n      <caption>");
+        add(out, &institution(c.rules));
+        add(out, b"<br />\nAll Activities</caption>\n      <thead>\n        <tr>\n          <td></td>\n");
+        return;
+    }
     add(out, b"    <table id=\"table_");
     add(out, &who.id(c));
     add(out, b"\" border=\"1\"");
@@ -42,7 +78,7 @@ fn table_start(out: &mut Text, c: &Context, who: &Who, place: usize) {
     add(out, b"      <thead>\n        <tr>\n          <td></td>\n");
 }
 
-fn axis_th(out: &mut Text, c: &Context, x: bool, label: &[u8]) {
+pub fn axis_th(out: &mut Text, c: &Context, x: bool, label: &[u8]) {
     if c.html.level >= 2 {
         add(out, if x { b"          <th class=\"xAxis\">" } else { b"          <th class=\"yAxis\">" });
     } else {
@@ -53,7 +89,7 @@ fn axis_th(out: &mut Text, c: &Context, x: bool, label: &[u8]) {
 }
 
 /// `singleSubgroupsTimetableDaysHorizontalHtml` (`vertical` false) and `...DaysVerticalHtml` (true).
-pub fn days_table(c: &Context, grids: &Grids, who: &Who, place: usize, vertical: bool, time: &[u8]) -> Text {
+pub fn days_table(c: &Context, grids: &Grids, who: &Who, place: usize, vertical: bool, less_detailed: bool, time: &[u8]) -> Text {
     let axes = Axes::new(c.rules);
     let mut out = Vec::new();
     table_start(&mut out, c, who, place);
@@ -70,11 +106,11 @@ pub fn days_table(c: &Context, grids: &Grids, who: &Who, place: usize, vertical:
         for x in 0..columns {
             let (td, th) = if vertical { (y, x) } else { (x, y) };
             let (day, hour) = axes.at(td, th);
-            add(&mut out, &cell(c, grids, who, day, hour, vertical, !vertical, false));
+            add(&mut out, &cell(c, grids, who, day, hour, vertical, !vertical, less_detailed));
         }
         add(&mut out, b"        </tr>\n");
     }
-    foot(&mut out, b"<td></td>", columns, b"", time);
+    foot(&mut out, b"<td></td>", Some(columns), b"", time);
     add(&mut out, b"      </tbody>\n    </table>\n");
     out
 }
@@ -93,7 +129,7 @@ fn dummy_tr(out: &mut Text, colspan: usize) {
     add(out, b"\"></td>\n        </tr>\n");
 }
 
-/// `merged`: the table of groups or years, whose time views have `id="table"`.
+/// `merged`: the table of groups, years, subjects or activity tags, whose time views have `id="table"`.
 fn table_plain(out: &mut Text, c: &Context, merged: bool) {
     add(out, if merged { b"    <table id=\"table\" border=\"1\">\n      <caption>" } else { b"    <table border=\"1\">\n      <caption>" });
     add(out, &institution(c.rules));
@@ -101,7 +137,7 @@ fn table_plain(out: &mut Text, c: &Context, merged: bool) {
 }
 
 /// `getNonemptyVerticalDayString`, or the real day in the mornings and afternoons mode.
-fn vertical_day(c: &Context, axes: &Axes, d: usize) -> Text {
+pub fn vertical_day(c: &Context, axes: &Axes, d: usize) -> Text {
     let list = if axes.halves { &c.rules.real_days } else { &c.rules.days };
     if d < list.len() { protect2vert(&list[d].name) } else { Vec::new() }
 }
@@ -116,6 +152,13 @@ pub fn time_vertical(c: &Context, grids: &Grids, sets: &[Who], merged: bool, tim
         axis_th(&mut out, c, true, &protect2(set.name(c)));
     }
     add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    // `singleActivityTagsTimetableTimeVerticalHtml` counts the tags again as it writes the head, so its day separators and its foot span
+    // twice as many columns. Copied as it is.
+    let tags = sets.len() > 0 && match sets[0] {
+        Who::Tag(_) => true,
+        _ => false,
+    };
+    let count = if tags { sets.len().saturating_mul(2) } else { sets.len() };
     for day in 0..axes.days {
         for hour in 0..axes.hours {
             add(&mut out, b"        <tr>\n");
@@ -138,10 +181,14 @@ pub fn time_vertical(c: &Context, grids: &Grids, sets: &[Who], merged: bool, tim
         }
         let separate = if axes.halves { day % 2 == 1 && day / 2 != axes.shown_days.saturating_sub(1) } else { day != axes.days.saturating_sub(1) };
         if separate {
-            dummy_tr(&mut out, sets.len().saturating_add(2));
+            dummy_tr(&mut out, count.saturating_add(2));
         }
     }
-    foot(&mut out, b"<td colspan=\"2\"></td>", sets.len(), b"", time);
+    let all = sets.len() == 1 && match sets[0] {
+        Who::All => true,
+        _ => false,
+    };
+    foot(&mut out, b"<td colspan=\"2\"></td>", if all { None } else { Some(count) }, b"", time);
     add(&mut out, b"      </tbody>\n    </table>\n");
     out
 }
@@ -185,7 +232,7 @@ pub fn time_horizontal(c: &Context, grids: &Grids, sets: &[Who], merged: bool, t
         add(&mut out, b"        </tr>\n");
     }
     let extra = axes.shown_days.saturating_sub(1);
-    foot(&mut out, b"<td></td><td></td>", axes.hours.saturating_mul(axes.days).saturating_add(extra), b"<td></td>", time);
+    foot(&mut out, b"<td></td><td></td>", Some(axes.hours.saturating_mul(axes.days).saturating_add(extra)), b"<td></td>", time);
     add(&mut out, b"      </tbody>\n    </table>\n");
     out
 }

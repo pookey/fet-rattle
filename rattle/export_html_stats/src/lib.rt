@@ -1,0 +1,98 @@
+//! Teachers' free periods (`singleTeachersFreePeriodsTimetableDaysHorizontalHtml`, 17856, and the vertical one) and the statistics of
+//! teachers and students (`singleTeachersStatisticsHtml`, 18185, `singleStudentsStatisticsHtml`, 18387), in HTML.
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod free;
+pub mod stats;
+
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// How many significant bits a double has.
+const BITS: u32 = 53;
+
+/// Where the double nearest to `n / m` lies from `n / m` itself: below (-1), on it (0) or above (1). `m` isn't 0.
+/// The quotient is worked out bit by bit, 53 significant bits, and the rest decides how the double rounds (to even on a tie).
+fn double_side(n: u64, m: u64) -> i32 {
+    if n == 0 || m == 0 {
+        return 0;
+    }
+    let whole = n / m;
+    let mut rest = n % m;
+    let mut bits: u32 = 0;
+    let mut w = whole;
+    for _ in 0..64 {
+        if w == 0 {
+            break;
+        }
+        bits = bits.saturating_add(1);
+        w = w / 2;
+    }
+    let mut last = whole % 2;
+    // A remainder below m < 2^63 doubles without overflow.
+    for _ in 0..200 {
+        if bits >= BITS || rest == 0 || m > (1u64 << 62) {
+            break;
+        }
+        rest = rest.saturating_mul(2);
+        let bit = if rest >= m { 1 } else { 0 };
+        if rest >= m {
+            rest = rest - m;
+        }
+        if bits > 0 || bit == 1 {
+            bits = bits.saturating_add(1);
+        }
+        last = bit;
+    }
+    let twice = rest.saturating_mul(2);
+    if rest == 0 {
+        0
+    } else if twice < m {
+        -1
+    } else if twice > m {
+        1
+    } else if last == 1 {
+        1
+    } else {
+        -1
+    }
+}
+
+/// `QString::number(double(n) / m, 'f', 2)`: the double rounded to two decimals, half up on an exact tie (double-conversion's
+/// `ToFixed`). `nan` for 0 / 0, `inf` for more over 0.
+pub fn fixed2(n: u64, m: u64) -> Text {
+    if m == 0 {
+        return text(if n == 0 { b"nan" } else { b"inf" });
+    }
+    let scaled = n.saturating_mul(100);
+    let mut q = scaled / m;
+    let r = scaled % m;
+    let twice = r.saturating_mul(2);
+    let up = if twice > m {
+        true
+    } else if twice < m {
+        false
+    } else {
+        double_side(n, m) >= 0
+    };
+    if up {
+        q = q.saturating_add(1);
+    }
+    let mut out = digits(q / 100);
+    add(&mut out, b".");
+    let cents = q % 100;
+    if cents < 10 {
+        add(&mut out, b"0");
+    }
+    add(&mut out, &digits(cents));
+    out
+}
+
+/// A number as `QString::number` writes it.
+pub fn number(n: usize) -> Text {
+    digits(n as u64)
+}

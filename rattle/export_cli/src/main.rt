@@ -94,12 +94,21 @@ fn write_all(job: &Job, rules: &Rules, internal: &Internal, placements: &Placeme
     for s in 0..internal.students.subgroups.len() {
         order.push(s);
     }
-    save(&path("subgroups.xml"), &timetables::subgroups(rules, internal, placements, &subgroups, &order))?;
-    save(&path("teachers.xml"), &timetables::teachers(rules, internal, placements, &teachers))?;
-    save(&path("activities.xml"), &timetables::activities(rules, internal, placements))?;
+    let w = &job.html.write;
+    if w.xml && w.subgroups {
+        save(&path("subgroups.xml"), &timetables::subgroups(rules, internal, placements, &subgroups, &order))?;
+    }
+    if w.xml && w.teachers {
+        save(&path("teachers.xml"), &timetables::teachers(rules, internal, placements, &teachers))?;
+    }
+    if w.xml && w.activities {
+        save(&path("activities.xml"), &timetables::activities(rules, internal, placements))?;
+    }
     let mut file = name.clone();
     file.push_str(".fet");
-    save(&path("soft_conflicts.txt"), &conflicts_file(file.as_bytes(), &g.ended, placements.count(), internal.activities.len(), &g.conflicts))?;
+    if w.conflicts {
+        save(&path("soft_conflicts.txt"), &conflicts_file(file.as_bytes(), &g.ended, placements.count(), internal.activities.len(), &g.conflicts))?;
+    }
     save(&path("random_seed_after.txt"), &seed_file(false, &g.ended, g.after))?;
     write_html(job, &folder, &name, rules, internal, placements, g)?;
     if job.csv {
@@ -126,11 +135,12 @@ fn write_html(job: &Job, folder: &str, name: &str, rules: &Rules, internal: &Int
     let page = export_html::index::Page { stem: name.as_bytes(), placed: placements.count(), all: internal.activities.len(), html };
     let mut file = String::from(name);
     file.push_str(".fet");
-    if html.level >= 1 && !html.css_in_head {
+    let w = &html.write;
+    if html.level >= 1 && !html.css_in_head && w.any() {
         save(&path("stylesheet.css"), &export_html::css::stylesheet(&css, file.as_bytes(), &g.ended, page.placed, page.all))?;
     }
     save(&path("index.html"), &export_html::index::index(rules, &page, &css, &g.ended))?;
-    let c = export_html::cells::Context::new(rules, internal, placements, html, &ids);
+    let c = export_html_cells::Context::new(rules, internal, placements, html, &ids);
     let grids = match tables_grids(rules, internal, placements) {
         Ok(grids) => grids,
         Err(e) => {
@@ -139,15 +149,39 @@ fn write_html(job: &Job, folder: &str, name: &str, rules: &Rules, internal: &Int
         }
     };
     use export_html_tables::pages::{Family, View, page as students_page};
-    let families = [(Family::Subgroups, "subgroups"), (Family::Groups, "groups"), (Family::Years, "years"), (Family::Teachers, "teachers"), (Family::Rooms, "rooms")];
+    let families = [(Family::Subgroups, "subgroups"), (Family::Groups, "groups"), (Family::Years, "years"), (Family::Teachers, "teachers"), (Family::Rooms, "rooms"), (Family::Buildings, "buildings"), (Family::Subjects, "subjects"), (Family::Tags, "activity_tags"), (Family::All, "activities")];
     let views = [(View::DaysHorizontal, "days_horizontal"), (View::DaysVertical, "days_vertical"), (View::TimeHorizontal, "time_horizontal"), (View::TimeVertical, "time_vertical")];
-    for (family, family_name) in families {
-        for (view, view_name) in views {
+    let family_on = [w.subgroups, w.groups, w.years, w.teachers, w.rooms, w.buildings, w.subjects, w.activity_tags, w.activities];
+    let view_on = [w.days_horizontal, w.days_vertical, w.time_horizontal, w.time_vertical];
+    for f in 0..families.len() {
+        let (family, family_name) = families[f];
+        for v in 0..views.len() {
+            let (view, view_name) = views[v];
+            if !family_on[f] || !view_on[v] {
+                continue;
+            }
             let text = students_page(&c, &grids, &page, &css, family, view, &g.ended);
             save(&path(&format!("{}_{}.html", family_name, view_name)), &text)?;
         }
     }
-    io::stdout().write_all(b"Not supported yet, so not written: the HTML timetables of buildings, subjects, activity tags and all activities, of teachers' free periods, and the statistics\n")?;
+    let whole = |body: &[u8]| {
+        let mut text = export_html::index::head(rules, &page, &css, true, true);
+        add(&mut text, body);
+        add(&mut text, b"  </body>\n</html>\n");
+        text
+    };
+    if w.teachers_free_periods && w.days_horizontal {
+        save(&path("teachers_free_periods_days_horizontal.html"), &whole(&export_html_stats::free::page_body(&c, &grids.teachers, false, &g.ended)))?;
+    }
+    if w.teachers_free_periods && w.days_vertical {
+        save(&path("teachers_free_periods_days_vertical.html"), &whole(&export_html_stats::free::page_body(&c, &grids.teachers, true, &g.ended)))?;
+    }
+    if w.teachers_statistics() {
+        save(&path("teachers_statistics.html"), &whole(&export_html_stats::stats::teachers(&c, &grids.teachers, &g.ended)))?;
+    }
+    if w.students_statistics() {
+        save(&path("students_statistics.html"), &whole(&export_html_stats::stats::students(&c, &grids.subgroups, &g.ended)))?;
+    }
     Ok(())
 }
 
@@ -158,19 +192,19 @@ fn write_csv(job: &Job, name: &str, rules: &Rules, internal: &Internal, placemen
     fs::create_dir_all(&folder)?;
     let path = |what: &str| format!("{}/{}_{}.csv", folder, name, what);
     let s = &job.settings;
-    save(&path("activity_tags"), &export_csv::activity_tags(rules, s))?;
-    save(&path("rooms_and_buildings"), &export_csv::rooms_and_buildings(rules, s))?;
-    save(&path("subjects"), &export_csv::subjects(rules, s))?;
-    save(&path("teachers"), &export_csv::teachers(rules, s))?;
-    save(&path("students"), &export_csv::students(rules, s))?;
-    save(&path("activities"), &export_csv::activities::activities(rules, s))?;
-    save(&path("statistics_activities"), &export_csv::activities::statistics(rules, s))?;
+    save(&path("activity_tags"), &export_csv::written(&export_csv::activity_tags(rules, s)))?;
+    save(&path("rooms_and_buildings"), &export_csv::written(&export_csv::rooms_and_buildings(rules, s)))?;
+    save(&path("subjects"), &export_csv::written(&export_csv::subjects(rules, s)))?;
+    save(&path("teachers"), &export_csv::written(&export_csv::teachers(rules, s)))?;
+    save(&path("students"), &export_csv::written(&export_csv::students(rules, s)))?;
+    save(&path("activities"), &export_csv::written(&export_csv::activities::activities(rules, s)))?;
+    save(&path("statistics_activities"), &export_csv::written(&export_csv::activities::statistics(rules, s)))?;
     match export_csv::timetable::teacher_not_available(rules, s) {
-        Ok(text) => save(&path("teacher_not_available"), &text)?,
+        Ok(text) => save(&path("teacher_not_available"), &export_csv::written(&text))?,
         Err(e) => io::stdout().write_all(&e.text)?,
     }
     match export_csv::timetable::timetable(rules, internal, placements, s) {
-        Ok(text) => save(&path("timetable"), &text)?,
+        Ok(text) => save(&path("timetable"), &export_csv::written(&text))?,
         Err(e) => io::stdout().write_all(&e.text)?,
     }
     Ok(())
@@ -203,6 +237,87 @@ fn run(job: &Job) -> io::Result<bool> {
     };
     let g = generation(job)?;
     write_all(job, &rules, &internal, &placements, &g)
+}
+
+/// A switch of `fetcl.cpp`: its name, and whether the option turns it on. Most turn something off only with `false` at the end, and a few
+/// on only with `true`; anything else leaves it as it is, as the original does.
+fn switch(arg: &str) -> Option<(&'static str, Option<bool>)> {
+    const OFF: [&str; 26] = [
+        "--embedcssinhtmlhead=", "--htmlusespan=", "--printactivitytags=", "--printsubjects=", "--printteachers=", "--printstudents=",
+        "--printrooms=", "--printdetailedtimetables=", "--printdetailedteachersfreeperiodstimetables=", "--printnotavailable=", "--printbreak=",
+        "--writetimetableconflicts=", "--writetimetablesstatistics=", "--writetimetablesxml=", "--writetimetablesdayshorizontal=",
+        "--writetimetablesdaysvertical=", "--writetimetablestimehorizontal=", "--writetimetablestimevertical=", "--writetimetablessubgroups=",
+        "--writetimetablesgroups=", "--writetimetablesyears=", "--writetimetablesteachers=", "--writetimetablesteachersfreeperiods=",
+        "--writetimetablesrooms=", "--writetimetablesbuildings=", "--writetimetablessubjects=",
+    ];
+    const MORE: [&str; 3] = ["--writetimetablesactivitytags=", "--writetimetablesactivities=", "--dividetimeaxisbydays="];
+    for name in OFF {
+        if arg.starts_with(name) {
+            // --embedcssinhtmlhead turns on with "true"; the others turn off with "false".
+            if name == "--embedcssinhtmlhead=" {
+                return Some((name, if arg.ends_with("true") { Some(true) } else { None }));
+            }
+            return Some((name, if arg.ends_with("false") { Some(false) } else { None }));
+        }
+    }
+    for name in MORE {
+        if arg.starts_with(name) {
+            if name == "--dividetimeaxisbydays=" {
+                return Some((name, if arg.ends_with("true") { Some(true) } else { None }));
+            }
+            return Some((name, if arg.ends_with("false") { Some(false) } else { None }));
+        }
+    }
+    None
+}
+
+/// Options of `fetcl.cpp` not ported yet: sorting the subgroups, sorting activities by tags, repeating the names at the right, and
+/// showing the activities with the same starting time.
+fn not_ported(arg: &str) -> Option<&'static str> {
+    const NAMES: [&str; 4] = ["--sortsubgroups=", "--sortactivitiesbytags=", "--duplicateverticalheaders=", "--printsimultaneousactivities="];
+    for name in NAMES {
+        if arg.starts_with(name) {
+            return Some(name);
+        }
+    }
+    None
+}
+
+fn set_switch(html: &mut export_html::Html, name: &str, value: Option<bool>) {
+    let Some(v) = value else { return };
+    let w = &mut html.write;
+    match name {
+        "--embedcssinhtmlhead=" => html.css_in_head = v,
+        "--htmlusespan=" => html.use_span = v,
+        "--printactivitytags=" => html.print_activity_tags = v,
+        "--printsubjects=" => html.print_subjects = v,
+        "--printteachers=" => html.print_teachers = v,
+        "--printstudents=" => html.print_students = v,
+        "--printrooms=" => html.print_rooms = v,
+        "--printdetailedtimetables=" => html.detailed = v,
+        "--printdetailedteachersfreeperiodstimetables=" => html.detailed_free_periods = v,
+        "--printnotavailable=" => html.print_not_available = v,
+        "--printbreak=" => html.print_break = v,
+        "--dividetimeaxisbydays=" => html.divide_time_axis_by_days = v,
+        "--writetimetableconflicts=" => w.conflicts = v,
+        "--writetimetablesstatistics=" => w.statistics = v,
+        "--writetimetablesxml=" => w.xml = v,
+        "--writetimetablesdayshorizontal=" => w.days_horizontal = v,
+        "--writetimetablesdaysvertical=" => w.days_vertical = v,
+        "--writetimetablestimehorizontal=" => w.time_horizontal = v,
+        "--writetimetablestimevertical=" => w.time_vertical = v,
+        "--writetimetablessubgroups=" => w.subgroups = v,
+        "--writetimetablesgroups=" => w.groups = v,
+        "--writetimetablesyears=" => w.years = v,
+        "--writetimetablesteachers=" => w.teachers = v,
+        "--writetimetablesteachersfreeperiods=" => w.teachers_free_periods = v,
+        "--writetimetablesrooms=" => w.rooms = v,
+        "--writetimetablesbuildings=" => w.buildings = v,
+        "--writetimetablessubjects=" => w.subjects = v,
+        "--writetimetablesactivitytags=" => w.activity_tags = v,
+        "--writetimetablesactivities=" => w.activities = v,
+        _ => {}
+    }
 }
 
 #[unconfined]
@@ -253,6 +368,29 @@ fn main() -> u8 {
         } else if arg.starts_with("--showvirtualrooms=") {
             job.settings.show_virtual_rooms = arg.ends_with("true");
             job.html.show_virtual_rooms = arg.ends_with("true");
+        } else if let Some(level) = arg.strip_prefix("--timetablehtmllevel=").or(arg.strip_prefix("--htmllevel=")) {
+            // `QString::toInt`: 0 when it isn't a number. Then `fetcl.cpp` 4590 refuses anything but 0 to 7.
+            let n: i64 = level.parse().unwrap_or(0);
+            if n < 0 || n > 7 {
+                let _ = io::stdout().write_all(b"The HTML level must be 0, 1, 2, 3, 4, 5, 6, or 7\n");
+                return 1;
+            }
+            if n == 7 {
+                let _ = io::stdout().write_all(b"export_cli: HTML level 7 (colours) is not supported yet\n");
+                return 2;
+            }
+            job.html.level = n as u32;
+        } else if let Some(name) = not_ported(arg) {
+            // These turn something on only with "true" (`fetcl.cpp` 2050-2072); anything else leaves the default, which the port writes.
+            if arg.ends_with("true") {
+                let mut message = text(b"export_cli: the option ");
+                add(&mut message, name.as_bytes());
+                add(&mut message, b"true is not supported yet\n");
+                let _ = io::stdout().write_all(&message);
+                return 2;
+            }
+        } else if let Some(on) = switch(arg) {
+            set_switch(&mut job.html, on.0, on.1);
         } else if arg.starts_with("--overwritecsv=") || arg.starts_with("--timelimitseconds=") {
             // These change nothing in the files: the port always writes them, and doesn't generate.
         } else {
@@ -274,5 +412,8 @@ fn tables_grids(rules: &model::rules::Rules, internal: &export_model::Internal, 
     let subgroups = export_model::grids::subgroups(rules, internal, placements)?;
     let teachers = export_model::grids::teachers(rules, internal, placements)?;
     let (rooms, virtual_rooms) = export_model::grids::rooms(rules, internal, placements)?;
-    Ok(export_html_tables::Grids { subgroups, teachers, rooms, virtual_rooms })
+    let buildings = export_model::grids::buildings(rules, internal, placements);
+    let subjects = export_html_tables::lists::subjects(rules, internal);
+    let tags = export_html_tables::lists::tags(rules, internal);
+    Ok(export_html_tables::Grids { subgroups, teachers, rooms, virtual_rooms, buildings, subjects, tags })
 }

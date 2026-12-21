@@ -1,0 +1,125 @@
+//! The time views divided by days (`--dividetimeaxisbydays`): a table for each day, or real day in the mornings and afternoons mode
+//! (`singleSubgroupsTimetableTimeVerticalDailyHtml` and the like, `timetableexport.cpp` 9191 on). Every family writes them the same way.
+
+use crate::tables::{axis_th, vertical_day};
+use crate::{Axes, Grids, Who, cell, foot, shown_day, shown_hour};
+use export_html::{institution, protect2};
+use export_html_cells::Context;
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// `hashDayIDsTimetable` (6540): a `QHash` from the day's name to its number, so of two days with the same name both get the number
+/// of the last one. Copied as it is.
+pub fn day_id(c: &Context, axes: &Axes, d: usize) -> Text {
+    let list = if axes.halves { &c.rules.real_days } else { &c.rules.days };
+    if d >= list.len() {
+        return Vec::new();
+    }
+    let mut id = d;
+    for i in 0..list.len() {
+        if list[i].name == list[d].name {
+            id = i;
+        }
+    }
+    digits((id as u64).saturating_add(1))
+}
+
+/// `writeTOCDays`.
+pub fn contents(c: &Context) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = text(b"    <p><strong>Table of contents</strong></p>\n    <ul>\n");
+    for d in 0..axes.shown_days {
+        add(&mut out, b"      <li>\n        <a href=\"#table_");
+        add(&mut out, &day_id(c, &axes, d));
+        add(&mut out, b"\">");
+        add(&mut out, &shown_day(c.rules, &axes, d));
+        add(&mut out, b"</a>\n      </li>\n");
+    }
+    add(&mut out, b"    </ul>\n    <p>&nbsp;</p>\n");
+    out
+}
+
+fn table_start(out: &mut Text, c: &Context, axes: &Axes, real_day: usize) {
+    add(out, b"    <table id=\"table_");
+    add(out, &day_id(c, axes, real_day));
+    add(out, b"\" border=\"1\">\n      <caption>");
+    add(out, &institution(c.rules));
+    add(out, b"</caption>\n");
+}
+
+/// The day and hour of the `real_hour`th hour of a real day.
+fn place(axes: &Axes, real_day: usize, real_hour: usize) -> (usize, usize) {
+    if axes.halves && axes.hours > 0 {
+        (real_day.saturating_mul(2).saturating_add(real_hour / axes.hours), real_hour % axes.hours)
+    } else {
+        (real_day, real_hour)
+    }
+}
+
+fn is_all(sets: &[Who]) -> bool {
+    sets.len() == 1 && match sets[0] {
+        Who::All => true,
+        _ => false,
+    }
+}
+
+/// `single...TimetableTimeVerticalDailyHtml`: a row for each hour of the day. Unlike the view of the whole week, activity tags count once.
+pub fn vertical(c: &Context, grids: &Grids, sets: &[Who], merged: bool, real_day: usize, time: &[u8]) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = Vec::new();
+    table_start(&mut out, c, &axes, real_day);
+    add(&mut out, b"      <thead>\n        <tr>\n          <td colspan=\"2\"></td>\n");
+    for set in sets {
+        axis_th(&mut out, c, true, &protect2(set.name(c)));
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for real_hour in 0..axes.shown_hours {
+        let (day, hour) = place(&axes, real_day, real_hour);
+        add(&mut out, b"        <tr>\n");
+        if real_hour == 0 {
+            add(&mut out, b"          <th rowspan=\"");
+            add(&mut out, &digits(axes.shown_hours as u64));
+            add(&mut out, b"\">");
+            add(&mut out, &vertical_day(c, &axes, real_day));
+            add(&mut out, b"</th>\n");
+        } else {
+            add(&mut out, b"          <!-- span -->\n");
+        }
+        axis_th(&mut out, c, false, &shown_hour(c.rules, &axes, real_hour));
+        for set in sets {
+            add(&mut out, &cell(c, grids, set, day, hour, false, true, merged));
+        }
+        add(&mut out, b"        </tr>\n");
+    }
+    foot(&mut out, b"<td colspan=\"2\"></td>", if is_all(sets) { None } else { Some(sets.len()) }, b"", time);
+    add(&mut out, b"      </tbody>\n    </table>\n");
+    out
+}
+
+/// `single...TimetableTimeHorizontalDailyHtml`: a column for each hour of the day.
+pub fn horizontal(c: &Context, grids: &Grids, sets: &[Who], merged: bool, real_day: usize, time: &[u8]) -> Text {
+    let axes = Axes::new(c.rules);
+    let mut out = Vec::new();
+    table_start(&mut out, c, &axes, real_day);
+    add(&mut out, b"      <thead>\n        <tr>\n          <td rowspan=\"2\"></td>\n          <th colspan=\"");
+    add(&mut out, &digits(axes.shown_hours as u64));
+    add(&mut out, b"\">");
+    add(&mut out, &shown_day(c.rules, &axes, real_day));
+    add(&mut out, b"</th>\n        </tr>\n        <tr>\n          <!-- span -->\n");
+    for h in 0..axes.shown_hours {
+        axis_th(&mut out, c, true, &shown_hour(c.rules, &axes, h));
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for set in sets {
+        add(&mut out, b"        <tr>\n");
+        axis_th(&mut out, c, false, &protect2(set.name(c)));
+        for real_hour in 0..axes.shown_hours {
+            let (day, hour) = place(&axes, real_day, real_hour);
+            add(&mut out, &cell(c, grids, set, day, hour, true, false, merged));
+        }
+        add(&mut out, b"        </tr>\n");
+    }
+    foot(&mut out, b"<td></td>", Some(axes.shown_hours), b"", time);
+    add(&mut out, b"      </tbody>\n    </table>\n");
+    out
+}

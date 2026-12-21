@@ -1,0 +1,3 @@
+src/lib.rt |     if n == 0 || m == 0 {\n        return 0;\n    }\n    let whole | let whole
+src/lib.rt |     if m == 0 {\n        return text(if n == 0 { b"nan" } else { b"inf" });\n    }\n    let scaled |     let scaled
+src/free.rt |         if i < self.lists.len() && day < self.days && hour < self.hours { &self.lists[i] } else { &[] } |         if day < self.days && hour < self.hours { &self.lists[i] } else { &[] }

@@ -3,5 +3,5 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "export_html_tables",
     visibility = ["//visibility:public"],
-    deps = ["//export_html", "//export_model", "//model", "@rattle//library/std"],
+    deps = ["//export_html", "//export_html_cells", "//export_model", "//model", "@rattle//library/std"],
 )

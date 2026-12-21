@@ -193,3 +193,33 @@ pub fn stylesheet(css: &[u8], file: &[u8], time: &[u8], placed: usize, all: usiz
     add(&mut out, b"/* End of file. */\n");
     out
 }
+
+/// The style sheet as it goes in a page's head with `--embedcssinhtmlhead` (`getCssString`, `timetableexport.cpp` 2954): without its last
+/// empty line, each line indented by six spaces, except the empty lines.
+pub fn in_head(css: &[u8]) -> Text {
+    let mut n = css.len();
+    if n >= 2 && css[n - 1] == 10 && css[n - 2] == 10 {
+        n = n - 2;
+    }
+    // `replace('\n', '\n' + six spaces)`, then `replace('\n' + six spaces + '\n', "\n\n")`, which goes on after each place it replaced.
+    let mut first = Vec::new();
+    for i in 0..n {
+        first.push(css[i]);
+        if css[i] == 10 {
+            add(&mut first, b"      ");
+        }
+    }
+    let mut out = text(b"      ");
+    let mut skip = 0usize;
+    for i in 0..first.len() {
+        if skip > 0 {
+            skip = skip - 1;
+        } else if first[i] == 10 && i + 7 < first.len() && first[i + 7] == 10 {
+            add(&mut out, b"\n\n");
+            skip = 7;
+        } else {
+            out.push(first[i]);
+        }
+    }
+    out
+}

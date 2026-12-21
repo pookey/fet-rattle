@@ -15,6 +15,15 @@ use model::text::{Text, add};
 
 pub const BOM: &[u8] = b"\xef\xbb\xbf";
 
+/// What goes in a file. `QTextStream::setGenerateByteOrderMark` writes the mark with the first text, so a file with nothing else has none:
+/// with no heading line, a list that is empty. Every file here starts with the mark.
+pub fn written(out: &[u8]) -> Text {
+    if out.len() == BOM.len() {
+        return Vec::new();
+    }
+    out.to_vec()
+}
+
 /// From the command line: `--quotescsv`, `--fieldseparatorcsv`, `--firstlineisheadingcsv`, `--showvirtualrooms`.
 #[derive(Drop)]
 pub struct Settings {

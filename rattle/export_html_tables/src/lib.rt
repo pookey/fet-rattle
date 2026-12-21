@@ -7,10 +7,12 @@
 #![targets("x86_64-linux")]
 #![total]
 
+pub mod daily;
+pub mod lists;
 pub mod pages;
 pub mod tables;
 
-use export_html::cells::{Context, Owner, several, single};
+use export_html_cells::{Context, Owner, empty_cell, free_cell, several, single};
 use export_model::grids::{Grid, Lists};
 use model::rules::{Mode, Rules, StudentsSet};
 use model::text::{Text, add, text};
@@ -28,6 +30,11 @@ pub enum Who<'a> {
     Students(Set<'a>),
     Teacher(usize),
     Room(usize),
+    Building(usize),
+    Subject(usize),
+    Tag(usize),
+    /// `singleAllActivitiesTimetable...Html`: one table of every activity.
+    All,
 }
 
 /// The grids that the cells read.
@@ -38,6 +45,11 @@ pub struct Grids {
     pub rooms: Grid,
     /// The activities in each virtual room.
     pub virtual_rooms: Lists,
+    /// The activities in each building (`getBuildingsTimetable`).
+    pub buildings: Lists,
+    /// `activitiesForSubjectList` and `activitiesForActivityTagList` (`rules.cpp` 7110-7200), by index of subject and of tag.
+    pub subjects: Vec<Vec<usize>>,
+    pub tags: Vec<Vec<usize>>,
 }
 
 fn number(i: usize) -> Text {
@@ -50,6 +62,10 @@ impl<'a> Who<'a> {
             Who::Students(set) => &set.set.entity.name,
             Who::Teacher(t) if *t < c.rules.teachers.len() => &c.rules.teachers[*t].entity.name,
             Who::Room(r) if *r < c.rules.rooms.len() => &c.rules.rooms[*r].entity.name,
+            Who::Building(b) if *b < c.rules.buildings.len() => &c.rules.buildings[*b].name,
+            Who::Subject(s) if *s < c.rules.subjects.len() => &c.rules.subjects[*s].name,
+            Who::Tag(t) if *t < c.rules.tags.len() => &c.rules.tags[*t].entity.name,
+            Who::All => b"All Activities",
             _ => b"",
         }
     }
@@ -58,8 +74,8 @@ impl<'a> Who<'a> {
     pub fn id(&self, c: &Context) -> Text {
         match self {
             Who::Students(set) => c.ids.student(&set.set.entity.name),
-            Who::Teacher(t) => number(*t),
-            Who::Room(r) => number(*r),
+            Who::Teacher(t) | Who::Room(t) | Who::Building(t) | Who::Subject(t) | Who::Tag(t) => number(*t),
+            Who::All => Vec::new(),
         }
     }
 }
@@ -105,6 +121,10 @@ fn room_cell(c: &Context, grids: &Grids, r: usize, day: usize, hour: usize, cols
             }
             return several(c, Owner::Rooms, &list);
         }
+    } else if !c.html.use_span {
+        let mut list: Vec<Option<usize>> = Vec::new();
+        list.push(real);
+        return several(c, Owner::Rooms, &list);
     }
     single(c, Owner::Rooms, real, day, hour, not_available, colspan, rowspan, b"")
 }
@@ -123,7 +143,57 @@ pub fn cell(c: &Context, grids: &Grids, who: &Who, day: usize, hour: usize, cols
             }
         }
         Who::Room(r) => room_cell(c, grids, *r, day, hour, colspan, rowspan),
+        Who::Building(b) => {
+            let mut list: Vec<Option<usize>> = Vec::new();
+            for &a in grids.buildings.get(*b, day, hour) {
+                list.push(Some(a));
+            }
+            if list.len() == 0 {
+                list.push(None);
+            }
+            several(c, Owner::Buildings, &list)
+        }
+        Who::Subject(s) => listed(c, at(c, &grids.subjects, *s, day, hour), Owner::Subjects),
+        Who::Tag(t) => listed(c, at(c, &grids.tags, *t, day, hour), Owner::Tags),
+        Who::All => {
+            let mut list: Vec<Option<usize>> = Vec::new();
+            for a in 0..c.placements.of.len() {
+                if occupies(c, a, day, hour) {
+                    list.push(Some(a));
+                }
+            }
+            if list.len() == 0 { free_cell(c, false, day, hour) } else { several(c, Owner::Students, &list) }
+        }
     }
+}
+
+/// Whether an activity takes up this slot.
+fn occupies(c: &Context, a: usize, day: usize, hour: usize) -> bool {
+    if a >= c.placements.of.len() {
+        return false;
+    }
+    let Some(p) = &c.placements.of[a] else { return false };
+    let Some(act) = c.activity(a) else { return false };
+    let d = if act.duration > 0 { act.duration as usize } else { 0 };
+    p.day == day && p.hour <= hour && hour - p.hour < d
+}
+
+/// The activities of a list that take up this slot, in the list's order.
+fn at(c: &Context, lists: &[Vec<usize>], who: usize, day: usize, hour: usize) -> Vec<Option<usize>> {
+    let mut out = Vec::new();
+    if who < lists.len() {
+        for &a in &lists[who] {
+            if occupies(c, a, day, hour) {
+                out.push(Some(a));
+            }
+        }
+    }
+    out
+}
+
+/// `writeActivitiesSubjects` and `writeActivitiesActivityTags`: `writeEmpty` for no activity.
+fn listed(c: &Context, list: Vec<Option<usize>>, owner: Owner) -> Text {
+    if list.len() == 0 { empty_cell(c) } else { several(c, owner, &list) }
 }
 
 /// The days and hours as the tables show them: real days and hours in the mornings and afternoons mode.
@@ -169,12 +239,18 @@ pub fn shown_hour(rules: &Rules, axes: &Axes, h: usize) -> Text {
 }
 
 /// The last row: when it was generated.
-pub fn foot(out: &mut Text, before: &[u8], colspan: usize, after: &[u8], time: &[u8]) {
+/// With no `colspan`, a plain `<td>`, as the time vertical view of all activities has it.
+pub fn foot(out: &mut Text, before: &[u8], colspan: Option<usize>, after: &[u8], time: &[u8]) {
     add(out, b"        <tr class=\"foot\">");
     add(out, before);
-    add(out, b"<td colspan=\"");
-    add(out, &model::number::digits(colspan as u64));
-    add(out, b"\">");
+    match colspan {
+        Some(n) => {
+            add(out, b"<td colspan=\"");
+            add(out, &model::number::digits(n as u64));
+            add(out, b"\">");
+        }
+        None => add(out, b"<td>"),
+    }
     let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
     add(&mut generated, time);
     add(out, &export_html::protect2(&generated));

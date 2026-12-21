@@ -1,0 +1,133 @@
+//! The activities of each subject and of each activity tag, in the order of `Rules::computeInternalStructure` (`rules.cpp` 7110-7200):
+//! those of the subgroups first (years, groups, subgroups as the augmented list has them; each subgroup's activities in order), then
+//! those of the teachers, then any left. Each activity once in each list.
+
+use export_model::Internal;
+use model::rules::Rules;
+use model::text::same;
+
+/// `activitiesForSubgroup` (and the same for teachers): for each one, its activities in order.
+fn of_each(count: usize, members: &[Vec<usize>]) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..count {
+        out.push(Vec::new());
+    }
+    for a in 0..members.len() {
+        for &m in &members[a] {
+            if m < out.len() {
+                out[m].push(a);
+            }
+        }
+    }
+    out
+}
+
+/// The activities in the order that the lists are filled: by subgroups, by teachers, then all.
+fn visits(internal: &Internal, teachers: usize) -> Vec<usize> {
+    let st = &internal.students;
+    let by_subgroup = of_each(st.subgroups.len(), &internal.subgroups);
+    let by_teacher = of_each(teachers, &internal.teachers);
+    let mut out = Vec::new();
+    for y in &st.years {
+        for &g in &y.groups {
+            if g >= st.groups.len() {
+                continue;
+            }
+            for &s in &st.groups[g].subgroups {
+                if s < by_subgroup.len() {
+                    for &a in &by_subgroup[s] {
+                        out.push(a);
+                    }
+                }
+            }
+        }
+    }
+    for list in &by_teacher {
+        for &a in list {
+            out.push(a);
+        }
+    }
+    for a in 0..internal.activities.len() {
+        out.push(a);
+    }
+    out
+}
+
+fn subject_index(rules: &Rules, internal: &Internal, a: usize) -> Option<usize> {
+    let r = if a < internal.activities.len() { internal.activities[a] } else { usize::MAX };
+    if r >= rules.activities.len() {
+        return None;
+    }
+    for s in 0..rules.subjects.len() {
+        if same(&rules.subjects[s].name, &rules.activities[r].subject) {
+            return Some(s);
+        }
+    }
+    None
+}
+
+fn tag_indices(rules: &Rules, internal: &Internal, a: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    let r = if a < internal.activities.len() { internal.activities[a] } else { usize::MAX };
+    if r >= rules.activities.len() {
+        return out;
+    }
+    for name in &rules.activities[r].tags {
+        for t in 0..rules.tags.len() {
+            if same(&rules.tags[t].entity.name, name) && !out.contains(&t) {
+                out.push(t);
+            }
+        }
+    }
+    out
+}
+
+pub fn subjects(rules: &Rules, internal: &Internal) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..rules.subjects.len() {
+        out.push(Vec::new());
+    }
+    let mut seen: Vec<bool> = Vec::new();
+    for _ in 0..internal.activities.len() {
+        seen.push(false);
+    }
+    for a in visits(internal, rules.teachers.len()) {
+        if a >= seen.len() || seen[a] {
+            continue;
+        }
+        seen[a] = true;
+        if let Some(s) = subject_index(rules, internal, a) {
+            if s < out.len() {
+                out[s].push(a);
+            }
+        }
+    }
+    out
+}
+
+pub fn tags(rules: &Rules, internal: &Internal) -> Vec<Vec<usize>> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    for _ in 0..rules.tags.len() {
+        out.push(Vec::new());
+    }
+    let mut tags_of: Vec<Vec<usize>> = Vec::new();
+    for a in 0..internal.activities.len() {
+        tags_of.push(tag_indices(rules, internal, a));
+    }
+    let mut seen: Vec<bool> = Vec::new();
+    for _ in 0..internal.activities.len() {
+        seen.push(false);
+    }
+    for a in visits(internal, rules.teachers.len()) {
+        if a >= seen.len() || seen[a] || a >= tags_of.len() {
+            continue;
+        }
+        seen[a] = true;
+        for &t in &tags_of[a] {
+            if t < out.len() {
+                out[t].push(a);
+            }
+        }
+    }
+    out
+}

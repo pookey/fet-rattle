@@ -7,7 +7,6 @@
 #![targets("x86_64-linux")]
 #![total]
 
-pub mod cells;
 pub mod css;
 pub mod index;
 
@@ -52,9 +51,62 @@ pub struct Html {
     pub detailed: bool,
     pub show_virtual_rooms: bool,
     pub divide_time_axis_by_days: bool,
-    pub write_conflicts: bool,
-    pub write_statistics: bool,
-    pub write_xml: bool,
+    pub write: Write,
+}
+
+/// The `--writetimetables...` and `--writetimetableconflicts` switches (`fetcl.cpp` 2150-2240), all on by default.
+#[derive(Clone, Copy, Drop)]
+pub struct Write {
+    pub conflicts: bool,
+    pub statistics: bool,
+    pub xml: bool,
+    pub days_horizontal: bool,
+    pub days_vertical: bool,
+    pub time_horizontal: bool,
+    pub time_vertical: bool,
+    pub subgroups: bool,
+    pub groups: bool,
+    pub years: bool,
+    pub teachers: bool,
+    pub teachers_free_periods: bool,
+    pub rooms: bool,
+    pub buildings: bool,
+    pub subjects: bool,
+    pub activity_tags: bool,
+    pub activities: bool,
+}
+
+impl Write {
+    pub fn all() -> Write {
+        Write {
+            conflicts: true, statistics: true, xml: true, days_horizontal: true, days_vertical: true, time_horizontal: true,
+            time_vertical: true, subgroups: true, groups: true, years: true, teachers: true, teachers_free_periods: true, rooms: true,
+            buildings: true, subjects: true, activity_tags: true, activities: true,
+        }
+    }
+
+    pub fn students_statistics(&self) -> bool {
+        self.statistics && (self.years || self.groups || self.subgroups)
+    }
+
+    pub fn teachers_statistics(&self) -> bool {
+        self.statistics && self.teachers
+    }
+
+    fn any_view(&self) -> bool {
+        self.days_horizontal || self.days_vertical || self.time_horizontal || self.time_vertical
+    }
+
+    /// `writeAtLeastATimetable` (`timetableexport.cpp` 266).
+    pub fn any(&self) -> bool {
+        let families = self.subgroups || self.groups || self.years || self.teachers || self.buildings || self.rooms || self.subjects
+            || self.activity_tags || self.activities;
+        self.conflicts
+            || (self.statistics && (self.subgroups || self.groups || self.years || self.teachers))
+            || (self.xml && (self.subgroups || self.teachers || self.activities))
+            || (self.any_view() && families)
+            || ((self.days_horizontal || self.days_vertical) && self.teachers_free_periods)
+    }
 }
 
 impl Html {
@@ -75,9 +127,7 @@ impl Html {
             detailed: true,
             show_virtual_rooms: false,
             divide_time_axis_by_days: false,
-            write_conflicts: true,
-            write_statistics: true,
-            write_xml: true,
+            write: Write::all(),
         }
     }
 }

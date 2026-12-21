@@ -354,6 +354,10 @@ pub fn statistics(rules: &Rules, s: &Settings) -> Text {
     }
     let mut out = BOM.to_vec();
     heading(&mut out, s, &[b"Students Sets", b"Subject", b"Teachers", b"Total Duration"]);
+    // The original's `Qt::endl` stands outside its `if(head)` (`exportcl.cpp` 1324), so with no heading the first line is empty.
+    if !s.heading {
+        add(&mut out, b"\n");
+    }
     for i in 0..keys.len() {
         if i < totals.len() {
             add(&mut out, &keys[i]);

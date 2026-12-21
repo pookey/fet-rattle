@@ -1,0 +1,297 @@
+//! The statistics pages: hours, free days and gaps of each teacher and each subgroup, then of each group and year as the least and
+//! the most of its subgroups. Names only; `repeat_names` (`--duplicateverticalnames`) isn't supported, `export_cli` refuses it.
+
+use crate::{fixed2, number};
+use export_html::{institution, protect2};
+use export_html_cells::Context;
+use export_model::grids::Grid;
+use model::text::{Text, add, text};
+
+/// One teacher's or subgroup's figures, as the loop over its days counts them.
+#[derive(Clone, Copy, Drop)]
+pub struct Figures {
+    pub hours: usize,
+    pub free_days: usize,
+    pub gaps: usize,
+    pub min_gaps_day: usize,
+    pub max_gaps_day: usize,
+    /// Over days with hours; the number of hours a day when it has none. `row_min_hours` is what its row shows.
+    pub min_hours_day: usize,
+    pub max_hours_day: usize,
+}
+
+impl Figures {
+    /// 0 for one with no hours at all, as the rows and the groups' and years' figures have it.
+    pub fn row_min_hours(&self, days: usize) -> usize {
+        if self.free_days == days { 0 } else { self.min_hours_day }
+    }
+}
+
+/// A gap is a free slot between the first and the last hour of a day that isn't a break and in which the teacher or subgroup isn't
+/// not available.
+pub fn figures(c: &Context, grid: &Grid, who: usize, teacher: bool) -> Figures {
+    let (days, hours) = (c.rules.days.len(), c.rules.hours.len());
+    let mut f = Figures { hours: 0, free_days: 0, gaps: 0, min_gaps_day: hours, max_gaps_day: 0, min_hours_day: hours, max_hours_day: 0 };
+    for d in 0..days {
+        let mut first: Option<usize> = None;
+        let mut last = 0;
+        let mut busy: usize = 0;
+        for h in 0..hours {
+            if grid.get(who, d, h).is_some() {
+                if first.is_none() {
+                    first = Some(h);
+                }
+                last = h;
+                busy = busy.saturating_add(1);
+            }
+        }
+        let mut gaps: usize = 0;
+        match first {
+            None => f.free_days = f.free_days.saturating_add(1),
+            Some(first) => {
+                for h in first..last {
+                    let away = if teacher { c.teacher_not_available(who, d, h) } else { c.subgroup_not_available(who, d, h) };
+                    if grid.get(who, d, h).is_none() && !away && !c.is_break(d, h) {
+                        gaps = gaps.saturating_add(1);
+                    }
+                }
+            }
+        }
+        f.gaps = f.gaps.saturating_add(gaps);
+        if f.min_gaps_day > gaps {
+            f.min_gaps_day = gaps;
+        }
+        if f.max_gaps_day < gaps {
+            f.max_gaps_day = gaps;
+        }
+        if busy > 0 {
+            if f.min_hours_day > busy {
+                f.min_hours_day = busy;
+            }
+            if f.max_hours_day < busy {
+                f.max_hours_day = busy;
+            }
+        }
+        f.hours = f.hours.saturating_add(busy);
+    }
+    f
+}
+
+/// The sums, least and most over all.
+#[derive(Drop)]
+struct Totals {
+    count: usize,
+    hours: usize,
+    free_days: usize,
+    gaps: usize,
+    min_hours_week: usize,
+    max_hours_week: usize,
+    min_free_days: usize,
+    max_free_days: usize,
+    min_gaps_week: usize,
+    max_gaps_week: usize,
+    min_gaps_day: usize,
+    max_gaps_day: usize,
+    min_hours_day: usize,
+    max_hours_day: usize,
+}
+
+fn totals(c: &Context, all: &[Figures]) -> Totals {
+    let (days, hours) = (c.rules.days.len(), c.rules.hours.len());
+    let week = days.saturating_mul(hours);
+    let mut t = Totals {
+        count: all.len(), hours: 0, free_days: 0, gaps: 0, min_hours_week: week, max_hours_week: 0, min_free_days: days, max_free_days: 0,
+        min_gaps_week: week, max_gaps_week: 0, min_gaps_day: hours, max_gaps_day: 0, min_hours_day: hours, max_hours_day: 0,
+    };
+    for f in all {
+        t.hours = t.hours.saturating_add(f.hours);
+        t.free_days = t.free_days.saturating_add(f.free_days);
+        t.gaps = t.gaps.saturating_add(f.gaps);
+        t.min_hours_week = t.min_hours_week.min(f.hours);
+        t.max_hours_week = t.max_hours_week.max(f.hours);
+        t.min_free_days = t.min_free_days.min(f.free_days);
+        t.max_free_days = t.max_free_days.max(f.free_days);
+        t.min_gaps_day = t.min_gaps_day.min(f.min_gaps_day);
+        t.max_gaps_day = t.max_gaps_day.max(f.max_gaps_day);
+        t.min_gaps_week = t.min_gaps_week.min(f.gaps);
+        t.max_gaps_week = t.max_gaps_week.max(f.gaps);
+        t.min_hours_day = t.min_hours_day.min(f.min_hours_day);
+        t.max_hours_day = t.max_hours_day.max(f.max_hours_day);
+    }
+    t
+}
+
+fn td(out: &mut Text, value: &[u8]) {
+    add(out, b"<td>");
+    add(out, value);
+    add(out, b"</td>");
+}
+
+fn caption(out: &mut Text, c: &Context) {
+    add(out, b"    <table border=\"1\">\n      <caption>");
+    add(out, &institution(c.rules));
+    add(out, b"</caption>\n      <thead>\n");
+}
+
+fn foot(out: &mut Text, colspan: &[u8], time: &[u8]) {
+    add(out, b"        <tr class=\"foot\"><td></td><td colspan=\"");
+    add(out, colspan);
+    add(out, b"\">");
+    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    add(&mut generated, time);
+    add(out, &protect2(&generated));
+    add(out, b"</td></tr>\n");
+}
+
+fn summary(out: &mut Text, c: &Context, all_words: &[u8], t: &Totals, time: &[u8]) {
+    caption(out, c);
+    add(out, b"        <tr><th>");
+    add(out, all_words);
+    add(out, b"</th><th>Hours per week</th><th>Free days</th><th>Gaps</th><th>Gaps per day</th><th>Hours per day</th></tr>\n      </thead>\n");
+    add(out, b"      <tr><th>Sum</th>");
+    td(out, &number(t.hours));
+    td(out, &number(t.free_days));
+    td(out, &number(t.gaps));
+    add(out, b"<td>---</td><td>---</td></tr>\n      <tr><th>Average</th>");
+    let n = t.count as u64;
+    td(out, &fixed2(t.hours as u64, n));
+    td(out, &fixed2(t.free_days as u64, n));
+    td(out, &fixed2(t.gaps as u64, n));
+    add(out, b"<td>---</td><td>---</td></tr>\n      <tr><th>Min</th>");
+    td(out, &number(t.min_hours_week));
+    td(out, &number(t.min_free_days));
+    td(out, &number(t.min_gaps_week));
+    td(out, &number(t.min_gaps_day));
+    td(out, &number(t.min_hours_day));
+    add(out, b"</tr>\n      <tr><th>Max</th>");
+    td(out, &number(t.max_hours_week));
+    td(out, &number(t.max_free_days));
+    td(out, &number(t.max_gaps_week));
+    td(out, &number(t.max_gaps_day));
+    td(out, &number(t.max_hours_day));
+    add(out, b"</tr>\n");
+    foot(out, b"5", time);
+    add(out, b"    </table>\n");
+}
+
+fn row(out: &mut Text, name: &[u8], f: &Figures, days: usize) {
+    add(out, b"      <tr><th>");
+    add(out, &protect2(name));
+    add(out, b"</th>");
+    td(out, &number(f.hours));
+    td(out, &number(f.free_days));
+    td(out, &number(f.gaps));
+    td(out, &number(f.min_gaps_day));
+    td(out, &number(f.max_gaps_day));
+    td(out, &number(f.row_min_hours(days)));
+    td(out, &number(f.max_hours_day));
+    add(out, b"</tr>\n");
+}
+
+const INTRO: &[u8] = b"    <p>\n      This file doesn't list limits that are set by constraints. It contains statistics about the minimum and the maximum values of the currently generated solution.\n    </p>\n";
+
+/// `singleTeachersStatisticsHtml` with everything printed and in detail.
+pub fn teachers(c: &Context, grid: &Grid, time: &[u8]) -> Text {
+    let days = c.rules.days.len();
+    let mut all = Vec::new();
+    for t in 0..c.rules.teachers.len() {
+        all.push(figures(c, grid, t, true));
+    }
+    let mut out = text(INTRO);
+    summary(&mut out, c, b"All teachers", &totals(c, &all), time);
+    add(&mut out, b"    <p class=\"back0\"><br /></p>\n");
+    caption(&mut out, c);
+    add(&mut out, b"        <tr><th>Teacher</th><th>Hours per week</th><th>Free days</th><th>Total gaps</th><th>Min gaps per day</th><th>Max gaps per day</th><th>Min hours per day</th><th>Max hours per day</th></tr>\n      </thead>\n");
+    for t in 0..all.len() {
+        if t < c.rules.teachers.len() {
+            row(&mut out, &c.rules.teachers[t].entity.name, &all[t], days);
+        }
+    }
+    foot(&mut out, b"7", time);
+    add(&mut out, b"    </table>\n");
+    out
+}
+
+/// The least and the most of a group's or year's subgroups: hours per week, free days, hours per day, gaps per week, gaps per day.
+fn range_row(out: &mut Text, c: &Context, name: &[u8], all: &[Figures], subgroups: &[usize]) {
+    let (days, hours) = (c.rules.days.len(), c.rules.hours.len());
+    let week = days.saturating_mul(hours);
+    let mut r: [usize; 10] = [week, 0, days, 0, hours, 0, week, 0, hours, 0];
+    for &s in subgroups {
+        if s >= all.len() {
+            continue;
+        }
+        let f = &all[s];
+        let values = [f.hours, f.free_days, f.row_min_hours(days), f.max_hours_day, f.gaps, f.max_gaps_day];
+        r[0] = r[0].min(values[0]);
+        r[1] = r[1].max(values[0]);
+        r[2] = r[2].min(values[1]);
+        r[3] = r[3].max(values[1]);
+        r[4] = r[4].min(values[2]);
+        r[5] = r[5].max(values[3]);
+        r[6] = r[6].min(values[4]);
+        r[7] = r[7].max(values[4]);
+        r[8] = r[8].min(f.min_gaps_day);
+        r[9] = r[9].max(values[5]);
+    }
+    add(out, b"      <tr><th>");
+    add(out, &protect2(name));
+    add(out, b"</th>");
+    for v in r {
+        td(out, &number(v));
+    }
+    add(out, b"</tr>\n");
+}
+
+const RANGE_HEAD: &[u8] = b"</th><th>Min hours per week</th><th>Max hours per week</th><th>Min free days</th><th>Max free days</th><th>Min hours per day</th><th>Max hours per day</th><th>Min gaps per week</th><th>Max gaps per week</th><th>Min gaps per day</th><th>Max gaps per day</th></tr>\n      </thead>\n";
+
+/// `singleStudentsStatisticsHtml` with everything printed and in detail.
+pub fn students(c: &Context, grid: &Grid, time: &[u8]) -> Text {
+    let days = c.rules.days.len();
+    let st = &c.internal.students;
+    let mut all = Vec::new();
+    for s in 0..st.subgroups.len() {
+        all.push(figures(c, grid, s, false));
+    }
+    let mut out = text(INTRO);
+    summary(&mut out, c, b"All students", &totals(c, &all), time);
+    add(&mut out, b"    <p class=\"back0\"><br /></p>\n");
+    let mut years = Vec::new();
+    caption(&mut years, c);
+    add(&mut years, b"      <tr><th>Year");
+    add(&mut years, RANGE_HEAD);
+    let mut groups = Vec::new();
+    caption(&mut groups, c);
+    add(&mut groups, b"      <tr><th>Group");
+    add(&mut groups, RANGE_HEAD);
+    for y in &st.years {
+        let mut of_year = Vec::new();
+        for &g in &y.groups {
+            if g >= st.groups.len() {
+                continue;
+            }
+            range_row(&mut groups, c, &st.groups[g].set.entity.name, &all, &st.groups[g].subgroups);
+            for &s in &st.groups[g].subgroups {
+                of_year.push(s);
+            }
+        }
+        range_row(&mut years, c, &y.set.entity.name, &all, &of_year);
+    }
+    foot(&mut groups, b"10", time);
+    add(&mut groups, b"    </table>\n    <p class=\"back0\"><br /></p>\n");
+    foot(&mut years, b"10", time);
+    add(&mut years, b"    </table>\n    <p class=\"back0\"><br /></p>\n");
+    add(&mut out, &years);
+    add(&mut out, &groups);
+    add(&mut out, b"    <p></p>\n");
+    caption(&mut out, c);
+    add(&mut out, b"      <tr><th>Subgroup</th><th>Hours per week</th><th>Free days</th><th>Total gaps</th><th>Min gaps per day</th><th>Max gaps per day</th><th>Min hours per day</th><th>Max hours per day</th></tr>\n      </thead>\n");
+    for s in 0..all.len() {
+        if s < st.subgroups.len() {
+            row(&mut out, &st.subgroups[s].entity.name, &all[s], days);
+        }
+    }
+    foot(&mut out, b"7", time);
+    add(&mut out, b"    </table>\n");
+    out
+}

@@ -1,0 +1,306 @@
+//! Teachers' free periods: the categories of `Solution::getTeachersTimetable` (`solution.cpp`) and the two pages.
+
+use export_html::protect2;
+use export_html_cells::{Context, empty_cell};
+use export_model::grids::Grid;
+use model::number::digits;
+use model::text::{Text, add, text};
+
+/// The categories in the order of their numbers (`timetable_defs.h` 1050): what the cell says, and its class.
+const CATEGORIES: [(&[u8], &[u8]); 9] = [
+    (b"Single gap", b"TEACHER_HAS_SINGLE_GAP"),
+    (b"Border gap", b"TEACHER_HAS_BORDER_GAP"),
+    (b"Big gap", b"TEACHER_HAS_BIG_GAP"),
+    (b"Must stay longer", b"TEACHER_MUST_STAY_LONGER"),
+    (b"Must come earlier", b"TEACHER_MUST_COME_EARLIER"),
+    (b"Must stay much longer", b"TEACHER_MUST_STAY_MUCH_LONGER"),
+    (b"Must come much earlier", b"TEACHER_MUST_COME_MUCH_EARLIER"),
+    (b"Free day", b"TEACHER_HAS_A_FREE_DAY"),
+    (b"Not available", b"TEACHER_IS_NOT_AVAILABLE"),
+];
+
+const SINGLE_GAP: usize = 0;
+const BORDER_GAP: usize = 1;
+const BIG_GAP: usize = 2;
+const STAY_LONGER: usize = 3;
+const COME_EARLIER: usize = 4;
+const STAY_MUCH_LONGER: usize = 5;
+const COME_MUCH_EARLIER: usize = 6;
+const FREE_DAY: usize = 7;
+const NOT_AVAILABLE: usize = 8;
+
+/// The legend at the top of the page, in the original's order.
+const LEGEND: [(&[u8], &[u8]); 9] = [
+    (b"TEACHER_HAS_SINGLE_GAP", b"Teacher has a single gap"),
+    (b"TEACHER_HAS_BORDER_GAP", b"Teacher has a border gap"),
+    (b"TEACHER_HAS_BIG_GAP", b"Teacher has a big gap"),
+    (b"TEACHER_MUST_COME_EARLIER", b"Teacher must come earlier"),
+    (b"TEACHER_MUST_COME_MUCH_EARLIER", b"Teacher must come much earlier"),
+    (b"TEACHER_MUST_STAY_LONGER", b"Teacher must stay longer"),
+    (b"TEACHER_MUST_STAY_MUCH_LONGER", b"Teacher must stay much longer"),
+    (b"TEACHER_HAS_A_FREE_DAY", b"Teacher has a free day"),
+    (b"TEACHER_IS_NOT_AVAILABLE", b"Teacher is not available"),
+];
+
+/// For each category, day and hour, the teachers in it, in their order.
+#[derive(Drop)]
+pub struct Free {
+    days: usize,
+    hours: usize,
+    lists: Vec<Vec<usize>>,
+}
+
+impl Free {
+    fn at(&self, category: usize, day: usize, hour: usize) -> usize {
+        (category.saturating_mul(self.days).saturating_add(day)).saturating_mul(self.hours).saturating_add(hour)
+    }
+
+    pub fn get(&self, category: usize, day: usize, hour: usize) -> &[usize] {
+        let i = self.at(category, day, hour);
+        if i < self.lists.len() && day < self.days && hour < self.hours { &self.lists[i] } else { &[] }
+    }
+
+    fn push(&mut self, category: usize, day: usize, hour: usize, teacher: usize) {
+        let i = self.at(category, day, hour);
+        if i < self.lists.len() && day < self.days && hour < self.hours {
+            self.lists[i].push(teacher);
+        }
+    }
+
+    /// Takes the teacher out of the first eight categories; whether it was in one.
+    fn take_out(&mut self, day: usize, hour: usize, teacher: usize) -> bool {
+        let mut found = false;
+        for category in 0..NOT_AVAILABLE {
+            let i = self.at(category, day, hour);
+            if i < self.lists.len() && day < self.days && hour < self.hours {
+                let mut kept = Vec::new();
+                for &t in &self.lists[i] {
+                    if t == teacher {
+                        found = true;
+                    } else {
+                        kept.push(t);
+                    }
+                }
+                self.lists[i] = kept;
+            }
+        }
+        found
+    }
+}
+
+/// The categories of one teacher's day, as `getTeachersTimetable` sorts the free slots.
+fn sort_day(free: &mut Free, grid: &Grid, t: usize, d: usize) {
+    let hours = free.hours;
+    let mut first: Option<usize> = None;
+    let mut last = 0;
+    for h in 0..hours {
+        if grid.get(t, d, h).is_some() {
+            if first.is_none() {
+                first = Some(h);
+            }
+            last = h;
+        }
+    }
+    let Some(first) = first else {
+        for h in 0..hours {
+            free.push(FREE_DAY, d, h, t);
+        }
+        return;
+    };
+    for h in 0..first {
+        free.push(if first.saturating_sub(h) == 1 { COME_EARLIER } else { COME_MUCH_EARLIER }, d, h, t);
+    }
+    for h in first..last {
+        if grid.get(t, d, h).is_some() || h == 0 {
+            continue;
+        }
+        let after = grid.get(t, d, h.saturating_add(1)).is_none();
+        let before = grid.get(t, d, h.saturating_sub(1)).is_none();
+        let category = match (after, before) {
+            (true, true) => BIG_GAP,
+            (false, false) => SINGLE_GAP,
+            _ => BORDER_GAP,
+        };
+        free.push(category, d, h, t);
+    }
+    for h in last.saturating_add(1)..hours {
+        free.push(if h.saturating_sub(last) == 1 { STAY_LONGER } else { STAY_MUCH_LONGER }, d, h, t);
+    }
+}
+
+pub fn free_periods(c: &Context, grid: &Grid) -> Free {
+    let (days, hours) = (c.rules.days.len(), c.rules.hours.len());
+    let mut lists = Vec::new();
+    for _ in 0..(CATEGORIES.len().saturating_mul(days).saturating_mul(hours)) {
+        lists.push(Vec::new());
+    }
+    let mut free = Free { days, hours, lists };
+    let teachers = c.rules.teachers.len();
+    for t in 0..teachers {
+        for d in 0..days {
+            sort_day(&mut free, grid, t, d);
+        }
+    }
+    // A teacher who isn't available, or a break: out of the other categories, and into not available if it isn't a break.
+    for t in 0..teachers {
+        for d in 0..days {
+            for h in 0..hours {
+                let is_break = c.is_break(d, h);
+                if c.teacher_not_available(t, d, h) || is_break {
+                    if free.take_out(d, h, t) && !is_break {
+                        free.push(NOT_AVAILABLE, d, h, t);
+                    }
+                }
+            }
+        }
+    }
+    free
+}
+
+fn teacher_name(c: &Context, t: usize) -> Text {
+    if t >= c.rules.teachers.len() {
+        return Vec::new();
+    }
+    let name = protect2(&c.rules.teachers[t].entity.name);
+    let id = digits((t as u64).saturating_add(1));
+    let mut out = Vec::new();
+    match c.html.level {
+        4 => {
+            add(&mut out, b"<span class=\"t_");
+            add(&mut out, &id);
+            add(&mut out, b"\">");
+            add(&mut out, &name);
+            add(&mut out, b"</span>");
+        }
+        5 | 6 => {
+            add(&mut out, b"<span class=\"t_");
+            add(&mut out, &id);
+            add(&mut out, b"\" onmouseover=\"highlight('t_");
+            add(&mut out, &id);
+            add(&mut out, b"')\">");
+            add(&mut out, &name);
+            add(&mut out, b"</span>");
+        }
+        _ => add(&mut out, &name),
+    }
+    add(&mut out, b"<br />");
+    out
+}
+
+fn cell(c: &Context, free: &Free, grid: &Grid, day: usize, hour: usize) -> Text {
+    let level = c.html.level;
+    let mut any = false;
+    for category in 0..CATEGORIES.len() {
+        if free.get(category, day, hour).len() > 0 {
+            any = true;
+        }
+    }
+    if !any && c.html.detailed_free_periods {
+        return empty_cell(c);
+    }
+    let mut out = if any { text(b"          <td>") } else { Vec::new() };
+    if c.html.detailed_free_periods {
+        for category in 0..CATEGORIES.len() {
+            let list = free.get(category, day, hour);
+            if list.len() == 0 {
+                continue;
+            }
+            let (words, class) = CATEGORIES[category];
+            if level >= 2 {
+                add(&mut out, b"<div class=\"DESCRIPTION\">");
+            }
+            add(&mut out, words);
+            add(&mut out, if level >= 2 { b":</div>" } else { b":<br />" });
+            if level >= 3 {
+                add(&mut out, b"<div class=\"");
+                add(&mut out, class);
+                add(&mut out, b"\">");
+            }
+            for &t in list {
+                add(&mut out, &teacher_name(c, t));
+            }
+            if level >= 3 {
+                add(&mut out, b"</div>");
+            }
+        }
+    } else {
+        // Every teacher with no activity then, even where no category lists anyone. In such a slot the original writes the names
+        // before the empty cell, outside any `<td>` (`singleTeachersFreePeriodsTimetableDaysHorizontalHtml`). Copied as it is.
+        for t in 0..c.rules.teachers.len() {
+            if grid.get(t, day, hour).is_none() {
+                add(&mut out, &teacher_name(c, t));
+            }
+        }
+    }
+    if any {
+        add(&mut out, b"</td>\n");
+    } else {
+        add(&mut out, &empty_cell(c));
+    }
+    out
+}
+
+/// The name of an hour (`hours`) or of a day.
+fn name_of<'a>(c: &'a Context, hours: bool, i: usize) -> &'a [u8] {
+    let list = if hours { &c.rules.hours } else { &c.rules.days };
+    if i < list.len() { &list[i].name } else { b"" }
+}
+
+fn axis(out: &mut Text, c: &Context, class: &[u8], label: &[u8]) {
+    if c.html.level >= 2 {
+        add(out, b"          <th class=\"");
+        add(out, class);
+        add(out, b"\">");
+    } else {
+        add(out, b"          <th>");
+    }
+    add(out, &protect2(label));
+    add(out, b"</th>\n");
+}
+
+/// The legend and the table of `writeTeachersFreePeriodsTimetableDays...Html`, without the head and the end of the page.
+pub fn page_body(c: &Context, grid: &Grid, vertical: bool, time: &[u8]) -> Text {
+    let free = free_periods(c, grid);
+    let mut out = Vec::new();
+    if c.html.detailed_free_periods {
+        for (class, words) in LEGEND {
+            add(&mut out, b"    <div class=\"");
+            add(&mut out, class);
+            add(&mut out, b"\">");
+            add(&mut out, words);
+            add(&mut out, b"</div>\n");
+        }
+    }
+    add(&mut out, b"    <p>&nbsp;</p>\n");
+    add(&mut out, b"    <table id=\"table\" border=\"1\">\n      <caption>");
+    add(&mut out, &export_html::institution(c.rules));
+    add(&mut out, b"</caption>\n");
+    let (days, hours) = (c.rules.days.len(), c.rules.hours.len());
+    let (columns, rows) = if vertical { (hours, days) } else { (days, hours) };
+    add(&mut out, b"      <thead>\n        <tr><td rowspan=\"2\"></td><th colspan=\"");
+    add(&mut out, &digits(columns as u64));
+    add(&mut out, b"\">Teachers' Free Periods</th></tr>\n        <tr>\n          <!-- span -->\n");
+    for x in 0..columns {
+        let label = name_of(c, vertical, x);
+        axis(&mut out, c, b"xAxis", label);
+    }
+    add(&mut out, b"        </tr>\n      </thead>\n      <tbody>\n");
+    for y in 0..rows {
+        add(&mut out, b"        <tr>\n");
+        let label = name_of(c, !vertical, y);
+        axis(&mut out, c, b"yAxis", label);
+        for x in 0..columns {
+            let (day, hour) = if vertical { (y, x) } else { (x, y) };
+            add(&mut out, &cell(c, &free, grid, day, hour));
+        }
+        add(&mut out, b"        </tr>\n");
+    }
+    add(&mut out, b"        <tr class=\"foot\"><td></td><td colspan=\"");
+    add(&mut out, &digits(columns as u64));
+    add(&mut out, b"\">");
+    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    add(&mut generated, time);
+    add(&mut out, &protect2(&generated));
+    add(&mut out, b"</td></tr>\n      </tbody>\n    </table>\n");
+    out
+}

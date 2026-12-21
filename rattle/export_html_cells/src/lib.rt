@@ -1,0 +1,205 @@
+//! The cells of the HTML timetables: `writeStartTagTDofActivities` (6839), `writeSubjectAndActivityTags`, `writeStudents`, `writeTeachers`,
+//! `writeRoom`, the empty, not available and break slots (7156-7200), `writeActivityStudents` and the other single-activity cells
+//! (7200, 7424, 7865), and `writeActivitiesStudents` (7258) and the others for several activities.
+//! Which slots are not available, or breaks, comes from the active constraints, as `computeNotAvailableTimes` in `generate_pre.cpp` (16320).
+//!
+//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod cell;
+pub mod names;
+
+pub use cell::{Line, Owner, empty_cell, free_cell, several, single, start_td};
+
+use export_html::{Html, Ids};
+use export_model::placement::Placements;
+use export_model::students::Kind;
+use export_model::Internal;
+use model::number::digits;
+use model::rules::{Activity, Constraint, Rules, Slot, Value};
+use model::text::{Text, add, same, text};
+use model_schema::names::{BREAK_TIMES, ROOM_NOT_AVAILABLE_TIMES, STUDENTS_SET_NOT_AVAILABLE_TIMES, TEACHER_NOT_AVAILABLE_TIMES};
+
+/// Everything a cell needs.
+#[derive(Drop)]
+pub struct Context<'a> {
+    pub rules: &'a Rules,
+    pub internal: &'a Internal,
+    pub placements: &'a Placements,
+    pub html: &'a Html,
+    pub ids: &'a Ids,
+    /// By day and hour.
+    pub breaks: Vec<bool>,
+    /// By subgroup, day and hour.
+    pub subgroups_not_available: Vec<bool>,
+    /// By teacher, day and hour.
+    pub teachers_not_available: Vec<bool>,
+    /// By room, day and hour: a room not available constraint of any weight (`notAllowedRoomTimePercentages` >= 0, generate_pre.cpp 22255).
+    pub rooms_not_available: Vec<bool>,
+}
+
+fn slots_of(c: &Constraint) -> &[Slot] {
+    for v in &c.values {
+        if let Value::Slots(list) = v {
+            return list;
+        }
+    }
+    &[]
+}
+
+fn text_of(c: &Constraint) -> &[u8] {
+    for v in &c.values {
+        if let Value::Text(t) = v {
+            return t;
+        }
+    }
+    b""
+}
+
+fn mark(list: &mut Vec<bool>, who: usize, days: usize, hours: usize, slot: &Slot) {
+    if slot.day < 0 || slot.hour < 0 || slot.day as usize >= days || slot.hour as usize >= hours {
+        return;
+    }
+    let i = (who.saturating_mul(days).saturating_add(slot.day as usize)).saturating_mul(hours).saturating_add(slot.hour as usize);
+    if i < list.len() {
+        list[i] = true;
+    }
+}
+
+fn falses(n: usize) -> Vec<bool> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(false);
+    }
+    out
+}
+
+/// The subgroups of a students set, as the generator sees them.
+pub fn subgroups_of_set(internal: &Internal, name: &[u8]) -> Vec<usize> {
+    let st = &internal.students;
+    let mut out = Vec::new();
+    match st.find(name) {
+        Some(Kind::Year(y)) if y < st.years.len() => {
+            for &g in &st.years[y].groups {
+                if g < st.groups.len() {
+                    for &s in &st.groups[g].subgroups {
+                        if !out.contains(&s) {
+                            out.push(s);
+                        }
+                    }
+                }
+            }
+        }
+        Some(Kind::Group(g)) if g < st.groups.len() => {
+            for &s in &st.groups[g].subgroups {
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+            }
+        }
+        Some(Kind::Subgroup(s)) => out.push(s),
+        _ => {}
+    }
+    out
+}
+
+impl<'a> Context<'a> {
+    pub fn new(rules: &'a Rules, internal: &'a Internal, placements: &'a Placements, html: &'a Html, ids: &'a Ids) -> Context<'a> {
+        let (days, hours) = (rules.days.len(), rules.hours.len());
+        let mut breaks = falses(days.saturating_mul(hours));
+        let mut subgroups_not_available = falses(internal.students.subgroups.len().saturating_mul(days).saturating_mul(hours));
+        let mut teachers_not_available = falses(rules.teachers.len().saturating_mul(days).saturating_mul(hours));
+        for c in &rules.time_constraints {
+            if !c.active {
+                continue;
+            }
+            if c.kind == BREAK_TIMES {
+                for slot in slots_of(c) {
+                    mark(&mut breaks, 0, days, hours, slot);
+                }
+            } else if c.kind == TEACHER_NOT_AVAILABLE_TIMES {
+                for t in 0..rules.teachers.len() {
+                    if same(&rules.teachers[t].entity.name, text_of(c)) {
+                        for slot in slots_of(c) {
+                            mark(&mut teachers_not_available, t, days, hours, slot);
+                        }
+                    }
+                }
+            } else if c.kind == STUDENTS_SET_NOT_AVAILABLE_TIMES {
+                for s in subgroups_of_set(internal, text_of(c)) {
+                    for slot in slots_of(c) {
+                        mark(&mut subgroups_not_available, s, days, hours, slot);
+                    }
+                }
+            }
+        }
+        let mut rooms_not_available = falses(rules.rooms.len().saturating_mul(days).saturating_mul(hours));
+        for c in &rules.space_constraints {
+            if !c.active || c.kind != ROOM_NOT_AVAILABLE_TIMES {
+                continue;
+            }
+            for r in 0..rules.rooms.len() {
+                if same(&rules.rooms[r].entity.name, text_of(c)) {
+                    for slot in slots_of(c) {
+                        mark(&mut rooms_not_available, r, days, hours, slot);
+                    }
+                }
+            }
+        }
+        Context { rules, internal, placements, html, ids, breaks, subgroups_not_available, teachers_not_available, rooms_not_available }
+    }
+
+    pub fn at(&self, list: &[bool], who: usize, day: usize, hour: usize) -> bool {
+        let (days, hours) = (self.rules.days.len(), self.rules.hours.len());
+        if day >= days || hour >= hours {
+            return false;
+        }
+        let i = (who.saturating_mul(days).saturating_add(day)).saturating_mul(hours).saturating_add(hour);
+        i < list.len() && list[i]
+    }
+
+    pub fn is_break(&self, day: usize, hour: usize) -> bool {
+        self.at(&self.breaks, 0, day, hour)
+    }
+
+    pub fn subgroup_not_available(&self, s: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.subgroups_not_available, s, day, hour)
+    }
+
+    pub fn teacher_not_available(&self, t: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.teachers_not_available, t, day, hour)
+    }
+
+    pub fn room_not_available(&self, r: usize, day: usize, hour: usize) -> bool {
+        self.at(&self.rooms_not_available, r, day, hour)
+    }
+
+    pub fn activity(&self, i: usize) -> Option<&'a Activity> {
+        let a = if i < self.internal.activities.len() { self.internal.activities[i] } else { usize::MAX };
+        if a < self.rules.activities.len() { Some(&self.rules.activities[a]) } else { None }
+    }
+
+    /// Whether the activity starts here.
+    pub fn starts(&self, i: usize, day: usize, hour: usize) -> bool {
+        if i < self.placements.of.len() {
+            if let Some(p) = &self.placements.of[i] {
+                return p.day == day && p.hour == hour;
+            }
+        }
+        false
+    }
+
+    pub fn room_of(&self, i: usize) -> Option<(usize, &'a [usize])> {
+        if i < self.placements.of.len() {
+            if let Some(p) = &self.placements.of[i] {
+                if let Some(r) = p.room {
+                    return Some((r, &p.real_rooms));
+                }
+            }
+        }
+        None
+    }
+}
+
