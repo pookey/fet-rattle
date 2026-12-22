@@ -13,7 +13,7 @@ the count of calls) must be the same, or `compare.py` marks them. No comparison 
 
 - `app`: the app's engine: FET 7.14.0 with the speed patches, Clang, profile and link-time optimisation.
 - `app-cut`: the same without the blocks of `randomSwap` that the experiment hasn't got. This is the fair opponent.
-- `search-cut`: `app-cut` with the smarter search of pull request 14.
+- `search-cut`: `app-cut` with the smarter search, `patches/fet-7.14.0-search`.
 - `port`: today's port, `generate_trial`.
 - `speed_search`, built by `bazel build` with its proofs. It can make both searches.
 
@@ -26,10 +26,12 @@ the count of calls) must be the same, or `compare.py` marks them. No comparison 
 | Smarter search, total time in ms | search-cut | speed_search | ratio | median of schools |
 |---|---|---|---|---|
 | 12 made-up schools | 1338 | 250 | 5.3 | 5.4 |
-| 15 of FET's examples | REAL_S | REAL_N | REAL_R | REAL_M |
+| 15 of FET's examples | 4154 | 1723 | 2.4 | 2.8 |
 | 12 made-up schools with rooms | 1649 | 427 | 3.9 | 4.7 |
 
-- Every school was faster. The smallest gain over `app-cut` was 1.6 times.
+- Every school was faster. The smallest gain over `app-cut` was 1.6 times, and over `search-cut` 1.5 times.
+- `best-cut`, the fastest C++ I could build (no assertions, for the machine's own processor), took 2.2 times (made-up schools) and 2.4 times
+  (FET's examples) as long as `speed_search`, so most of `app-cut`'s time isn't checks.
 - The port as it is designed now wouldn't win: it takes 0.95 to 1.2 times as long as `app-cut`.
 - `twin.cpp` is the port's design in C++. It took 0.83 of the time of the Rattle port, so the language costs about a fifth, and design decides.
 - The gains add up: the smarter search in `speed_search` does the made-up schools in 250 ms, against 5588 for the app's engine.
@@ -41,7 +43,7 @@ the count of calls) must be the same, or `compare.py` marks them. No comparison 
 3. The moves alone keep the timetables up to date. They aren't made again in each round.
 4. Subgroups that can't show a new clash are left out, which matters most on real schools.
 5. Where only the best slot will be used, a slot is given up as soon as it can't be that, if no random number depends on it (1.7 times on
-   real schools). `best-cut` in `build_ref.sh` and the C++ patches don't have this.
+   real schools). The C++ programs here don't have this.
 
 ## Several searches at once
 With 24 seeds for each school and the smarter search, counted in calls: the first of 2 searches finishes 1.2 to 2.7 times as soon as one alone,
@@ -55,7 +57,7 @@ panics. The contracts are about sizes (`specs/Lib.antt`). Not proved: that a tim
 (`#![never_panics]`, not `#![total]`; the number of rounds and tries is limited). Only the comparisons test those.
 Where a bound would need products of unknown sizes, the code checks it as it runs and stops with an error, `Stop::Internal`. It never happened.
 
-BUGS_HERE
+`valid/plant_bugs.py` planted 32 bugs, each a wrong bound, a missing check or a wrong index. The build refused all 32.
 
 ## Not covered, not checked
 - Only basic clashes, times not available, minimum days between activities, teachers' gaps, preferred times, and rooms that always hold.
@@ -63,7 +65,7 @@ BUGS_HERE
   that don't fit in a day's word could reduce the gain. The app's engine takes 15 to 26% longer because of the blocks that aren't used here.
 - All times are from a shared x86-64 cloud machine, where one run varies by 10 to 20%. Rattle makes programs for x86-64 with AVX2 only, so on
   an Apple M4 it would run emulated, against a native FET. That wasn't measured, and could use up much of the gain.
-- `best-cut`, C++ without assertions and for the machine's own processor, BEST_HERE
+- `search`, the smarter search as the app runs it, wasn't timed, only `search-cut`.
 - The crate has about 2,500 lines, more than the guideline of 1,000. Split it if it becomes a part of the port.
 
 ## For the next agent
