@@ -32,17 +32,23 @@ export const api = {
   post: <T>(url: string, body?: unknown) => call<T>("POST", url, body ?? {}),
   patch: <T>(url: string, body: unknown) => call<T>("PATCH", url, body),
   put: <T>(url: string, body: unknown) => call<T>("PUT", url, body),
-  del: <T>(url: string) => call<T>("DELETE", url),
+  del: <T>(url: string, body?: unknown) => call<T>("DELETE", url, body),
   upload: <T>(url: string, file: Blob) => call<T>("POST", url, undefined, file),
 };
 
+export type Role = "owner" | "editor" | "viewer";
+
 export interface Me {
   person: { id: string; email: string; name: string };
-  orgs: { id: string; name: string; role: "owner" | "editor" | "viewer" }[];
+  orgs: { id: string; name: string; role: Role }[];
+  /** A platform administrator: may make and suspend organisations, but sees only what their own memberships show. */
+  admin: boolean;
 }
 
 export interface AppConfig {
   devSignIn: boolean;
+  emailSignIn: boolean;
+  providers: { id: string; name: string }[];
   sourceUrl: string;
   maxTimeLimitSeconds: number;
 }
@@ -62,6 +68,10 @@ export interface TimetableListItem {
 export interface TimetableInfo extends TimetableListItem {
   summary: Summary;
   role: "owner" | "editor" | "viewer";
+  /** Shown to anyone with /p/LINK; null when not published. */
+  publishedLink: string | null;
+  publishedJobId: string | null;
+  publishedAt: string | null;
 }
 
 export interface Message {
@@ -158,4 +168,20 @@ export interface PupilRow {
 export interface PupilsResponse {
   revision: number;
   years: { year: string; subgroups: string[]; pupils: PupilRow[] }[];
+}
+
+export interface Members {
+  members: { personId: string; name: string; email: string; role: Role; since: string }[];
+  /** Shown to owners only. */
+  invited: { id: string; email: string; role: Role; createdAt: string; expiresAt: string }[];
+}
+
+export interface AdminOrg {
+  id: string;
+  name: string;
+  createdAt: string;
+  suspendedAt: string | null;
+  members: number;
+  timetables: number;
+  jobs: number;
 }

@@ -12,7 +12,9 @@ FROM ubuntu:26.04 AS fet-source
 ARG FET_VERSION
 ARG FET_SHA256
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates curl xz-utils && rm -rf /var/lib/apt/lists/*
-RUN curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/fet-${FET_VERSION}.tar.xz" \
+# A release moves to download/old/ when the next one comes out, so both places are tried; the hash decides either way.
+RUN (curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/fet-${FET_VERSION}.tar.xz" \
+     || curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/old/fet-${FET_VERSION}.tar.xz") \
  && echo "${FET_SHA256}  /fet.tar.xz" | sha256sum -c - \
  && mkdir /fet && tar -xJf /fet.tar.xz -C /fet --strip-components=1 && rm /fet.tar.xz
 

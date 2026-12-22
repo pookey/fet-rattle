@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CheckCircle2, CircleAlert, CircleStop, Clock3, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, type Job, type TimetableInfo } from "../../api";
@@ -211,6 +211,11 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
                 <FileText className="size-4" /> FET's {f.path.match(/_(teachers|years|rooms)_days_horizontal/)?.[1]} page
               </a>
             ))}
+            {!!files.data?.length && (
+              <a className="btn-secondary" href={`/api/v1/orgs/${org}/jobs/${j.id}/zip`}>
+                <Download className="size-4" /> All FET's files (.zip)
+              </a>
+            )}
           </div>
           <JobActions job={j} canEdit={canEdit} />
           {!!files.data?.length && (

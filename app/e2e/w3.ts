@@ -116,6 +116,20 @@ try {
   await saved();
   await page.getByRole("cell", { name: "New teacher", exact: true }).waitFor();
   step("added an activity");
+  const lessonsBefore = await page.locator("tbody tr", { hasText: "New teacher" }).count();
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("combobox", { name: "Subject" }).selectOption({ index: 1 });
+  await dialog().getByRole("checkbox", { name: "New teacher" }).check();
+  await page.getByRole("spinbutton", { name: "Lessons a week" }).fill("3");
+  await page.getByRole("spinbutton", { name: "Lesson 3: length in hours" }).fill("2");
+  await dialog().getByText("Spreading the lessons over the week").waitFor();
+  await axe(page, "split activity dialog");
+  await shot("split-activity");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  for (let i = 0; i < 50 && (await page.locator("tbody tr", { hasText: "New teacher" }).count()) !== lessonsBefore + 3; i++) await page.waitForTimeout(200);
+  if ((await page.locator("tbody tr", { hasText: "New teacher" }).count()) !== lessonsBefore + 3) problems.push("the split activity didn't add three lessons");
+  step("added an activity split into three lessons a week");
 
   // Constraints: add one with the dialog's starting values, make it inactive, remove it
   await page.goto(`${url}/data/time-constraints`);
@@ -148,6 +162,21 @@ try {
   await saved();
   if (!(await rowsBecome(before))) problems.push("the constraint wasn't removed");
   step("added a constraint with FET's starting values, made it inactive, removed it");
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("textbox", { name: "Search kinds of constraint" }).fill("teacher occupies max sets");
+  await dialog().getByRole("button").filter({ hasText: /^Teacher occupies max sets/i }).first().click();
+  await page.getByRole("combobox", { name: "Teacher" }).selectOption("New teacher");
+  const cells = dialog().getByRole("region").getByRole("button");
+  await cells.nth(0).click();
+  await cells.nth(1).click();
+  await dialog().getByRole("button", { name: "New set" }).click();
+  await cells.nth(10).click();
+  await axe(page, "sets of times");
+  await shot("sets-of-times");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  if (!(await rowsBecome(before + 1))) problems.push("the constraint with sets of times wasn't added");
+  step("added a constraint with two sets of times");
 
   // Rooms and buildings, details, a teacher's subjects, the names of days
   await page.goto(`${url}/data/rooms`);
@@ -163,6 +192,18 @@ try {
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await saved();
   await page.getByRole("cell", { name: "Room 999", exact: true }).waitFor();
+  await menu("Room 999", "Make virtual");
+  await page.getByRole("group", { name: /^Set 1/ }).getByRole("checkbox").nth(0).check();
+  await page.getByRole("group", { name: /^Set 1/ }).getByRole("checkbox").nth(1).check();
+  await page.getByRole("group", { name: /^Set 2/ }).getByRole("checkbox").nth(1).check();
+  await axe(page, "virtual room dialog");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByText("2 sets of real rooms").first().waitFor();
+  await menu("Room 999", "Make real");
+  await page.getByRole("button", { name: "Make real" }).click();
+  await saved();
+  step("made a room virtual with two sets of real rooms, then real again");
   await menu("Room 999", "Details");
   await page.getByRole("textbox", { name: "Long name" }).fill("The made-up room");
   await page.getByRole("button", { name: "Save" }).click();
@@ -183,18 +224,31 @@ try {
   await page.locator("tbody tr", { hasText: "New teacher" }).getByText("12").waitFor();
   step("gave a teacher a target number of hours and a subject");
   await page.goto(`${url}/data/time`);
-  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
   await page.getByRole("textbox", { name: "Days: name 1" }).fill("Mon");
   await axe(page, "names of days dialog");
   await page.getByRole("button", { name: "Save" }).click();
   await saved();
   await page.getByRole("cell", { name: "Mon", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
   await page.getByRole("textbox", { name: "Days: name 2" }).fill("Mon");
   await page.getByRole("button", { name: "Save" }).click();
   await dialog().getByText("Duplicate names not allowed (the day number 2 has the same name as the day number 1).").waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();
   step("renamed a day; a duplicate name is refused with FET's message");
+  const hoursBefore = await page.locator("tbody").nth(1).locator("tr").count();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
+  await page.getByRole("button", { name: "Add hour" }).click();
+  await dialog().getByText(`Hours (${hoursBefore + 1})`).waitFor();
+  await page.getByRole("group", { name: /^Days/ }).getByRole("button", { name: /^Remove/ }).last().click();
+  await dialog().getByText("Some constraints no longer fit").or(dialog().getByText("Days (")).first().waitFor();
+  await page.waitForTimeout(500);
+  await axe(page, "days and hours dialog, one day fewer and one hour more");
+  await shot("days-hours");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByRole("cell", { name: `Hour ${hoursBefore + 1}`, exact: true }).waitFor();
+  step("took away a day and added an hour; the constraints that no longer fit are changed or removed as in FET");
 
   // History: what changed, and a restore
   await page.goto(`${url}/history`);
@@ -210,6 +264,25 @@ try {
   await page.goto(`${url}/data/teachers`);
   await page.getByRole("cell", { name: "Adrian B", exact: true }).waitFor();
   step(`history shows ${revisions} revisions and what changed; restoring one brought Adrian B back`);
+
+  // A new empty timetable, and the organisation's download
+  const org = new URL(url).pathname.split("/")[2];
+  await page.goto(`${base}/o/${org}`);
+  await page.getByRole("button", { name: "New timetable" }).click();
+  await page.getByRole("textbox", { name: "Timetable's name" }).fill("Next year");
+  await page.getByRole("button", { name: "One more day" }).click();
+  await axe(page, "new timetable dialog");
+  await page.getByRole("button", { name: "Create timetable" }).click();
+  await page.getByRole("heading", { level: 1, name: "Next year" }).waitFor();
+  await page.goto(`${page.url().replace(/\/$/, "")}/data/time`);
+  await page.getByRole("cell", { name: "Saturday", exact: true }).waitFor();
+  step("started a new empty timetable with six days");
+  await page.goto(`${base}/o/${org}/people`);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download everything (.zip)" }).click()]);
+  const zip = await download.path().then((p) => import("node:fs").then((fs) => fs.readFileSync(p)));
+  if (zip.subarray(0, 2).toString() !== "PK" || zip.length < 1000) problems.push("the organisation's download isn't a zip");
+  await axe(page, "people page");
+  step(`downloaded everything the organisation holds (${Math.round(zip.length / 1024)} KB)`);
   if (errors.length) problems.push("errors in the page: " + errors.join("; "));
   if (problems.length) {
     console.error("W3 check failed:\n" + problems.map((p) => "  " + p).join("\n"));

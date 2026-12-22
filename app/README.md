@@ -19,6 +19,45 @@ Sign in with any name and email (the development sign-in: only for trying it on 
 - To run FET without the speed patches: `FET_BUILD=clang-pgo-lto docker compose up --build -d`.
 - To show where the source is (AGPL section 13), set `FET_SOURCE_URL` to the repository's address.
 
+## Signing in
+
+Out of the box anyone who opens the page signs in by typing an email (`FET_DEV_SIGNIN=true`). Before anyone else uses it,
+turn that off and set up at least one real way in, in `app/.env` (git-ignored; never commit it), then `docker compose up -d`:
+
+    FET_DEV_SIGNIN=false
+    FET_PUBLIC_URL=https://timetables.example.org      # the address people open; sign-in comes back to it
+    FET_SECURE_COOKIES=true                            # when that address is https
+    FET_ADMIN_EMAILS=you@example.org                   # may make organisations and suspend them; can't open their timetables
+    # Google or Microsoft accounts (OpenID Connect). Callback to register: FET_PUBLIC_URL/api/v1/sign-in/oidc/ID/callback
+    FET_OIDC=[{"id":"google","name":"Google","issuer":"https://accounts.google.com","clientId":"...","clientSecret":"..."}]
+    # A six-digit code by email, for anyone without such an account
+    FET_SMTP_URL=smtps://user:password@smtp.example.org:465
+    FET_MAIL_FROM=Timetabler <timetables@example.org>
+
+For Microsoft, the issuer is `https://login.microsoftonline.com/TENANT-ID/v2.0` and the entry needs `"trustEmail":true`
+(Microsoft sends no `email_verified`; the school's administrator sets the addresses). `FET_MAIL_DIR=/data/mail` writes
+emails to files instead of sending them, for trying it out.
+
+The administrator signs in, opens **Admin**, makes the school's organisation and becomes its owner; on **People** they
+invite the school's own owner, make them owner, and leave. Owners invite everyone else by email as owner, editor or viewer.
+
+## Backups
+
+The app copies its database once a day (SQLite's own online backup, then checked) into `app/backups/` on this machine, and keeps
+the newest 14. Copy that folder somewhere else now and then, such as an external disk or cloud storage: a backup on the same
+machine doesn't help if the machine is lost. `FET_BACKUPS=/some/folder` puts them elsewhere, and `FET_BACKUP_HOURS` changes how
+often. `docker compose logs api | grep backup` shows each one, or why one failed.
+
+To restore one, which replaces everything with that day's copy and keeps the replaced database beside it:
+
+    docker compose stop api worker
+    docker compose run --rm --no-deps api node dist/db/restore-cli.js                          # lists the backups
+    docker compose run --rm --no-deps api node dist/db/restore-cli.js fet-20261222-090000.db   # restores one
+    docker compose up -d
+
+Owners can also download everything their organisation holds (People, then "Download everything"): each timetable as a FET
+file with its history and pupils.
+
 ## What is inside
 
 | Part | Where | What |

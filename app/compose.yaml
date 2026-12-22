@@ -15,12 +15,25 @@ services:
     command: ["node", "dist/server/main.js"]
     ports:
       - "127.0.0.1:${PORT:-8080}:8080"
+    # Settings come from the shell or from app/.env (git-ignored: it holds the sign-in secrets). See README, "Signing in".
     environment:
-      # Anyone who can open the page signs in by typing an email. Only for trying it on this machine.
-      FET_DEV_SIGNIN: "true"
+      # true: anyone who can open the page signs in by typing an email. Only for trying it on this machine.
+      FET_DEV_SIGNIN: ${FET_DEV_SIGNIN:-true}
+      FET_PUBLIC_URL: ${FET_PUBLIC_URL:-http://localhost:8080}
+      FET_SECURE_COOKIES: ${FET_SECURE_COOKIES:-false}
+      FET_ADMIN_EMAILS: ${FET_ADMIN_EMAILS:-}
+      FET_OIDC: ${FET_OIDC:-[]}
+      FET_SMTP_URL: ${FET_SMTP_URL:-}
+      FET_MAIL_DIR: ${FET_MAIL_DIR:-}
+      FET_MAIL_FROM: ${FET_MAIL_FROM:-Timetabler <timetabler@localhost>}
       FET_SOURCE_URL: ${FET_SOURCE_URL:-}
+      # A checked copy of the database once a day, the newest 14 kept, in app/backups/ on this machine (README, "Backups").
+      FET_BACKUP_DIR: /backups
+      FET_BACKUP_KEEP: ${FET_BACKUP_KEEP:-14}
+      FET_BACKUP_HOURS: ${FET_BACKUP_HOURS:-24}
     volumes:
       - data:/data
+      - ${FET_BACKUPS:-./backups}:/backups
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://localhost:8080/api/v1/health').then(r=>process.exit(r.ok?0:1),()=>process.exit(1))"]

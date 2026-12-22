@@ -1,11 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router";
+import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router";
 import { api, ApiError, type AppConfig, type Me } from "./api";
 import { Shell } from "./components/Shell";
 import { SignIn } from "./pages/SignIn";
 import { Timetables } from "./pages/Timetables";
 import { TimetablePage } from "./pages/Timetable";
 import { Spinner } from "./components/ui";
+import { People } from "./pages/People";
+import { Admin } from "./pages/Admin";
+import { Published } from "./pages/Published";
+import { PrintPage } from "./pages/tt/Print";
 
 export function useMe() {
   return useQuery({
@@ -26,6 +30,13 @@ export function useConfig() {
 }
 
 export function App() {
+  // A published link needs no sign-in.
+  const published = /^\/p\/([A-Za-z0-9_-]+)$/.exec(window.location.pathname);
+  if (published) return <Published link={published[1]} />;
+  return <SignedIn />;
+}
+
+function SignedIn() {
   const me = useMe();
   if (me.isLoading) {
     return (
@@ -39,9 +50,12 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/o/:org/t/:tt/print" element={<PrintPage />} />
         <Route element={<Shell me={me.data} />}>
-          <Route index element={org ? <Navigate to={`/o/${org.id}`} replace /> : <NoOrg />} />
+          <Route index element={org ? <Navigate to={`/o/${org.id}`} replace /> : <NoOrg me={me.data} />} />
+          <Route path="/admin" element={<Admin me={me.data} />} />
           <Route path="/o/:org" element={<Timetables />} />
+          <Route path="/o/:org/people" element={<People me={me.data} />} />
           <Route path="/o/:org/t/:tt/*" element={<TimetablePage />} />
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>
@@ -50,11 +64,18 @@ export function App() {
   );
 }
 
-function NoOrg() {
+function NoOrg({ me }: { me: Me }) {
   return (
     <div className="mx-auto max-w-lg p-10 text-center">
       <h1 className="text-xl font-semibold">You're not in an organisation yet</h1>
-      <p className="muted mt-2">Ask an owner of your school's organisation to invite you.</p>
+      <p className="muted mt-2">
+        Ask an owner of your school's organisation to invite <strong className="font-medium">{me.person.email}</strong>, then sign in again.
+      </p>
+      {me.admin && (
+        <Link className="btn-primary mt-6" to="/admin">
+          Make an organisation
+        </Link>
+      )}
     </div>
   );
 }
