@@ -2,14 +2,16 @@
 // It needs no network: it reaches the database through the shared volume.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { and, asc, eq } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
-import { jobFiles, jobs, revisions } from "../db/schema.js";
+import { jobFiles, jobs, revisions, timetables } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
+import { goesOn, seriesSeeds, type Series } from "../engine/series.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
@@ -27,7 +29,7 @@ export const MAX_RESTARTS = 2;
  * back in the queue, instead of running on until it is killed. */
 let shuttingDown = false;
 
-type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number };
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series };
 
 export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
 export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
@@ -43,6 +45,24 @@ export function requeue(db: Pick<Db, "update">, job: { id: string; settings: unk
     .where(and(eq(jobs.id, job.id), eq(jobs.state, "running")))
     .run();
   return true;
+}
+
+/** Queues the next timetable of a series (src/engine/series.ts) when one of them has ended in `state`, in the same transaction
+ * that records the end, so that it is queued once. It is made from the same revision as the others, with its own seeds, by the
+ * person who started the series, and goes to the back of the queue, so that other generations aren't held up behind a long
+ * series. Returns the new job's id, or null if the series has ended (or its timetable was deleted meanwhile). */
+export function nextInSeries(tx: Pick<Db, "insert" | "select">, job: Pick<typeof jobs.$inferSelect, "orgId" | "timetableId" | "revision" | "settings" | "createdBy">, state: string): string | null {
+  const settings = job.settings as Settings;
+  const series = settings.series;
+  if (!series || !goesOn(series, state)) return null;
+  if (!tx.select({ id: timetables.id }).from(timetables).where(eq(timetables.id, job.timetableId)).get()) return null;
+  const next: Series = { ...series, number: series.number + 1 };
+  const id = randomUUID();
+  const { restarts: _, ...rest } = settings;
+  tx.insert(jobs)
+    .values({ id, orgId: job.orgId, timetableId: job.timetableId, revision: job.revision, settings: { ...rest, series: next }, seeds: seriesSeeds(series.seeds, next.number, series.count), createdBy: job.createdBy })
+    .run();
+  return id;
 }
 
 function claim(db: Db) {
@@ -204,6 +224,8 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
         })
         .where(eq(jobs.id, job.id))
         .run();
+      // A person's stop ends the whole series, as in FET, even when this timetable was complete before the stop came.
+      if (!byPerson()) nextInSeries(tx, job, state);
     }, IMMEDIATE);
     console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
   } finally {

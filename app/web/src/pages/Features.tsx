@@ -54,6 +54,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
       "All the files FET writes (its HTML, CSV and XML timetables) to download.",
       "Keep a generated timetable, every lesson locked in its place.",
+      "FET's generate multiple: several timetables one after another, each from its own random start, listed from the fewest soft conflicts to the most.",
     ],
   },
   {
@@ -92,7 +93,6 @@ const COMING: { title: string; text: string }[] = [];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
-  { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
   { title: "Some questions FET asks", text: "Setting a teacher's mornings-and-afternoons behaviour after adding them, and FET's second question when adding a split activity." },
   { title: "Settings of FET's own files", text: "How much FET's HTML timetables show. The files use FET's default settings." },
   { title: "Languages", text: "The app is in English only. FET is translated into many languages." },

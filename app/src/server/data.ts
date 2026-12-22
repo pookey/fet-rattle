@@ -7,6 +7,7 @@ import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from 
 import type { Db } from "../db/client.js";
 import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
+import type { Series } from "../engine/series.js";
 import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { readFet } from "../translator/read.js";
@@ -421,7 +422,7 @@ export function makeData(db: Db) {
 
     /** Queues a generation of the timetable's latest revision. Refused while this timetable already has one waiting or running,
      * or while the organisation has `maxActive` of them. */
-    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string; engine?: EngineId }, seeds: number[], maxActive = Infinity) {
+    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string; engine?: EngineId; series?: Series }, seeds: number[], maxActive = Infinity) {
       return db.transaction((tx) => {
         const t = this.getTimetable(s, timetableId);
         const active = tx
@@ -441,7 +442,20 @@ export function makeData(db: Db) {
     listJobs(s: Scope, timetableId: string) {
       this.getTimetable(s, timetableId);
       return db
-        .select({ id: jobs.id, revision: jobs.revision, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress, settings: jobs.settings, createdAt: jobs.createdAt, startedAt: jobs.startedAt, finishedAt: jobs.finishedAt })
+        .select({
+          id: jobs.id,
+          revision: jobs.revision,
+          state: jobs.state,
+          outcome: jobs.outcome,
+          progress: jobs.progress,
+          settings: jobs.settings,
+          // FET's total of soft conflicts, for the list of a series (src/engine/series.ts), without reading back the whole result.
+          softTotal: sql<string | null>`json_extract(${jobs.result}, '$.softConflicts.total')`,
+          softBroken: sql<number | null>`json_extract(${jobs.result}, '$.softConflicts.broken')`,
+          createdAt: jobs.createdAt,
+          startedAt: jobs.startedAt,
+          finishedAt: jobs.finishedAt,
+        })
         .from(jobs)
         .where(and(eq(jobs.timetableId, timetableId), eq(jobs.orgId, s.orgId)))
         .orderBy(desc(jobs.createdAt))

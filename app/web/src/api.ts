@@ -1,5 +1,6 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
 import type { EngineId } from "../../src/engine/engines";
+import type { Series } from "../../src/engine/series";
 import type { Activity, FetModel, Summary } from "../../src/translator/model";
 import type { Finding, Placement, SoftConflicts } from "../../src/translator/results";
 
@@ -111,7 +112,11 @@ export interface Job {
   outcome: string | null;
   progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding } | null;
   /** restarts: how many times it started over after its worker stopped (src/worker/main.ts, requeue). */
-  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number };
+  /** series: which of several timetables generated one after another this is (src/engine/series.ts). */
+  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number; series?: Series };
+  /** FET's total of soft conflicts; in the list of jobs only. */
+  softTotal?: string | null;
+  softBroken?: number | null;
   seeds?: number[];
   log?: string;
   error?: string | null;

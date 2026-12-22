@@ -6,9 +6,11 @@ import { zipSync } from "fflate";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
+import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
@@ -518,7 +520,13 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/jobs", async (c) => {
     const s = scope(c, "edit");
     const body = z
-      .object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60), seeds: z.array(z.number()).optional(), engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE) })
+      .object({
+        timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60),
+        seeds: z.array(z.number()).optional(),
+        engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE),
+        /** FET's "Generate multiple": how many timetables, one after another (src/engine/series.ts). */
+        count: z.number().int().min(1).max(MAX_TIMETABLES).default(1),
+      })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
       const p = seedProblem(body.seeds);
@@ -526,8 +534,10 @@ export function makeApp(data: Data) {
     }
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name) };
-    const id = data.startJob(s, r.timetable.id, settings, body.seeds ?? randomSeeds(), config.maxActiveJobsPerOrg);
+    const seeds = body.seeds ?? randomSeeds();
+    const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}) };
+    const id = data.startJob(s, r.timetable.id, settings, series ? seriesSeeds(seeds, 1, series.count) : seeds, config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });
 
