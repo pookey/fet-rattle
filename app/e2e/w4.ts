@@ -104,6 +104,35 @@ async function open(c: (typeof CASES)[number], seeds?: number[]) {
   const [first, again] = [results[results.length - 1], results[results.length - 2]];
   if (JSON.stringify(first.seeds) !== JSON.stringify(again.seeds) || JSON.stringify(first.result.placements) !== JSON.stringify(again.result.placements)) problems.push("the same seeds gave another timetable");
 
+  step("each engine can be chosen, and its timetable says which one made it");
+  const made: Record<string, { seeds: number[]; outcome: string; result: { placements: { day: number | null }[] } }> = {};
+  for (const [engine, name] of [["original", "Original FET"], ["search", "New search"], ["faster", "Faster FET"]] as const) {
+    await page.reload();
+    await page.getByRole("radio", { name }).check();
+    await page.getByRole("button", { name: "Start generating" }).click();
+    await page.getByText(new RegExp(`of at most .* · ${name}`)).waitFor({ timeout: 30_000 });
+    for (let i = 0; i < 120 && (await jobs()).some((j) => j.state === "queued" || j.state === "running"); i++) await page.waitForTimeout(1000);
+    if (engine === "original") await axe(page, "engine choice");
+    const last = (await jobs())[0] as { id: string; settings?: { engine?: string } };
+    if (last.settings?.engine !== engine) problems.push(`choosing ${name} started ${last.settings?.engine}`);
+    // The same seeds through the API, so that the three can be compared.
+    const r = await page.request.post(`${base}/api/v1/orgs/${org}/timetables/${tt}/jobs`, { data: { timeLimitSeconds: 30, seeds: SEEDS, engine }, headers: { Origin: base } });
+    const { id } = (await r.json()) as { id: string };
+    for (let i = 0; i < 120 && (await jobs()).some((j) => j.state === "queued" || j.state === "running"); i++) await page.waitForTimeout(1000);
+    made[engine] = await (await page.request.get(`${base}/api/v1/orgs/${org}/jobs/${id}`)).json();
+    if (made[engine].outcome !== "solved" || made[engine].result.placements.some((p) => p.day === null)) problems.push(`${name} didn't place everything`);
+    await page.goto(`${url}/view?job=${id}`);
+    await page.getByText(`Made by ${name}`).waitFor();
+    await page.goto(url + "/generate");
+    await page
+      .getByRole("radio", { name, checked: true })
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`${name} wasn't remembered as the last one used`));
+  }
+  const same = (a: string, b: string) => JSON.stringify(made[a].result.placements) === JSON.stringify(made[b].result.placements);
+  if (!same("original", "faster")) problems.push("Original FET and Faster FET gave different timetables for the same seeds");
+  if (same("original", "search")) problems.push("New search gave the original's timetable: is it the right program?");
+
   step("keeping it makes a revision, and the grid shows it");
   await page.reload();
   await page.getByRole("button", { name: "Keep this timetable" }).first().click();

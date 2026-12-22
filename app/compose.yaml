@@ -8,9 +8,6 @@ services:
       context: ..
       dockerfile: app/Dockerfile
       target: app
-      args:
-        # FET_BUILD=clang-pgo-lto runs FET without the speed patches (patches/fet-7.14.0). Rebuild after changing it.
-        FET_BUILD: ${FET_BUILD:-patched-clang-pgo-lto}
     image: timetabler:local
     command: ["node", "dist/server/main.js"]
     ports:

@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
 import { jobFiles, jobs, revisions } from "../db/schema.js";
+import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
 import type { FetModel } from "../translator/model.js";
@@ -26,7 +27,7 @@ export const MAX_RESTARTS = 2;
  * back in the queue, instead of running on until it is killed. */
 let shuttingDown = false;
 
-type Settings = { timeLimitSeconds: number; fileName?: string; restarts?: number };
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number };
 
 export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
 export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
@@ -158,6 +159,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       timeLimitSeconds: settings.timeLimitSeconds,
       seeds: job.seeds as number[],
       workDir,
+      engine: settings.engine,
       onProgress: (placed) => {
         placedSoFar = placed;
         report();

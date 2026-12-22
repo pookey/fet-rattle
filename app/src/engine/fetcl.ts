@@ -12,6 +12,7 @@ import { spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { DEFAULT_ENGINE, ENGINES, type EngineId } from "./engines.js";
 
 export type Outcome = "solved" | "impossible" | "timed out" | "interrupted" | "rejected" | "error";
 
@@ -25,7 +26,8 @@ export interface GenerateRequest {
   seeds: number[];
   /** An empty folder for this run. */
   workDir: string;
-  binary?: string;
+  /** Which of the programs to run (engines.ts); the default one if left out. */
+  engine?: EngineId;
   /** Called every second with the most activities placed so far. */
   onProgress?: (placed: number) => void;
   shouldStop?: () => boolean;
@@ -102,6 +104,11 @@ export function lastPlaced(log: string): number | null {
   return m.length ? Number(m[m.length - 1][1]) : null;
 }
 
+/** The program of an engine. FET_CL is the default engine's; the others stand beside it with their suffix. */
+export function engineBinary(id: EngineId = DEFAULT_ENGINE, base = process.env.FET_CL ?? "fet-cl"): string {
+  return base + ENGINES.find((e) => e.id === id)!.suffix;
+}
+
 export async function generate(req: GenerateRequest): Promise<GenerateResult> {
   if (fileStem(req.baseName) !== req.baseName) throw new Error("bad base name");
   if (!(req.timeLimitSeconds >= 1)) throw new Error("the time limit must be at least one second");
@@ -112,7 +119,7 @@ export async function generate(req: GenerateRequest): Promise<GenerateResult> {
   writeFileSync(input, req.fet);
   const names = ["s10", "s11", "s12", "s20", "s21", "s22"];
   const args = [`--inputfile=${input}`, `--outputdir=${outDir}`, `--timelimitseconds=${Math.floor(req.timeLimitSeconds)}`, "--exportcsv=true", ...names.map((k, i) => `--randomseed${k}=${req.seeds[i]}`)];
-  const child = spawn(req.binary ?? process.env.FET_CL ?? "fet-cl", args, {
+  const child = spawn(engineBinary(req.engine), args, {
     cwd: req.workDir,
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8", HOME: req.workDir },
     stdio: ["ignore", "pipe", "pipe"],
@@ -141,9 +148,16 @@ export async function generate(req: GenerateRequest): Promise<GenerateResult> {
     child.kill("SIGTERM");
     setTimeout(() => child.kill("SIGKILL"), 30_000).unref();
   }, (req.timeLimitSeconds + (req.graceSeconds ?? 60)) * 1000);
-  const exitCode: number | null = await new Promise((resolve) => child.on("close", (code) => resolve(code)));
-  clearInterval(tick);
-  clearTimeout(deadline);
+  let exitCode: number | null;
+  try {
+    exitCode = await new Promise((resolve, reject) => {
+      child.on("error", (e) => reject(new Error(`The engine could not be started: ${e.message}`)));
+      child.on("close", (code) => resolve(code));
+    });
+  } finally {
+    clearInterval(tick);
+    clearTimeout(deadline);
+  }
   const outcome = classify(stdout, exitCode);
   const files = filesUnder(outDir);
   const candidates = outcome === "solved" ? [req.baseName] : [req.baseName + "-highest", req.baseName + "-current"];
