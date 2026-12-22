@@ -15,8 +15,8 @@ Measurements: `oracle/bench/RESULTS.md`. The speed patches are separate work: `d
 - The app's own tests with the patched engine, on this branch merged with the app's W4 work (x86-64): 30 unit tests, the browser checks
   w0, w2, w3, w4 and w4p, and `check:w4`, which runs all 324 golden cases through the app. The cloud machine restarted during `check:w4`, so
   it was finished in parts. One line of it fails, and it isn't a fault: `StPaulsColY13T1a` is recorded as timed out after 60 s, and the
-  faster engine now solves it in about 21 s. Stock needs 151 s here and then writes exactly the same files. The check's rule for that
-  case (it must time out within 20 s) should allow for a faster engine.
+  faster engine now solves it in about 21 s. Stock needs 151 s here and then writes exactly the same files. The app's branch now
+  allows for this in `check:w4`, and the case passes both ways: timed out at 20 s, and solved with `--timeout-limit 60`.
 
 ## Not checked
 - `check:w1` and `check:w3-fet` were not run: they use the stock reference image, which this work doesn't change.
