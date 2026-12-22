@@ -1,8 +1,8 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
-import type { FetModel, Summary } from "../../src/translator/model";
+import type { Activity, FetModel, Summary } from "../../src/translator/model";
 import type { Placement, SoftConflicts } from "../../src/translator/results";
 
-export type { FetModel, Placement, Summary };
+export type { Activity, FetModel, Placement, Summary };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) {
@@ -84,6 +84,10 @@ export interface JobResult {
   softConflicts: SoftConflicts | null;
   seedsBefore: number[] | null;
   seedsAfter: number[] | null;
+  /** FET's logs/difficult_activities.txt, after "Impossible" or a time-out. */
+  difficult?: { suspect: number | null; chain: number[] } | null;
+  errors?: string[];
+  warnings?: string[];
 }
 
 export interface Job {

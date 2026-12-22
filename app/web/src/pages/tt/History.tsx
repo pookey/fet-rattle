@@ -41,6 +41,8 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Changed a ${e.space ? "space" : "time"} constraint`;
     case "removeConstraint":
       return `Removed a ${e.space ? "space" : "time"} constraint`;
+    case "keepTimetable":
+      return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
     default:

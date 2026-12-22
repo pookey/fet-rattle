@@ -2,7 +2,7 @@
 // organisation's data takes a Scope, which only `authorize` makes, and adds its organisation to every query. That is the
 // wall between organisations (docs/design/webapp.md, "Security and personal data").
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Db } from "../db/client.js";
 import { audit, jobFiles, jobs, memberships, orgs, people, revisions, sessions, timetables, type Role } from "../db/schema.js";
@@ -16,6 +16,9 @@ export class HttpError extends Error {
 
 /** What a role may do (the table "Roles" of webapp.md). */
 export type Action = "view" | "edit" | "manage";
+/** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
+ * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
+const IMMEDIATE = { behavior: "immediate" } as const;
 const ALLOWED: Record<Role, Action[]> = { owner: ["view", "edit", "manage"], editor: ["view", "edit"], viewer: ["view"] };
 
 declare const scopeBrand: unique symbol;
@@ -53,7 +56,7 @@ export function makeData(db: Db) {
         tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
         tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
         return { token, personId: person.id };
-      });
+      }, IMMEDIATE);
     },
 
     personForToken(token: string | undefined) {
@@ -107,7 +110,7 @@ export function makeData(db: Db) {
         tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId }).run();
         tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
         tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
-      });
+      }, IMMEDIATE);
       return id;
     },
 
@@ -144,7 +147,7 @@ export function makeData(db: Db) {
         tx.insert(revisions).values({ timetableId: id, number, authorId: s.personId, model: next.model, edit: next.edit }).run();
         tx.update(timetables).set({ headRevision: number, summary: summarize(next.model), updatedAt: new Date() }).where(eq(timetables.id, id)).run();
         return number;
-      });
+      }, IMMEDIATE);
     },
 
     /** Every revision, newest first, without its model. */
@@ -173,12 +176,23 @@ export function makeData(db: Db) {
 
     // ---- generation jobs
 
-    startJob(s: Scope, timetableId: string, timeLimitSeconds: number, seeds: number[]) {
-      const t = this.getTimetable(s, timetableId);
-      const id = randomUUID();
-      db.insert(jobs).values({ id, orgId: s.orgId, timetableId: t.id, revision: t.headRevision, settings: { timeLimitSeconds }, seeds, createdBy: s.personId }).run();
-      log(s.orgId, s.personId, "job.start", id);
-      return id;
+    /** Queues a generation of the timetable's latest revision. Refused while this timetable already has one waiting or running,
+     * or while the organisation has `maxActive` of them. */
+    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string }, seeds: number[], maxActive = Infinity) {
+      return db.transaction((tx) => {
+        const t = this.getTimetable(s, timetableId);
+        const active = tx
+          .select({ timetableId: jobs.timetableId })
+          .from(jobs)
+          .where(and(eq(jobs.orgId, s.orgId), inArray(jobs.state, ["queued", "running"])))
+          .all();
+        if (active.some((a) => a.timetableId === t.id)) throw new HttpError(409, "This timetable is already being generated. Stop that generation first, or wait for it to end.");
+        if (active.length >= maxActive) throw new HttpError(429, `Your organisation already has ${active.length} generations waiting or running, the most it can have at once. Try again when one ends.`);
+        const id = randomUUID();
+        tx.insert(jobs).values({ id, orgId: s.orgId, timetableId: t.id, revision: t.headRevision, settings, seeds, createdBy: s.personId }).run();
+        log(s.orgId, s.personId, "job.start", id);
+        return id;
+      }, IMMEDIATE);
     },
 
     listJobs(s: Scope, timetableId: string) {

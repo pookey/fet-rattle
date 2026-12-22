@@ -7,6 +7,7 @@ import { api, type Job, type TimetableInfo } from "../../api";
 import { useConfig } from "../../App";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
+import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
 const LIMITS = [
   { s: 30, label: "30 seconds" },
@@ -91,7 +92,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
             </div>
           )}
         </div>
-        {shown && <JobCard id={shown} />}
+        {shown && <JobCard id={shown} canEdit={canEdit} />}
       </div>
       <div className="card h-fit">
         <div className="border-b border-slate-200 px-4 py-3 text-sm font-semibold dark:border-slate-800">History</div>
@@ -119,7 +120,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   );
 }
 
-function JobCard({ id }: { id: string }) {
+function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
   const { org, tt } = useTimetableIds();
   const qc = useQueryClient();
   const job = useQuery({
@@ -148,7 +149,9 @@ function JobCard({ id }: { id: string }) {
   const running = j.state === "running";
   const elapsed = j.startedAt ? (j.finishedAt ? new Date(j.finishedAt).getTime() : Date.now()) - new Date(j.startedAt).getTime() : 0;
   const ORDER = ["teachers", "years", "rooms"];
-  const pages = ORDER.flatMap((k) => (files.data ?? []).filter((f) => f.path.endsWith(`_${k}_days_horizontal.html`)));
+  // FET's pages of the timetable kept (NAME/, or NAME-highest/ after a stop; NAME-current/ is left in the file list).
+  const folder = j.result?.folder;
+  const pages = folder ? ORDER.flatMap((k) => (files.data ?? []).filter((f) => f.path.startsWith(folder + "/") && f.path.endsWith(`_${k}_days_horizontal.html`))) : [];
   const placed = j.result?.placements?.filter((x) => x.day !== null).length ?? p?.placed ?? 0;
   return (
     <div className="card p-5" aria-live="polite">
@@ -191,8 +194,12 @@ function JobCard({ id }: { id: string }) {
               The best timetable found so far is kept. Try a longer time limit, or look at the constraints of the activities FET couldn't place.
             </Alert>
           )}
-          {j.outcome === "impossible" && <Alert tone="error" title="FET found that this timetable is impossible">Its log below says which activity can't be placed.</Alert>}
-          {j.state === "failed" && <Alert tone="error" title="The engine refused this timetable">{j.error}</Alert>}
+          {j.outcome === "impossible" && <Alert tone="error" title="FET found that this timetable is impossible">The activity it couldn't place is below. Its constraints, or those of the activities placed before it, can't all hold at once.</Alert>}
+          {j.state === "failed" && !j.result?.errors?.length && <Alert tone="error" title="The engine refused this timetable">{j.error}</Alert>}
+          {j.state === "failed" && !!j.result?.errors?.length && <p className="text-sm font-medium">FET refused to start, because the data can't work as it is:</p>}
+          <Messages job={j} />
+          <Difficult job={j} />
+          <SoftConflicts job={j} />
           <div className="flex flex-wrap gap-2">
             {!!j.result?.placements?.length && (
               <Link className="btn-primary" to={`../view?job=${j.id}`} relative="path">
@@ -205,6 +212,7 @@ function JobCard({ id }: { id: string }) {
               </a>
             ))}
           </div>
+          <JobActions job={j} canEdit={canEdit} />
           {!!files.data?.length && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">All {files.data.length} files FET wrote</summary>
@@ -226,7 +234,7 @@ function JobCard({ id }: { id: string }) {
               <pre tabIndex={0} aria-label="FET's log" className="mt-2 max-h-64 overflow-auto rounded-lg bg-slate-950 p-3 text-xs text-slate-100">{j.log}</pre>
             </details>
           )}
-          {j.seeds && <p className="muted text-xs">Random seeds: {j.seeds.join(", ")}. Starting again with the same seeds and limit gives the same timetable.</p>}
+          {j.seeds && j.outcome !== "rejected" && <p className="muted text-xs">Random seeds: {j.seeds.join(", ")}. Starting again with the same seeds and limit gives the same timetable.</p>}
         </div>
       )}
     </div>
