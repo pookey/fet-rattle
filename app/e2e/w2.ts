@@ -34,6 +34,7 @@ const SCREENS = [
   ["data/time-constraints", "Time constraints"],
   ["data/space-constraints", "Space constraints"],
   ["history", "History"],
+  ["statistics", "Statistics"],
 ];
 
 const browser = await chromium.launch();

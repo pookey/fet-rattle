@@ -26,6 +26,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Every one of FET's time and space constraints, with a sentence explaining each kind.",
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
       "A guide that shows a new timetable what to add, in order.",
+      "Statistics, as FET's: lessons and hours per teacher (against their target), per class and per subject.",
     ],
   },
   {
@@ -87,7 +88,6 @@ const COMING: { title: string; text: string }[] = [];
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
   { title: "Divide a year into groups", text: "FET's dialog that makes the groups and subgroups of a year from categories. In the app, add them one by one, or import pupils." },
-  { title: "Statistics", text: "FET's tables of hours per teacher, per students set and per subject." },
   { title: "Activity planning", text: "FET's grid of students sets by subjects, for adding and changing many activities at once." },
   { title: "Advanced lock and unlock", text: "Locking or unlocking every lesson of a day, a teacher, a class or an activity tag. The app locks one lesson at a time, or unlocks them all." },
   { title: "Spread activities and remove redundant constraints", text: "FET's tools that rewrite the minimum days between split lessons, and take out constraints that other ones already cover." },
