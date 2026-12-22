@@ -10,6 +10,7 @@ import { People } from "./pages/People";
 import { Admin } from "./pages/Admin";
 import { Published } from "./pages/Published";
 import { PrintPage } from "./pages/tt/Print";
+import { PUBLIC_PAGES } from "./pages/public";
 
 export function useMe() {
   return useQuery({
@@ -33,6 +34,9 @@ export function App() {
   // A published link needs no sign-in.
   const published = /^\/p\/([A-Za-z0-9_-]+)$/.exec(window.location.pathname);
   if (published) return <Published link={published[1]} />;
+  // So do the pages about the app.
+  const page = PUBLIC_PAGES.find((p) => p.path === window.location.pathname.replace(/\/$/, ""));
+  if (page) return page.element();
   return <SignedIn />;
 }
 

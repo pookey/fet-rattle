@@ -5,6 +5,7 @@ import { useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { api, type Me } from "../api";
 import { useConfig } from "../App";
+import { PUBLIC_PAGES } from "../pages/public";
 
 export function Shell({ me }: { me: Me }) {
   const { org } = useParams();
@@ -86,6 +87,14 @@ export function Shell({ me }: { me: Me }) {
         ) : (
           "Ask your administrator for the source code."
         )}
+        {PUBLIC_PAGES.map((p) => (
+          <span key={p.path}>
+            {" · "}
+            <a className="underline hover:text-slate-700" href={p.path}>
+              {p.label}
+            </a>
+          </span>
+        ))}
       </footer>
     </div>
   );

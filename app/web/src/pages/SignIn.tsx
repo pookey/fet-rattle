@@ -6,6 +6,7 @@ import { useState, type ReactNode } from "react";
 import { api } from "../api";
 import { useConfig } from "../App";
 import { Alert, Spinner } from "../components/ui";
+import { PUBLIC_PAGES } from "./public";
 
 /** A sign-in that went wrong comes back from the provider as ?sign-in-error=...; it is shown once and taken out of the address. */
 function takeError(): string | null {
@@ -72,6 +73,13 @@ export function SignIn() {
           )}
         </div>
         <p className="muted mt-6 text-center text-xs">New here? Ask an owner of your school's organisation to invite your email address, then sign in with it.</p>
+        <nav aria-label="About Timetabler" className="mt-4 flex justify-center gap-4 text-sm">
+          {PUBLIC_PAGES.map((p) => (
+            <a key={p.path} href={p.path} className="text-accent-700 underline-offset-2 hover:underline dark:text-accent-100">
+              {p.label}
+            </a>
+          ))}
+        </nav>
       </main>
     </div>
   );
