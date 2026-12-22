@@ -81,6 +81,16 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
+    case "initialOrder": {
+      const c = e.change as { action: string; at?: number; ids?: number[]; up?: boolean; active?: boolean };
+      const n = (c.at ?? 0) + 1;
+      if (c.action === "add") return `Added a generation order item: activities ${c.ids?.join(", ")}`;
+      if (c.action === "change") return `Changed generation order item ${n}: activities ${c.ids?.join(", ")}`;
+      if (c.action === "remove") return `Removed generation order item ${n}`;
+      if (c.action === "move") return `Moved generation order item ${n} ${c.up ? "up" : "down"}`;
+      if (c.action === "active") return `Made generation order item ${n} ${c.active ? "active" : "inactive"}`;
+      return `Changed the comments of generation order item ${n}`;
+    }
     case "spread":
       return `Spread the split lessons over the week (all parts on different days at ${s("weight")}%${e.two ? `, 2 parts 2 days apart at ${s("weight2")}%` : ""}${e.three ? `, 3 parts not on 3 days in a row at ${s("weight3")}%` : ""})`;
     case "removeRedundant":

@@ -14,6 +14,7 @@ import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./stu
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
 import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
+import { changeOrder } from "./order.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
@@ -90,6 +91,17 @@ export const Edit = z.discriminatedUnion("op", [
     isolated: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   }),
   z.object({ op: z.literal("removeRedundant") }),
+  z.object({
+    op: z.literal("initialOrder"),
+    change: z.discriminatedUnion("action", [
+      z.object({ action: z.literal("add"), ids: z.array(z.number().int()) }),
+      z.object({ action: z.literal("change"), at: z.number().int(), ids: z.array(z.number().int()) }),
+      z.object({ action: z.literal("remove"), at: z.number().int() }),
+      z.object({ action: z.literal("move"), at: z.number().int(), up: z.boolean() }),
+      z.object({ action: z.literal("active"), at: z.number().int(), active: z.boolean() }),
+      z.object({ action: z.literal("comments"), at: z.number().int(), comments: z.string() }),
+    ]),
+  }),
   z.object({ op: z.literal("divideYear"), year: z.string(), categories: z.array(z.array(z.string()).max(30000)).max(MAX_CATEGORIES), separator: z.string(), permanent: z.boolean() }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
@@ -575,6 +587,8 @@ function change(m: FetModel, e: Edit) {
       return refuse(spread(m, e));
     case "removeRedundant":
       return refuse(removeRedundant(m));
+    case "initialOrder":
+      return refuse(changeOrder(m, e.change));
     case "lockMany":
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
