@@ -1,6 +1,7 @@
 // Generating: reading FET's own words about a run, the seeds fet-cl accepts, and the API's limits on jobs.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { describe, expect, it } from "vitest";
+import { LOST, MAX_RESTARTS, recover } from "../src/worker/main.js";
 import path from "node:path";
 import { openDb } from "../src/db/client.js";
 import { jobFiles, jobs } from "../src/db/schema.js";
@@ -103,5 +104,29 @@ describe("jobs", () => {
     // That one has ended, so this timetable may generate again, which fills the organisation's places once more.
     expect((await start(t1)).status).toBe(201);
     expect((await start(await upload())).status).toBe(429);
+  });
+});
+
+describe("a job whose worker stopped", () => {
+  it("starts again from the beginning, with the same seeds, up to MAX_RESTARTS times; then it is failed as lost", async () => {
+    const a = await signIn("lost@example.org");
+    const h = { Cookie: a.cookie, Origin: ORIGIN, Host: "localhost", "Content-Type": "application/json" };
+    const tt = (await (await app.request(`/api/v1/orgs/${a.org}/timetables?name=made-up.fet`, { method: "POST", headers: { ...h, "Content-Type": "application/octet-stream" }, body: FET })).json()).id as string;
+    const { id } = await (await app.request(`/api/v1/orgs/${a.org}/timetables/${tt}/jobs`, { method: "POST", headers: h, body: JSON.stringify({ seeds: [1, 2, 3, 4, 5, 6] }) })).json();
+    const get = () => db.select().from(jobs).where(eq(jobs.id, id)).get()!;
+    const silent = () => db.update(jobs).set({ state: "running", worker: "gone", startedAt: new Date(0), progress: { placed: 3, total: 4, at: 0 } }).where(eq(jobs.id, id)).run();
+    for (let i = 1; i <= MAX_RESTARTS; i++) {
+      silent();
+      recover(db);
+      const j = get();
+      expect([j.state, j.worker, j.progress, (j.settings as { restarts?: number }).restarts, j.seeds]).toEqual(["queued", null, null, i, [1, 2, 3, 4, 5, 6]]);
+    }
+    silent();
+    recover(db);
+    expect([get().state, get().outcome, get().error]).toEqual(["failed", "lost", LOST]);
+    // One that wrote its progress lately is left running.
+    db.update(jobs).set({ state: "running", settings: { timeLimitSeconds: 60 }, progress: { placed: 1, total: 4, at: Date.now() } }).where(eq(jobs.id, id)).run();
+    recover(db);
+    expect(get().state).toBe("running");
   });
 });
