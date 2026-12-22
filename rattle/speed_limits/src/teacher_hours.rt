@@ -49,6 +49,10 @@ fn shorten(
     if max < p.duration.get(t.act) {
         return Ok(false);
     }
+    // With all of its gaps the day fits already, so the other days don't matter.
+    if hours + (if with_gaps { gaps } else { 0 }) <= max {
+        return Ok(true);
+    }
     week.plan(f, b, t, who);
     if day_fits(p, who, max, t.day, week) {
         return Ok(true);

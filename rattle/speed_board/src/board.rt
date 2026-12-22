@@ -6,7 +6,7 @@ ghost { use Rattle.generate_input.specs as given };
 use crate::days::DayLists;
 use crate::fixed::Fixed;
 use crate::learn::Rates;
-use crate::masks::{Masks, cost};
+use crate::masks::{Masks, Tally, cost};
 use generate_input::{Problem, Sizes, Stop};
 use table::{ANY, Row, Table2};
 
@@ -35,6 +35,9 @@ pub struct Board {
     /// The hours and gaps of each teacher's day, and their sum in the week.
     pub costs: Table2,
     pub week: Row,
+    /// The `Tally` of each person's day and week, which are kept for subgroups.
+    day_tallies: Masks,
+    week_tallies: Masks,
     pub rates: Rates,
     pub days: DayLists,
     undo_acts: Row,
@@ -54,6 +57,7 @@ pub struct Board {
     ghost for_cells: {
         sized.Table2Of cells sizes.slots (specs.people sizes) (sizes.acts + 1) × sized.Table2Of room_cells sizes.slots room_count (sizes.acts + 1)
         × specs.MasksOf busy (specs.people sizes) sizes.days × specs.MasksOf stuck (specs.people sizes) sizes.days
+        × specs.MasksOf day_tallies (specs.people sizes) sizes.days × specs.MasksOf week_tallies (specs.people sizes) 1
     },
     ghost for_teachers: { sized.Table2Of costs sizes.teachers sizes.days given.any × sized.RowOf week sizes.teachers given.any },
     ghost for_days: { days.sizes ≡ sizes },
@@ -84,6 +88,8 @@ impl Board {
             stuck: Masks::new(people, sizes.days)?,
             costs: Table2::new(sizes.teachers, sizes.days, ANY, 0)?,
             week: Row::new(sizes.teachers, ANY, 0),
+            day_tallies: Masks::new(people, sizes.days)?,
+            week_tallies: Masks::new(people, 1)?,
             rates: Rates::new(sizes.acts),
             days: DayLists::new(p)?,
             undo_acts: Row::empty(sizes.acts),
@@ -152,6 +158,8 @@ impl Board {
             self.write_hours(who, day, bits, taken, stuck);
             if who < p.sizes.teachers {
                 self.recount(f, who, day)?;
+            } else {
+                self.tally_day(f, who, day);
             }
         }
         Ok(())
@@ -196,6 +204,27 @@ impl Board {
         self.costs.set(who, day, new);
         self.week.set(who, week);
         Ok(())
+    }
+
+    #[inline(always)]
+    fn tally_day(&mut self, f: &Fixed, who: usize, day: usize)
+        requires { (self.old.sizes ≡ f.now.sizes) × (who < specs.people f.now.sizes) × (day < f.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let new = Tally::of_day(self.busy.get(who, day), f.idle.get(who, day));
+        let old = Tally::from_word(self.day_tallies.get(who, day));
+        let week = Tally::from_word(self.week_tallies.get(who, 0)).swap_day(old, new);
+        self.day_tallies.set(who, day, new.word());
+        self.week_tallies.set(who, 0, week.word());
+    }
+
+    /// The week of a subgroup if it also had the hours `bits` on this day. `who` is the number of teachers and the subgroup.
+    #[inline(always)]
+    pub fn tally_with(&self, f: &Fixed, who: usize, day: usize, bits: u64) -> Tally
+        requires { (f.now.sizes ≡ self.now.sizes) × (who < specs.people self.now.sizes) × (day < self.now.sizes.days) }
+    {
+        let new = Tally::of_day(self.busy.get(who, day) | bits, f.idle.get(who, day));
+        Tally::from_word(self.week_tallies.get(who, 0)).swap_day(Tally::from_word(self.day_tallies.get(who, day)), new)
     }
 
     /// Says whether an activity was moved in this round: 1 if it was. One with a fixed time can't have another one in any case.

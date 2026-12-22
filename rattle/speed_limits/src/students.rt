@@ -5,6 +5,7 @@ use crate::week::{Part, Trial, Week};
 use generate_input::chance::skip;
 use generate_input::{Problem, Stop};
 use rng::Rng;
+use speed_board::masks::Tally;
 use speed_board::{Board, Fixed};
 
 /// Finds what else has to go so that the activity's subgroups don't start late too often. False if that isn't possible.
@@ -22,6 +23,7 @@ pub fn limit_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut
     Ok(true)
 }
 
+/// Nearly every slot fits, so that is looked at first, without going through the week. `close_gaps` does the same.
 fn start_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, group: usize) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (group < p.now.sizes.subgroups) }
     ensures { week.new.sizes ≡ week.old.sizes }
@@ -29,12 +31,12 @@ fn start_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng
     let who = p.sizes.teachers + group;
     let rules = rules_of(p, group, 0);
     let hours = int(p.extra.students.hours.get(group));
-    week.plan(f, b, t, who);
-    if early_fits(rules, hours, week) {
+    if early_fits(rules, hours, b.tally_with(f, who, t.day, t.bits)) {
         return Ok(true);
     }
+    week.plan(f, b, t, who);
     week.drop_found(p, f, b, t, who)?;
-    while !early_fits(rules, hours, week) {
+    while !early_fits(rules, hours, week.tally()) {
         let mut gone = week.pick(f, b, rng, t, who, Part::Last)?;
         if gone.is_none() && rules.gaps_limit != 0 {
             gone = week.pick(f, b, rng, t, who, Part::All)?;
@@ -49,29 +51,18 @@ fn start_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng
 
 /// Whether the week keeps the limit of early beginnings, counting a late beginning as an hour and a start after the second hour as
 /// a gap and an hour, as the original does.
-fn early_fits(rules: Rules, limit: i64, week: &Week) -> bool {
-    let mut hours: i64 = 0;
-    let mut ones: i64 = 0;
-    let mut twos: i64 = 0;
-    let mut gaps: i64 = 0;
-    for day in 0..week.sizes.days {
-        let (h, g, first) = week.day(day);
-        hours = hours.saturating_add(int(h));
-        gaps = gaps.saturating_add(int(g));
-        if first == 1 {
-            ones = ones.saturating_add(1);
-        } else if first >= 2 {
-            twos = twos.saturating_add(1);
-            gaps = gaps.saturating_add(int(first)).saturating_sub(2);
-        }
-    }
+fn early_fits(rules: Rules, limit: i64, week: Tally) -> bool {
+    let mut ones = week.seconds();
+    let mut twos = week.laters();
+    let more = week.firsts().saturating_sub(ones).saturating_sub(twos).saturating_sub(twos);
+    let mut gaps = week.gaps().saturating_add(more);
     let illegal = twos;
     let left = if rules.early_limit >= ones { rules.early_limit.saturating_sub(ones) } else { 0 };
     ones = if rules.early_limit >= ones { 0 } else { ones.saturating_sub(rules.early_limit) };
     twos = if left >= twos { 0 } else { twos.saturating_sub(left) };
     gaps = gaps.saturating_add(twos);
     let over = if rules.gaps && gaps > rules.gaps_limit { gaps.saturating_sub(rules.gaps_limit) } else { 0 };
-    hours.saturating_add(ones).saturating_add(over).saturating_add(illegal) <= limit
+    week.hours().saturating_add(ones).saturating_add(over).saturating_add(illegal) <= limit
 }
 
 /// Finds what else has to go so that the activity's subgroups don't have too many gaps in the week. False if that isn't possible.
@@ -96,12 +87,12 @@ fn close_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng,
     let who = p.sizes.teachers + group;
     let rules = rules_of(p, group, 0);
     let hours = int(p.extra.students.hours.get(group));
-    week.plan(f, b, t, who);
-    if gaps_fit(rules, hours, week) {
+    if gaps_fit(rules, hours, b.tally_with(f, who, t.day, t.bits)) {
         return Ok(true);
     }
+    week.plan(f, b, t, who);
     week.drop_found(p, f, b, t, who)?;
-    while !gaps_fit(rules, hours, week) {
+    while !gaps_fit(rules, hours, week.tally()) {
         let Some(gone) = week.pick(f, b, rng, t, who, Part::Ends)? else {
             return Ok(false);
         };
@@ -111,14 +102,9 @@ fn close_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng,
 }
 
 /// Whether the week keeps the limit of gaps, counting the first gaps that the early beginnings don't allow.
-fn gaps_fit(rules: Rules, limit: i64, week: &Week) -> bool {
-    let mut taken: i64 = 0;
-    let mut firsts: i64 = 0;
-    for day in 0..week.sizes.days {
-        let (h, g, first) = week.day(day);
-        taken = taken.saturating_add(int(h + g));
-        firsts = firsts.saturating_add(int(first));
-    }
+fn gaps_fit(rules: Rules, limit: i64, week: Tally) -> bool {
+    let firsts = week.firsts();
+    let mut taken = week.hours().saturating_add(week.gaps());
     if rules.early && firsts > rules.early_limit {
         taken = taken.saturating_add(firsts.saturating_sub(rules.early_limit));
     }

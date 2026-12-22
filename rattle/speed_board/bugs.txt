@@ -32,3 +32,6 @@ src/masks.rt | let before = !(all << 1 << (63 - first)); | let before = !(all <<
 src/limited.rt | of_groups.set(who, own.max(of_groups.get(who))); | of_groups.set(who, own + of_groups.get(who));
 src/limited.rt | let mut of_groups = Row::new(p.sizes.subgroups, 3, NEVER); | let mut of_groups = Row::new(p.sizes.teachers, 3, NEVER);
 src/limited.rt | let mut ends = Row::empty(3); | let mut ends = Row::empty(2);
+# The week in one word
+src/board.rt | self.week_tallies.set(who, 0, week.word()); | self.week_tallies.set(who, 1, week.word());
+src/board.rt | swap_day(Tally::from_word(self.day_tallies.get(who, day)), new) | swap_day(Tally::from_word(self.day_tallies.get(who + 1, day)), new)

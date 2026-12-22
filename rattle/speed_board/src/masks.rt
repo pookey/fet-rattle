@@ -96,6 +96,74 @@ pub fn count_day(busy: u64, idle: u64) -> (usize, usize, usize)
     (busy.count_ones() as usize, gaps.count_ones() as usize, (idle & before).count_ones() as usize)
 }
 
+/// What the limits of a subgroup's week count, in one word with 12 bits for each: hours, gaps, hours before the first activity, and days that
+/// start at the second hour, or later. The words of up to 63 days can be added, since each day adds 63 at most.
+#[derive(Clone, Copy)]
+pub struct Tally {
+    word: u64,
+}
+
+impl Tally {
+    #[inline(always)]
+    pub fn of(hours: usize, gaps: usize, first: usize) -> Tally {
+        let second: u64 = if first == 1 { 1 } else { 0 };
+        let later: u64 = if first >= 2 { 1 } else { 0 };
+        Tally { word: hours as u64 | (gaps as u64) << 12 | (first as u64) << 24 | second << 36 | later << 48 }
+    }
+
+    #[inline(always)]
+    pub fn of_day(busy: u64, idle: u64) -> Tally {
+        let (hours, gaps, first) = count_day(busy, idle);
+        Tally::of(hours, gaps, first)
+    }
+
+    #[inline(always)]
+    pub fn from_word(word: u64) -> Tally {
+        Tally { word }
+    }
+
+    #[inline(always)]
+    pub fn word(self) -> u64 {
+        self.word
+    }
+
+    #[inline(always)]
+    pub fn plus(self, day: Tally) -> Tally {
+        Tally { word: self.word.wrapping_add(day.word) }
+    }
+
+    /// With another day in the place of one that it has.
+    #[inline(always)]
+    pub fn swap_day(self, old: Tally, new: Tally) -> Tally {
+        Tally { word: self.word.wrapping_sub(old.word).wrapping_add(new.word) }
+    }
+
+    #[inline(always)]
+    pub fn hours(self) -> i64 {
+        (self.word & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn gaps(self) -> i64 {
+        (self.word >> 12 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn firsts(self) -> i64 {
+        (self.word >> 24 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn seconds(self) -> i64 {
+        (self.word >> 36 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn laters(self) -> i64 {
+        (self.word >> 48 & 4095) as i64
+    }
+}
+
 /// The first and the last hour of a day that isn't empty.
 #[inline(always)]
 pub fn ends(busy: u64) -> (usize, usize)

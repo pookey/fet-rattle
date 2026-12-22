@@ -25,10 +25,9 @@ from Rattle.speed_limits.crate.given use
     teacher_hours-week_room-given,
     students-limit_early-given,
     students-start_early-given,
-    students-early_fits-given,
     students-limit_week_gaps-given,
     students-close_gaps-given,
-    students-gaps_fit-given,
+    week-impl-Week-tally-given,
     max_hours-limit_group_hours-given,
     max_hours-take_away-given,
     max_hours-fits-given,
@@ -100,11 +99,6 @@ students-start_early = record {
   loop-rules = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }
 
-abbrev pub students-early_fits {𝓁} : students-early_fits-given {𝓁, _}
-students-early_fits = record {
-  loop-day = λ now. ⊤;
-}
-
 abbrev pub students-limit_week_gaps {𝓁} : students-limit_week_gaps-given {𝓁, _}
 students-limit_week_gaps = record {
   loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
@@ -113,11 +107,6 @@ students-limit_week_gaps = record {
 abbrev pub students-close_gaps {𝓁} : students-close_gaps-given {𝓁, _}
 students-close_gaps = record {
   loop-rules = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
-}
-
-abbrev pub students-gaps_fit {𝓁} : students-gaps_fit-given {𝓁, _}
-students-gaps_fit = record {
-  loop-day = λ now. ⊤;
 }
 
 abbrev pub max_hours-limit_group_hours {𝓁} : max_hours-limit_group_hours-given {𝓁, _}
@@ -236,3 +225,6 @@ runs-shorten = record { loop-busy = λ now. now.week.old.sizes ≡ now.args.week
 
 abbrev pub runs-impl-Week-left_of_day {𝓁} : runs-impl-Week-left_of_day-given {𝓁, _}
 runs-impl-Week-left_of_day = record { loop-i = λ now. ⊤; }
+
+abbrev pub week-impl-Week-tally {𝓁} : week-impl-Week-tally-given {𝓁, _}
+week-impl-Week-tally = record { loop-day = λ now. ⊤; }
