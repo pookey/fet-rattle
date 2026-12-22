@@ -198,6 +198,10 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
   const [minDays, setMinDays] = useState(1);
   const [weight, setWeight] = useState(95);
   const [consecutive, setConsecutive] = useState(true);
+  const [half, setHalf] = useState(false);
+  // FET's SecondMinDaysDialog, whose recommended answer is "Yes, 95%".
+  const [second, setSecond] = useState(true);
+  const [secondWeight, setSecondWeight] = useState(95);
   const [comments, setComments] = useState("");
   useEffect(() => {
     if (!open) return;
@@ -209,10 +213,15 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
     setMinDays(1);
     setWeight(95);
     setConsecutive(true);
+    setHalf(false);
+    setSecond(true);
+    setSecondWeight(95);
     setComments(a?.comments ?? "");
   }, [open, id]);
   const ma = model.mode === "Mornings_Afternoons";
-  const mostDays = Math.max(0, ma ? Math.trunc(model.days.length / 2) - 1 : model.days.length - 1);
+  const mostDays = Math.max(0, ma && !half ? Math.trunc(model.days.length / 2) - 1 : model.days.length - 1);
+  const asksSecond = minDays > 1 && weight < 100;
+  const secondApart = `${minDays - 1} ${half ? (minDays - 1 === 1 ? "half day" : "half days") : minDays - 1 === 1 ? "day" : "days"}`;
   const setCount = (n: number) => setParts(Array.from({ length: Math.min(50, Math.max(1, n)) }, (_, i) => parts[i] ?? { duration: parts[parts.length - 1]?.duration ?? 1, active: true }));
   const data = { teachers, subject, tags, students, duration: parts[0]?.duration ?? 1, active: parts[0]?.active ?? true, comments };
   const total = parts.reduce((t, p) => t + p.duration, 0);
@@ -228,7 +237,7 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
           ? "Choose a subject"
           : a
             ? { op: "changeActivity", id: a.id, activity: data, parts }
-            : { op: "addActivity", activity: data, split: split ? { parts, minDays, weight, consecutive } : undefined }
+            : { op: "addActivity", activity: data, split: split ? { parts, minDays, weight, consecutive, ...(half ? { half } : {}), ...(asksSecond && second ? { second: secondWeight } : {}) } : undefined }
       }
       submit={a ? "Save" : "Add"}
       wide
@@ -281,7 +290,38 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
                 <input type="checkbox" checked={consecutive} disabled={minDays === 0} onChange={(e) => setConsecutive(e.target.checked)} /> If two fall on the same day, one right after the other
               </label>
             </div>
-            {minDays > 0 && parts.length > (ma ? Math.trunc(model.days.length / 2) : model.days.length) && (
+            {ma && (
+              <label className="mt-3 flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={half}
+                  onChange={(e) => {
+                    setHalf(e.target.checked);
+                    if (!e.target.checked) setMinDays(Math.min(minDays, Math.max(0, Math.trunc(model.days.length / 2) - 1)));
+                  }}
+                />{" "}
+                Count half days (mornings and afternoons), not real days
+              </label>
+            )}
+            {asksSecond && (
+              <div className="mt-3 rounded-lg bg-zinc-50 p-3 text-sm dark:bg-zinc-800/50">
+                <label className="flex items-center gap-2 font-medium">
+                  <input type="checkbox" checked={second} onChange={(e) => setSecond(e.target.checked)} aria-describedby="act-second-help" /> Also keep them at least {secondApart} apart, almost always
+                </label>
+                <p id="act-second-help" className="muted mt-1">
+                  FET's recommendation: a second constraint for when the first is skipped. With both at 95%, the lessons end up at least {secondApart} apart in 99.75% of timetables. Too tight a pair can make a timetable impossible, and either can be removed later.
+                </p>
+                {second && (
+                  <div className="mt-2">
+                    <label className="label" htmlFor="act-second-weight">
+                      How strictly (%)
+                    </label>
+                    <input id="act-second-weight" className="input w-24" type="number" min={0} max={100} step="any" value={secondWeight} onChange={(e) => setSecondWeight(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+                  </div>
+                )}
+              </div>
+            )}
+            {minDays > 0 && parts.length > (ma && !half ? Math.trunc(model.days.length / 2) : model.days.length) && (
               <Alert tone="warning" title="More lessons than days">
                 FET warns that this slows generating down and makes a timetable harder to find. It suggests joining some lessons into longer ones, or adding the extra lessons as a second activity.
               </Alert>
