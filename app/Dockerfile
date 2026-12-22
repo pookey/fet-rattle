@@ -25,11 +25,14 @@ RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Relea
 
 # ---- the engine the app runs: the same unmodified source, built with Clang guided by a profile of real runs. The results are
 # the same as the reference's and it is faster: oracle/bench/RESULTS.md. Trains here, so the profile suits this processor.
+# FET_BUILD=patched-clang-pgo-lto adds the speed patches of patches/fet-7.14.0, which do change the source.
 FROM ubuntu:26.04 AS engine-fast
+ARG FET_BUILD=clang-pgo-lto
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*
 COPY oracle/bench/build.sh /src/oracle/bench/
+COPY patches /src/patches
 COPY --from=fet-source /fet /src/upstream/fet-7.14.0
-RUN sh /src/oracle/bench/build.sh clang-pgo-lto && cp /src/oracle/work/bench/bin/clang-pgo-lto/fet-cl /fet-cl
+RUN sh /src/oracle/bench/build.sh "$FET_BUILD" && cp "/src/oracle/work/bench/bin/$FET_BUILD/fet-cl" /fet-cl
 
 # ---- for tests only: the same engine with a small main() that reads and writes .fet files (tools/schema/reference)
 FROM engine-build AS readwrite-build

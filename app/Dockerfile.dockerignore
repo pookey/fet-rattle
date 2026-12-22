@@ -5,6 +5,7 @@
 !tools/schema/reading.json
 !tools/schema/reference/driver.cpp
 !oracle/bench/build.sh
+!patches/
 app/node_modules
 app/dist
 app/data
