@@ -77,8 +77,12 @@ placements and seeds, are in every backup.
 ## Disk space
 
 A generation starts only while the database's disk has `FET_MIN_FREE_MB` free (2048 by default) and the temporary folder, where
-FET writes while it runs, `FET_MIN_FREE_TMP_MB` (512); 0 turns a check off; otherwise it is refused with a message, and a series of timetables ends there. FET's files
-are stored compressed. In a series of timetables (at most `FET_MAX_SERIES`, 100 by default), FET's full files are kept for
+FET writes while it runs, `FET_MIN_FREE_TMP_MB` (1536); 0 turns a check off; otherwise it is refused with a message, and a series of timetables ends there. FET's files
+are stored compressed. FET's largest example (5,433 activities) writes about 400 MB at HTML level 2, 850 MB at level 4 and
+1.4 GB at level 6, so keep the minimum above what your largest timetables need. compose.yaml gives the worker's temporary folder
+2 GB of memory, which counts towards its `WORKER_MEMORY`; on a server short of memory, put it on disk instead. If FET runs out
+of room anyway, its files are cut short: the app notices (less than 1 MB left when FET ends, or its activities or data file not
+ending as FET ends them), keeps none of them and fails the generation with a message saying so. In a series of timetables (at most `FET_MAX_SERIES`, 100 by default), FET's full files are kept for
 the best `FET_SERIES_KEEP_FILES` (5) and for a published one; the others keep only what the app needs to show and keep them.
 
 To restore one, which replaces everything with that day's copy and keeps the replaced database beside it:

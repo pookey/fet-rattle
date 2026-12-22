@@ -2,7 +2,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import Database from "better-sqlite3";
 import { eq } from "drizzle-orm";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
@@ -13,7 +13,7 @@ import { readFet } from "../src/translator/read.js";
 import { makeApp } from "../src/server/app.js";
 import { config } from "../src/server/config.js";
 import { makeData } from "../src/server/data.js";
-import { enoughDisk, LOW_DISK, needed, pack, unpack } from "../src/server/disk.js";
+import { enoughDisk, filesCutShort, LOW_DISK, needed, pack, TMP_FULL, TMP_SLACK, unpack } from "../src/server/disk.js";
 import { trimSeries } from "../src/worker/main.js";
 
 const migrations = path.resolve(import.meta.dirname, "../drizzle");
@@ -132,5 +132,49 @@ describe("a backup", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+const ACTIVITY = "  <Activity>\n    <Id>1</Id>\n    <Day>Monday</Day>\n    <Hour>08:00</Hour>\n    <Room></Room>\n  </Activity>\n";
+
+describe("FET's files cut short for lack of room", () => {
+  const dir = () => mkdtempSync(path.join(os.tmpdir(), "cut-"));
+  const plenty = () => 10 * 1024 * 1024;
+  const whole = (d: string) => {
+    // Longer than the part read from the end of each file.
+    writeFileSync(path.join(d, "x_activities.xml"), '<?xml version="1.0" encoding="UTF-8"?>\n<Activities_Timetable>\n' + ACTIVITY.repeat(20) + "</Activities_Timetable>\n");
+    writeFileSync(path.join(d, "x_data_and_timetable.fet"), "<fet>\n</fet>\n");
+  };
+  it("are whole when both files end as FET ends them and there was room left", () => {
+    const d = dir();
+    whole(d);
+    expect(filesCutShort(d, d, "x", plenty)).toBe(false);
+    expect(filesCutShort(d, null, "x", plenty)).toBe(false);
+    rmSync(d, { recursive: true });
+  });
+  it("are cut short in the middle of the activities", () => {
+    const d = dir();
+    whole(d);
+    writeFileSync(path.join(d, "x_activities.xml"), '<?xml version="1.0" encoding="UTF-8"?>\n<Activities_Timetable>\n' + ACTIVITY.repeat(3) + "  <Activity>\n    <Id>4</Id>");
+    expect(filesCutShort(d, d, "x", plenty)).toBe(true);
+    rmSync(d, { recursive: true });
+  });
+  it("are cut short with less than 1 MB left, a missing or cut activities file, or a cut data file", () => {
+    const d = dir();
+    whole(d);
+    expect(filesCutShort(d, d, "x", () => TMP_SLACK - 1)).toBe(true);
+    expect(filesCutShort(d, null, "x", () => 0)).toBe(true);
+    writeFileSync(path.join(d, "x_data_and_timetable.fet"), "<fet>\n<Activities_List>");
+    expect(filesCutShort(d, d, "x", plenty)).toBe(true);
+    whole(d);
+    writeFileSync(path.join(d, "x_activities.xml"), "");
+    expect(filesCutShort(d, d, "x", plenty)).toBe(true);
+    rmSync(path.join(d, "x_activities.xml"));
+    expect(filesCutShort(d, d, "x", plenty)).toBe(true);
+    rmSync(d, { recursive: true });
+  });
+  it("say what to do", () => {
+    expect(TMP_FULL).toMatch(/HTML level/);
+    expect(TMP_FULL).toMatch(/FET_MIN_FREE_TMP_MB/);
   });
 });

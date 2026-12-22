@@ -24,7 +24,7 @@ export const config = {
   minFreeBytes: Number(process.env.FET_MIN_FREE_MB ?? 2048) * 1024 * 1024,
   /** And with this much free in the temporary folder, where FET writes its files while it runs (a few hundred MB for the
    * largest examples). The worker's is a 2 GB memory disk in compose.yaml. */
-  minFreeTmpBytes: Number(process.env.FET_MIN_FREE_TMP_MB ?? 512) * 1024 * 1024,
+  minFreeTmpBytes: Number(process.env.FET_MIN_FREE_TMP_MB ?? 1536) * 1024 * 1024,
   /** The most timetables one "generate several" may ask for (FET's own form allows 1,000). */
   maxSeries: Math.min(1000, Number(process.env.FET_MAX_SERIES ?? 100)),
   /** In a series, FET's full files are kept for this many of the best timetables; the others keep only what the app needs. */
