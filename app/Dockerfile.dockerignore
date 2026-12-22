@@ -11,3 +11,4 @@ app/dist
 app/data
 app/test-results
 **/.env
+app/backups

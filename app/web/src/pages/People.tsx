@@ -1,7 +1,7 @@
 // An organisation's people: who is in it and in which role, who is invited, and (for owners) its name and deleting it.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Mail, Trash2, UserPlus, Users } from "lucide-react";
+import { Download, Mail, Trash2, UserPlus, Users } from "lucide-react";
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router";
 import { api, type Me, type Members, type Role } from "../api";
@@ -238,6 +238,12 @@ function Settings({ org, name, onRenamed }: { org: string; name: string; onRenam
           Rename
         </button>
       </form>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm">Download everything the organisation holds: each timetable as a FET file with its history, generations and pupils, and its members.</p>
+        <a className="btn-secondary" href={`/api/v1/orgs/${org}/export`}>
+          <Download className="size-4" /> Download everything (.zip)
+        </a>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-rose-200 p-3 dark:border-rose-900/60">
         <p className="text-sm">Deleting the organisation deletes all its timetables, their history and generated results, for everyone in it.</p>
         <button className="btn-danger" onClick={() => (setConfirm(""), setDeleting(true))}>

@@ -152,6 +152,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   administrator's page; every route tried with every role.
 - W6 done (`docs/status/W6.md`): live updates and who is here, ten people editing at once with no edit lost, every revision
   read back by FET, a generation's files as one zip, published links, printing.
+- W7a done (`docs/status/W7a.md`): backups with a tested restore, an organisation's download, new empty timetables, and changing
+  the number of days and hours as FET does (2,103 of 2,103 changes to the examples give FET's file).
 - Next: W7, hosting. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

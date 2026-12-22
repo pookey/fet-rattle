@@ -297,6 +297,32 @@ export function makeApp(data: Data) {
     return importModel(c, buf, fileName, fileName, { kind: "upload", fileName });
   });
 
+  /** A new, empty timetable, as FET's File > New makes one (FetMainForm::fileNewAction_triggered: Rules::init, then the two
+   * basic compulsory constraints), in the Official mode, with the days and hours given instead of FET's D1..D5 and H1..H12. */
+  api.post("/orgs/:org/timetables/new", async (c) => {
+    scope(c, "edit"); // before reading the request
+    const name = z.string().trim().min(1, "Give the timetable a name").max(200);
+    const label = z.string().trim().min(1, "Every day and hour needs a name").max(100);
+    const body = z
+      .object({ name, institution: z.string().trim().max(200).default(""), days: z.array(label).min(1).max(1000), hours: z.array(label).min(1).max(1440) })
+      .parse(await c.req.json());
+    for (const [list, what] of [[body.days, "day"], [body.hours, "hour"]] as const) {
+      const seen = new Set<string>();
+      for (const x of list) {
+        if (seen.has(x)) throw new HttpError(422, `Two ${what}s are both called "${x}"`);
+        seen.add(x);
+      }
+    }
+    const x = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0"><Mode>Official</Mode><Institution_Name>${x(body.institution || "Default institution")}</Institution_Name><Comments></Comments>` +
+      `<Days_List><Number_of_Days>${body.days.length}</Number_of_Days>${body.days.map((d) => `<Day><Name>${x(d)}</Name></Day>`).join("")}</Days_List>` +
+      `<Hours_List><Number_of_Hours>${body.hours.length}</Number_of_Hours>${body.hours.map((h) => `<Hour><Name>${x(h)}</Name></Hour>`).join("")}</Hours_List>` +
+      `<Time_Constraints_List><ConstraintBasicCompulsoryTime><Weight_Percentage>100</Weight_Percentage><Active>true</Active><Comments></Comments></ConstraintBasicCompulsoryTime></Time_Constraints_List>` +
+      `<Space_Constraints_List><ConstraintBasicCompulsorySpace><Weight_Percentage>100</Weight_Percentage><Active>true</Active><Comments></Comments></ConstraintBasicCompulsorySpace></Space_Constraints_List></fet>\n`;
+    return importModel(c, new TextEncoder().encode(xml), body.name + ".fet", "New timetable", { kind: "new" });
+  });
+
   api.post("/orgs/:org/timetables/from-example", async (c) => {
     scope(c, "edit"); // before looking anything up
     const { path: rel } = z.object({ path: z.string().max(500) }).parse(await c.req.json());
@@ -521,6 +547,46 @@ export function makeApp(data: Data) {
     return c.body(zipSync(tree, { level: 6 }), 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="timetable-${when}.zip"` });
   });
 
+  /** Everything an organisation holds, for its owners: each timetable's newest .fet, its history, its pupils (in the CSV form
+   * the Pupils page reads back), its generations, and the organisation's members. Generated files are left out: generating
+   * again with the recorded seeds gives them back. */
+  api.get("/orgs/:org/export", (c) => {
+    const s = scope(c, "manage");
+    const org = data.getOrg(s);
+    const enc = new TextEncoder();
+    const tree: Record<string, Uint8Array> = {};
+    const used = new Set<string>();
+    const folderFor = (name: string) => {
+      const base = name.replace(/[^\p{L}\p{N} ._()-]+/gu, "").trim().slice(0, 80) || "timetable";
+      let f = base;
+      for (let i = 2; used.has(f.toLowerCase()); i++) f = `${base} (${i})`;
+      used.add(f.toLowerCase());
+      return f;
+    };
+    const { members, invited } = data.listMembers(s);
+    tree["members.csv"] = enc.encode(csv([["Name", "Email", "Role", "Since"], ...members.map((m) => [m.name, m.email, m.role, iso(m.since)]), ...invited.map((i) => ["", i.email, i.role + " (invited)", iso(i.createdAt)])]));
+    const list = data.listTimetables(s);
+    for (const t of list) {
+      const dir = folderFor(t.name);
+      const head = data.getRevision(s, t.id);
+      tree[`${dir}/${dir}.fet`] = enc.encode(writeFet(head.model));
+      tree[`${dir}/history.json`] = enc.encode(JSON.stringify(data.listRevisions(s, t.id), null, 1));
+      tree[`${dir}/generations.json`] = enc.encode(JSON.stringify(data.listJobs(s, t.id).map((j) => ({ ...j, seeds: data.getJob(s, j.id).seeds })), null, 1));
+      const names = new Map(data.listPupils(s, t.id).map((p) => [p.id, p]));
+      const rows: string[][] = [];
+      for (const [year, yp] of Object.entries(head.pupils)) for (const p of yp.pupils) rows.push([names.get(p.id)?.name ?? "", year, names.get(p.id)?.code ?? "", p.classes.join("; ")]);
+      if (rows.length) tree[`${dir}/pupils.csv`] = enc.encode(csv([["Name", "Year", "Code", "Classes"], ...rows]));
+    }
+    tree["README.txt"] = enc.encode(
+      `Everything ${org.name} holds in Timetabler, exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC.\n\n` +
+        `Each folder is one timetable: its newest data as a FET file (opens in FET 7.14.0), its history, its generations with\n` +
+        `their seeds, and its pupils as a CSV file the Pupils page can read back. members.csv lists the organisation's people.\n` +
+        `Timetabler is free software derived from FET by Liviu Lalescu, Volker Dirr and contributors (GNU AGPL v3).\n`,
+    );
+    const stamp = new Date().toISOString().slice(0, 10);
+    return c.body(zipSync(tree, { level: 6 }), 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="timetabler-export-${stamp}.zip"` });
+  });
+
   // ---- publishing (docs/design/webapp.md, "Roles": owners publish; anyone with the link sees that timetable only)
   api.post("/orgs/:org/timetables/:tt/publish", async (c) => {
     const s = scope(c, "manage");
@@ -561,4 +627,12 @@ export function publicModel(m: FetModel) {
     rooms: m.rooms.map((r) => ({ name: r.name })),
     activities,
   };
+}
+
+const iso = (d: Date | string | number) => new Date(d).toISOString();
+
+/** CSV as spreadsheets read it: commas, quotes around a field that needs them, a byte order mark for UTF-8. */
+function csv(rows: string[][]): string {
+  const field = (v: string) => (/[",\n\r;]/.test(v) || /^\s|\s$/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
+  return "\uFEFF" + rows.map((r) => r.map((v) => field(String(v ?? ""))).join(",")).join("\r\n") + "\r\n";
 }

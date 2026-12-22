@@ -41,6 +41,23 @@ emails to files instead of sending them, for trying it out.
 The administrator signs in, opens **Admin**, makes the school's organisation and becomes its owner; on **People** they
 invite the school's own owner, make them owner, and leave. Owners invite everyone else by email as owner, editor or viewer.
 
+## Backups
+
+The app copies its database once a day (SQLite's own online backup, then checked) into `app/backups/` on this machine, and keeps
+the newest 14. Copy that folder somewhere else now and then, such as an external disk or cloud storage: a backup on the same
+machine doesn't help if the machine is lost. `FET_BACKUPS=/some/folder` puts them elsewhere, and `FET_BACKUP_HOURS` changes how
+often. `docker compose logs api | grep backup` shows each one, or why one failed.
+
+To restore one, which replaces everything with that day's copy and keeps the replaced database beside it:
+
+    docker compose stop api worker
+    docker compose run --rm --no-deps api node dist/db/restore-cli.js                          # lists the backups
+    docker compose run --rm --no-deps api node dist/db/restore-cli.js fet-20261222-090000.db   # restores one
+    docker compose up -d
+
+Owners can also download everything their organisation holds (People, then "Download everything"): each timetable as a FET
+file with its history and pupils.
+
 ## What is inside
 
 | Part | Where | What |

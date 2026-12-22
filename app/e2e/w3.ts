@@ -183,18 +183,31 @@ try {
   await page.locator("tbody tr", { hasText: "New teacher" }).getByText("12").waitFor();
   step("gave a teacher a target number of hours and a subject");
   await page.goto(`${url}/data/time`);
-  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
   await page.getByRole("textbox", { name: "Days: name 1" }).fill("Mon");
   await axe(page, "names of days dialog");
   await page.getByRole("button", { name: "Save" }).click();
   await saved();
   await page.getByRole("cell", { name: "Mon", exact: true }).waitFor();
-  await page.getByRole("button", { name: "Edit names" }).click();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
   await page.getByRole("textbox", { name: "Days: name 2" }).fill("Mon");
   await page.getByRole("button", { name: "Save" }).click();
   await dialog().getByText("Duplicate names not allowed (the day number 2 has the same name as the day number 1).").waitFor();
   await page.getByRole("button", { name: "Cancel" }).click();
   step("renamed a day; a duplicate name is refused with FET's message");
+  const hoursBefore = await page.locator("tbody").nth(1).locator("tr").count();
+  await page.getByRole("button", { name: "Change days and hours" }).click();
+  await page.getByRole("button", { name: "Add hour" }).click();
+  await dialog().getByText(`Hours (${hoursBefore + 1})`).waitFor();
+  await page.getByRole("group", { name: /^Days/ }).getByRole("button", { name: /^Remove/ }).last().click();
+  await dialog().getByText("Some constraints no longer fit").or(dialog().getByText("Days (")).first().waitFor();
+  await page.waitForTimeout(500);
+  await axe(page, "days and hours dialog, one day fewer and one hour more");
+  await shot("days-hours");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByRole("cell", { name: `Hour ${hoursBefore + 1}`, exact: true }).waitFor();
+  step("took away a day and added an hour; the constraints that no longer fit are changed or removed as in FET");
 
   // History: what changed, and a restore
   await page.goto(`${url}/history`);
@@ -210,6 +223,25 @@ try {
   await page.goto(`${url}/data/teachers`);
   await page.getByRole("cell", { name: "Adrian B", exact: true }).waitFor();
   step(`history shows ${revisions} revisions and what changed; restoring one brought Adrian B back`);
+
+  // A new empty timetable, and the organisation's download
+  const org = new URL(url).pathname.split("/")[2];
+  await page.goto(`${base}/o/${org}`);
+  await page.getByRole("button", { name: "New timetable" }).click();
+  await page.getByRole("textbox", { name: "Timetable's name" }).fill("Next year");
+  await page.getByRole("button", { name: "One more day" }).click();
+  await axe(page, "new timetable dialog");
+  await page.getByRole("button", { name: "Create timetable" }).click();
+  await page.getByRole("heading", { level: 1, name: "Next year" }).waitFor();
+  await page.goto(`${page.url().replace(/\/$/, "")}/data/time`);
+  await page.getByRole("cell", { name: "Saturday", exact: true }).waitFor();
+  step("started a new empty timetable with six days");
+  await page.goto(`${base}/o/${org}/people`);
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download everything (.zip)" }).click()]);
+  const zip = await download.path().then((p) => import("node:fs").then((fs) => fs.readFileSync(p)));
+  if (zip.subarray(0, 2).toString() !== "PK" || zip.length < 1000) problems.push("the organisation's download isn't a zip");
+  await axe(page, "people page");
+  step(`downloaded everything the organisation holds (${Math.round(zip.length / 1024)} KB)`);
   if (errors.length) problems.push("errors in the page: " + errors.join("; "));
   if (problems.length) {
     console.error("W3 check failed:\n" + problems.map((p) => "  " + p).join("\n"));
