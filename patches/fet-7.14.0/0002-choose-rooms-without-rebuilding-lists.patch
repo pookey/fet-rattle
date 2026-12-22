@@ -1,0 +1,528 @@
+Choose rooms without rebuilding lists
+
+Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+diff --git a/src/engine/generate.cpp b/src/engine/generate.cpp
+index 87f10b0a..9d6aa3a9 100644
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -7099,9 +7099,34 @@ inline bool Generate::checkRoomMaxActivityTagsPerWeekFromSet(const QList<int>& g
+ 	return true;
+ }
+ 
++//speed patch: marks the activities of a list while this object lives
++class MarkActivities
++{
++private:
++	Matrix1D<bool>& mark;
++	const QList<int>& list;
++
++public:
++	MarkActivities(Matrix1D<bool>& _mark, const QList<int>& _list): mark(_mark), list(_list)
++	{
++		for(int ai : std::as_const(list))
++			mark[ai]=true;
++	}
++	~MarkActivities()
++	{
++		for(int ai : std::as_const(list))
++			mark[ai]=false;
++	}
++	MarkActivities(const MarkActivities&)=delete;
++	MarkActivities& operator=(const MarkActivities&)=delete;
++};
++
+ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>& globalConflActivities, int level, const Activity* act, int ai, int d, int h,
+  int& roomSlot, int& selectedSlot, QList<int>& localConflActivities, QList<int>& realRoomsList /*if the selected room is virtual, these are the real rooms for sets 0..nsets-1*/)
+ {
++	//speed patch: isGlobalConfl[ai2] says the same as globalConflActivities.contains(ai2)
++	const MarkActivities marked(isGlobalConfl, globalConflActivities);
++
+ 	//begin NSRT buildings, 2026-03-13
+ 	//This is the first phase of the buildings min activities in each available time slot.
+ 	QList<int> nsrtCandidates;
+@@ -7123,7 +7148,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 
+ 						int cnt=0;
+ 						for(int ai2 : std::as_const(tl)){
+-							if(!globalConflActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
++							if(!isGlobalConfl[ai2] /*&& !tmp_list.contains(ai2)*/){
+ 								cnt++;
+ 							}
+ 						}
+@@ -7133,7 +7158,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 						}
+ 						else if(cnt>ma){
+ 							for(int ai2 : std::as_const(tl)){
+-								if(!globalConflActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
++								if(!isGlobalConfl[ai2] /*&& !tmp_list.contains(ai2)*/){
+ 									if(!swappedActivities[ai2] && !(fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 										//assert(!nsrtCandidates.contains(ai2)); -> don't assert, because of activities with duration >= 2.
+ 										assert(activityHasInvolvementInBuildingConstraintMinActivities[ai2]);
+@@ -7157,7 +7182,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 					//Old comment: TODO NSRT here the test is not perfect, assumes each activity has a building
+ 					assert(c.rooms[ai2]!=UNSPECIFIED_ROOM);
+ 					if(c.times[ai2]!=UNALLOCATED_TIME && c.rooms[ai2]!=UNALLOCATED_SPACE /*&& c.rooms[ai2]!=UNSPECIFIED_ROOM*/){
+-						if(!globalConflActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
++						if(!isGlobalConfl[ai2] /*&& !tmp_list.contains(ai2)*/){
+ 							//do nothing
+ 						}
+ 						else{
+@@ -7185,15 +7210,13 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 	int optNWrong=INF;
+ 	int optMinIndexAct=gt.rules.nInternalActivities;
+ 	
+-	QList<QList<int>> conflActivitiesRooms;
+-	QList<int> nConflActivitiesRooms;
+-	QList<int> listedRooms;
+-	
+-	QList<int> minWrong;
+-	QList<int> nWrong;
+-	QList<int> minIndexAct;
++	//speed patch: only the rooms that are the best so far are kept, in the order they were found. bestRoomsConfl holds their
++	//conflicting activities one after the other, and bestRoomsConflStart says where those of each room begin.
++	bestRooms.clear();
++	bestRoomsConfl.clear();
++	bestRoomsConflStart.clear();
+ 	
+-	QList<int> tmp_list;
++	QList<int>& tmp_list=chooseRoomList; //a member, so that its memory is reused
+ 	int tmp_n_confl_acts;
+ 	int tmp_minWrong;
+ 	int tmp_nWrong;
+@@ -7233,7 +7256,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 					for(dur2=0; dur2<act->duration; dur2++){
+ 						int ai2=roomsTimetable(rm,d,h+dur2);
+ 						if(ai2>=0){
+-							if(!globalConflActivities.contains(ai2)){
++							if(!isGlobalConfl[ai2]){
+ 								if(swappedActivities[ai2] || (fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 									tmp_n_confl_acts=MAX_ACTIVITIES; //not really needed
+ 									break;
+@@ -7254,7 +7277,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 						for(day_tch=0; day_tch<gt.rules.nDaysPerWeek; day_tch++){
+ 							int ai2=roomsTimetable(rm,day_tch,h+dur2);
+ 							if(ai2>=0){
+-								if(!globalConflActivities.contains(ai2)){
++								if(!isGlobalConfl[ai2]){
+ 									if(swappedActivities[ai2] || (fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 										tmp_n_confl_acts=MAX_ACTIVITIES; //not really needed
+ 										break;
+@@ -7327,7 +7350,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 									for(dur4=0; dur4<act->duration; dur4++){
+ 										int ai2=roomsTimetable(rr,d,h+dur4);
+ 										if(ai2>=0){
+-											if(!globalConflActivities.contains(ai2)){
++											if(!isGlobalConfl[ai2]){
+ 												if(swappedActivities[ai2] || (fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 													break;
+ 												}
+@@ -7345,7 +7368,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										for(day_tch=0; day_tch<gt.rules.nDaysPerWeek; day_tch++){
+ 											int ai2=roomsTimetable(rr,day_tch,h+dur4);
+ 											if(ai2>=0){
+-												if(!globalConflActivities.contains(ai2)){
++												if(!isGlobalConfl[ai2]){
+ 													if(swappedActivities[ai2] || (fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 														break;
+ 													}
+@@ -7501,7 +7524,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 							for(dur4=0; dur4<act->duration; dur4++){
+ 								int ai2=roomsTimetable(rr,d,h+dur4);
+ 								if(ai2>=0){
+-									if(!globalConflActivities.contains(ai2)){
++									if(!isGlobalConfl[ai2]){
+ 										if(swappedActivities[ai2] || (fixedTimeActivity[ai2] && fixedSpaceActivity[ai2])){
+ 											assert(0);
+ 											break;
+@@ -7540,7 +7563,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											assert(act->iTeachersList.count()==1);
+ 											if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+ 											 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
+-												if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++												if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 													if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 														//assert(0);
+ 														dur2=0;
+@@ -7577,7 +7600,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											assert(act->iTeachersList.count()==1);
+ 											if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+ 											 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
+-												if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++												if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 													duplicateTeacherActivities.insert(ai2);
+ 												}
+ 											}
+@@ -7664,7 +7687,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 													assert(act->iTeachersList.count()==1);
+ 													if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+ 													 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
+-														if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++														if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 															if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																//assert(0);
+ 																dur2=0;
+@@ -7698,7 +7721,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+ 												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
+-													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+ 															dur2=0;
+@@ -7714,7 +7737,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											}
+ 											else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+ 												if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
+-													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+ 															dur2=0;
+@@ -7751,7 +7774,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+ 												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
+-													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														QSet<int> ts=duplicateTeacherActivities.value(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0), QSet<int>());
+ 														ts.insert(ai2);
+ 														duplicateTeacherActivities.insert(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0), ts);
+@@ -7760,7 +7783,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											}
+ 											else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+ 											//In the code below we fixed a logic bug, discovered by Volker Dirr, using ChatGPT, on 2026-08-14
+-												if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++												if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 													QSet<int> commonTeachersSet=gt.rules.internalActivitiesList[ai2].iTeachersSet;
+ 													commonTeachersSet.intersect(act->iTeachersSet);
+ 													for(int tch : std::as_const(commonTeachersSet)){
+@@ -7882,7 +7905,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												if(ai2>=0){
+ 													if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+ 														if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
+-															if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++															if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+ 																	dur2=0;
+@@ -7896,7 +7919,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 													}
+ 													else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+ 														if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
+-															if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++															if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+ 																	dur2=0;
+@@ -7937,7 +7960,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 								
+ 								int nActivities=0;
+ 								for(int ai2 : std::as_const(tl)){
+-									if(!globalConflActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
++									if(!isGlobalConfl[ai2] /*&& !tmp_list.contains(ai2)*/){
+ 										nActivities++;
+ 									}
+ 								}
+@@ -8020,7 +8043,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										assert(tl.contains(remAct));
+ 										for(int ai2 : std::as_const(tl)){
+ 											if(ai2!=remAct){
+-												if(!globalConflActivities.contains(ai2) && !localRemovedActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
++												if(!isGlobalConfl[ai2] && !localRemovedActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
+ 													tl2.append(ai2);
+ 												}
+ 											}
+@@ -8084,7 +8107,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											if(ai2>=0){
+ 												if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+ 												 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
+-													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+ 															dur2=0;
+@@ -8120,7 +8143,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											if(ai2>=0){
+ 												if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+ 												 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
+-													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														duplicateTeacherActivities.insert(ai2);
+ 													}
+ 												}
+@@ -8209,7 +8232,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												if(ai2>=0){
+ 													if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+ 													 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
+-														if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
++														if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 															if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																//assert(0);
+ 																dur2=0;
+@@ -8435,28 +8458,39 @@ impossibleNsrt:
+ 					}
+ 				}
+ 				
+-				listedRooms.append(rm);
+-				nConflActivitiesRooms.append(tmp_n_confl_acts);
+-				conflActivitiesRooms.append(tmp_list);
+-				
++				bool better, same;
+ 				if(level>0){
+-					if(tmp_n_confl_acts<optConflActivities)
+-						optConflActivities=tmp_n_confl_acts;
++					better=(tmp_n_confl_acts<optConflActivities);
++					//The 'mapr' custom version disables the comparison below and always does an .append. But this
++					//gives a very bad behavior for the file examples/FET-5-official/Egypt/Dakahlia/institution-2012-2013.fet
++					//(usually, the file seems not to solve anymore, and one time it solved very slowly).
++					//Update 2016-08-26: Also mapr for zt3's input is working much better with a code _with_ the test below
++					//(which does not always .append ).
++					same=(tmp_n_confl_acts==optConflActivities);
+ 				}
+ 				else{ // if(level==0)
+-					minWrong.append(tmp_minWrong);
+-					nWrong.append(tmp_nWrong);
+-					minIndexAct.append(tmp_minIndexAct);
+-	
+-					if(optMinWrong>tmp_minWrong ||
++					better=(optMinWrong>tmp_minWrong ||
+ 					  (optMinWrong==tmp_minWrong && optNWrong>tmp_nWrong) ||
+ 					  (optMinWrong==tmp_minWrong && optNWrong==tmp_nWrong && optConflActivities>tmp_n_confl_acts) ||
+-					  (optMinWrong==tmp_minWrong && optNWrong==tmp_nWrong && optConflActivities==tmp_n_confl_acts && optMinIndexAct>tmp_minIndexAct)){
+-						optConflActivities=tmp_n_confl_acts;
+-						optMinWrong=tmp_minWrong;
+-						optNWrong=tmp_nWrong;
+-						optMinIndexAct=tmp_minIndexAct;
+-					}
++					  (optMinWrong==tmp_minWrong && optNWrong==tmp_nWrong && optConflActivities==tmp_n_confl_acts && optMinIndexAct>tmp_minIndexAct));
++					same=(optMinWrong==tmp_minWrong && optNWrong==tmp_nWrong && optConflActivities==tmp_n_confl_acts && optMinIndexAct==tmp_minIndexAct);
++				}
++
++				if(better){
++					optConflActivities=tmp_n_confl_acts;
++					optMinWrong=tmp_minWrong;
++					optNWrong=tmp_nWrong;
++					optMinIndexAct=tmp_minIndexAct;
++
++					bestRooms.clear();
++					bestRoomsConfl.clear();
++					bestRoomsConflStart.clear();
++				}
++				if(better || same){
++					bestRooms.append(rm);
++					bestRoomsConflStart.append(bestRoomsConfl.count());
++					for(int ai2 : std::as_const(tmp_list))
++						bestRoomsConfl.append(ai2);
+ 				}
+ 			}
+ 		}
+@@ -8469,46 +8503,15 @@ impossibleNsrt:
+ 	
+ 	assert(optConflActivities<MAX_ACTIVITIES);
+ 	
+-	QList<int> allowedRoomsIndex;
+-
+-	assert(listedRooms.count()==nConflActivitiesRooms.count());
+-	assert(listedRooms.count()==conflActivitiesRooms.count());
+-	
+-	if(level>0){
+-		for(int q=0; q<listedRooms.count(); q++){
+-			//The 'mapr' custom version disables the test below and always does an .append(q). But this
+-			//gives a very bad behavior for the file examples/FET-5-official/Egypt/Dakahlia/institution-2012-2013.fet
+-			//(usually, the file seems not to solve anymore, and one time it solved very slowly).
+-			//Update 2016-08-26: Also mapr for zt3's input is working much better with a code _with_ the test below
+-			//(which does not always .append(q) ).
+-			if(nConflActivitiesRooms.at(q)==optConflActivities){
+-				allowedRoomsIndex.append(q);
+-			}
+-		}
+-	}
+-	else{
+-		for(int q=0; q<listedRooms.count(); q++){
+-			if(optMinWrong==minWrong.at(q) && optNWrong==nWrong.at(q) && optConflActivities==nConflActivitiesRooms.at(q) && optMinIndexAct==minIndexAct.at(q)){
+-				allowedRoomsIndex.append(q);
+-			}
+-		}
+-		/*if(allowedRoomsIndex.count()!=1)
+-			cout<<"allowedRoomsIndex.count()=="<<allowedRoomsIndex.count()<<endl;
+-		assert(allowedRoomsIndex.count()==1);*/
+-	}
+-	
+-	assert(allowedRoomsIndex.count()>0);
+-	int q=rng.intMRG32k3a(allowedRoomsIndex.count());
+-	int t=allowedRoomsIndex.at(q);
+-	assert(t>=0 && t<listedRooms.count());
+-	int r=listedRooms.at(t);
++	//speed patch: the original listed every room and picked the best ones out here; bestRooms already holds them, in the same order
++	assert(bestRooms.count()>0);
++	int t=rng.intMRG32k3a(bestRooms.count());
++	int r=bestRooms.at(t);
+ 	assert(r>=0 && r<gt.rules.nInternalRooms);
+ 	selectedSlot=r;
+ 	roomSlot=r;
+ 	realRoomsList=realRoomsHash.value(r, QList<int>());
+ 	
+-	assert(nConflActivitiesRooms.at(t)==conflActivitiesRooms.at(t).count());
+-	
+ 	localConflActivities.clear(); /////Liviu: added 22 August 2008 (modified 22 May 2020): bug fix, which might have been a crash bug or a non-observable bug.
+ 									//Liviu, 19 May 2020: If I remember correctly, the explanation was: because in the function getRoom() below we might call
+ 									//the function getPreferredRoom() and after that the function getHomeRoom() without clearing the list localConflActivities
+@@ -8516,8 +8519,10 @@ impossibleNsrt:
+ 									//22 May 2020: If localConflActivities is not emptied between the call to getPreferredRoom() and getHomeRoom(),
+ 									//we would get a crash bug (if localConflActivities would contain duplicates) or a non-observable bug (otherwise).
+ 	
+-	for(int a : std::as_const(conflActivitiesRooms.at(t))){
+-		assert(!globalConflActivities.contains(a));
++	assert(bestRoomsConflStart.at(t)+optConflActivities<=bestRoomsConfl.count());
++	for(int i=0; i<optConflActivities; i++){
++		int a=bestRoomsConfl.at(bestRoomsConflStart.at(t)+i);
++		assert(!isGlobalConfl[a]);
+ 		assert(!localConflActivities.contains(a)); ///////////Liviu: added 22 August 2008.
+ 		localConflActivities.append(a);
+ 	}
+@@ -8533,39 +8538,80 @@ inline bool Generate::getHomeRoom(const QList<int>& globalConflActivities, int l
+ 	return chooseRoom(activitiesHomeRoomsHomeRooms[ai], globalConflActivities, level, act, ai, d, h, roomSlot, selectedSlot, localConflActivities, realRoomsList);
+ }
+ 
++//speed patch: with a single constraint its rooms are allowed whether or not it is skipped, and constraints of 100% are never skipped
++inline void Generate::computePreferredRooms()
++{
++	sortedPreferredRooms.resize(gt.rules.nInternalActivities);
++	preferredRoomsAreFixed.resize(gt.rules.nInternalActivities);
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++){
++		const QList<PreferredRoomsItem>& items=activitiesPreferredRoomsList[ai];
++		bool fixed=true;
++		if(items.count()>1)
++			for(const PreferredRoomsItem& it : std::as_const(items))
++				if(it.percentage<100.0)
++					fixed=false;
++
++		sortedPreferredRooms[ai].clear();
++		preferredRoomsAreFixed[ai]=fixed;
++		if(fixed && items.count()>0){
++			QSet<int> rooms=items.at(0).preferredRooms;
++			for(int i=1; i<items.count(); i++)
++				rooms.intersect(items.at(i).preferredRooms);
++			sortedPreferredRooms[ai]=QList<int>(rooms.constBegin(), rooms.constEnd());
++			std::stable_sort(sortedPreferredRooms[ai].begin(), sortedPreferredRooms[ai].end());
++		}
++	}
++
++	isGlobalConfl.resize(gt.rules.nInternalActivities);
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++)
++		isGlobalConfl[ai]=false;
++}
++
+ inline bool Generate::getPreferredRoom(const QList<int>& globalConflActivities, int level, const Activity* act, int ai, int d, int h,
+  int& roomSlot, int& selectedSlot, QList<int>& localConflActivities, bool& canBeUnspecifiedPreferredRoom, QList<int>& realRoomsList)
+ {
+ 	assert(!unspecifiedPreferredRoom[ai]);
+ 	
+ 	bool unspecifiedRoom=true;
+-	QSet<int> allowedRooms;
+-	for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[ai])){
+-		bool skip=skipRandom(it.percentage);
+-		
+-		if(!skip){
+-			if(unspecifiedRoom){
++	QList<int>& allowedRoomsList=preferredRoomsBuffer; //a member, so that its memory is reused
++	allowedRoomsList.clear();
++	if(preferredRoomsAreFixed[ai]){
++		//speed patch: the same rooms whichever constraints are skipped, so they were sorted once, in computePreferredRooms()
++		for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[ai]))
++			if(!skipRandom(it.percentage))
+ 				unspecifiedRoom=false;
+-				allowedRooms=it.preferredRooms;
+-			}
+-			else{
+-				allowedRooms.intersect(it.preferredRooms);
+-			}
+-		}
+-		else{
+-			if(unspecifiedRoom){
+-				allowedRooms.unite(it.preferredRooms);
++		for(int rm : std::as_const(sortedPreferredRooms[ai]))
++			allowedRoomsList.append(rm);
++	}
++	else{
++		unspecifiedRoom=true;
++		QSet<int> allowedRooms;
++		for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[ai])){
++			bool skip=skipRandom(it.percentage);
++		
++			if(!skip){
++				if(unspecifiedRoom){
++					unspecifiedRoom=false;
++					allowedRooms=it.preferredRooms;
++				}
++				else{
++					allowedRooms.intersect(it.preferredRooms);
++				}
+ 			}
+ 			else{
+-				//do nothing
++				if(unspecifiedRoom){
++					allowedRooms.unite(it.preferredRooms);
++				}
++				else{
++					//do nothing
++				}
+ 			}
+ 		}
+-	}
+ 	
+-	QList<int> allowedRoomsList;
+-	for(int rm : std::as_const(allowedRooms))
+-		allowedRoomsList.append(rm);
+-	std::stable_sort(allowedRoomsList.begin(), allowedRoomsList.end()); //To keep the generation identical on all computers - 2013-01-03
++		for(int rm : std::as_const(allowedRooms))
++			allowedRoomsList.append(rm);
++		std::stable_sort(allowedRoomsList.begin(), allowedRoomsList.end()); //To keep the generation identical on all computers - 2013-01-03
++	}
+ 	//Randomize list
+ 	for(int i=0; i<allowedRoomsList.count(); i++){
+ 		int t=allowedRoomsList.at(i);
+@@ -8584,7 +8630,8 @@ inline bool Generate::getRoom(int level, const Activity* act, int ai, int d, int
+ {
+ 	bool okh;
+ 	
+-	QList<int> localConflActivities;
++	QList<int>& localConflActivities=getRoomList; //a member, so that its memory is reused
++	localConflActivities.clear();
+ 	
+ 	if(unspecifiedPreferredRoom[ai]){
+ 		if(unspecifiedHomeRoom[ai]){
+@@ -8986,6 +9033,7 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	}
+ 
+ 	computeListsToCheck();
++	computePreferredRooms();
+ 
+ 	if(threaded){
+ 		myMutex.lock();
+diff --git a/src/engine/generate.h b/src/engine/generate.h
+index 4cc3d1b9..8f61455d 100644
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -270,6 +270,18 @@ private:
+ 	inline const QList<int>& teachersToCheck(int ai, int check);
+ 	inline void computeListsToCheck();
+ 
++	//speed patch: room choice
++	Matrix1D<QList<int>> sortedPreferredRooms; //the allowed rooms, if preferredRoomsAreFixed
++	Matrix1D<bool> preferredRoomsAreFixed;
++	Matrix1D<bool> isGlobalConfl; //used inside chooseRoom, all false outside it
++	QList<int> bestRooms;
++	QList<int> bestRoomsConfl;
++	QList<int> bestRoomsConflStart;
++	QList<int> chooseRoomList;
++	QList<int> preferredRoomsBuffer;
++	QList<int> getRoomList;
++	inline void computePreferredRooms();
++
+ public:
+ 	MRG32k3a rng;
+ 	
