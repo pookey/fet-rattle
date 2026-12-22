@@ -8,7 +8,7 @@ Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 ## Run it on a Mac (or any machine with Docker)
 
     cd app
-    docker compose up --build -d      # the first build compiles FET from source: about 10 minutes
+    docker compose up --build -d      # the first build compiles FET from source, twice over: about 15 minutes
     open http://localhost:8080
 
 Sign in with any name and email (the development sign-in: only for trying it on your own machine), then

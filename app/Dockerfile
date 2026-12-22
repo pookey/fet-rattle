@@ -15,13 +15,21 @@ RUN curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/fet-${FET_V
  && echo "${FET_SHA256}  /fet.tar.xz" | sha256sum -c - \
  && mkdir /fet && tar -xJf /fet.tar.xz -C /fet --strip-components=1 && rm /fet.tar.xz
 
-# ---- the unmodified command-line program
+# ---- the unmodified command-line program with FET's own build options: the reference for tests
 FROM ubuntu:26.04 AS engine-build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=fet-source /fet /fet
 RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Release \
  && cmake --build /b --parallel \
  && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
+
+# ---- the engine the app runs: the same unmodified source, built with Clang guided by a profile of real runs. The results are
+# the same as the reference's and it is faster: oracle/bench/RESULTS.md. Trains here, so the profile suits this processor.
+FROM ubuntu:26.04 AS engine-fast
+RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*
+COPY oracle/bench/build.sh /src/oracle/bench/
+COPY --from=fet-source /fet /src/upstream/fet-7.14.0
+RUN sh /src/oracle/bench/build.sh clang-pgo-lto && cp /src/oracle/work/bench/bin/clang-pgo-lto/fet-cl /fet-cl
 
 # ---- for tests only: the same engine with a small main() that reads and writes .fet files (tools/schema/reference)
 FROM engine-build AS readwrite-build
@@ -51,7 +59,7 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 FROM ubuntu:26.04 AS app
 RUN apt-get update && apt-get install -y --no-install-recommends nodejs libqt6core6t64 tini && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
-COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl
+COPY --from=engine-fast /fet-cl /usr/local/bin/fet-cl
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
 WORKDIR /app
