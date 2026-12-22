@@ -142,7 +142,7 @@ try {
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByRole("textbox", { name: "Search kinds of constraint" }).fill("teacher max hours daily");
   await axe(page, "constraint kinds");
-  await dialog().getByRole("button").filter({ hasText: /^Teacher max hours daily$/ }).first().click();
+  await dialog().getByRole("button").filter({ hasText: /^Teacher max hours daily(A teacher|$)/ }).first().click();
   await page.getByRole("combobox", { name: "Teacher" }).selectOption("New teacher");
   const start = await page.getByRole("spinbutton", { name: /Max hours daily/i }).inputValue();
   if (start !== "5") problems.push(`Max hours daily starts at ${start}, FET's dialog starts at the number of hours, 5`);
@@ -164,7 +164,7 @@ try {
   step("added a constraint with FET's starting values, made it inactive, removed it");
   await page.getByRole("button", { name: "Add" }).click();
   await page.getByRole("textbox", { name: "Search kinds of constraint" }).fill("teacher occupies max sets");
-  await dialog().getByRole("button").filter({ hasText: /^Teacher occupies max sets/i }).first().click();
+  await dialog().getByRole("button", { name: /^Teacher occupies max sets/i }).first().click();
   await page.getByRole("combobox", { name: "Teacher" }).selectOption("New teacher");
   const cells = dialog().getByRole("region").getByRole("button");
   await cells.nth(0).click();
@@ -274,9 +274,15 @@ try {
   await axe(page, "new timetable dialog");
   await page.getByRole("button", { name: "Create timetable" }).click();
   await page.getByRole("heading", { level: 1, name: "Next year" }).waitFor();
+  await page.getByRole("heading", { name: "Getting started" }).waitFor();
+  await axe(page, "getting started");
+  await page.getByRole("link", { name: /^Generate/ }).first().click();
+  await page.getByRole("link", { name: "Add activities" }).click();
+  await page.getByText(/^No activities yet/).waitFor();
+  await page.getByRole("link", { name: "Overview" }).click();
   await page.goto(`${page.url().replace(/\/$/, "")}/data/time`);
   await page.getByRole("cell", { name: "Saturday", exact: true }).waitFor();
-  step("started a new empty timetable with six days");
+  step("started a new empty timetable with six days; its overview says what to add first, and generating asks for activities");
   await page.goto(`${base}/o/${org}/people`);
   const [download] = await Promise.all([page.waitForEvent("download"), page.getByRole("link", { name: "Download everything (.zip)" }).click()]);
   const zip = await download.path().then((p) => import("node:fs").then((fs) => fs.readFileSync(p)));
