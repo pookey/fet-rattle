@@ -1,0 +1,54 @@
+//! What version 8 of the input adds: how many hours must be free between two activities on the same day, and which activities should be the
+//! last of their students' day.
+//! Original, in `generate_pre.cpp`: `minGapsBetweenActivitiesListOfActivities`, `...ListOfWeightPercentages`, `...ListOfMinGaps` and
+//! `activityEndsStudentsDayPercentages`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::links::Links;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+#[derive(Drop)]
+pub struct Ends {
+    pub sizes: Sizes,
+    pub near: Links,
+    /// For each place in `near.of`, the least free hours between.
+    pub gaps: Row,
+    /// For each activity, the weight of being the last, or 0.
+    pub last: Row,
+    ghost fits: { specs.EndsFit sizes near.of gaps last },
+    ghost same: { near.sizes ≡ sizes },
+}
+
+impl Ends {
+    pub fn none(sizes: Sizes) -> Ends
+        ensures { result.sizes ≡ sizes }
+    {
+        let near = Links::none(sizes);
+        let gaps = Row::new(near.of.total(), ANY, 0);
+        Ends { sizes, near, gaps, last: Row::new(sizes.acts, ANY, 0) }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Ends, ReadError>
+        ensures { (ends : types.ends-Ends) → result ≡ Ok ends → ends.sizes ≡ sizes }
+    {
+        let near = Links::read(from, sizes)?;
+        let gaps = from.row(near.of.total(), ANY)?;
+        let last = from.row(sizes.acts, ANY)?;
+        Ok(Ends { sizes, near, gaps, last })
+    }
+
+    /// Whether there is anything of this in the input.
+    pub fn are_used(&self) -> bool {
+        if self.near.of.total() > 0 {
+            return true;
+        }
+        for act in 0..self.sizes.acts {
+            if self.last.get(act) > 0 {
+                return true;
+            }
+        }
+        false
+    }
+}

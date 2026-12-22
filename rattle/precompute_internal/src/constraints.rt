@@ -4,8 +4,10 @@
 //! `computeInternalStructure`); in `timeconstraint.cpp`, `ConstraintBreakTimes::computeInternalStructure` (line 16936),
 //! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
 //! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
-//! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`.
+//! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`,
+//! what comes after what in `runs.rt`, and the end of the students' day and gaps between activities in `ends.rt`.
 
+use crate::ends::About;
 use crate::log::{Log, skip_or_next};
 use crate::together::Relation;
 use crate::{Internal, Stop, with_description};
@@ -56,6 +58,10 @@ pub enum Kept {
     /// Max hours continuously: the teacher or the subgroups (`None` for all) and the limit.
     TeacherMaxRun(Option<usize>, i32),
     StudentsMaxRun(Option<Vec<usize>>, i32),
+    /// Activities after which their students have nothing on that day.
+    EndsDay(Vec<usize>),
+    /// Activities with at least this many free hours between any two on the same day.
+    MinGaps(Vec<usize>, i32),
     /// A room and when it isn't available.
     RoomOff(usize, Vec<(usize, usize)>),
     /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
@@ -126,7 +132,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
                     known = true;
                 }
             }
-            if !known && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
+            if !known && crate::ends::about(c).is_none() && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
                 return Err(not_supported(c));
             }
         }
@@ -189,6 +195,13 @@ fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -
     }
     if crate::together::relation(c).is_some() {
         return one_left(internal, ints(c, 0)?);
+    }
+    if let Some(about) = crate::ends::about(c) {
+        return match about {
+            About::One => Ok(internal.inactive.has(int(c, 0)?)),
+            About::Many => Ok(false),
+            About::Gaps => one_left(internal, ints(c, 0)?),
+        };
     }
     if crate::runs::is_follow(c) {
         // Unlike the others, it is left out when either is inactive (`timeconstraint.cpp` 24676).
@@ -319,7 +332,7 @@ fn teacher_min_hours(rules: &Rules, teachers: &Names, c: &Constraint, log: &mut 
 }
 
 /// The active ones of these activities, or `None` after the original's message if fewer than two are.
-fn two_or_more(rules: &Rules, internal: &Internal, c: &Constraint, ids: &Vec<i32>, log: &mut Log) -> Option<Vec<usize>> {
+pub fn two_or_more(rules: &Rules, internal: &Internal, c: &Constraint, ids: &Vec<i32>, log: &mut Log) -> Option<Vec<usize>> {
     let mut acts = Vec::new();
     for &id in ids {
         if let Some(a) = internal.active.find(id) {
@@ -462,6 +475,9 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     if let Some(relation) = crate::together::relation(c) {
         let Some(acts) = two_or_more(rules, internal, c, ints(c, 0)?, log) else { return Ok(None) };
         return Ok(Some(Kept::Together(relation, acts)));
+    }
+    if let Some(about) = crate::ends::about(c) {
+        return crate::ends::kept(rules, internal, c, about, log);
     }
     if crate::runs::is_about_runs(c) {
         return crate::runs::kept(rules, teachers, internal, c, log);

@@ -28,3 +28,7 @@ src/limited.rt | let teacher_runs = list_teachers(p, Kind::Runs); | let teacher_
 src/limited.rt | Kind::Runs => p.extra.runs.subgroups.limits(who), | Kind::Runs => p.extra.runs.teachers.limits(who),
 src/masks.rt | let first = (part.trailing_zeros() & 63) as usize; | let first = part.trailing_zeros() as usize;
 src/masks.rt | let before = !(all << 1 << (63 - first)); | let before = !(all << (64 - first));
+# 5h
+src/limited.rt | of_groups.set(who, own.max(of_groups.get(who))); | of_groups.set(who, own + of_groups.get(who));
+src/limited.rt | let mut of_groups = Row::new(p.sizes.subgroups, 3, NEVER); | let mut of_groups = Row::new(p.sizes.teachers, 3, NEVER);
+src/limited.rt | let mut ends = Row::empty(3); | let mut ends = Row::empty(2);

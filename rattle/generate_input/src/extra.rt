@@ -1,11 +1,12 @@
 //! What version 3 of the input adds: the limits of the constraints that task 5b ported, one struct for each kind; and what
 //! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`, and
-//! version 6 the rooms of `rooms.rt`, and version 7 the runs of `runs.rt`.
+//! version 6 the rooms of `rooms.rt`, version 7 the runs of `runs.rt`, and version 8 the ends of `ends.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
 ghost { use Rattle.table.specs as sized };
 
+use crate::ends::Ends;
 use crate::links::Ties;
 use crate::rooms::Rooms;
 use crate::runs::Runs;
@@ -26,7 +27,9 @@ pub struct Extra {
     pub ties: Ties,
     pub rooms: Rooms,
     pub runs: Runs,
+    pub ends: Ends,
     ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) × (rooms.sizes ≡ sizes) × (runs.sizes ≡ sizes) },
+    ghost same_ends: { ends.sizes ≡ sizes },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -119,10 +122,12 @@ impl Extra {
             ties: Ties::none(sizes),
             rooms: no_rooms(sizes)?,
             runs: Runs::none(sizes),
+            ends: Ends::none(sizes),
         })
     }
 
-    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the runs since 7.
+    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the
+    /// runs since 7, the ends since 8.
     pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
@@ -134,7 +139,8 @@ impl Extra {
         let ties = if version >= 5 { Ties::read(from, sizes)? } else { Ties::none(sizes) };
         let rooms = if version >= 6 { Rooms::read(from, sizes)? } else { no_rooms(sizes)? };
         let runs = if version >= 7 { Runs::read(from, sizes)? } else { Runs::none(sizes) };
-        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs })
+        let ends = if version >= 8 { Ends::read(from, sizes)? } else { Ends::none(sizes) };
+        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends })
     }
 }
 

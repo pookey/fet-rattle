@@ -23,6 +23,7 @@ use precompute_internal::{Internal, Stop};
 pub use precompute_limits::{FULL, NONE, Pair};
 use precompute_daily::{contradictions, max_hours, max_run, min_hours};
 use precompute_limits::{days, gaps, hours, students, times};
+use precompute_pairs::ends::{self, Gap};
 use precompute_pairs::links::{self, Links};
 use precompute_pairs::{conflicts, same_time};
 use precompute_rooms::{Rooms, wishes};
@@ -68,6 +69,9 @@ pub struct Dense {
     pub students_days: days::MaxDays,
     /// For each activity, those that start with it or must not overlap it.
     pub links: Links,
+    /// For each activity, those with gaps to it, and the weight of being the last of its students' day, or -1.
+    pub act_gaps: Vec<Vec<Gap>>,
+    pub last: Vec<i64>,
     pub rooms: Rooms,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
@@ -92,6 +96,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     front::equivalent_subgroups(internal, log)?;
     front::basic_time(internal, log)?;
     let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
+    let act_gaps = ends::gaps(rules, internal, log)?;
     let off = times::not_allowed(internal, log)?;
     let students_days = days::students(internal, log)?;
     let subgroup_hours = hours::subgroup_hours(internal, &off, &students_days.max, log)?;
@@ -153,6 +158,8 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         max_days,
         students_days,
         links,
+        act_gaps,
+        last: ends::last(internal)?,
         rooms,
         breaks: off.breaks,
         teacher_off: off.teacher_off,

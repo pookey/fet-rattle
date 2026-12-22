@@ -1,0 +1,76 @@
+//! Activities that should be the last of their students' day: `generate.cpp`, `randomSwap`, "allowed from activity ends students day"
+//! (line 12419).
+
+use crate::swap::claim;
+use generate_input::chance::skip;
+use generate_input::problem::ALWAYS;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed};
+use table::Row;
+
+/// If `act` should be the last, all that its students have after it on this day has to go. False if that isn't possible.
+/// Subgroups that show nothing new are left out here and below, since the others show the same activities earlier.
+pub fn clear_after(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, day: usize, end: usize, found: &mut Row) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let weight = p.extra.ends.last.get(act);
+    if weight == 0 || skip(weight, rng) {
+        return Ok(true);
+    }
+    for place in f.people.subgroups.start(act)..f.people.subgroups.end(act) {
+        let who = f.people.subgroups.get(place);
+        for hour in end..p.sizes.hours {
+            let other = b.at(f, who, day, hour)?;
+            if other < p.sizes.acts && !claim(b, other, found) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Those that its students have before `act` on this day and that should be the last have to go. Each is drawn for once, so `seen` keeps
+/// those that were.
+pub fn clear_before(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, day: usize, first: usize, seen: &mut Row, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (seen.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (seen.new.bound ≡ seen.old.bound) }
+{
+    seen.truncate(0);
+    for place in f.people.subgroups.start(act)..f.people.subgroups.end(act) {
+        let who = f.people.subgroups.get(place);
+        let mut next = b.at(f, who, day, first)?;
+        for back in 0..first {
+            let other = b.at(f, who, day, first - 1 - back)?;
+            if other < p.sizes.acts && other != next && is_last(p, rng, other, seen) && !claim(b, other, found) {
+                return Ok(false);
+            }
+            next = other;
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `other` should be the last, by a draw the first time that it's seen. After that it has gone already or may stay.
+fn is_last(p: &Problem, rng: &mut Rng, other: usize, seen: &mut Row) -> bool
+    requires { (other < p.now.sizes.acts) × (seen.old.bound ≡ p.now.sizes.acts) }
+    ensures { seen.new.bound ≡ seen.old.bound }
+{
+    let weight = p.extra.ends.last.get(other);
+    if weight == 0 {
+        return false;
+    }
+    if weight >= ALWAYS {
+        return true;
+    }
+    if seen.contains(other) {
+        return false;
+    }
+    seen.push(other);
+    !skip(weight, rng)
+}

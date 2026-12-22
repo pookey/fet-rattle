@@ -3,7 +3,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_board.crate.given use
     masks-impl-Masks-new-given,
@@ -25,6 +25,7 @@ from Rattle.speed_board.crate.given use
     limited-impl-Limited-new-given,
     limited-draws_for-given,
     limited-list_groups-given,
+    limited-list_ends-given,
     limited-list_teachers-given,
     days-impl-DayLists-clear-given,
     days-impl-DayLists-add-given,
@@ -166,4 +167,12 @@ days-list_people = record {
   loop-act = λ now. ListsOf now.people now.act (people now.p.now.sizes);
   loop-place = λ now. ListsOf now.people now.act (people now.p.now.sizes);
   loop-place-2 = λ now. ListsOf now.people now.act (people now.p.now.sizes);
+}
+
+abbrev pub limited-list_ends {𝓁} : limited-list_ends-given {𝓁, _}
+limited-list_ends = record {
+  loop-act = λ now. RowOf now.of_groups now.p.now.sizes.subgroups 3;
+  loop-place = λ now. RowOf now.of_groups now.p.now.sizes.subgroups 3;
+  loop-act-2 = λ now. RowOf now.ends now.act 3;
+  loop-place-2 = λ now. (RowOf now.ends now.act 3) × (now.most < 3);
 }

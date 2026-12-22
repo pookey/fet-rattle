@@ -2,6 +2,7 @@
 
 ghost { use Rattle.generate_input.specs as given };
 
+use crate::ends::{clear_after, clear_before};
 use crate::rooms::{Rank, WORST};
 use crate::ties::{keep_tie, Tie};
 use crate::work::{Level, Work};
@@ -11,6 +12,7 @@ use rng::Rng;
 use speed_board::Board;
 use speed_board::Fixed;
 use speed_board::learn;
+use speed_board::limited::NEVER;
 use speed_board::masks::has;
 use speed_limits::gaps::{limit_day_gaps, limit_gaps};
 use speed_limits::max_days::{limit_group_days, limit_teacher_days};
@@ -225,6 +227,7 @@ impl Work {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         Ok(self.keep_ties(p, f, b, rng, t, slot)
+            && (f.limited.ends.get(t.act) == NEVER || self.keep_ends(p, f, b, rng, t, slot)?)
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_early(p, f, b, &mut self.week, rng, t)?
@@ -242,7 +245,8 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
+        self.keep_one_tie(p, f, b, rng, Tie::Gaps, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Hour, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Day, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Apart, t, slot)
@@ -256,6 +260,19 @@ impl Work {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         keep_tie(p, f, b, rng, tie, t.act, slot, &mut self.week.found) && !self.is_useless(b)
+    }
+
+    /// The activities that should be the last of the students' day.
+    fn keep_ends(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let first = f.hour_of.get(slot);
+        let end = first + p.duration.get(t.act);
+        Ok(clear_after(p, f, b, rng, t.act, t.day, end, &mut self.week.found)?
+            && clear_before(p, f, b, rng, t.act, t.day, first, &mut self.seen, &mut self.week.found)?
+            && !self.is_useless(b))
     }
 
     /// The limits on the hours of a subgroup's day.

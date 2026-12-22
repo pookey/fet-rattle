@@ -53,3 +53,7 @@ src/runs.rt | let weight1 = from.row(count, ANY)?; | let weight1 = from.row(coun
 src/runs.rt | let gaps = from.limits(sizes.teachers, ANY)?; | let gaps = from.limits(sizes.acts, ANY)?;
 src/runs.rt | teachers: Two::none(sizes.teachers), | teachers: Two::none(sizes.subgroups),
 src/runs.rt | for who in 0..self.sizes.subgroups { | for who in 0..self.sizes.teachers + 1 {
+# 5h
+src/ends.rt | let gaps = from.row(near.of.total(), ANY)?; | let gaps = from.row(sizes.acts, ANY)?;
+src/ends.rt | let last = from.row(sizes.acts, ANY)?; | let last = from.row(sizes.slots, ANY)?;
+src/ends.rt | for act in 0..self.sizes.acts { | for act in 0..self.sizes.acts + 1 {

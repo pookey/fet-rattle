@@ -70,7 +70,12 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_DAY
 		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_CONTINUOUSLY && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_CONTINUOUSLY
 		 && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_CONTINUOUSLY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_CONTINUOUSLY
-		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_CONSECUTIVE)
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_CONSECUTIVE
+		 // Since 5h: preferred times of subactivities, which only change notAllowedTimesPercentages; and gaps between activities and
+		 // the end of the students' day, only in version 8.
+		 && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_STARTING_TIMES && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_TIME_SLOTS
+		 && c->type!=CONSTRAINT_MIN_GAPS_BETWEEN_ACTIVITIES
+		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_STUDENTS_DAY)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
@@ -121,6 +126,13 @@ static void trialDump(Generate& gen){
 	for(int i=0; i<n; i++)
 		if(constrTwoActivitiesConsecutiveActivities[i].count()>0)
 			more=true;
+	// Version 8 is version 7 and then the gaps between activities and those that end the students' day.
+	bool ends=false;
+	for(int i=0; i<n; i++)
+		if(minGapsBetweenActivitiesListOfActivities[i].count()>0 || activityEndsStudentsDayPercentages[i]>=0)
+			ends=true;
+	if(ends)
+		more=true;
 	// Version 6 is version 5 and then the rooms, if an activity needs one or version 7 follows.
 	bool rooms=roomy || more;
 	if(rooms)
@@ -132,7 +144,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -361,6 +373,16 @@ static void trialDump(Generate& gen){
 		// The activities that must come right after each one, and those that must come right before it.
 		links(constrTwoActivitiesConsecutiveActivities, constrTwoActivitiesConsecutivePercentages);
 		links(inverseConstrTwoActivitiesConsecutiveActivities, inverseConstrTwoActivitiesConsecutivePercentages);
+	}
+	if(ends){
+		links(minGapsBetweenActivitiesListOfActivities, minGapsBetweenActivitiesListOfWeightPercentages);
+		for(int i=0; i<n; i++)
+			for(int gap : std::as_const(minGapsBetweenActivitiesListOfMinGaps[i]))
+				std::fprintf(f, "%d ", gap);
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			std::fprintf(f, "%lld ", trialWeight(activityEndsStudentsDayPercentages[i]));
+		std::fprintf(f, "\n");
 	}
 	std::fclose(f);
 }
