@@ -12,6 +12,7 @@ import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
+import { linesOf } from "../edit/importcsv-format.js";
 import { compareModels } from "../edit/compare.js";
 import DEFAULTS from "../edit/defaults.json" with { type: "json" };
 import { readFet } from "../translator/read.js";
@@ -435,7 +436,9 @@ export function makeApp(data: Data) {
     const revision = data.addRevision(s, c.req.param("tt"), (model) => {
       const r = applyEdit(model, body.edit);
       if (!r.ok) throw new HttpError(422, r.refusal);
-      return { model: r.model, edit: body.edit };
+      // A CSV file's text isn't kept with the history: what it changed is in the revision itself.
+      const kept = body.edit.op === "importCsv" ? { ...body.edit, text: undefined, lines: linesOf(body.edit.text).length } : body.edit;
+      return { model: r.model, edit: kept };
     });
     return c.json({ revision }, 201);
   });
