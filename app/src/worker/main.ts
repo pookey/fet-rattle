@@ -11,6 +11,7 @@ import { jobFiles, jobs, revisions, timetables } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
+import type { OutputSettings } from "../engine/fetoutput.js";
 import { goesOn, seriesOrder, seriesSeeds, type Series } from "../engine/series.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
@@ -30,7 +31,7 @@ export const MAX_RESTARTS = 2;
  * back in the queue, instead of running on until it is killed. */
 let shuttingDown = false;
 
-type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series };
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings };
 
 export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
 export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
@@ -213,6 +214,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       seeds: job.seeds as number[],
       workDir,
       engine: settings.engine,
+      output: settings.output,
       onProgress: (placed) => {
         placedSoFar = placed;
         report();
