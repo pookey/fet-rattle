@@ -3,7 +3,7 @@
 ghost { use Rattle.generate_input.specs as given };
 
 use crate::rooms::{Rank, WORST};
-use crate::ties::keep_ties;
+use crate::ties::{keep_tie, Tie};
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
 use generate_input::{LEVELS, Problem, Stop};
@@ -12,10 +12,11 @@ use speed_board::Board;
 use speed_board::Fixed;
 use speed_board::learn;
 use speed_board::masks::has;
-use speed_limits::gaps::limit_gaps;
+use speed_limits::gaps::{limit_day_gaps, limit_gaps};
 use speed_limits::max_days::{limit_group_days, limit_teacher_days};
 use speed_limits::max_hours::limit_group_hours;
 use speed_limits::min_hours::limit_group_min;
+use speed_limits::runs::{limit_group_runs, limit_teacher_runs};
 use speed_limits::students::{limit_early, limit_week_gaps};
 use speed_limits::teacher_hours::{limit_teacher_hours, limit_teacher_min};
 use speed_limits::Trial;
@@ -223,29 +224,65 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(keep_ties(p, f, b, rng, t.act, slot, &mut self.week.found)
-            && !self.is_useless(b)
+        Ok(self.keep_ties(p, f, b, rng, t, slot)
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_early(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
-            && limit_group_hours(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b)
-            && limit_group_min(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b)
+            && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b))
     }
 
-    /// Those after the teachers' gaps.
+    /// The kinds of tie one after the other.
+    fn keep_ties(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> bool
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Hour, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Day, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Apart, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Following, t, slot)
+    }
+
+    #[inline(always)]
+    fn keep_one_tie(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, t: Trial, slot: usize) -> bool
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        keep_tie(p, f, b, rng, tie, t.act, slot, &mut self.week.found) && !self.is_useless(b)
+    }
+
+    /// The limits on the hours of a subgroup's day.
+    fn keep_group_hours(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(limit_group_hours(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_group_runs(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_group_min(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b))
+    }
+
+    /// Those after the teachers' gaps per week.
     fn keep_teachers(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(limit_teacher_hours(p, f, b, &mut self.week, rng, t)?
+        Ok(limit_day_gaps(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_teacher_hours(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_teacher_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_teacher_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b))

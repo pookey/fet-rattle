@@ -10,3 +10,6 @@ src/same_time.rt | for k in j..acts.len() { | for k in j..acts.len() + 1 {
 src/same_time.rt | let Some(c) = rules.time_constraints.get(source) else { return Err(Stop::Internal(1222)) }; | let c = &rules.time_constraints[source];
 src/same_time.rt | let Some(&mark) = joined.get(*f) else { return Err(Stop::Internal(1230)) }; | let mark = joined[*f];
 src/same_time.rt | let Some(list) = members.get_mut(f) else { return Err(Stop::Internal(1229)) };\n        list.push(a); | members[f].push(a);
+# 5g
+src/links.rt | let Some(list) = out.get_mut(a) else { return Err(Stop::Internal(1207)) }; | let list = &mut out[a];
+src/same_time.rt | let Some(mark) = joined.get_mut(f) else { return Err(Stop::Internal(1224)) }; | let mark = &mut joined[f];

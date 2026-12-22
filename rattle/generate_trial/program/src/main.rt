@@ -58,7 +58,7 @@ fn print(result: &Result<Finished, Stop>) {
         Err(Stop::NoTime(act)) => println!("no time for activity {}", act),
         Err(Stop::TooLong) => println!("too long"),
         Err(Stop::TooLarge) => println!("too large"),
-        Err(Stop::Rooms) => println!("not supported yet: rooms, in this search"),
+        Err(Stop::Rooms) => println!("not supported yet: rooms, gaps per day, max hours continuously or consecutive activities, in this search"),
         Err(Stop::Internal(test)) => println!("internal error {}", test),
     }
 }

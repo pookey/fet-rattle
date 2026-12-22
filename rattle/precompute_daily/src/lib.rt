@@ -8,4 +8,5 @@
 
 pub mod contradictions;
 pub mod max_hours;
+pub mod max_run;
 pub mod min_hours;

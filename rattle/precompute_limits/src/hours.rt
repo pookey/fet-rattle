@@ -159,85 +159,6 @@ pub fn teacher_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: &
     Ok(hours)
 }
 
-fn teacher_name(rules: &Rules, used_source: usize) -> Result<Text, Stop> {
-    let Some(c) = rules.time_constraints.get(used_source) else { return Err(Stop::Internal(508)) };
-    match c.values.get(0) {
-        Some(model::rules::Value::Text(name)) => Ok(name.clone()),
-        _ => Err(Stop::Internal(509)),
-    }
-}
-
-const TWO_LIMITS: &[u8] = b"Cannot optimize for teacher %1, because there are two constraints of type max gaps per week relating to him/her, and the weight percentage is higher on the constraint with more gaps allowed. You are allowed only to have for each teacher the most important constraint with maximum weight percentage and least maximum gaps allowed. Please modify your data accordingly and try again";
-
-/// Keeps the stronger of two limits, or says that neither is.
-fn combine(limit: &mut i32, weight: &mut i64, new_limit: i32, new_weight: i64) -> bool {
-    if *limit == -1 || (*limit >= 0 && *limit >= new_limit && *weight <= new_weight) {
-        *limit = new_limit;
-        *weight = new_weight;
-        true
-    } else {
-        *limit >= 0 && *limit <= new_limit && *weight >= new_weight
-    }
-}
-
-/// `teachersMaxGapsPerWeekPercentage` and `teachersMaxGapsPerWeekMaxGaps`, -1 where there is no limit.
-pub fn gaps_per_week(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(Vec<i64>, Vec<i32>), Stop> {
-    let mut ok = true;
-    for used in &internal.time {
-        let weight = used.weight as i64;
-        match &used.kept {
-            Kept::TeachersGaps(_) => {
-                if weight != FULL {
-                    ok = false;
-                    log.confirm(true, b"FET warning", text(b"Cannot optimize, because you have constraint teachers max gaps per week with weight (percentage) below 100. Please make weight 100% and try again"), skip_or_next());
-                }
-            }
-            Kept::TeacherGaps(_, _) => {
-                if weight != FULL {
-                    ok = false;
-                    let name = teacher_name(rules, used.source)?;
-                    log.confirm(true, b"FET warning", fill(b"Cannot optimize, because you have constraint teacher max gaps per week with weight (percentage) below 100 for teacher %1. Please make weight 100% and try again", &[&name]), skip_or_next());
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut weights: Vec<i64> = Vec::new();
-    let mut limits: Vec<i32> = Vec::new();
-    for _ in 0..internal.teachers {
-        weights.push(-1);
-        limits.push(-1);
-    }
-    for used in &internal.time {
-        let weight = used.weight as i64;
-        match &used.kept {
-            Kept::TeachersGaps(max) => {
-                for t in 0..internal.teachers {
-                    let (Some(l), Some(w)) = (limits.get_mut(t), weights.get_mut(t)) else { return Err(Stop::Internal(510)) };
-                    if !combine(l, w, *max, weight) {
-                        ok = false;
-                        let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(511)) };
-                        log.confirm(true, b"FET warning", fill(TWO_LIMITS, &[name]), skip_or_next());
-                    }
-                }
-            }
-            Kept::TeacherGaps(t, max) => {
-                let (Some(l), Some(w)) = (limits.get_mut(*t), weights.get_mut(*t)) else { return Err(Stop::Internal(512)) };
-                if !combine(l, w, *max, weight) {
-                    ok = false;
-                    let Some(name) = internal.teacher_names.get(*t) else { return Err(Stop::Internal(513)) };
-                    log.confirm(true, b"FET warning", fill(TWO_LIMITS, &[name]), skip_or_next());
-                }
-            }
-            _ => {}
-        }
-    }
-    if !ok {
-        return Err(Stop::Refused);
-    }
-    Ok((weights, limits))
-}
-
 /// For each teacher and subgroup, the days with a free time, for a teacher at most the max days per week (lines 18155, 18346).
 fn available_days(internal: &Internal, off: &Off, max_days: &Vec<i32>, subgroup_max_days: &Vec<i32>)
     -> Result<(Vec<usize>, Vec<usize>), Stop>
@@ -380,25 +301,35 @@ pub fn min_days_two_on_a_day(rules: &Rules, internal: &Internal, off: &Off, max_
     Ok(())
 }
 
-/// `mustComputeTimetableTeacher` and `mustComputeTimetableTeachers`: of the ported constraints only gaps and min hours daily
-/// need a teacher's timetable.
-pub fn counted_teachers(internal: &Internal, gaps_weight: &Vec<i64>, min_weight: &Vec<i64>) -> Result<(Vec<bool>, Vec<Vec<usize>>), Stop> {
+/// `mustComputeTimetableTeacher` and `mustComputeTimetableTeachers`: whose timetables the generation counts, because one of these
+/// weights, or lists of limits with -1 for none, says so.
+pub fn counted_teachers(internal: &Internal, weights: &Vec<i64>, limits: &[&Vec<i32>]) -> Result<(Vec<bool>, Vec<Vec<usize>>), Stop> {
     let mut counted: Vec<bool> = Vec::new();
+    for t in 0..internal.teachers {
+        let Some(&w) = weights.get(t) else { return Err(Stop::Internal(524)) };
+        let mut c = w >= 0;
+        for of in limits {
+            let Some(&limit) = of.get(t) else { return Err(Stop::Internal(526)) };
+            c = c || limit >= 0;
+        }
+        counted.push(c);
+    }
+    // Only a teacher with an activity is counted.
+    let mut busy: Vec<bool> = Vec::new();
     for _ in 0..internal.teachers {
-        counted.push(false);
+        busy.push(false);
     }
     let mut of: Vec<Vec<usize>> = Vec::new();
     for act in &internal.activities {
         let mut list = Vec::new();
         for &t in &act.teachers {
-            let (Some(&w), Some(&mw)) = (gaps_weight.get(t), min_weight.get(t)) else { return Err(Stop::Internal(524)) };
-            if w >= 0 || mw >= 0 {
+            let (Some(&c), Some(b)) = (counted.get(t), busy.get_mut(t)) else { return Err(Stop::Internal(525)) };
+            if c {
                 list.push(t);
-                let Some(c) = counted.get_mut(t) else { return Err(Stop::Internal(525)) };
-                *c = true;
+                *b = true;
             }
         }
         of.push(list);
     }
-    Ok((counted, of))
+    Ok((busy, of))
 }

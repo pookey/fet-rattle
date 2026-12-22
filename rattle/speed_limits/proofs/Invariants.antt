@@ -14,6 +14,15 @@ from Rattle.speed_limits.crate.given use
     week-impl-Week-pick_choice-given,
     gaps-limit_gaps-given,
     gaps-thin_out-given,
+    gaps-limit_day_gaps-given,
+    gaps-hours_with_gaps-given,
+    week-impl-Week-add_before-given,
+    week-impl-Week-add_after-given,
+    runs-limit_group_runs-given,
+    runs-limit_teacher_runs-given,
+    runs-shorten-given,
+    runs-impl-Week-left_of_day-given,
+    teacher_hours-week_room-given,
     students-limit_early-given,
     students-start_early-given,
     students-early_fits-given,
@@ -29,7 +38,6 @@ from Rattle.speed_limits.crate.given use
     min_hours-fits-given,
     teacher_hours-limit_teacher_hours-given,
     teacher_hours-shorten-given,
-    teacher_hours-day_fits-given,
     teacher_hours-limit_teacher_min-given,
     teacher_hours-fill_days-given,
     teacher_hours-days_fit-given,
@@ -157,11 +165,6 @@ teacher_hours-shorten = record {
   loop-p = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }
 
-abbrev pub teacher_hours-day_fits {𝓁} : teacher_hours-day_fits-given {𝓁, _}
-teacher_hours-day_fits = record {
-  loop-other = λ now. ⊤;
-}
-
 abbrev pub teacher_hours-limit_teacher_min {𝓁} : teacher_hours-limit_teacher_min-given {𝓁, _}
 teacher_hours-limit_teacher_min = record {
   loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
@@ -206,3 +209,30 @@ abbrev pub max_days-impl-Week-take_day {𝓁} : max_days-impl-Week-take_day-give
 max_days-impl-Week-take_day = record {
   loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
+
+abbrev pub teacher_hours-week_room {𝓁} : teacher_hours-week_room-given {𝓁, _}
+teacher_hours-week_room = record { loop-other = λ now. ⊤; }
+
+abbrev pub gaps-limit_day_gaps {𝓁} : gaps-limit_day_gaps-given {𝓁, _}
+gaps-limit_day_gaps = record { loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }
+
+abbrev pub gaps-hours_with_gaps {𝓁} : gaps-hours_with_gaps-given {𝓁, _}
+gaps-hours_with_gaps = record { loop-day = λ now. ⊤; }
+
+abbrev pub week-impl-Week-add_before {𝓁} : week-impl-Week-add_before-given {𝓁, _}
+week-impl-Week-add_before = record { loop-back = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub week-impl-Week-add_after {𝓁} : week-impl-Week-add_after-given {𝓁, _}
+week-impl-Week-add_after = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub runs-limit_group_runs {𝓁} : runs-limit_group_runs-given {𝓁, _}
+runs-limit_group_runs = record { loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }
+
+abbrev pub runs-limit_teacher_runs {𝓁} : runs-limit_teacher_runs-given {𝓁, _}
+runs-limit_teacher_runs = record { loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }
+
+abbrev pub runs-shorten {𝓁} : runs-shorten-given {𝓁, _}
+runs-shorten = record { loop-busy = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }
+
+abbrev pub runs-impl-Week-left_of_day {𝓁} : runs-impl-Week-left_of_day-given {𝓁, _}
+runs-impl-Week-left_of_day = record { loop-i = λ now. ⊤; }

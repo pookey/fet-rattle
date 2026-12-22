@@ -13,6 +13,7 @@ mod constraints;
 mod ids;
 mod preferred;
 mod rooms;
+pub mod runs;
 pub mod together;
 mod tests;
 

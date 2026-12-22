@@ -14,7 +14,7 @@ src/run.rt | slot >= p.sizes.slots { | slot > p.sizes.slots {
 src/run.rt | self.put(b, place + 1 + i, self.lost.get(i)); | self.put(b, place + 2 + i, self.lost.get(i));
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
-src/ties.rt | if at < p.sizes.slots {\n            let ignored | if at <= p.sizes.slots {\n            let ignored
+src/ties.rt | if at < p.sizes.slots {\n            let ignored = skip(links.weight.get(place), rng);\n            let agree = match | if at <= p.sizes.slots {\n            let ignored = skip(links.weight.get(place), rng);\n            let agree = match
 src/ties.rt | if at < p.sizes.slots && f.day_of | if at <= p.sizes.slots && f.day_of
 src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;
 # 5f: rooms with any weight, and activities whose time is fixed
@@ -27,3 +27,8 @@ src/rooms.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !g
 src/rooms.rt | for place in lists.start(list)..lists.end(list) {\n            self.add_room | for place in lists.start(list)..lists.end(list) + 1 {\n            self.add_room
 src/rooms.rt | return Ok(Some(NO_ROOM));\n        }\n        self.start(); | return Ok(Some(ANY));\n        }\n        self.start();
 src/swap.rt | if fixed < p.sizes.slots { | if fixed <= p.sizes.slots {
+# 5g
+src/ties.rt | for hour in end..start { | for hour in end..start + 2 {
+src/ties.rt | if after { follows(p, f, act, slot, at) } | if after { follows(p, f, act, slot, b.times.get(act)) }
+src/ties.rt | && !claim(b, other, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot | && !claim(b, p.sizes.acts, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot
+src/swap.rt | keep_tie(p, f, b, rng, tie, t.act, slot, | keep_tie(p, f, b, rng, tie, slot, t.act,

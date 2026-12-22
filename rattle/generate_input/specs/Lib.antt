@@ -81,3 +81,7 @@ RoomsFit sizes count wishes weight rooms home home_weight fixed off =
     ListsOf wishes sizes.acts (length weight.items) × (weight.bound ≡ any) × ListsOf rooms (length weight.items) count
     × ListsOf home sizes.acts count × RowOf home_weight sizes.acts any × RowOf fixed sizes.acts 2 × Table2Of off count sizes.slots any
     × (count < any)
+
+-- Max hours continuously: two limits with their weights for each of `count` teachers or subgroups.
+abbrev pub TwoFit : (count : ℕ) → (max1 weight1 max2 weight2 : Row) → Type 0
+TwoFit count max1 weight1 max2 weight2 = RowOf max1 count any × RowOf weight1 count any × RowOf max2 count any × RowOf weight2 count any

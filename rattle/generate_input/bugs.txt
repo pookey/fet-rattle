@@ -48,3 +48,8 @@ src/rooms.rt | let off = from.table2(count, sizes.slots, ANY)?; | let off = from
 src/rooms.rt | fixed.set(act, 1); | fixed.set(act, 2);
 src/rooms.rt | home_weight: Row::new(sizes.acts, ANY, 0), | home_weight: Row::new(sizes.slots, ANY, 0),
 src/rooms.rt | for act in 0..sizes.acts { | for act in 0..sizes.acts + 1 {
+# 5g
+src/runs.rt | let weight1 = from.row(count, ANY)?; | let weight1 = from.row(count - 1, ANY)?;
+src/runs.rt | let gaps = from.limits(sizes.teachers, ANY)?; | let gaps = from.limits(sizes.acts, ANY)?;
+src/runs.rt | teachers: Two::none(sizes.teachers), | teachers: Two::none(sizes.subgroups),
+src/runs.rt | for who in 0..self.sizes.subgroups { | for who in 0..self.sizes.teachers + 1 {

@@ -1,0 +1,112 @@
+//! What version 7 of the input adds: teachers' gaps per day, how many hours without a break teachers and subgroups can have, and the
+//! activities that must come right after or before another.
+//! Original, all in `generate_pre.cpp`: `teachersMaxGapsPerDayMaxGaps`, `teachersMaxHoursContinuouslyMaxHours1`, `...Percentages1`,
+//! `...MaxHours2` and `...Percentages2`, the same for subgroups, `constrTwoActivitiesConsecutiveActivities` and `...Percentages`, and the
+//! same with `inverse`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::links::Links;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+/// Two limits, or `NONE`, with their weights, for each of `count` teachers or subgroups.
+#[derive(Drop)]
+pub struct Two {
+    pub count: usize,
+    pub max1: Row,
+    pub weight1: Row,
+    pub max2: Row,
+    pub weight2: Row,
+    ghost fits: { specs.TwoFit count max1 weight1 max2 weight2 },
+}
+
+#[derive(Drop)]
+pub struct Runs {
+    pub sizes: Sizes,
+    /// For each teacher, the most gaps in a day, always at 100%, or `NONE`.
+    pub gaps: Row,
+    pub teachers: Two,
+    pub subgroups: Two,
+    /// For each activity, those that must come right after it, and those that must come right before it.
+    pub after: Links,
+    pub before: Links,
+    ghost for_people: { sized.RowOf gaps sizes.teachers specs.any × (teachers.count ≡ sizes.teachers) × (subgroups.count ≡ sizes.subgroups) },
+    ghost same: { (after.sizes ≡ sizes) × (before.sizes ≡ sizes) },
+}
+
+impl Two {
+    fn none(count: usize) -> Two
+        ensures { result.count ≡ count }
+    {
+        Two {
+            count,
+            max1: Row::new(count, ANY, NONE),
+            weight1: Row::new(count, ANY, 0),
+            max2: Row::new(count, ANY, NONE),
+            weight2: Row::new(count, ANY, 0),
+        }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<Two, ReadError>
+        ensures { (two : types.runs-Two) → result ≡ Ok two → two.count ≡ count }
+    {
+        let max1 = from.limits(count, ANY)?;
+        let weight1 = from.row(count, ANY)?;
+        let max2 = from.limits(count, ANY)?;
+        let weight2 = from.row(count, ANY)?;
+        Ok(Two { count, max1, weight1, max2, weight2 })
+    }
+
+    /// Whether one of the limits counts.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.max1.get(who) != NONE && self.weight1.get(who) > 0 || self.max2.get(who) != NONE && self.weight2.get(who) > 0
+    }
+}
+
+impl Runs {
+    pub fn none(sizes: Sizes) -> Runs
+        ensures { result.sizes ≡ sizes }
+    {
+        Runs {
+            sizes,
+            gaps: Row::new(sizes.teachers, ANY, NONE),
+            teachers: Two::none(sizes.teachers),
+            subgroups: Two::none(sizes.subgroups),
+            after: Links::none(sizes),
+            before: Links::none(sizes),
+        }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Runs, ReadError>
+        ensures { (runs : types.runs-Runs) → result ≡ Ok runs → runs.sizes ≡ sizes }
+    {
+        let gaps = from.limits(sizes.teachers, ANY)?;
+        let teachers = Two::read(from, sizes.teachers)?;
+        let subgroups = Two::read(from, sizes.subgroups)?;
+        let after = Links::read(from, sizes)?;
+        let before = Links::read(from, sizes)?;
+        Ok(Runs { sizes, gaps, teachers, subgroups, after, before })
+    }
+
+    /// Whether there is anything of this in the input.
+    pub fn are_used(&self) -> bool {
+        if self.after.of.total() > 0 {
+            return true;
+        }
+        for who in 0..self.sizes.teachers {
+            if self.gaps.get(who) != NONE || self.teachers.limits(who) {
+                return true;
+            }
+        }
+        for who in 0..self.sizes.subgroups {
+            if self.subgroups.limits(who) {
+                return true;
+            }
+        }
+        false
+    }
+}

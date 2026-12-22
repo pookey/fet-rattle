@@ -38,7 +38,8 @@ fn main() {
             print!("{} ", slot);
         }
         println!("");
-        if problem.extra.rooms.count > 0 {
+        // As in the original's trial, only if some activity needs a room (`trialHasRooms`).
+        if problem.extra.rooms.wishes.total() > 0 || problem.extra.rooms.home.total() > 0 {
             for room in &finished.rooms {
                 if *room < problem.extra.rooms.count { print!("{} ", room) } else { print!("-1 ") }
             }
@@ -56,7 +57,7 @@ fn print(result: &Result<Finished, Failure>) {
         Err(Failure::Stopped(Stop::NoTime(act))) => println!("no time for activity {}", act),
         Err(Failure::Stopped(Stop::TooLong)) => println!("too long"),
         Err(Failure::Stopped(Stop::TooLarge)) => println!("too large"),
-        Err(Failure::Stopped(Stop::Rooms)) => println!("not supported yet: rooms, in this search"),
+        Err(Failure::Stopped(Stop::Rooms)) => println!("not supported yet: rooms, gaps per day, max hours continuously or consecutive activities, in this search"),
         Err(Failure::Stopped(Stop::Internal(test))) => println!("internal error {}", test),
     }
 }
