@@ -1,7 +1,7 @@
 # A smarter search for fet-cl
 
 The two patches in `patches/fet-7.14.0-search/` find a timetable about **6.7 times as fast** as the engine the app runs today, and solve
-many examples that it doesn't solve in the same time. Nothing uses them yet. They give other timetables than stock FET for the same seeds.
+many examples that it doesn't solve in the same time. In the app they are the engine "New search", which the user can choose; the default stays the one with the same results as stock (`app/README.md`, "Engines"). They give other timetables than stock FET for the same seeds.
 
 ## How FET searches, and what was wasted
 FET is not brute force. It places activities one by one, the hardest first. If no slot is free it takes one and moves the activities in the way,
@@ -53,9 +53,9 @@ On the 14 tuning schools with 4 to 8 seeds, so differences under about 25% mean 
 and 4 at once 1/2.8, for 1.2 and 1.4 times the CPU time. It needs idle CPUs and no change to FET.
 
 ## Recommendation
-1. Use both patches in the app: build `search-clang-pgo-lto` instead of `patched-clang-pgo-lto` in `app/Dockerfile`. Tests that compare with the
-   golden results must stay on stock's search. The app must offer the patched source (AGPL).
-2. Then let the worker start 2 to 4 seeds at once if the machine has idle CPUs.
+1. Let people use "New search" in the app for a while, then consider making it the default (`DEFAULT_ENGINE` in `app/src/engine/engines.ts`). Tests that compare
+   with the golden results must stay on stock's search.
+2. Let the worker start 2 to 4 seeds at once if the machine has idle CPUs.
 3. Measure on the Mac before quoting a figure: this container is noisy.
 
 ## Commands

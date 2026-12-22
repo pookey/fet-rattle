@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
-# The FET web app: the API, the worker and the FET 7.14.0 command-line engine (fet-cl) with the speed patches of patches/fet-7.14.0,
-# in one image.
+# The FET web app: the API, the worker and the FET 7.14.0 command-line engine (fet-cl), in one image. The engine is there three
+# times, for the user to choose from (app/src/engine/engines.ts): as published, with speed patches, and with another search.
 # Build from the repository's root folder:  docker build -f app/Dockerfile .   (compose.yaml does this for you)
 # Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
@@ -18,7 +18,7 @@ RUN (curl -fsSL -o /fet.tar.xz "https://lalescu.ro/liviu/fet/download/fet-${FET_
  && echo "${FET_SHA256}  /fet.tar.xz" | sha256sum -c - \
  && mkdir /fet && tar -xJf /fet.tar.xz -C /fet --strip-components=1 && rm /fet.tar.xz
 
-# ---- the unmodified command-line program with FET's own build options: the reference for tests
+# ---- the unmodified command-line program with FET's own build options: the app's "Original FET", and the reference for tests
 FROM ubuntu:26.04 AS engine-build
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev && rm -rf /var/lib/apt/lists/*
 COPY --from=fet-source /fet /fet
@@ -26,18 +26,20 @@ RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Relea
  && cmake --build /b --parallel \
  && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
 
-# ---- the engine the app runs: FET with the speed patches of patches/fet-7.14.0, built with Clang guided by a profile of real
-# runs. Its results are the same as the reference's and it is about twice as fast: oracle/bench/RESULTS.md. Trains here, so the
-# profile suits this processor. For the unmodified source, built the same way: --build-arg FET_BUILD=clang-pgo-lto
+# ---- the two faster engines, built with Clang guided by a profile of real runs. They train here, so the profile suits this
+# processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.0: the same results as the original, about twice
+# as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.0-search: other results, faster still
+# (docs/status/fet-search.md).
 FROM ubuntu:26.04 AS engine-fast
-ARG FET_BUILD=patched-clang-pgo-lto
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*
 COPY oracle/bench/build.sh /src/oracle/bench/
-COPY patches /src/patches
 COPY --from=fet-source /fet /src/upstream/fet-7.14.0
-RUN sh /src/oracle/bench/build.sh "$FET_BUILD" && cp "/src/oracle/work/bench/bin/$FET_BUILD/fet-cl" /fet-cl
+COPY patches/fet-7.14.0 /src/patches/fet-7.14.0
+RUN sh /src/oracle/bench/build.sh patched-clang-pgo-lto && cp /src/oracle/work/bench/bin/patched-clang-pgo-lto/fet-cl /fet-cl && rm -rf /tmp/*
+COPY patches/fet-7.14.0-search /src/patches/fet-7.14.0-search
+RUN sh /src/oracle/bench/build.sh search-clang-pgo-lto && cp /src/oracle/work/bench/bin/search-clang-pgo-lto/fet-cl /fet-cl-search && rm -rf /tmp/*
 
-# ---- for tests only: the same engine with a small main() that reads and writes .fet files (tools/schema/reference)
+# ---- for tests only: the original engine with a small main() that reads and writes .fet files (tools/schema/reference)
 FROM engine-build AS readwrite-build
 COPY tools/schema/reference/driver.cpp /fet/src/cl/driver.cpp
 RUN sed -i 's/^int main(int argc/int fet_cl_main(int argc/' /fet/src/cl/fetcl.cpp \
@@ -65,10 +67,11 @@ RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 FROM ubuntu:26.04 AS app
 RUN apt-get update && apt-get install -y --no-install-recommends nodejs libqt6core6t64 tini ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
-COPY --from=engine-fast /fet-cl /usr/local/bin/fet-cl
+COPY --from=engine-fast /fet-cl /fet-cl-search /usr/local/bin/
+COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl-original
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
-COPY patches/fet-7.14.0 /opt/fet/patches
+COPY patches /opt/fet/patches
 WORKDIR /app
 COPY --from=app-build /src/app/node_modules ./node_modules
 COPY --from=app-build /src/app/dist ./dist

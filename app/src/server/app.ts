@@ -7,6 +7,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
+import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
@@ -453,7 +454,7 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/jobs", async (c) => {
     const s = scope(c, "edit");
     const body = z
-      .object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60), seeds: z.array(z.number()).optional() })
+      .object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60), seeds: z.array(z.number()).optional(), engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE) })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
       const p = seedProblem(body.seeds);
@@ -461,7 +462,7 @@ export function makeApp(data: Data) {
     }
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name) };
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name) };
     const id = data.startJob(s, r.timetable.id, settings, body.seeds ?? randomSeeds(), config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });

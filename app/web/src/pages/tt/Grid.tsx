@@ -4,6 +4,7 @@ import { CalendarX2, LockOpen, Printer, Search } from "lucide-react";
 import { Publish } from "./Publish";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
+import { engineName } from "../../../../src/engine/engines";
 import { api, type FetModel, type Job, type Placement, type PupilsResponse } from "../../api";
 import { EmptyState, Spinner } from "../../components/ui";
 import { useModel, useModelAt, useTimetableIds } from "../../useTimetable";
@@ -170,10 +171,12 @@ export function GridPage() {
             {usable.map((j) => (
               <option key={j.id} value={j.id}>
                 {new Date(j.createdAt).toLocaleString()} · {j.outcome}
+                {engineName(j.settings.engine) && ` · ${engineName(j.settings.engine)}`}
               </option>
             ))}
           </select>
         )}
+        {engineName(job.data?.settings.engine) && <span className="muted text-sm">Made by {engineName(job.data?.settings.engine)}</span>}
         <div className="flex-1" />
         {actions && locks.size > 0 && (
           <button type="button" className="btn-secondary" onClick={() => setUnlocking(true)}>

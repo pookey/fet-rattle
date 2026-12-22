@@ -7,6 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
 import { jobFiles, jobs, revisions } from "../db/schema.js";
+import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
@@ -96,13 +97,14 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
   try {
     db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
-    const settings = job.settings as { timeLimitSeconds: number; fileName?: string };
+    const settings = job.settings as { timeLimitSeconds: number; fileName?: string; engine?: EngineId };
     const res = await generate({
       fet: writeFet(model),
       baseName: settings.fileName ? fileStem(settings.fileName) : BASE,
       timeLimitSeconds: settings.timeLimitSeconds,
       seeds: job.seeds as number[],
       workDir,
+      engine: settings.engine,
       onProgress: (placed) => db.update(jobs).set({ progress: { placed, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run(),
       shouldStop: () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true, // gone: its timetable was deleted
     });

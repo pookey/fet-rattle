@@ -1,4 +1,5 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
+import type { EngineId } from "../../src/engine/engines";
 import type { Activity, FetModel, Summary } from "../../src/translator/model";
 import type { Placement, SoftConflicts } from "../../src/translator/results";
 
@@ -107,7 +108,7 @@ export interface Job {
   state: JobState;
   outcome: string | null;
   progress: { placed: number; total: number; at: number } | null;
-  settings: { timeLimitSeconds: number };
+  settings: { timeLimitSeconds: number; engine?: EngineId };
   seeds?: number[];
   log?: string;
   error?: string | null;
