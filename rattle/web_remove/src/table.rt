@@ -3,7 +3,7 @@
 //! an empty one is let be), the lists from which what no longer exists is taken, with how many must be left, and whether the
 //! constraint goes only when all its lists are too short. A type that isn't here is left as it is, as in the original.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #[derive(Drop)]
 pub struct Rule {

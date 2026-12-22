@@ -298,7 +298,7 @@ pub fn page_body(c: &Context, grid: &Grid, vertical: bool, time: &[u8]) -> Text 
     add(&mut out, b"        <tr class=\"foot\"><td></td><td colspan=\"");
     add(&mut out, &digits(columns as u64));
     add(&mut out, b"\">");
-    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    let mut generated = text(b"Timetable generated with FET 7.14.1 on ");
     add(&mut generated, time);
     add(&mut out, &protect2(&generated));
     add(&mut out, b"</td></tr>\n      </tbody>\n    </table>\n");

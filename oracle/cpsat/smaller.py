@@ -32,7 +32,7 @@ def main():
             break
         rng = random.Random(c["id"])
         try:
-            p = Problem(ROOT + "/upstream/fet-7.14.0/examples/" + c["file"])
+            p = Problem(ROOT + "/upstream/fet-7.14.1/examples/" + c["file"])
             if len(p.acts) > 600:                                                  # the large ones are slow and add little
                 continue
             people = [set(v) for v in [*p.of_teacher.values(), *p.of_sub.values()] if v]

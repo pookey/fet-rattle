@@ -820,7 +820,7 @@ def run(server_bin, cli, archive, web, work, every):
         totals["problems"] += len(problems)
 
         # A file that the reader refuses: its message is shown, and the open file stays open.
-        (folder / "broken.fet").write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n<Institution_Name>x</Institution_Name>\n')
+        (folder / "broken.fet").write_bytes(b'<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n<Institution_Name>x</Institution_Name>\n')
         open_before = re.search(rb'<span class="file">([^<]*)</span>', server.get("/")[2]).group(1)
         refused, message = server.post("/open", [("name", "broken.fet")])
         open_after = re.search(rb'<span class="file">([^<]*)</span>', server.get("/")[2]).group(1)

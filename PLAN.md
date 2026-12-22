@@ -1,6 +1,6 @@
 # FET in Rattle: plan
 
-Goal: port FET 7.14.0 (timetabling, C++/Qt) to Rattle with full feature parity, replacing the Qt
+Goal: port FET 7.14.1 (timetabling, C++/Qt) to Rattle with full feature parity, replacing the Qt
 desktop screens with a web interface that a secondary school can use to design its timetables.
 First use is a local prototype with made-up data. No real staff or pupil data goes in this repository.
 

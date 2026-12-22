@@ -1,6 +1,6 @@
 # Timetabler: the FET web app
 
-A multi-user web app for school timetables, built on the FET 7.14.0 engine (`fet-cl`). Design:
+A multi-user web app for school timetables, built on the FET 7.14.1 engine (`fet-cl`). Design:
 `docs/design/webapp.md`; phases W0 to W7 in `PLAN.md`; what is done and checked: `docs/status/W0-W1.md`.
 
 Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
@@ -21,13 +21,13 @@ Sign in with any name and email (the development sign-in: only for trying it on 
 
 ## Engines
 
-All three are FET 7.14.0's command-line program, and check every rule with FET's own code. A timetable shows which one made it.
+All three are FET 7.14.1's command-line program, and check every rule with FET's own code. A timetable shows which one made it.
 
 | On the page | Program | What it is |
 |---|---|---|
-| Faster FET (the default) | `fet-cl` | With `patches/fet-7.14.0`: the same timetables as the original for the same seeds, about twice as fast (`docs/status/fet-build.md`) |
+| Faster FET (the default) | `fet-cl` | With `patches/fet-7.14.1`: the same timetables as the original for the same seeds, about twice as fast (`docs/status/fet-build.md`) |
 | Original FET | `fet-cl-original` | As published, with FET's own build options |
-| New search | `fet-cl-search` | Also with `patches/fet-7.14.0-search`: about 6.7 times as fast as the default in our tests, with other timetables (`docs/status/fet-search.md`) |
+| New search | `fet-cl-search` | Also with `patches/fet-7.14.1-search`: about 6.7 times as fast as the default in our tests, with other timetables (`docs/status/fet-search.md`) |
 
 They stand side by side in `/usr/local/bin`. `FET_CL` gives the default one's path, and the others are looked for beside it.
 
@@ -89,7 +89,7 @@ file with its history and pupils.
 | API | `src/server/` | Hono on Node, JSON under `/api/v1`. Handlers only use `data.ts`, whose every organisation query takes a `Scope` from `authorize` |
 | Worker | `src/worker/`, `src/engine/` | Takes jobs from the queue table, runs `fet-cl` with a time limit and fixed seeds, follows its progress, stores every file it writes, and reads the placements back |
 | Interface | `web/` | React, Vite, Tailwind, TanStack Query, Radix |
-| Image | `Dockerfile` | Builds the three engines from FET 7.14.0's source (checked against its SHA-256) and our patches, the app, and one image for the API and the worker |
+| Image | `Dockerfile` | Builds the three engines from FET 7.14.1's source (checked against its SHA-256) and our patches, the app, and one image for the API and the worker |
 
 ## Developing
 
@@ -99,7 +99,7 @@ file with its history and pupils.
     FET_CL=/path/to/fet-cl npx tsx src/worker/main.ts    # the worker
     npx vite                                             # the interface on :5173, with /api sent to :8080
 
-Checks that need Docker and FET's source unpacked in `upstream/fet-7.14.0`:
+Checks that need Docker and FET's source unpacked in `upstream/fet-7.14.1`:
 
     docker build -f app/Dockerfile --target readwrite -t fet-app-readwrite .    # from the repository root
     npx tsx scripts/w1-check.ts --timelimit 600      # W1: round trip, re-solve, results back (about an hour)

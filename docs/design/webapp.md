@@ -3,14 +3,14 @@
 Proposed on 2026-12-21, and reshaped the same day: **the web app comes first, built on the original FET.** W0 and W1 are built (`app/`, `docs/status/W0-W1.md`).
 
 The user's aim is a web interface that makes timetabling feel like a modern, usable web app. So the app is built against stock
-FET 7.14.0's command-line engine (`fet-cl`), run as a black box, with the app's own data model and a translation layer between the two.
+FET 7.14.1's command-line engine (`fet-cl`), run as a black box, with the app's own data model and a translation layer between the two.
 The Rattle port goes on as a second track. Its proved parts are swapped in behind the same seam, one at a time, once each matches the
 original. `docs/design/web.md` describes the earlier single-user prototype in Rattle, which stays as a test bed for the port.
 
 The first thing to work is **importing FET's example files** into the app's data model and showing them in the interface, so the app
 can be tried on real-shaped data from the start.
 
-Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 ## What it is
 - An **organisation** (a tenant: a school, a group of schools, or a person trying it out) has **members** and **timetables**.
@@ -42,7 +42,7 @@ Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
 | Database | SQLite, through an ORM that also speaks Postgres (Drizzle), so the database can be changed later without rewriting queries. It holds the data model, the history, the job queue and the audit log. One file, nothing always on, so the trial costs nothing while idle |
 | `worker` | Takes jobs from the queue. Writes the timetable as a `.fet` file, runs the engine in a container with no network and a CPU and time limit, and reads the results back |
 | Translator | A TypeScript library: `.fet` to data model and back, and FET's result files to placements. Driven by `tools/schema/schema.json` and `reading.json`, which already describe every constraint type's XML |
-| Engine | Today: `fet-cl` 7.14.0, in three builds that the user chooses from for each generation (`app/README.md`, "Engines"). The default has the speed patches of `patches/fet-7.14.0`, which leave its results the same. Later: the Rattle port's binaries, behind the same interface |
+| Engine | Today: `fet-cl` 7.14.1, in three builds that the user chooses from for each generation (`app/README.md`, "Engines"). The default has the speed patches of `patches/fet-7.14.1`, which leave its results the same. Later: the Rattle port's binaries, behind the same interface |
 
 ## The translator, and how it is tested
 - `.fet` to model and back, from `schema.json` and `reading.json`. `tools/schema/model.py` already does this in Python and writes the

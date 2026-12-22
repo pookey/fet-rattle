@@ -1,6 +1,6 @@
 # Speed of fet-cl builds against stock
 
-FET 7.14.0's source is unmodified in every build except those marked "speed patches" (`patches/fet-7.14.0`). Speedup is stock's CPU time divided by the
+Measured with FET 7.14.0, whose search code is the same in 7.14.1. Its source is unmodified in every build except those marked "speed patches" (now `patches/fet-7.14.1`). Speedup is stock's CPU time divided by the
 build's, so 1.10 means that stock takes 1.10 times as long. Made with `bench.sh`; `bench.py --help` says how it measures.
 The profile-guided builds were trained on eight example schools that are not among the timed ones.
 

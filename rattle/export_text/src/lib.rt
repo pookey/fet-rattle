@@ -2,7 +2,7 @@
 //! `writeSubgroupsTimetableXml` 2098, `writeTeachersTimetableXml` 2184, `writeActivitiesTimetableXml` 2262, `writeRandomSeedFile` 990,
 //! `writeConflictsTxt` 2028). Each starts with a byte order mark, as Qt writes it.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -15,7 +15,7 @@ use model::number::digits;
 use model::text::{Text, add};
 
 pub const BOM: &[u8] = b"\xef\xbb\xbf";
-pub const VERSION: &[u8] = b"7.14.0";
+pub const VERSION: &[u8] = b"7.14.1";
 
 /// The six numbers of the random number generator's state.
 #[derive(Clone, Copy)]

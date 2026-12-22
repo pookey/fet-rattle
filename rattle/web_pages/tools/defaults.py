@@ -3,7 +3,7 @@
 values (the reader's) differ, read from `AddOrModifyTimeConstraint::AddOrModifyTimeConstraint` (`addormodifytimeconstraint.cpp` 235) and
 `AddOrModifySpaceConstraint::AddOrModifySpaceConstraint` (`addormodifyspaceconstraint.cpp` 221).
 
-    python3 -B rattle/web_pages/tools/defaults.py upstream/fet-7.14.0/src/interface rattle/model_schema/src rattle/web_pages/src/defaults.rt
+    python3 -B rattle/web_pages/tools/defaults.py upstream/fet-7.14.1/src/interface rattle/model_schema/src rattle/web_pages/src/defaults.rt
 
 Each dialog has one `spinBox` and one `checkBox`; here they are matched with the type's field of that kind when it has only one
 (numbers of kind Int, and truths). A value set under a condition other than adding a constraint or the timetable's mode, or with an
@@ -167,7 +167,7 @@ def main(interface, schema_dir, out):
          "//! `addormodifyspaceconstraint.cpp` 221): do not edit. The value that the dialog's spin box or check box starts with, for each mode",
          "//! (other modes, then mornings and afternoons); `None` where the dialog sets none.",
          "//!",
-         "//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.",
+         "//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.",
          "",
          "use model_schema::{Limit, Start};",
          "",

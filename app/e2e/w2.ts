@@ -17,7 +17,7 @@ const EXAMPLES = [
   { mode: "Terms", search: "terms/1/puris_2020-2021_9_01", name: "puris_2020-2021_9_01", noTimetable: true },
 ];
 /** A made-up file, as small as FET takes. */
-const MADE_UP = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0"><Mode>Official</Mode><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List><Activities_List><Activity><Subject>Maths</Subject><Duration>1</Duration><Total_Duration>1</Total_Duration><Id>1</Id><Activity_Group_Id>0</Activity_Group_Id><Active>true</Active></Activity></Activities_List></fet>`;
+const MADE_UP = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1"><Mode>Official</Mode><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List><Activities_List><Activity><Subject>Maths</Subject><Duration>1</Duration><Total_Duration>1</Total_Duration><Id>1</Id><Activity_Group_Id>0</Activity_Group_Id><Active>true</Active></Activity></Activities_List></fet>`;
 const SCREENS = [
   ["", "Overview"],
   ["generate", "Generate"],

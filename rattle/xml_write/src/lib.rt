@@ -1,6 +1,6 @@
 //! Writes a timetable as a `.fet` file: `Rules::write` in `rules.cpp` and each `getXmlDescription`.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -57,7 +57,7 @@ pub fn write(rules: &Rules) -> Result<Text, Misfit> {
         Mode::MorningsAfternoons => true,
         _ => false,
     };
-    add(&mut w.out, b"<fet version=\"7.14.0\">\n");
+    add(&mut w.out, b"<fet version=\"7.14.1\">\n");
     w.line(1, b"Mode", mode_name(rules.mode));
     w.line(1, b"Institution_Name", &rules.institution);
     w.line(1, b"Comments", &rules.comments);

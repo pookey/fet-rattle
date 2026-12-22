@@ -1,4 +1,4 @@
-// Reads a .fet file as FET 7.14.0's Rules::read does: the same result, the same refusals, and the same messages with their
+// Reads a .fet file as FET 7.14.1's Rules::read does: the same result, the same refusals, and the same messages with their
 // line and column. A port of tools/schema/model.py (Reader), which writes the same bytes as FET on 16,822 files; the
 // constraint readers are driven by tools/schema/reading.json. Original: src/engine/rules.cpp (Rules::read and the
 // read*Constraint functions).
@@ -281,11 +281,11 @@ class Reader {
       }
       this.tell(INFORMATION, s + " If this is not true, please report the bug.\n\nIt is advisable to keep a backup copy of your old file.");
     }
-    const newer = n[0] !== 7 ? n[0] > 7 : n[1] !== 14 ? n[1] > 14 : n[2] > 0;
+    const newer = n[0] !== 7 ? n[0] > 7 : n[1] !== 14 ? n[1] > 14 : n[2] > 1;
     if (newer) {
       this.tell(
         INFORMATION,
-        `Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.0, file version: ${v}`,
+        `Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.1, file version: ${v}`,
       );
     }
   }

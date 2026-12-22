@@ -11,7 +11,7 @@ import { chromium, type Browser, type Page } from "playwright";
 const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "http://localhost:8080";
 const shotsAt = process.argv.indexOf("--shots");
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
-const FILE = path.resolve(import.meta.dirname, "../../upstream/fet-7.14.0/examples/FET-5-official/Denmark/small-school.fet");
+const FILE = path.resolve(import.meta.dirname, "../../upstream/fet-7.14.1/examples/FET-5-official/Denmark/small-school.fet");
 const SEEDS = [1234567, 2345678, 3456789, 4567890, 5678901, 6789012];
 const tag = Date.now().toString(36);
 

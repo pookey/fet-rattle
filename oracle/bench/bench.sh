@@ -4,10 +4,10 @@
 #   oracle/bench/bench.sh run [options]          times and checks them (bench.py --help)
 #   oracle/bench/bench.sh same [options]         checks that the speed patches keep the search the same (same_search.py --help)
 #   oracle/bench/bench.sh search [options]       compares builds that search differently, over many seeds (search_compare.py --help)
-# FET's source must be unpacked in upstream/fet-7.14.0.
+# FET's source must be unpacked in upstream/fet-7.14.1.
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-IMAGE=fet-bench:7.14.0
+IMAGE=fet-bench:7.14.1
 docker image inspect $IMAGE > /dev/null 2>&1 || docker build -t $IMAGE "$ROOT/oracle/bench"
 what=$1; shift
 case $what in

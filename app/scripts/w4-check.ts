@@ -12,7 +12,7 @@
 //
 //   npx tsx scripts/w4-check.ts [--url http://localhost:8080] [--ids GLOB] [--jobs 2] [--timelimit 180] [--timeout-limit 20]
 //
-// Needs the app running with its worker and FET's examples in upstream/fet-7.14.0 (see docs/status/W4.md for how).
+// Needs the app running with its worker and FET's examples in upstream/fet-7.14.1 (see docs/status/W4.md for how).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
@@ -22,7 +22,7 @@ import { readActivitiesXml } from "../src/translator/results.js";
 import { readFet } from "../src/translator/read.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const EXAMPLES = path.join(ROOT, "upstream/fet-7.14.0/examples");
+const EXAMPLES = path.join(ROOT, "upstream/fet-7.14.1/examples");
 const args = process.argv.slice(2);
 const opt = (name: string, def: string) => {
   const i = args.indexOf(name);

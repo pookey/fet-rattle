@@ -1,5 +1,5 @@
 // Reads every .fet file of a folder with the original Rules::read and writes it with the original Rules::write.
-// Part of the Rattle port of FET (AGPL-3.0); links the unmodified FET 7.14.0 engine.
+// Part of the Rattle port of FET (AGPL-3.0); links the unmodified FET 7.14.1 engine.
 // usage: fet-readwrite IN_DIR OUT_DIR [text|all]    for IN/a.fet: OUT/a.fet, OUT/a.status, OUT/a/warnings.txt, OUT/a/errors.txt;
 // with text or all, OUT/a.text (the descriptions of the constraints); with all, also OUT/a.internal (the result of
 // Rules::computeInternalStructure, whose messages are added to OUT/a/warnings.txt)

@@ -157,7 +157,7 @@ function edits(m: FetModel, xml: string): { edit: Edit; xml: string; what: strin
 }
 
 async function main() {
-  const files = [...walk(path.join(ROOT, "upstream/fet-7.14.0/examples")), ...walk(path.join(ROOT, "oracle/cases"))];
+  const files = [...walk(path.join(ROOT, "upstream/fet-7.14.1/examples")), ...walk(path.join(ROOT, "oracle/cases"))];
   rmSync(WORK, { recursive: true, force: true });
   // FET's own rewrite of each file is what the hand-made edits start from, so that only the edit differs.
   mkdirSync(path.join(WORK, "a", "in"), { recursive: true });

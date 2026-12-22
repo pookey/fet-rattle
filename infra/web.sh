@@ -6,7 +6,7 @@
 # The files you save stay on the VM, in ~/web-files. The VM runs while this does, and stops by itself 30 minutes after.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-files=${1:-upstream/fet-7.14.0/examples}
+files=${1:-upstream/fet-7.14.1/examples}
 [ -d "$files" ] || { echo "no folder $files"; exit 1; }
 state=$(infra/builder.sh status)
 case $state in *running*) ;; *stopped*) echo "Starting the VM..."; infra/builder.sh start >/dev/null;; *) echo "VM: $state"; exit 1;; esac

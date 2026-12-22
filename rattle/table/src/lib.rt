@@ -4,7 +4,7 @@
 //! can be used as an index without another check or proof. A table's own cells are reached with `get` and `set`, whose
 //! callers prove that the cell exists.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. It takes the place of `src/engine/matrix.h`.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. It takes the place of `src/engine/matrix.h`.
 
 #![targets("x86_64-linux")]
 #![total]

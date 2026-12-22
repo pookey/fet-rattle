@@ -184,7 +184,7 @@ pub fn stylesheet(css: &[u8], file: &[u8], time: &[u8], placed: usize, all: usiz
         add(&mut out, &protect3(&warning));
         add(&mut out, b"\n");
     }
-    let mut generated = text(b"Style sheet generated with FET 7.14.0 on ");
+    let mut generated = text(b"Style sheet generated with FET 7.14.1 on ");
     add(&mut generated, time);
     add(&mut out, b"   ");
     add(&mut out, &protect3(&generated));

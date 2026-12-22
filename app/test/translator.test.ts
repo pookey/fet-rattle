@@ -9,7 +9,7 @@ import { writeFet } from "../src/translator/write.js";
 const el = (tag: string, ...inside: (string | number)[]) => `<${tag}>${inside.join("")}</${tag}>`;
 
 /** A small made-up timetable, written by hand the way FET writes it. */
-function sample(constraints = "", version = "7.14.0") {
+function sample(constraints = "", version = "7.14.1") {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="${version}">` +
     el("Mode", "Official") + el("Institution_Name", "Made-up school") + el("Comments", "") +
     el("Days_List", el("Number_of_Days", 2), el("Day", el("Name", "Mon")), el("Day", el("Name", "Tue"))) +
@@ -60,13 +60,20 @@ describe("reading and writing", () => {
     expect(r.model.studentsSets.map((s) => s.name)).toEqual(["Y7", "Y7a", "Y7a1", "Y8"]);
     expect(r.model.studentsSets.find((s) => s.name === "Y8")!.below).toEqual(["Y7a"]);
     const out = writeFet(r.model);
-    expect(out.startsWith('\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n  <Mode>Official</Mode>\n')).toBe(true);
+    expect(out.startsWith('\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n  <Mode>Official</Mode>\n')).toBe(true);
     expect(out).toContain("<Name>Art &amp; Design</Name>");
     expect(out.split("<Year>").length - 1).toBe(2);
     expect(out.split("<Name>Y7a</Name>").length - 1).toBe(2);
     // Writing what was written and read gives the same again.
     const again = readFet(out);
     expect(again.ok && writeFet(again.model)).toBe(out);
+  });
+
+  it("says that a file is newer than FET only if it is", () => {
+    for (const [version, newer] of [["7.14.0", false], ["7.14.1", false], ["7.14.2", true], ["7.15.0", true], ["8.0.0", true]] as const) {
+      const r = readFet(sample("", version));
+      expect(r.messages.some((m) => m.text.includes(`Your FET version: 7.14.1, file version: ${version}`)), version).toBe(newer);
+    }
   });
 
   it("refuses what FET refuses, with FET's message and position", () => {
