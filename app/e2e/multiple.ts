@@ -57,7 +57,7 @@ try {
   step("a count that isn't allowed can't be started");
   const count = page.getByRole("spinbutton", { name: "How many timetables" });
   await count.fill("0");
-  await page.getByText(/Give a whole number from 1 to 1,000/).waitFor();
+  await page.getByText(/Give a whole number from 1 to \d/).waitFor();
   if (!(await page.getByRole("button", { name: "Start generating" }).isDisabled())) problems.push("a count of 0 can be started");
 
   step(`${COUNT} timetables, 30 seconds each`);
@@ -87,11 +87,25 @@ try {
   console.log(`  ${listed.map((j) => `${j.settings.series!.number}: ${j.softTotal}`).join(", ")}`);
   await axe(page, "multiple done");
 
+  step("FET's full files are kept for the best few only");
+  const keep = ((await (await page.request.get(`${base}/api/v1/config`)).json()) as { seriesKeepFiles: number }).seriesKeepFiles;
+  const trimmed: number[] = [];
+  for (const j of listed) {
+    const full = await (await page.request.get(`${base}/api/v1/orgs/${org}/jobs/${j.id}`)).json();
+    const files = (await (await page.request.get(`${base}/api/v1/orgs/${org}/jobs/${j.id}/files`)).json()) as { path: string }[];
+    if (full.result?.trimmed) trimmed.push(j.settings.series!.number);
+    if (full.result?.trimmed ? files.some((f) => f.path.endsWith(".html")) : !files.some((f) => f.path.endsWith(".html"))) problems.push(`timetable ${j.settings.series!.number}: ${files.length} files, trimmed ${!!full.result?.trimmed}`);
+  }
+  const wantTrimmed = want.slice(keep).map((w) => Number(w.split(" ")[1])).sort();
+  if (JSON.stringify(trimmed.sort()) !== JSON.stringify(wantTrimmed)) problems.push(`trimmed ${trimmed}, not ${wantTrimmed} (keeping ${keep})`);
+  console.log(`  keeping all files for ${keep}; trimmed: ${trimmed.join(", ") || "none"}`);
+
   step("each one opens, and can be kept");
   const last = want[want.length - 1];
   await page.getByRole("button", { name: new RegExp(`^${last}`) }).click();
   await page.getByRole("button", { name: new RegExp(`^${last}`) }).and(page.locator("[aria-current=true]")).waitFor();
   await page.getByText("Every activity has its place").waitFor();
+  if (keep < COUNT) await page.getByText(/Only some of FET's files were kept for this one/).waitFor();
   await page.getByRole("button", { name: "Keep this timetable" }).first().click();
   await page.waitForURL(/\/view\?job=/);
   await page.locator(".lesson").first().waitFor();

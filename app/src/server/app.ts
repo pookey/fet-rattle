@@ -11,6 +11,7 @@ import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
+import { enoughDisk, LOW_DISK } from "./disk.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
@@ -118,6 +119,8 @@ export function makeApp(data: Data) {
       providers: config.oidc.map((p) => ({ id: p.id, name: p.name })),
       sourceUrl: config.sourceUrl,
       maxTimeLimitSeconds: config.maxTimeLimitSeconds,
+      maxSeries: config.maxSeries,
+      seriesKeepFiles: config.seriesKeepFiles,
     }),
   );
 
@@ -525,7 +528,7 @@ export function makeApp(data: Data) {
         seeds: z.array(z.number()).optional(),
         engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE),
         /** FET's "Generate multiple": how many timetables, one after another (src/engine/series.ts). */
-        count: z.number().int().min(1).max(MAX_TIMETABLES).default(1),
+        count: z.number().int().min(1).max(Math.min(MAX_TIMETABLES, config.maxSeries)).default(1),
       })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
@@ -534,6 +537,7 @@ export function makeApp(data: Data) {
     }
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
+    if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) throw new HttpError(507, LOW_DISK);
     const seeds = body.seeds ?? randomSeeds();
     const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
     const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}) };
@@ -550,7 +554,7 @@ export function makeApp(data: Data) {
     if (!folder) throw new HttpError(422, "This generation has no timetable to keep");
     const name = folder.split("/").pop()!.replace(/-(highest|current)$/, "");
     const f = data.getJobFile(s, j.id, `${folder}/${name}_data_and_timetable.fet`);
-    const read = readFet(Buffer.from(f.data));
+    const read = readFet(f.data);
     if (!read.ok) throw new HttpError(422, "FET's file of this timetable could not be read: " + read.error);
     const model = read.model;
     const revision = data.addRevision(s, j.timetableId, () => ({ model, edit: { op: "keepTimetable", job: j.id, revision: j.revision } }));

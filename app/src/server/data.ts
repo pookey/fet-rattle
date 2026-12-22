@@ -8,6 +8,7 @@ import type { Db } from "../db/client.js";
 import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import type { Series } from "../engine/series.js";
+import { unpack } from "./disk.js";
 import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { readFet } from "../translator/read.js";
@@ -487,13 +488,14 @@ export function makeData(db: Db) {
       this.getJob(s, jobId);
       const f = db.select().from(jobFiles).where(and(eq(jobFiles.jobId, jobId), eq(jobFiles.path, filePath))).get();
       if (!f) throw new HttpError(404, "No such file");
-      return f;
+      return { ...f, data: unpack(f.data) };
     },
 
     /** Every file of a generation, with its bytes, for one download. */
     jobFilesWithData(s: Scope, jobId: string) {
       const j = this.getJob(s, jobId);
-      return { job: j, files: db.select({ path: jobFiles.path, data: jobFiles.data }).from(jobFiles).where(eq(jobFiles.jobId, jobId)).orderBy(asc(jobFiles.path)).all() };
+      const files = db.select({ path: jobFiles.path, data: jobFiles.data }).from(jobFiles).where(eq(jobFiles.jobId, jobId)).orderBy(asc(jobFiles.path)).all();
+      return { job: j, files: files.map((f) => ({ path: f.path, data: unpack(f.data) })) };
     },
 
     // ---- following a timetable live (docs/design/webapp.md, "Editing together")

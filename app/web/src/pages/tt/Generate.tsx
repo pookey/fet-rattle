@@ -52,7 +52,8 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   const config = useConfig();
   const [limit, setLimit] = useState(120);
   const [count, setCount] = useState(1);
-  const countOk = Number.isInteger(count) && count >= 1 && count <= MAX_TIMETABLES;
+  const maxCount = Math.min(MAX_TIMETABLES, config.data?.maxSeries ?? MAX_TIMETABLES);
+  const countOk = Number.isInteger(count) && count >= 1 && count <= maxCount;
   const jobs = useQuery({
     queryKey: ["jobs", org, tt],
     queryFn: () => api.get<Job[]>(`/orgs/${org}/timetables/${tt}/jobs`),
@@ -132,7 +133,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
                 type="number"
                 className="input w-24"
                 min={1}
-                max={MAX_TIMETABLES}
+                max={maxCount}
                 value={Number.isNaN(count) ? "" : count}
                 onChange={(e) => setCount(e.target.valueAsNumber)}
                 aria-label="How many timetables"
@@ -144,7 +145,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
                   ? `${count} timetables, one after another, each from its own random start, so the longest it can take is ${duration(count * limit * 1000)}. They are listed from the fewest soft conflicts to the most, as FET does when it generates multiple, and you keep the one you like.`
                   : countOk
                     ? "Make more than one to compare them and keep the best."
-                    : `Give a whole number from 1 to ${MAX_TIMETABLES.toLocaleString()}.`}
+                    : `Give a whole number from 1 to ${maxCount.toLocaleString()}.`}
               </span>
             </div>
           </fieldset>
@@ -248,6 +249,7 @@ function SeriesCard({ jobs, seriesId, shown, onPick }: { jobs: Job[]; seriesId: 
 }
 
 function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
+  const config = useConfig();
   const { org, tt } = useTimetableIds();
   const qc = useQueryClient();
   const job = useQuery({
@@ -361,6 +363,12 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             )}
           </div>
           <JobActions job={j} canEdit={canEdit} />
+          {j.result?.trimmed && (
+            <p className="muted text-sm">
+              {j.result.trimmedForSpace ??
+                `Only some of FET's files were kept for this one, to save space: all of them are kept for the best ${config.data?.seriesKeepFiles ?? 5} of its series. Its timetable can still be opened and kept, and generating it again with the same seeds gives back every file.`}
+            </p>
+          )}
           {!!files.data?.length && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">All {files.data.length} files FET wrote</summary>

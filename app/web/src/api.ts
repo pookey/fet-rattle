@@ -53,6 +53,9 @@ export interface AppConfig {
   providers: { id: string; name: string }[];
   sourceUrl: string;
   maxTimeLimitSeconds: number;
+  /** The most timetables one series may have, and how many of its best keep all of FET's files (src/server/config.ts). */
+  maxSeries?: number;
+  seriesKeepFiles?: number;
 }
 
 
@@ -103,6 +106,9 @@ export interface JobResult {
   warnings?: string[];
   /** What the check beside FET found; none if FET made a timetable or refused the data. */
   finding?: Finding;
+  /** Only the files the app needs were kept of FET's files (src/worker/main.ts, trimSeries), with why if it was the disk. */
+  trimmed?: boolean;
+  trimmedForSpace?: string;
 }
 
 export interface Job {
