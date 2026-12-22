@@ -13,8 +13,11 @@ time   For each case, seed and repeat, runs stock and every candidate one after 
        that rotates, and compares CPU time (user + system). The first seed is the golden runs' seed set A. FET makes the
        same search for the same seeds, so each pair does the same work and only the speed differs. Every output file
        must match stock's, and the golden hashes for seed set A.
-       A speedup of 1.25 means that stock takes 1.25 times as long. The overall figure is the geometric mean of the
-       cases, with a 95% interval from resampling the pairs.
+       A speedup of 1.25 means that stock takes 1.25 times as long. The overall figure is the geometric mean over the
+       cases of the median pair, with a 95% interval from resampling the pairs (none with fewer than 5 pairs a case).
+       "best" is the same mean for each build's quickest run of each case and seed. Other work on the machine only ever
+       adds time, so on a shared machine "best" is the steadier figure.
+       To see the noise, give stock a second time: --candidate again=oracle/work/bench/bin/stock/fet-cl
 check  Runs every solved golden case (examples and oracle/cases) once with seed set A and compares every output file
        with the golden hashes. It measures nothing, so it may use all CPUs.
 
@@ -132,7 +135,19 @@ def interval(per_case):
         return math.exp(statistics.fmean(math.log(statistics.median(g)) for g in groups))
     rng = random.Random(1)
     draws = sorted(overall([[rng.choice(g) for _ in g] for g in per_case]) for _ in range(2000))
+    if min(len(g) for g in per_case) < 5:
+        return overall(per_case), None, None
     return overall(per_case), draws[50], draws[1949]
+
+
+def best(rows, name):
+    """Geometric mean over cases and seeds of stock's quickest run against this build's quickest run."""
+    quickest = {}
+    for r in rows:
+        for b in ("stock", name):
+            k = (r["case"], r["seed"], b)
+            quickest[k] = min(quickest.get(k, math.inf), r["runs"][b]["cpu"])
+    return math.exp(statistics.fmean(math.log(quickest[c, s, "stock"] / t) for (c, s, b), t in quickest.items() if b == name))
 
 
 def cmd_time(a, golden):
@@ -178,15 +193,16 @@ def cmd_time(a, golden):
 
     cases = [c for c in ids if any(r["case"] == c for r in rows)]
     summary = {}
-    print("\n%-22s %8s %17s %10s %9s" % ("build", "speedup", "95% interval", "CPU s", "peak MB"))
+    print("\n%-22s %8s %17s %8s %10s %9s" % ("build", "speedup", "95% interval", "best", "CPU s", "peak MB"))
     for b in builds:
         ratios = [[r["runs"]["stock"]["cpu"] / r["runs"][b.name]["cpu"] for r in rows if r["case"] == c] for c in cases]
         mid, lo, hi = interval(ratios)
         cpu = sum(r["runs"][b.name]["cpu"] for r in rows)
         rss = max(r["runs"][b.name]["rss_kb"] for r in rows) / 1024
-        summary[b.name] = {"speedup": mid, "low": lo, "high": hi, "cpu_seconds": cpu, "peak_mb": rss,
+        summary[b.name] = {"speedup": mid, "low": lo, "high": hi, "best": best(rows, b.name), "cpu_seconds": cpu, "peak_mb": rss,
                            "by_case": {c: statistics.median(g) for c, g in zip(cases, ratios)}}
-        print("%-22s %8.3f    %.3f - %.3f %10.1f %9.0f" % (b.name, mid, lo, hi, cpu, rss))
+        span = "%.3f - %.3f" % (lo, hi) if lo else "-"
+        print("%-22s %8.3f %17s %8.3f %10.1f %9.0f" % (b.name, mid, span, best(rows, b.name), cpu, rss))
     if a.json:
         with open(a.json, "w") as fh:
             json.dump({"machine": machine(), "seeds": a.seeds, "repeats": a.repeats, "summary": summary,
