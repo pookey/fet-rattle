@@ -30,7 +30,7 @@ export function describeEdit(e: Revision["edit"]): string {
     case "removeStudents":
       return s("subgroup") ? `Removed subgroup ${s("subgroup")} from ${s("group")}` : s("group") ? `Removed group ${s("group")} from ${s("year")}` : `Removed year ${s("year")}`;
     case "addActivity":
-      return "Added an activity";
+      return e.split && (e.split as { parts: unknown[] }).parts.length > 1 ? `Added an activity of ${(e.split as { parts: unknown[] }).parts.length} lessons a week` : "Added an activity";
     case "changeActivity":
       return `Changed activity ${s("id")}`;
     case "removeActivity":

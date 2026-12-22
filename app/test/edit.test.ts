@@ -37,3 +37,27 @@ describe("names of days and hours", () => {
     expect(preview(m, names(["Mon", "Tue"], ["1", "2", "3"]))).toBeNull();
   });
 });
+
+describe("split activities", () => {
+  const r = readFet(FET);
+  if (!r.ok) throw new Error(r.error);
+  const m = { ...r.model, subjects: [{ name: "Maths", longName: "", code: "", comments: "" }] } as typeof r.model;
+  const data = { teachers: ["T"], subject: "Maths", tags: [], students: [], duration: 1, active: true, comments: "" };
+  const parts = [{ duration: 1, active: true }, { duration: 1, active: true }];
+
+  it("adds the parts as one group with FET's constraint min days between them", () => {
+    const a = applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 1, weight: 95, consecutive: true } });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.activities.map((x) => [x.id, x.groupId, x.totalDuration])).toEqual([[1, 1, 2], [2, 1, 2]]);
+    expect(a.model.timeConstraints[2]).toMatchObject({ type: "MinDaysBetweenActivities", weight: 95, values: { ActivityIds: [1, 2], MinDays: 1, ConsecutiveIfSameDay: true } });
+  });
+
+  it("refuses more min days than the week allows, and a new number of parts, as FET's dialogs can't make them", () => {
+    expect(applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 2, weight: 95, consecutive: true } })).toEqual({ ok: false, refusal: "The min days between the parts can be at most 1" });
+    const a = applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 0, weight: 95, consecutive: true } });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.timeConstraints).toHaveLength(2);
+    const b = applyEdit(a.model, { op: "changeActivity", id: 2, activity: data, parts: [...parts, ...parts] });
+    expect(b.ok).toBe(false);
+  });
+});

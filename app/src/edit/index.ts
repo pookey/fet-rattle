@@ -25,6 +25,10 @@ const activityData = z.object({
   active: z.boolean(),
   comments: z.string(),
 });
+/** The parts of a split activity, in order: each one's duration and whether it is active (AddActivityForm's tabs). */
+const parts = z.array(z.object({ duration: z.number().int().min(1).max(1000), active: z.boolean() })).min(1).max(1000);
+/** AddActivityForm's "min days between activities", its weight and "consecutive if same day". */
+const split = z.object({ parts, minDays: z.number().int().min(0), weight: z.number().min(0).max(100), consecutive: z.boolean() });
 const constraint = z.object({
   type: z.string(),
   weight: z.number().min(0).max(100),
@@ -43,8 +47,8 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("rename"), what, name: z.string(), newName: z.string() }),
   z.object({ op: z.literal("remove"), what: z.enum(["subject", "tag", "teacher"]), name: z.string() }),
   z.object({ op: z.literal("removeStudents"), year: z.string(), group: z.string(), subgroup: z.string() }),
-  z.object({ op: z.literal("addActivity"), activity: activityData }),
-  z.object({ op: z.literal("changeActivity"), id: z.number().int(), activity: activityData }),
+  z.object({ op: z.literal("addActivity"), activity: activityData, split: split.optional() }),
+  z.object({ op: z.literal("changeActivity"), id: z.number().int(), activity: activityData, parts: parts.optional() }),
   z.object({ op: z.literal("removeActivity"), id: z.number().int() }),
   z.object({ op: z.literal("addConstraint"), space: z.boolean(), constraint }),
   z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
@@ -139,6 +143,47 @@ export function nextId(m: FetModel) {
 
 function fill(a: Activity, d: ActivityData) {
   Object.assign(a, { teachers: [...d.teachers], subject: d.subject, tags: [...d.tags], students: [...d.students], duration: d.duration, totalDuration: d.duration, active: d.active, comments: d.comments });
+}
+
+/** ModifyActivityForm's help: "'Split' means 'Is split into ... activities per week'. This value cannot be changed." */
+const SPLIT_FIXED = "The number of parts of an activity cannot be changed. Remove the activity and add it again, split as you need";
+
+/** AddActivityForm::addActivity (addactivityform.cpp 605), split part: Rules::addSplitActivityFast (rules.cpp 11624) adds the parts
+ * with ids from the largest id plus one, all with that first id as their group id, and then, if the min days are more than 0, a
+ * constraint min days between activities (min half days is the mornings-afternoons mode's choice, not offered here). The second
+ * constraint that FET then offers (SecondMinDaysDialog) is a separate question in FET, so it is left to an added constraint. */
+function addSplit(m: FetModel, d: ActivityData, s: z.infer<typeof split>) {
+  // The spin box's limits (addactivityform.cpp 168): at most one day fewer than the week (in real days in mornings-afternoons).
+  const most = m.mode === "Mornings_Afternoons" ? Math.trunc(m.days.length / 2) - 1 : m.days.length - 1;
+  if (s.minDays > Math.max(0, most)) refuse(`The min days between the parts can be at most ${Math.max(0, most)}`);
+  const first = nextId(m);
+  const total = s.parts.reduce((t, p) => t + p.duration, 0);
+  const ids: number[] = [];
+  s.parts.forEach((p, i) => {
+    const a: Activity = { id: first + i, groupId: first, teachers: [], subject: "", tags: [], students: [], duration: 1, totalDuration: 1, number: null, active: true, comments: "" };
+    fill(a, d);
+    Object.assign(a, { duration: p.duration, totalDuration: total, active: p.active });
+    m.activities.push(a);
+    ids.push(a.id);
+  });
+  if (s.minDays > 0) {
+    m.timeConstraints.push({ type: "MinDaysBetweenActivities", weight: s.weight, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: ids, MinDays: s.minDays } });
+  }
+}
+
+/** ModifyActivityForm::ok (modifyactivityform.cpp) with Rules::modifyActivity (rules.cpp 11888): the teachers, subject, tags and
+ * students go to every part of the group, and each part, in the order of the list, gets its own duration and active; the total
+ * duration is their sum. The number of parts can't change. Comments are the app's, of the activity chosen only. */
+function changeSplit(m: FetModel, a: Activity, d: ActivityData, ps: z.infer<typeof parts> | undefined) {
+  const group = m.activities.filter((x) => x.groupId === a.groupId);
+  const given = ps ?? group.map((x) => ({ duration: x.duration, active: x.active }));
+  if (given.length !== group.length) refuse(SPLIT_FIXED);
+  const total = given.reduce((t, p) => t + p.duration, 0);
+  group.forEach((x, i) => {
+    const comments = x.comments;
+    fill(x, d);
+    Object.assign(x, { duration: given[i].duration, totalDuration: total, active: given[i].active, comments: x === a ? d.comments : comments });
+  });
 }
 
 // ---- constraints
@@ -316,20 +361,27 @@ function change(m: FetModel, e: Edit) {
       if (!e.group) return refuse(removeYear(m, e.year));
       if (!e.subgroup) return refuse(removeGroup(m, e.year, e.group));
       return refuse(removeSubgroup(m, e.year, e.group, e.subgroup));
-    case "addActivity": {
-      // Rules::addSimpleActivityFast (rules.cpp 11575): a new id and group id 0, at the end. Whether its names exist is left to the
-      // reader's check, whose message is the original's.
-      const a: Activity = { id: nextId(m), groupId: 0, teachers: [], subject: "", tags: [], students: [], duration: 1, totalDuration: 1, number: null, active: true, comments: "" };
-      fill(a, e.activity);
-      m.activities.push(a);
+    case "addActivity":
+      if (e.split && e.split.parts.length > 1) return addSplit(m, e.activity, e.split);
+      {
+        // Rules::addSimpleActivityFast (rules.cpp 11575): a new id and group id 0, at the end. Whether its names exist is left to the
+        // reader's check, whose message is the original's.
+        const a: Activity = { id: nextId(m), groupId: 0, teachers: [], subject: "", tags: [], students: [], duration: 1, totalDuration: 1, number: null, active: true, comments: "" };
+        fill(a, e.activity);
+        if (e.split) Object.assign(a, { duration: e.split.parts[0].duration, totalDuration: e.split.parts[0].duration, active: e.split.parts[0].active });
+        m.activities.push(a);
+      }
       return;
-    }
     case "changeActivity": {
       const a = m.activities.find((x) => x.id === e.id);
       if (!a) refuse("Invalid selected activity");
-      if (a!.groupId !== 0) refuse("Changing a split activity is not supported yet");
-      fill(a!, e.activity);
-      return;
+      if (a!.groupId === 0) {
+        if (e.parts && e.parts.length !== 1) refuse(SPLIT_FIXED);
+        fill(a!, e.activity);
+        if (e.parts) Object.assign(a!, { duration: e.parts[0].duration, totalDuration: e.parts[0].duration, active: e.parts[0].active });
+        return;
+      }
+      return changeSplit(m, a!, e.activity, e.parts);
     }
     case "removeActivity":
       if (!m.activities.some((a) => a.id === e.id)) refuse("Invalid selected activity");
