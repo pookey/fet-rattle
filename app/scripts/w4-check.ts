@@ -8,7 +8,7 @@
 //    error messages.
 //  - timed out for the original: not comparable file by file, since FET stops on the clock. The check runs them with a short
 //    limit and wants a "timed out" job with the best timetable so far (NAME-highest), placements read from it, and what FET
-//    says about where it got stuck.
+//    says about where it got stuck; or, on a faster engine or machine, a solved job with every activity placed.
 //
 //   npx tsx scripts/w4-check.ts [--url http://localhost:8080] [--ids GLOB] [--jobs 2] [--timelimit 180] [--timeout-limit 20]
 //
@@ -92,7 +92,7 @@ async function main() {
     failures.push(s);
     console.log("FAIL " + s);
   };
-  const tally = { solved: 0, rejected: 0, timedOut: 0, files: 0, placements: 0, kept: 0, readingLogsDiffer: 0 };
+  const tally = { solved: 0, rejected: 0, timedOut: 0, solvedSooner: 0, files: 0, placements: 0, kept: 0, readingLogsDiffer: 0 };
   let done = 0;
   const t0 = Date.now();
   console.log(`${cases.length} cases, ${JOBS} at a time, through ${URL_}`);
@@ -123,6 +123,13 @@ async function main() {
       }
 
       if (timedOut) {
+        // A faster engine or machine may solve within the limit a case the original couldn't in 60 s. Nothing to compare it with
+        // then, but the app must show a whole timetable.
+        if (job.outcome === "solved") {
+          if (job.state !== "finished" || !job.result?.placements?.length || job.result.placements.some((p: any) => p.day === null)) return fail(`${g.id}: solved, but the app shows no whole timetable`);
+          tally.solvedSooner++;
+          return;
+        }
         if (job.outcome !== "timed out") return fail(`${g.id}: the original timed out, the app's job is ${job.outcome}`);
         const folder = job.result?.folder as string | undefined;
         if (!folder?.endsWith("-highest")) return fail(`${g.id}: no best-so-far timetable (${folder})`);
@@ -182,7 +189,7 @@ async function main() {
   const want = (o: string) => cases.filter((c) => c.outcome === o).length;
   console.log(`solved: ${tally.solved} of ${want("solved")} give every output file of the original's run (${tally.files} files in all, with the refused ones), ${tally.placements} placements shown as FET wrote them, ${tally.kept} kept as revisions`);
   console.log(`refused: ${tally.rejected} of ${want("rejected")} give the same files and show FET's errors`);
-  console.log(`timed out: ${tally.timedOut} of ${want("timed out")} stop with the best timetable so far and where FET got stuck (limit ${TIMEOUT_LIMIT} s)`);
+  console.log(`timed out: ${tally.timedOut} of ${want("timed out")} stop with the best timetable so far and where FET got stuck (limit ${TIMEOUT_LIMIT} s); ${tally.solvedSooner} solved within it instead`);
   console.log(`the logs of reading the input differ for ${tally.readingLogsDiffer}, as the export needs no converting`);
   console.log(failures.length ? `${failures.length} failures` : "W4 check passed");
   process.exit(failures.length ? 1 : 0);
