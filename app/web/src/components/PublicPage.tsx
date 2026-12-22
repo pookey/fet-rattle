@@ -16,21 +16,21 @@ export function PublicPage({ title, lead, children }: { title: string; lead?: Re
   return (
     <div className="flex min-h-screen flex-col">
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/80 backdrop-blur dark:border-slate-800 dark:bg-slate-950/80">
-        <div className="mx-auto flex h-14 max-w-5xl items-center gap-4 px-4 sm:px-6">
+        <div className="mx-auto flex h-14 max-w-5xl items-center gap-2 px-4 sm:gap-4 sm:px-6">
           <a href="/" className="flex items-center gap-2 font-semibold">
             <span className="grid size-8 place-items-center rounded-lg bg-accent-600 text-white">
               <CalendarRange className="size-4.5" />
             </span>
-            <span>Timetabler</span>
+            <span className="sr-only sm:not-sr-only">Timetabler</span>
           </a>
           <div className="flex-1" />
-          <nav aria-label="Pages" className="flex items-center gap-1">
+          <nav aria-label="Pages" className="flex items-center gap-0.5 sm:gap-1">
             {PUBLIC_PAGES.map((p) => (
-              <a key={p.path} href={p.path} aria-current={p.path === here ? "page" : undefined} className={`btn-ghost px-2.5 py-1.5 ${p.path === here ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
+              <a key={p.path} href={p.path} aria-current={p.path === here ? "page" : undefined} className={`btn-ghost px-2 py-1.5 whitespace-nowrap sm:px-2.5 ${p.path === here ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
                 {p.label}
               </a>
             ))}
-            <a href="/" className="btn-primary ml-2 px-3 py-1.5">
+            <a href="/" className="btn-primary ml-1 px-3 py-1.5 whitespace-nowrap sm:ml-2">
               {me.data ? "Open the app" : "Sign in"}
             </a>
           </nav>

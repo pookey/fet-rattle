@@ -43,6 +43,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "FET 7.14's own engine, in a build that is faster and gives the same timetables.",
       "Runs on the server: choose a time limit, watch its progress, and leave the page if you like.",
       "Says which activities couldn't be placed and which constraints weren't met.",
+      "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
       "All the files FET writes (its HTML, CSV and XML timetables) to download.",
       "Keep a generated timetable, every lesson locked in its place.",
     ],
@@ -80,7 +81,6 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
 
 const COMING: { title: string; text: string }[] = [
   { title: "A choice of engine", text: "Original FET, the faster build with the same results, or a new search that is faster still and finds different timetables." },
-  { title: "Why a timetable is impossible", text: "When no timetable can meet every rule, a short list of the rules that can't all hold together." },
 ];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
