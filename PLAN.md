@@ -158,7 +158,9 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   W7 is parked.
 - W3b done (`docs/status/W3b.md`): split activities, virtual rooms, sets of times, and days and hours in the mornings-afternoons
   mode, each checked against FET.
-- Next: ease of use, and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
+- U1 done (`docs/status/U1.md`): first ease-of-use pass (getting started, clearer empty pages, the lessons of split activities,
+  the constraint picker).
+- Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

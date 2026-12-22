@@ -595,7 +595,7 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
   };
   if (!t) {
     const groups = new Map<string, ConstraintTypeInfo[]>();
-    for (const x of types) if (x.label.toLowerCase().includes(q.toLowerCase())) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+    for (const x of types) if ((x.label + " " + x.longLabel).toLowerCase().includes(q.toLowerCase())) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
     return (
       <Modal open={open} onOpenChange={onOpenChange} title={`Add a ${space ? "space" : "time"} constraint`} description="Choose what kind of rule to add." wide>
         <input className="input mb-4" placeholder="Search, such as max hours daily" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search kinds of constraint" />
@@ -610,7 +610,8 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
                   {list.map((x) => (
                     <li key={x.name}>
                       <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => choose(x.name)}>
-                        {x.label}
+                        <span className="block">{x.label}</span>
+                        {x.longLabel !== x.label && <span className="muted block text-xs">{x.longLabel}</span>}
                       </button>
                     </li>
                   ))}

@@ -264,7 +264,7 @@ export function makeApp(data: Data) {
   api.get("/schema", (c) =>
     c.json(
       CONSTRAINT_TYPES.map((t) => ({
-        name: t.name, label: t.label, longLabel: t.long_label, category: t.category, space: t.space, modes: t.modes, anyWeight: t.any_weight, fields: t.fields,
+        name: t.name, label: plainLabel(t.name, t.label), longLabel: plainLabel(t.name, t.long_label), category: t.category, space: t.space, modes: t.modes, anyWeight: t.any_weight, fields: t.fields,
         // What FET's dialog to add one starts with, where it differs from the field's default (src/edit/defaults.json).
         starts: (DEFAULTS as Record<string, unknown>)[t.name] ?? {},
       })),
@@ -635,4 +635,12 @@ const iso = (d: Date | string | number) => new Date(d).toISOString();
 function csv(rows: string[][]): string {
   const field = (v: string) => (/[",\n\r;]/.test(v) || /^\s|\s$/.test(v) ? `"${v.replaceAll('"', '""')}"` : v);
   return "\uFEFF" + rows.map((r) => r.map((v) => field(String(v ?? ""))).join(",")).join("\r\n") + "\r\n";
+}
+
+/** A type's label without the placeholders that a few of FET's descriptions start with ("Activity with id={a0} ({A0})"): then the
+ * name in words, such as "Activity preferred starting time". */
+function plainLabel(name: string, label: string) {
+  if (!label.includes("{")) return label;
+  const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
+  return words[0].toUpperCase() + words.slice(1);
 }

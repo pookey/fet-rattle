@@ -67,8 +67,15 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
         <div className="card p-5">
           <h2 className="font-semibold">Generate a timetable</h2>
           <p className="muted mt-1 text-sm">
-            FET places all {info.summary.activities.toLocaleString()} activities so that every rule holds, trying for the longest time you allow. Hard timetables need longer.
+            {info.summary.activities > 0
+              ? `FET places all ${info.summary.activities.toLocaleString()} activities so that every rule holds, trying for the longest time you allow. Hard timetables need longer.`
+              : "There is nothing to place yet. Add the activities first: each subject with its teachers and students, and how many lessons a week."}
           </p>
+          {info.summary.activities === 0 && (
+            <Link className="btn-secondary mt-3" to="../data/activities">
+              Add activities
+            </Link>
+          )}
           <fieldset className="mt-4" disabled={!canEdit}>
             <legend className="label">Time limit</legend>
             <div className="flex flex-wrap gap-2">
@@ -80,7 +87,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
             </div>
           </fieldset>
           <div className="mt-5 flex items-center gap-3">
-            <button className="btn-primary" disabled={!canEdit || start.isPending || !!active} onClick={() => start.mutate()}>
+            <button className="btn-primary" disabled={!canEdit || start.isPending || !!active || info.summary.activities === 0} onClick={() => start.mutate()}>
               {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} Start generating
             </button>
             {active && <span className="muted text-sm">A generation is already running.</span>}

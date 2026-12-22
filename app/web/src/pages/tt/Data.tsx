@@ -19,6 +19,13 @@ interface Column<T> {
   className?: string;
 }
 
+/** What an empty list is for, to say on it. */
+const EMPTY: Partial<Record<string, string>> = {
+  subject: "Add each subject taught, such as Maths or Art.",
+  teacher: "Add each teacher; their lessons are added as activities.",
+  tag: "Activity tags are optional labels for activities, such as Lab or Double, that some constraints use.",
+};
+
 function DataTable<T>({ rows, columns, empty, title, note, actions, rowActions }: { rows: T[]; columns: Column<T>[]; empty: string; title: string; note?: ReactNode; actions?: ReactNode; rowActions?: (row: T) => ReactNode }) {
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(300);
@@ -460,7 +467,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           />
         )
       : undefined,
-    empty: `No ${plural} yet`,
+    empty: `No ${plural} yet. ${EMPTY[what] ?? ""}`.trim(),
   });
   let body: ReactNode = null;
   switch (section) {
@@ -538,7 +545,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           <DataTable
             title="Rooms"
             rows={m.rooms}
-            empty="No rooms yet"
+            empty="No rooms yet. Rooms are optional: without them, lessons get a time but no room."
             note="a virtual room stands for several real rooms used at once"
             actions={addButton("Add", { kind: "room" })}
             rowActions={
@@ -583,12 +590,16 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
         </div>
       );
       break;
-    case "activities":
+    case "activities": {
+      // The lessons of a split activity: which one this is, of how many (they share the first one's id as their group).
+      const groups = new Map<number, number[]>();
+      for (const a of m.activities) if (a.groupId !== 0) groups.set(a.groupId, [...(groups.get(a.groupId) ?? []), a.id]);
+      const lesson = (r: { id: number; groupId: number }) => (r.groupId === 0 ? "" : `${groups.get(r.groupId)!.indexOf(r.id) + 1} of ${groups.get(r.groupId)!.length}`);
       body = (
         <DataTable
           title="Activities"
           rows={m.activities}
-          empty="No activities yet"
+          empty="No activities yet. An activity is a subject taught to some students by some teachers, as one or more lessons a week. Add subjects, teachers and students first."
           actions={addButton("Add", { kind: "activity" })}
           rowActions={
             can
@@ -596,7 +607,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
                   <RowMenu
                     label={`activity ${r.id}`}
                     items={[
-                      ...(r.groupId === 0 ? [{ label: "Edit", onSelect: () => setOpen({ kind: "activity", id: r.id }) }] : []),
+                      { label: r.groupId === 0 ? "Edit" : "Edit all its lessons", onSelect: () => setOpen({ kind: "activity", id: r.id }) },
                       { label: r.groupId === 0 ? "Remove" : "Remove with its other parts", danger: true, onSelect: () => setOpen({ kind: "remove", label: `activity ${r.id}`, edit: { op: "removeActivity", id: r.id } }) },
                     ]}
                   />
@@ -609,12 +620,14 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             { label: "Teachers", value: (r) => r.teachers.join(", ") },
             { label: "Students", value: (r) => r.students.join(", ") },
             { label: "Tags", value: (r) => <Chips items={r.tags} />, text: (r) => r.tags.join(" ") },
-            { label: "Duration", value: (r) => (r.duration === r.totalDuration ? r.duration : `${r.duration} of ${r.totalDuration}`), text: () => "" },
+            { label: "Lesson", value: (r) => (r.groupId === 0 ? <span className="muted">single</span> : lesson(r)), text: (r) => lesson(r) },
+            { label: "Hours", value: (r) => (r.duration === r.totalDuration ? r.duration : `${r.duration} of ${r.totalDuration}`), text: () => "" },
             { label: "Active", value: (r) => <Bool v={r.active} />, text: (r) => (r.active ? "" : "inactive") },
           ]}
         />
       );
       break;
+    }
     case "time-constraints":
     case "space-constraints": {
       const space = section === "space-constraints";
