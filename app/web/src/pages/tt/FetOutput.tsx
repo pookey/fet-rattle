@@ -97,7 +97,7 @@ export function FetOutputDialog({ open, onOpenChange, value, onSave }: { open: b
             <legend className="label">{g}</legend>
             <div className="grid gap-x-6 gap-y-1 sm:grid-cols-2">
               {OUTPUT_OPTIONS.filter((o) => o.group === g).map((o) => (
-                <div key={o.flag} className={o.choices && o.flag === "htmllevel" ? "sm:col-span-2" : undefined}>
+                <div key={o.flag} className={o.choices && (o.flag === "htmllevel" || o.flag === "language") ? "sm:col-span-2" : undefined}>
                   <Field o={o} value={get(o)} onChange={(v) => set(o.flag, v)} />
                 </div>
               ))}

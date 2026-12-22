@@ -54,6 +54,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
       "All the files FET writes (its HTML, CSV and XML timetables) to download.",
       "FET's settings for those files: HTML level, what each kind of timetable shows, which timetables are written, and the CSV files' format.",
+      "Those files in any of FET's 38 languages, with FET's own translations. The app's screens are in English.",
       "Keep a generated timetable, every lesson locked in its place.",
       "FET's generate multiple: several timetables one after another, each from its own random start, listed from the fewest soft conflicts to the most.",
     ],
@@ -94,7 +95,7 @@ const COMING: { title: string; text: string }[] = [];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
-  { title: "Languages", text: "The app is in English only. FET is translated into many languages." },
+  { title: "Languages", text: "The app's own screens are in English only. The timetables and other files FET writes can be in any of its languages." },
 ];
 
 export function Features() {

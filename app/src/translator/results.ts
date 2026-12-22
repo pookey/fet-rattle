@@ -3,6 +3,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import type { FetModel } from "./model.js";
 import { toInt } from "./numbers.js";
+import { before, captures, COMMA, DIFFICULT_ID, DIFFICULT_NO, END_OF_FILE, MSG_BUTTONS, MSG_DEFAULT, MSG_MESSAGE, MSG_PRESSING, MSG_TITLE, pattern, SOFT_BROKEN, SOFT_LIST, SOFT_TOTAL, variants } from "../engine/fetlang.js";
 import { parseXml, type XmlElement } from "./xml.js";
 
 export interface Placement {
@@ -72,13 +73,15 @@ export interface SoftConflicts {
   list: string[];
 }
 
-/** `*_soft_conflicts.txt`: the counts and the list, in FET's order. */
-export function readSoftConflicts(text: string): SoftConflicts | null {
-  const broken = /Number of broken soft constraints: (\d+)/.exec(text);
-  const total = /Total soft conflicts: ([0-9.]+)/.exec(text);
+/** `*_soft_conflicts.txt`: the counts and the list, in FET's order (TimetableExport::writeConflictsTxt), in English or in the
+ * language FET wrote it in (fetlang.ts). */
+export function readSoftConflicts(text: string, lang?: string): SoftConflicts | null {
+  const broken = new RegExp(pattern(SOFT_BROKEN, lang, ["(\\d+)"])).exec(text);
+  const total = new RegExp(pattern(SOFT_TOTAL, lang, ["([0-9.]+)"])).exec(text);
   if (!broken || !total) return null;
-  const start = text.indexOf("Soft conflicts list (in descending order):");
-  const end = text.lastIndexOf("End of file.");
+  const head = new RegExp(pattern(SOFT_LIST, lang)).exec(text);
+  const start = head ? head.index : -1;
+  const end = Math.max(...variants(END_OF_FILE, lang).map((v) => text.lastIndexOf(v)));
   const list =
     start < 0
       ? []
@@ -88,7 +91,7 @@ export function readSoftConflicts(text: string): SoftConflicts | null {
           .slice(1)
           .map((l) => l.trim())
           .filter((l) => l !== "");
-  return { broken: Number(broken[1]), total: total[1], list };
+  return { broken: Number(captures(broken, 1)[0]), total: captures(total, 1)[0], list };
 }
 
 /** What FET says about the activities it could not place, in `logs/difficult_activities.txt` (src/cl/fetcl.cpp, after
@@ -100,27 +103,33 @@ export interface Difficult {
   chain: number[];
 }
 
-export function readDifficult(text: string): Difficult {
+export function readDifficult(text: string, lang?: string): Difficult {
   const t = text.replace(/^\uFEFF/, "");
   const sep = t.indexOf("----------");
   const head = sep >= 0 ? t.slice(0, sep) : "";
   const body = sep >= 0 ? t.slice(sep) : t;
-  const s = /(?:^|\n)Id: (\d+) \(/.exec(head);
+  // "Id: %1 (%2)" up to the id, and "No: %1, Id: %1 (%2)" with FET's comma (translatedCommaSpace).
+  const id = `${before(DIFFICULT_ID, lang)}(\\d+)`;
+  const s = new RegExp(`(?:^|\\n)${id}`).exec(head);
   const chain: number[] = [];
-  for (const m of body.matchAll(/(?:^|\n)No: \d+, Id: (\d+) \(/g)) chain.push(Number(m[1]));
-  return { suspect: s ? Number(s[1]) : null, chain };
+  const no = pattern(DIFFICULT_NO, lang, ["\\d+"]);
+  for (const m of body.matchAll(new RegExp(`(?:^|\\n)${no}${pattern(COMMA, lang)} ${id}`, "g"))) chain.push(Number(captures(m, 1)[0]));
+  return { suspect: s ? Number(captures(s, 1)[0]) : null, chain };
 }
 
 /** The messages of `logs/errors.txt` or `logs/warnings.txt`: each dialog FET would have shown, written as "Title:", "Message:"
  * (one or more lines), then its buttons (src/cl/messageboxescl.cpp). */
-export function readFetMessages(text: string): string[] {
+export function readFetMessages(text: string, lang?: string): string[] {
   const out: string[] = [];
   const lines = text.replace(/^\uFEFF/, "").split("\n");
+  const message = new RegExp(`^${before(MSG_MESSAGE, lang)}`);
+  const ends = new RegExp(`^(?:${[...MSG_BUTTONS, MSG_DEFAULT, MSG_TITLE, MSG_PRESSING].map((x) => before(x, lang)).join("|")})`);
   let cur: string[] | null = null;
   for (const l of lines) {
-    if (l.startsWith("Message: ")) {
-      cur = [l.slice(9)];
-    } else if (cur && (/^Button \d+ text:/.test(l) || l.startsWith("Default button:") || l.startsWith("Title: ") || l.startsWith("Pressing "))) {
+    const m = message.exec(l);
+    if (m) {
+      cur = [l.slice(m[0].length)];
+    } else if (cur && ends.test(l)) {
       out.push(cur.join("\n").trim());
       cur = null;
     } else if (cur) cur.push(l);
