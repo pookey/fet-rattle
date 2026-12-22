@@ -358,12 +358,13 @@ function renameBuilding(m: FetModel, old: string, name: string) {
 
 /** DaysForm::ok (daysform.cpp 327) and then HoursForm::ok (hoursform.cpp 309): names must be given and differ, days from days and
  * hours from hours (and the real ones, in the mornings-afternoons mode). A new number of days or hours repairs or removes the
- * constraints that no longer fit, as the original does (dayhour-run.ts). */
+ * constraints that no longer fit, as the original does (dayhour-run.ts); in the mornings-afternoons mode, its real days and hours too. */
 function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>): Resized {
-  const same = (a: unknown[] | null, b: unknown[] | null) => (a?.length ?? -1) === (b?.length ?? -1);
-  const counts = !same(e.days, m.days) || !same(e.hours, m.hours);
-  if (counts && m.mode === "Mornings_Afternoons") refuse("Changing the number of days or hours in the mornings-afternoons mode is not supported yet");
-  if (!same(e.realDays, m.realDays) || !same(e.realHours, m.realHours)) refuse("Changing the number of real days or real hours is not supported yet");
+  // In the mornings-afternoons mode the real days are half the days and the real hours twice the hours (DaysForm::numberOfRealDaysChanged,
+  // HoursForm::numberOfRealHoursChanged), and they are named apart; in the other modes there are none.
+  if (m.mode === "Mornings_Afternoons") {
+    if (e.realDays?.length !== Math.trunc(e.days.length / 2) || e.realHours?.length !== 2 * e.hours.length) refuse("There must be half as many real days as days, and twice as many real hours as hours");
+  } else if (e.realDays || e.realHours) refuse("Only the mornings-afternoons mode has real days and real hours");
   // DaysForm::removeDay and HoursForm::removeHour keep at least one; the spin boxes stop at MAX_DAYS_PER_WEEK and MAX_HOURS_PER_DAY.
   if (e.days.length < 1) refuse("The number of days must be at least 1");
   if (e.hours.length < 1) refuse("The number of hours must be at least 1");

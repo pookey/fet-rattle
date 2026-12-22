@@ -59,7 +59,7 @@ async function main() {
   files.forEach((f, i) => copyFileSync(f, path.join(WORK, "in", `${i}.fet`)));
   const models = files.map((f) => readFet(readFileSync(f)));
   console.log(`${files.length} files, ${CHANGES.length} changes each`);
-  let same = 0, changed = 0, sameNames = 0, openedDiffers = 0, refused = 0, notSupported = 0, modified = 0, removed = 0;
+  let same = 0, cantReopen = 0, mornings = 0, changed = 0, sameNames = 0, openedDiffers = 0, refused = 0, modified = 0, removed = 0;
   const failures: string[] = [];
   for (const [d, h] of CHANGES) {
     const out = path.join(WORK, `out${d}${h}`);
@@ -79,18 +79,26 @@ async function main() {
       if (status !== "exit 0") return failures.push(`${rel} ${d} ${h}: FET stopped (${status})`);
       const m: FetModel = r.model;
       const nd = number(d, m.days.length), nh = number(h, m.hours.length);
-      const edit = { op: "timeNames", days: names(m.days, nd, "Day"), hours: names(m.hours, nh, "Hour"), realDays: m.realDays, realHours: m.realHours } as Edit;
+      const ma = m.mode === "Mornings_Afternoons";
+      const edit = {
+        op: "timeNames",
+        days: names(m.days, nd, "Day"),
+        hours: names(m.hours, nh, "Hour"),
+        realDays: ma ? names(m.realDays ?? [], Math.trunc(nd / 2), "Real day") : null,
+        realHours: ma ? names(m.realHours ?? [], 2 * nh, "Real hour") : null,
+      } as Edit;
       const a = applyEdit(m, edit);
       // The driver's names for new days or hours can be the same as old ones; then DaysForm::ok refuses, and so must the app.
-      const dup = (l: NamePair[]) => new Set(l.map((x) => x.name)).size !== l.length;
-      if (dup(edit.op === "timeNames" ? edit.days : []) || dup(edit.op === "timeNames" ? edit.hours : [])) {
+      const dup = (l: NamePair[] | null) => !!l && new Set(l.map((x) => x.name)).size !== l.length;
+      if (edit.op === "timeNames" && (dup(edit.days) || dup(edit.hours) || dup(edit.realDays) || dup(edit.realHours))) {
         if (a.ok || !a.refusal.startsWith("Duplicate names not allowed")) failures.push(`${rel} ${d} ${h}: two names are the same, but the app doesn't refuse`);
         return sameNames++;
       }
-      if (m.mode === "Mornings_Afternoons" && (nd !== m.days.length || nh !== m.hours.length)) {
-        if (a.ok || !a.refusal.includes("not supported yet")) failures.push(`${rel}: the mornings-afternoons mode should say not supported yet`);
-        return notSupported++;
-      }
+      if (ma) mornings++;
+      const reopens = readFileSync(path.join(again, "out", `${i}.status`), "utf8").trim() === "exit 0";
+      // FET can write a file that it can't open again: a repair to 0 (min real days with one day) that its reader refuses. The app
+      // keeps only what opens, so it refuses the change, with the reader's message.
+      if (!reopens && !a.ok) return cantReopen++;
       if (!a.ok) return failures.push(`${rel} ${d} ${h}: the app refuses it: ${a.refusal}`);
       if (readFileSync(path.join(again, "out", `${i}.status`), "utf8").trim() !== "exit 0") return failures.push(`${rel} ${d} ${h}: FET can't open its own file`);
       const want = readFileSync(path.join(again, "out", `${i}.fet`));
@@ -110,7 +118,7 @@ async function main() {
     console.log(`${d} days ${h} hours: ${same} same so far`);
   }
   for (const f of failures.slice(0, 40)) console.log("FAIL " + f);
-  console.log(`${same} same as FET (${changed} with constraints changed: ${modified} modified, ${removed} removed); ${notSupported} mornings-afternoons refused as not supported yet; ${sameNames} refused by both for two same names; ${refused} files both refuse; in ${openedDiffers} of the same, FET's own save changed when opened again`);
+  console.log(`${same} same as FET (${changed} with constraints changed: ${modified} modified, ${removed} removed); ${mornings} of them in the mornings-afternoons mode; ${sameNames} refused by both for two same names; ${cantReopen} refused by the app where FET writes a file it can't open again; ${refused} files both refuse; in ${openedDiffers} of the same, FET's own save changed when opened again`);
   if (failures.length) {
     console.log(`${failures.length} failures`);
     process.exit(1);

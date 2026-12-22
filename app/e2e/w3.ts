@@ -116,6 +116,20 @@ try {
   await saved();
   await page.getByRole("cell", { name: "New teacher", exact: true }).waitFor();
   step("added an activity");
+  const lessonsBefore = await page.locator("tbody tr", { hasText: "New teacher" }).count();
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("combobox", { name: "Subject" }).selectOption({ index: 1 });
+  await dialog().getByRole("checkbox", { name: "New teacher" }).check();
+  await page.getByRole("spinbutton", { name: "Lessons a week" }).fill("3");
+  await page.getByRole("spinbutton", { name: "Lesson 3: length in hours" }).fill("2");
+  await dialog().getByText("Spreading the lessons over the week").waitFor();
+  await axe(page, "split activity dialog");
+  await shot("split-activity");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  for (let i = 0; i < 50 && (await page.locator("tbody tr", { hasText: "New teacher" }).count()) !== lessonsBefore + 3; i++) await page.waitForTimeout(200);
+  if ((await page.locator("tbody tr", { hasText: "New teacher" }).count()) !== lessonsBefore + 3) problems.push("the split activity didn't add three lessons");
+  step("added an activity split into three lessons a week");
 
   // Constraints: add one with the dialog's starting values, make it inactive, remove it
   await page.goto(`${url}/data/time-constraints`);
@@ -148,6 +162,21 @@ try {
   await saved();
   if (!(await rowsBecome(before))) problems.push("the constraint wasn't removed");
   step("added a constraint with FET's starting values, made it inactive, removed it");
+  await page.getByRole("button", { name: "Add" }).click();
+  await page.getByRole("textbox", { name: "Search kinds of constraint" }).fill("teacher occupies max sets");
+  await dialog().getByRole("button").filter({ hasText: /^Teacher occupies max sets/i }).first().click();
+  await page.getByRole("combobox", { name: "Teacher" }).selectOption("New teacher");
+  const cells = dialog().getByRole("region").getByRole("button");
+  await cells.nth(0).click();
+  await cells.nth(1).click();
+  await dialog().getByRole("button", { name: "New set" }).click();
+  await cells.nth(10).click();
+  await axe(page, "sets of times");
+  await shot("sets-of-times");
+  await page.getByRole("button", { name: "Add", exact: true }).last().click();
+  await saved();
+  if (!(await rowsBecome(before + 1))) problems.push("the constraint with sets of times wasn't added");
+  step("added a constraint with two sets of times");
 
   // Rooms and buildings, details, a teacher's subjects, the names of days
   await page.goto(`${url}/data/rooms`);
@@ -163,6 +192,18 @@ try {
   await page.getByRole("button", { name: "Add", exact: true }).last().click();
   await saved();
   await page.getByRole("cell", { name: "Room 999", exact: true }).waitFor();
+  await menu("Room 999", "Make virtual");
+  await page.getByRole("group", { name: /^Set 1/ }).getByRole("checkbox").nth(0).check();
+  await page.getByRole("group", { name: /^Set 1/ }).getByRole("checkbox").nth(1).check();
+  await page.getByRole("group", { name: /^Set 2/ }).getByRole("checkbox").nth(1).check();
+  await axe(page, "virtual room dialog");
+  await page.getByRole("button", { name: "Save" }).click();
+  await saved();
+  await page.getByText("2 sets of real rooms").first().waitFor();
+  await menu("Room 999", "Make real");
+  await page.getByRole("button", { name: "Make real" }).click();
+  await saved();
+  step("made a room virtual with two sets of real rooms, then real again");
   await menu("Room 999", "Details");
   await page.getByRole("textbox", { name: "Long name" }).fill("The made-up room");
   await page.getByRole("button", { name: "Save" }).click();

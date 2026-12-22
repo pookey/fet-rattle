@@ -317,8 +317,11 @@ function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void;
     gcTime: 0,
   });
   if (!shown) return null;
-  // The mornings-afternoons mode also has real days and hours, which the app can't count yet.
-  const resizable = model.mode !== "Mornings_Afternoons";
+  // In the mornings-afternoons mode, the real days follow the days (half as many) and the real hours the hours (twice as many), named
+  // as FET names new ones (DaysForm::numberOfRealDaysChanged, HoursForm::numberOfRealHoursChanged).
+  const fit = (list: L | null, n: number, long: string): L | null => (list ? [...list.slice(0, n), ...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ name: String(list.length + i + 1), longName: `${long} ${list.length + i + 1}` }))] : null);
+  const changeDays = (l: L) => (setDays(l), setRealDays((r) => fit(r, Math.trunc(l.length / 2), "Real day")));
+  const changeHours = (l: L) => (setHours(l), setRealHours((r) => fit(r, 2 * l.length, "Real hour")));
   const t = counts ? takes.data?.takes : null;
   const removed = t ? t.timeConstraints + t.spaceConstraints : 0;
   const table = (title: string, list: L, set: (l: L) => void, long: string | null) => (
@@ -351,8 +354,8 @@ function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void;
   return (
     <EditDialog open onOpenChange={(v) => !v && onClose()} title="Days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => edit} wide>
       <div className="grid gap-6 md:grid-cols-2">
-        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays, resizable ? "Day" : null)}
-        {table("Hours", hours, setHours, resizable ? "Hour" : null)}
+        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, changeDays, "Day")}
+        {table("Hours", hours, changeHours, "Hour")}
         {realDays && table("Real days", realDays, setRealDays, null)}
         {realHours && table("Real hours", realHours, setRealHours, null)}
       </div>

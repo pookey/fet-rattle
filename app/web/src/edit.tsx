@@ -400,7 +400,7 @@ function SlotGrid({ model, value, onChange, label }: { model: FetModel; value: {
   );
 }
 
-const LABELS: Record<string, string> = {};
+const LABELS: Record<string, string> = { SlotSets: "Sets of times" };
 /** "MaxHoursDaily" as "Max hours daily". */
 function fieldLabel(name: string) {
   return (LABELS[name] ??= name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, c) => " " + c.toLowerCase()));
@@ -425,7 +425,9 @@ function SlotSetsGrid({ model, value, onChange, label }: { model: FetModel; valu
   const cur = Math.min(current, sets.length - 1);
   return (
     <fieldset>
-      <legend className="label">{label}</legend>
+      <legend className="label">
+        {label} <span className="muted font-normal">(choose a set, then click its times)</span>
+      </legend>
       <div className="mb-2 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Set to fill">
         {sets.map((set, i) => (
           <button key={i} type="button" role="radio" aria-checked={i === cur} onClick={() => setCurrent(i)} className={i === cur ? "badge bg-accent-600 text-white" : "badge bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"}>
