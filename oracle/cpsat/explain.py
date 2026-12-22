@@ -69,14 +69,16 @@ def shrink(items, test):
         size = max(1, size // 2)
 
 
-def explain(full, limit=60, workers=1, budget=120):
+def explain(full, limit=60, workers=1, budget=120, proved=None):
     """None if a timetable exists or can't be ruled out, else {"proof_s", "constraints": [positions], "activities": [ids], ...}.
-    One teacher's or class's lessons are tried first: a clash is usually there, and small sets are quick to shrink."""
+    proved is called as soon as the proof is there. One teacher's or class's lessons are tried first: a clash is usually there, and small sets are quick to shrink."""
     t0 = time.monotonic()
     r = impossible(full, None, None, limit, workers)
     first = time.monotonic() - t0
     if not r:
         return None
+    if proved:
+        proved()
     both = full.time + full.space
     hard = [n for n, (k, w, _) in enumerate(both) if k not in ALWAYS]
     people = sorted({frozenset(v) for v in [*full.of_teacher.values(), *full.of_sub.values()] if v}, key=lambda v: (len(v), sorted(v)))

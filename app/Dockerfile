@@ -62,19 +62,32 @@ COPY tools/schema/schema.json tools/schema/reading.json /src/tools/schema/
 COPY app/ ./
 RUN npm run build && npm prune --omit=dev --no-audit --no-fund
 
+# ---- the check for impossible timetables: a Python program on the OR-Tools solver (oracle/cpsat/why.py), beside FET
+FROM ubuntu:26.04 AS check-build
+RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY oracle/cpsat/requirements.txt /
+RUN python3 -m venv --without-pip /opt/fet/check/venv && python3 -m venv /pip \
+ && /pip/bin/pip --python /opt/fet/check/venv/bin/python install --no-cache-dir --only-binary :all: --require-hashes -r /requirements.txt
+COPY tools/schema/model.py tools/schema/schema.json tools/schema/reading.json /opt/fet/check/tools/schema/
+COPY oracle/cpsat/problem.py oracle/cpsat/solve.py oracle/cpsat/explain.py oracle/cpsat/why.py /opt/fet/check/oracle/cpsat/
+# Compiled here, since the app's user can't write there. The first run shows that the solver loads.
+RUN python3 -m compileall -q /opt/fet/check/tools /opt/fet/check/oracle && /opt/fet/check/venv/bin/python /opt/fet/check/oracle/cpsat/why.py --help >/dev/null
+
 FROM ubuntu:26.04 AS app
-RUN apt-get update && apt-get install -y --no-install-recommends nodejs libqt6core6t64 tini ca-certificates && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs python3 libqt6core6t64 tini ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
 COPY --from=engine-fast /fet-cl /usr/local/bin/fet-cl
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
 COPY patches/fet-7.14.0 /opt/fet/patches
+COPY --from=check-build /opt/fet/check /opt/fet/check
 WORKDIR /app
 COPY --from=app-build /src/app/node_modules ./node_modules
 COPY --from=app-build /src/app/dist ./dist
 COPY --from=app-build /src/app/drizzle ./drizzle
 COPY --from=app-build /src/app/package.json ./
-ENV NODE_ENV=production LANG=C.UTF-8 PORT=8080 FET_DB=/data/fet.db FET_EXAMPLES=/opt/fet/examples FET_CL=/usr/local/bin/fet-cl
+ENV NODE_ENV=production LANG=C.UTF-8 PORT=8080 FET_DB=/data/fet.db FET_EXAMPLES=/opt/fet/examples FET_CL=/usr/local/bin/fet-cl \
+    FET_CHECK="/opt/fet/check/venv/bin/python /opt/fet/check/oracle/cpsat/why.py"
 USER fet
 EXPOSE 8080
 ENTRYPOINT ["/usr/bin/tini", "--"]

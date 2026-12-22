@@ -41,6 +41,16 @@ emails to files instead of sending them, for trying it out.
 The administrator signs in, opens **Admin**, makes the school's organisation and becomes its owner; on **People** they
 invite the school's own owner, make them owner, and leave. Owners invite everyone else by email as owner, editor or viewer.
 
+## Impossible timetables
+
+FET's search never concludes that a timetable is impossible: it tries until the time runs out. So the worker also runs a check beside FET
+(`oracle/cpsat/why.py`, on the free OR-Tools solver). If it can prove that the rules clash, the Generate page names the few rules and lessons that do.
+FET goes on until you stop it. To see it, import a file from `samples/` and follow `samples/README.md`.
+
+- It covers the Official and Terms modes and about 90 kinds of rule. For anything else the page says "Not supported yet" and what it is.
+- It starts 3 seconds after FET, and on one processor it slows FET down while it looks (8 to 30 seconds, by the time limit).
+- `FET_CHECK_MEMORY_MB=300 docker compose up -d` makes it give up at 300 MB instead of 450. FET isn't affected when it does.
+
 ## Backups
 
 The app copies its database once a day (SQLite's own online backup, then checked) into `app/backups/` on this machine, and keeps
