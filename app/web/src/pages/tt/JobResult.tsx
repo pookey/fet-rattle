@@ -9,7 +9,7 @@ import { api, type Activity, type Job } from "../../api";
 import { Alert, Spinner } from "../../components/ui";
 import { activityLine, useModelAt, useTimetableIds } from "../../useTimetable";
 
-function ActivityItem({ a, id, note }: { a: Activity | undefined; id: number; note?: string }) {
+export function ActivityItem({ a, id, note }: { a: Activity | undefined; id: number; note?: string }) {
   return (
     <li className="flex items-start gap-3 py-2">
       <span className="badge shrink-0 bg-slate-100 font-mono text-slate-700 dark:bg-slate-800 dark:text-slate-200">{id}</span>

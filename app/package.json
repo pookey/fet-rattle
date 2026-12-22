@@ -70,6 +70,7 @@
     "check:w5-browser": "npm run build && tsx e2e/w5.ts",
     "check:w6": "tsx scripts/w6-check.ts",
     "check:w6-browser": "tsx e2e/w6.ts",
+    "check:possible-browser": "tsx e2e/possible.ts",
     "db:generate": "drizzle-kit generate"
   }
 }
