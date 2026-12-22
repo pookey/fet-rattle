@@ -93,6 +93,10 @@ export const timetables = sqliteTable(
     createdBy: text("created_by").references(() => people.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now()),
+    /** Published: the generation shown at /p/LINK to anyone with the link. A new link each time, so unpublishing revokes it. */
+    publishedJobId: text("published_job_id"),
+    publishedLink: text("published_link").unique(),
+    publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("timetables_org").on(t.orgId)],
 );

@@ -68,6 +68,10 @@ export interface TimetableListItem {
 export interface TimetableInfo extends TimetableListItem {
   summary: Summary;
   role: "owner" | "editor" | "viewer";
+  /** Shown to anyone with /p/LINK; null when not published. */
+  publishedLink: string | null;
+  publishedJobId: string | null;
+  publishedAt: string | null;
 }
 
 export interface Message {

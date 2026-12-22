@@ -11,6 +11,7 @@ import { config } from "../src/server/config.js";
 
 config.devSignIn = true;
 config.admins = ["admin@example.org"];
+config.liveIntervalMs = 20;
 const data = makeData(openDb(":memory:", path.resolve(import.meta.dirname, "../drizzle")));
 const app = makeApp(data);
 const ORIGIN = "http://localhost";
@@ -97,6 +98,11 @@ const ROWS: Row[] = [
   { method: "POST", route: "/orgs/:org/jobs/:job/keep", need: "edit", url: (i) => `/orgs/${i.org}/jobs/${i.job}/keep` },
   { method: "GET", route: "/orgs/:org/jobs/:job/files", need: "view", url: (i) => `/orgs/${i.org}/jobs/${i.job}/files` },
   { method: "GET", route: "/orgs/:org/jobs/:job/files/*", need: "view", url: (i) => `/orgs/${i.org}/jobs/${i.job}/files/x.html` },
+  { method: "GET", route: "/orgs/:org/jobs/:job/zip", need: "view", url: (i) => `/orgs/${i.org}/jobs/${i.job}/zip` },
+  { method: "GET", route: "/orgs/:org/timetables/:tt/events", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/events` },
+  { method: "POST", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish`, body: (i) => ({ job: i.job }) },
+  { method: "DELETE", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish` },
+  { method: "GET", route: "/p/:link", need: "anyone", url: () => "/p/no-such-link-at-all" },
 ];
 
 const ROLE_CAN: Record<"view" | "edit" | "manage", Caller[]> = { view: ["owner", "editor", "viewer"], edit: ["owner", "editor"], manage: ["owner"] };
@@ -120,6 +126,7 @@ describe("authorization", () => {
       for (const who of CALLERS) {
         const w = await world();
         const r = await w.call(w.who[who], row.method, row.url(w.ids), row.body?.(w.ids), row.type);
+        if (r.headers.get("content-type")?.startsWith("text/event-stream")) await r.body?.cancel();
         const error = r.status >= 400 ? ((await r.json().catch(() => ({}))) as { error?: string }).error : undefined;
         const seen = `${who}: ${r.status} ${error ?? ""}`;
         expect(r.status, seen).toBeLessThan(500);
@@ -135,6 +142,7 @@ describe("authorization", () => {
         // From their own organisation, someone else's things don't exist: never a success, never a role refusal.
         if (who === "outsider" && row.url(w.ids).includes(w.ids.org)) {
           const own = await w.call(w.who.outsider, row.method, row.url(w.ids).replace(w.ids.org, w.ids.outsiderOrg), row.body?.(w.ids), row.type);
+          if (own.headers.get("content-type")?.startsWith("text/event-stream")) await own.body?.cancel();
           const ownSeen = `outsider in own organisation: ${own.status}`;
           if (/:tt|:job|:id|:person|:pupil/.test(row.route)) expect([404, 422], ownSeen).toContain(own.status);
         }

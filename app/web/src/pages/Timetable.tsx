@@ -12,6 +12,9 @@ import { GridPage } from "./tt/Grid";
 import { Overview } from "./tt/Overview";
 import { PupilsPage } from "./tt/Pupils";
 import type { Message } from "../api";
+import { useMe } from "../App";
+import { useLive } from "../useLive";
+import { describeEdit } from "./tt/History";
 
 const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = [
   { to: "", label: "Overview", icon: <LayoutDashboard className="size-4" /> },
@@ -37,6 +40,8 @@ export function TimetablePage() {
   const navigate = useNavigate();
   const messages = (location.state as { messages?: Message[] } | null)?.messages;
   const base = `/o/${org}/t/${tt}`;
+  const me = useMe().data!;
+  const live = useLive(org, tt, me.person.id);
   if (info.isLoading) {
     return (
       <div className="grid place-items-center py-24">
@@ -90,6 +95,7 @@ export function TimetablePage() {
             </p>
           </div>
           <div className="flex items-center gap-1">
+            {live.others.length > 0 && <AlsoHere names={live.others.map((o) => o.name)} />}
             <a className="btn-secondary" href={`/api/v1/orgs/${org}/timetables/${tt}/fet`}>
               <Download className="size-4" /> Download .fet
             </a>
@@ -114,6 +120,13 @@ export function TimetablePage() {
             </Alert>
           </div>
         )}
+        <div aria-live="polite" className="fixed right-4 bottom-4 z-40 flex w-80 flex-col gap-2">
+          {live.changes.map((c) => (
+            <div key={c.key} className="card px-4 py-3 text-sm shadow-lg">
+              <span className="font-medium">{c.author}</span> {lower(describeEdit(c.edit as never))}
+            </div>
+          ))}
+        </div>
         <Routes>
           <Route index element={<Overview info={t} />} />
           <Route path="generate" element={<GeneratePage info={t} />} />
@@ -123,6 +136,23 @@ export function TimetablePage() {
           <Route path="pupils" element={<PupilsPage />} />
         </Routes>
       </div>
+    </div>
+  );
+}
+
+const lower = (s: string) => s.charAt(0).toLowerCase() + s.slice(1);
+
+/** Who else has this timetable open: their initials, and their names for a screen reader and on hover. */
+function AlsoHere({ names }: { names: string[] }) {
+  const label = `Also here: ${names.join(", ")}`;
+  return (
+    <div className="mr-2 flex items-center -space-x-2" title={label} role="img" aria-label={label}>
+      {names.slice(0, 4).map((n, i) => (
+        <span key={i} className="grid size-8 place-items-center rounded-full border-2 border-white bg-emerald-100 text-xs font-semibold text-emerald-800 dark:border-slate-950 dark:bg-emerald-500/20 dark:text-emerald-100">
+          {n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase()}
+        </span>
+      ))}
+      {names.length > 4 && <span className="grid size-8 place-items-center rounded-full border-2 border-white bg-slate-100 text-xs font-semibold dark:border-slate-950 dark:bg-slate-800">+{names.length - 4}</span>}
     </div>
   );
 }

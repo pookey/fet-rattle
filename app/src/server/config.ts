@@ -34,6 +34,8 @@ export const config = {
   mailFrom: process.env.FET_MAIL_FROM ?? "Timetabler <timetabler@localhost>",
   /** People who may create organisations and see the list of them (comma-separated emails). */
   admins: (process.env.FET_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+  /** How often an open timetable's page is told of changes, in milliseconds. */
+  liveIntervalMs: Number(process.env.FET_LIVE_INTERVAL_MS ?? 1000),
   /** Where the source of this running version is (AGPL-3.0, section 13). */
   sourceUrl: process.env.FET_SOURCE_URL ?? "",
 };
