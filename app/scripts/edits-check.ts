@@ -1,7 +1,7 @@
 // Edits that W3's check (w3-check.py) doesn't make, checked against FET: for every FET example and hand-made case, the app adds a
 // split activity (as AddActivityForm does, with its constraint min days between activities), changes an existing split one
 // (as ModifyActivityForm does), makes a real room virtual (RoomMakeEditVirtualForm) and a virtual room real (RoomsForm::makeReal),
-// where the file has what each needs. The same changes are made to the XML of FET's own rewrite of the file, by hand, as
+// and adds a constraint with sets of times, where the file has what each needs. The same changes are made to the XML of FET's own rewrite of the file, by hand, as
 // Rules::addSplitActivityFast and Rules::modifyActivity would leave it; FET reads and writes that XML, and the app's export must be
 // the same byte for byte.
 //
@@ -140,6 +140,19 @@ function edits(m: FetModel, xml: string): { edit: Edit; xml: string; what: strin
     const y = room(vr.name, tag("Virtual", false));
     if (y) out.push({ what: "real", edit: { op: "roomReal", name: vr.name }, xml: y });
   }
+  // A constraint with sets of times: the teacher occupies at most 1 of 2 sets (the first two hours of the first day, and of the last).
+  if (m.teachers.length && m.hours.length >= 2 && m.days.length >= 2 && m.mode !== "Mornings_Afternoons") {
+    const last = m.days.length - 1;
+    const v = [[{ day: 0, hour: 0 }, { day: 0, hour: 1 }], [{ day: last, hour: 0 }, { day: last, hour: 1 }]];
+    const t = m.teachers[0].name;
+    const slot = (s: { day: number; hour: number }) => `<Selected_Time_Slot>${tag("Day", m.days[s.day].name)}${tag("Hour", m.hours[s.hour].name)}</Selected_Time_Slot>`;
+    const c = `<ConstraintTeacherOccupiesMaxSetsOfTimeSlotsFromSelection>${tag("Weight_Percentage", 100)}${tag("Teacher", t)}${tag("Maximum_Number_of_Occupied_Sets", 1)}${tag("Number_of_Selected_Sets_of_Time_Slots", 2)}${v.map((set) => `<Selected_Set_of_Time_Slots>${tag("Number_of_Selected_Time_Slots", set.length)}${set.map(slot).join("")}</Selected_Set_of_Time_Slots>`).join("")}${tag("Active", true)}${tag("Comments", "")}</ConstraintTeacherOccupiesMaxSetsOfTimeSlotsFromSelection>`;
+    out.push({
+      what: "sets",
+      edit: { op: "addConstraint", space: false, constraint: { type: "TeacherOccupiesMaxSetsOfTimeSlotsFromSelection", weight: 100, active: true, comments: "", values: { Teacher: t, MaxOccupiedSets: 1, SlotSets: v } } },
+      xml: xml.replace("</Time_Constraints_List>", `${c}\n</Time_Constraints_List>`),
+    });
+  }
   return out;
 }
 
@@ -189,7 +202,7 @@ async function main() {
     else same++;
   }
   for (const f of failures.slice(0, 30)) console.log("FAIL " + f);
-  console.log(`${same} of ${made} same as FET (${count.add ?? 0} split activities added, ${count.change ?? 0} changed; ${count.virtual ?? 0} rooms made virtual, ${count.real ?? 0} made real)`);
+  console.log(`${same} of ${made} same as FET (${count.add ?? 0} split activities added, ${count.change ?? 0} changed; ${count.virtual ?? 0} rooms made virtual, ${count.real ?? 0} made real; ${count.sets ?? 0} constraints with sets of times added)`);
   if (failures.length) {
     console.log(`${failures.length} failures`);
     process.exit(1);

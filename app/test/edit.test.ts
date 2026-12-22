@@ -82,3 +82,15 @@ describe("virtual rooms", () => {
     expect(b.model.rooms[0]).toMatchObject({ virtual: false, sets: [] });
   });
 });
+
+describe("sets of times in a constraint", () => {
+  const r = readFet(FET);
+  if (!r.ok) throw new Error(r.error);
+  const add = (SlotSets: unknown) => applyEdit(r.model, { op: "addConstraint", space: false, constraint: { type: "TeacherOccupiesMaxSetsOfTimeSlotsFromSelection", weight: 100, active: true, comments: "", values: { Teacher: "T", MaxOccupiedSets: 1, SlotSets } } });
+  it("takes two sets or more, none empty, each time in one set, as FET's table of numbers gives them", () => {
+    expect(add([[{ day: 0, hour: 0 }]])).toEqual({ ok: false, refusal: "Please select at least two sets of time slots." });
+    expect(add([[{ day: 0, hour: 0 }], []])).toMatchObject({ ok: false, refusal: expect.stringMatching(/^Set number 2 of selected time slots is empty/) });
+    expect(add([[{ day: 0, hour: 0 }], [{ day: 0, hour: 0 }]])).toEqual({ ok: false, refusal: "A time slot can be in one set only" });
+    expect(add([[{ day: 0, hour: 0 }, { day: 0, hour: 1 }], [{ day: 1, hour: 1 }]]).ok).toBe(true);
+  });
+});

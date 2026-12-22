@@ -4,7 +4,7 @@
 // the like in rules.cpp, and from the dialogs of src/interface.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { z } from "zod";
-import type { Activity, Constraint, FetModel, FieldValue } from "../translator/model.js";
+import type { Activity, Constraint, FetModel, FieldValue, Slot } from "../translator/model.js";
 import { readFet } from "../translator/read.js";
 import { TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
@@ -279,6 +279,23 @@ const SHAPES: Record<string, (v: unknown) => boolean> = {
 };
 
 /** The constraint as the model keeps it, with exactly its type's fields, each of the shape its kind has. */
+/** AddOrModifyTimeConstraint and AddOrModifySpaceConstraint (addormodifytimeconstraint.cpp 18823, getSpinBoxTimesTable 28001): the
+ * sets of times are numbers in one table, so a time is in one set at most, a set lists its times by day and then hour, and there must
+ * be two sets or more, none empty. */
+function slotSets(sets: Slot[][]) {
+  if (sets.length <= 1) refuse("Please select at least two sets of time slots.");
+  const seen = new Set<string>();
+  sets.forEach((set, i) => {
+    if (!set.length) refuse(`Set number ${i + 1} of selected time slots is empty - please correct this (the selected numbers must start from 1, and they must be continuous, without any gap between them).`);
+    for (let k = 0; k < set.length; k++) {
+      const key = `${set[k].day}:${set[k].hour}`;
+      if (seen.has(key)) refuse("A time slot can be in one set only");
+      seen.add(key);
+      if (k && (set[k - 1].day > set[k].day || (set[k - 1].day === set[k].day && set[k - 1].hour >= set[k].hour))) refuse("The time slots of a set must be in order, by day and then hour");
+    }
+  });
+}
+
 function checked(space: boolean, c: z.infer<typeof constraint>): Constraint {
   const type = TYPES[c.type];
   if (!type || type.space !== space) refuse("Invalid type of constraint");
@@ -286,6 +303,7 @@ function checked(space: boolean, c: z.infer<typeof constraint>): Constraint {
   for (const f of type.fields) {
     const v = c.values[f.name];
     if (!SHAPES[f.kind]?.(v)) refuse(`Invalid value for ${f.name}`);
+    if (f.kind === "SlotSets") slotSets(v as Slot[][]);
     values[f.name] = v as FieldValue;
   }
   if (Object.keys(c.values).some((k) => !type.fields.some((f) => f.name === k))) refuse("Invalid field of constraint");

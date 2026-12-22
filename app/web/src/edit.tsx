@@ -1,6 +1,7 @@
 // Editing: the hook that sends an edit, and the dialogs that make one. Every edit goes to the API, which makes it as FET would or
 // refuses it with FET's message (src/edit/index.ts).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { Minus, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, type ConstraintTypeInfo, type FetModel } from "./api";
@@ -405,6 +406,82 @@ function fieldLabel(name: string) {
   return (LABELS[name] ??= name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, c) => " " + c.toLowerCase()));
 }
 
+type Slot = { day: number; hour: number };
+
+/** Sets of times, as FET's table of numbers (getSpinBoxTimesTable): each time is in one set at most; a set lists its times by day and
+ * then hour. Choose a set, then click the times that belong to it. */
+function SlotSetsGrid({ model, value, onChange, label }: { model: FetModel; value: Slot[][]; onChange: (v: Slot[][]) => void; label: string }) {
+  const [current, setCurrent] = useState(0);
+  const sets = value.length ? value : [[]];
+  const where = new Map<string, number>();
+  sets.forEach((set, i) => set.forEach((s) => where.set(`${s.day}:${s.hour}`, i)));
+  const toggle = (day: number, hour: number) => {
+    const k = `${day}:${hour}`;
+    const next = sets.map((set) => set.filter((s) => `${s.day}:${s.hour}` !== k));
+    if (where.get(k) !== current) next[current] = [...next[current], { day, hour }];
+    for (const set of next) set.sort((a, b) => a.day - b.day || a.hour - b.hour);
+    onChange(next);
+  };
+  const cur = Math.min(current, sets.length - 1);
+  return (
+    <fieldset>
+      <legend className="label">{label}</legend>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Set to fill">
+        {sets.map((set, i) => (
+          <button key={i} type="button" role="radio" aria-checked={i === cur} onClick={() => setCurrent(i)} className={i === cur ? "badge bg-accent-600 text-white" : "badge bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"}>
+            Set {i + 1} <span className="opacity-80">({set.length})</span>
+          </button>
+        ))}
+        <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => (onChange([...sets, []]), setCurrent(sets.length))}>
+          <Plus className="size-3.5" /> New set
+        </button>
+        {sets.length > 1 && (
+          <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => (onChange(sets.filter((_, i) => i !== cur)), setCurrent(Math.max(0, cur - 1)))}>
+            <Minus className="size-3.5" /> Remove set {cur + 1}
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label={label}>
+        <table className="w-full text-xs">
+          <thead>
+            <tr>
+              <th className="p-1.5" />
+              {model.days.map((d) => (
+                <th key={d.name} className="p-1.5 font-semibold">
+                  {d.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {model.hours.map((h, hi) => (
+              <tr key={h.name}>
+                <th className="muted p-1.5 text-right font-medium whitespace-nowrap">{h.name}</th>
+                {model.days.map((d, di) => {
+                  const n = where.get(`${di}:${hi}`);
+                  return (
+                    <td key={d.name} className="p-0.5 text-center">
+                      <button
+                        type="button"
+                        aria-label={`${d.name} ${h.name}${n === undefined ? "" : `, in set ${n + 1}`}`}
+                        aria-pressed={n === cur}
+                        onClick={() => toggle(di, hi)}
+                        className={n === cur ? "size-6 rounded bg-accent-600 font-semibold text-white" : n !== undefined ? "size-6 rounded bg-slate-300 font-semibold text-slate-800 dark:bg-slate-600 dark:text-slate-100" : "size-6 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"}
+                      >
+                        {n === undefined ? "" : n + 1}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </fieldset>
+  );
+}
+
 function FieldInput({ f, model, value, set }: { f: ConstraintTypeInfo["fields"][number]; model: FetModel; value: unknown; set: (v: unknown) => void }) {
   const id = `field-${f.name}`;
   const label = fieldLabel(f.name);
@@ -472,7 +549,7 @@ function FieldInput({ f, model, value, set }: { f: ConstraintTypeInfo["fields"][
     case "Slots":
       return <SlotGrid model={model} value={value as { day: number; hour: number }[]} onChange={set} label={label} />;
     case "SlotSets":
-      return <Alert tone="info">{label}: editing sets of times is not supported yet; they are kept as they are.</Alert>;
+      return <SlotSetsGrid model={model} value={value as { day: number; hour: number }[][]} onChange={set} label={label} />;
     default: {
       const min = evalLimit(f.min ?? null, vars);
       const max = evalLimit(f.max ?? null, vars);
