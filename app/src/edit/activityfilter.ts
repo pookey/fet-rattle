@@ -23,6 +23,8 @@ export interface ActivityFilter {
   all: boolean;
   caseSensitive: boolean;
   rows: FilterRow[];
+  /** Set only by the server (filter-safely.ts): the ids of every activity the filter picks. */
+  picked?: number[];
 }
 
 const isSplit = (a: Activity) => a.totalDuration !== a.duration;
@@ -181,43 +183,45 @@ export function describer(m: FetModel) {
   };
 }
 
-/** Qt's case-insensitive comparison folds case; lower case is the same for the texts FET's examples hold. */
-const fold = (s: string) => s.toLowerCase();
-
-/** A regular expression as QRegularExpression takes it; one that isn't valid matches nothing, as there. */
-function regexp(text: string, caseSensitive: boolean): RegExp | null {
-  try {
-    return new RegExp(text, caseSensitive ? "" : "i");
-  } catch {
-    return null;
-  }
-}
-
 /** Whether the filter is valid: FET's dialog takes any text; a regular expression JavaScript can't read is refused here. */
 export function filterProblem(f: ActivityFilter): string | null {
   if (!f.rows.length) return "Give the filter at least one row";
-  for (const r of f.rows) if ((r.how === "regexp" || r.how === "notRegexp") && !regexp(r.text, f.caseSensitive)) return `“${r.text}” isn't a regular expression this app can read`;
+  for (const r of f.rows) {
+    if (r.how !== "regexp" && r.how !== "notRegexp") continue;
+    try {
+      new RegExp(r.text, f.caseSensitive ? "" : "i");
+    } catch {
+      return `“${r.text}” isn't a regular expression this app can read`;
+    }
+  }
   return null;
 }
 
 /**
- * LockAdvancedDialog::filterOk: the rows are taken in a stable order of what they search (descriptions first, as they are the
- * cheapest), each text made once; with "all" the first row that fails rejects, with "any" the first that holds accepts.
+ * LockAdvancedDialog::filterOk for one activity, given its texts (looked up only when a row needs them): the rows are taken in a
+ * stable order of what they search (descriptions first, as they are the cheapest); with "all" the first row that fails rejects,
+ * with "any" the first that holds accepts. Case-insensitive search lower-cases both sides (Qt folds case; they differ only for a
+ * few letters). A regular expression that can't be read matches nothing, as QRegularExpression's.
+ * It refers to nothing outside itself, so the server can run it in a worker thread that it stops if a regular expression runs
+ * too long (filter-safely.ts).
  */
-export function filterOk(f: ActivityFilter, d: ReturnType<typeof describer>, a: Activity): boolean {
-  const order = f.rows.map((r, i) => i).sort((x, y) => FILTER_ON.indexOf(f.rows[x].on) - FILTER_ON.indexOf(f.rows[y].on) || x - y);
-  const made = new Map<string, string>();
+export function holds(f: ActivityFilter, texts: Record<FilterRow["on"], string>): boolean {
+  const rank = { description: 0, detailed: 1, withConstraints: 2 };
+  const order = f.rows.map((_, i) => i).sort((x, y) => rank[f.rows[x].on] - rank[f.rows[y].on] || x - y);
   for (const i of order) {
     const r = f.rows[i];
-    let s = made.get(r.on);
-    if (s === undefined) made.set(r.on, (s = d[r.on](a)));
+    const s = texts[r.on];
     let ok: boolean;
     if (r.how === "contains" || r.how === "notContains") {
-      const has = f.caseSensitive ? s.includes(r.text) : fold(s).includes(fold(r.text));
+      const has = f.caseSensitive ? s.includes(r.text) : s.toLowerCase().includes(r.text.toLowerCase());
       ok = r.how === "contains" ? has : !has;
     } else {
-      const re = regexp(r.text, f.caseSensitive);
-      const has = re ? re.test(s) : false;
+      let has = false;
+      try {
+        has = new RegExp(r.text, f.caseSensitive ? "" : "i").test(s);
+      } catch {
+        has = false;
+      }
       ok = r.how === "regexp" ? has : !has;
     }
     if (f.all && !ok) return false;
@@ -226,8 +230,37 @@ export function filterOk(f: ActivityFilter, d: ReturnType<typeof describer>, a: 
   return f.all;
 }
 
+/** The texts of an activity, each made when first read. */
+export function textsOf(d: ReturnType<typeof describer>, a: Activity): Record<FilterRow["on"], string> {
+  const made: Partial<Record<FilterRow["on"], string>> = {};
+  const get = (on: FilterRow["on"]) => (made[on] ??= d[on](a));
+  return {
+    get description() {
+      return get("description");
+    },
+    get detailed() {
+      return get("detailed");
+    },
+    get withConstraints() {
+      return get("withConstraints");
+    },
+  };
+}
+
+export function filterOk(f: ActivityFilter, d: ReturnType<typeof describer>, a: Activity): boolean {
+  return holds(f, textsOf(d, a));
+}
+
+/** Whether a filter has a regular expression, which only filter-safely.ts may run on the server. */
+export const hasRegexp = (f: ActivityFilter) => f.rows.some((r) => r.how === "regexp" || r.how === "notRegexp");
+
 /** The ids of the activities the filter picks, from those given, in their order. */
 export function filtered(m: FetModel, f: ActivityFilter, among: Activity[] = m.activities): number[] {
+  // The ids the server worked out where a regular expression can be stopped (filter-safely.ts), if it did.
+  if (f.picked) {
+    const p = new Set(f.picked);
+    return among.filter((a) => p.has(a.id)).map((a) => a.id);
+  }
   const d = describer(m);
   const out: number[] = [];
   for (const a of among) if (filterOk(f, d, a)) out.push(a.id);

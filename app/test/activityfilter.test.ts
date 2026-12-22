@@ -4,6 +4,7 @@
 import { describe, expect, it } from "vitest";
 import { type ActivityFilter, describeActivity, describer, filtered, filterOk, relatedTo } from "../src/edit/activityfilter.js";
 import { applyEdit, type Edit, preview } from "../src/edit/index.js";
+import { pickSafely, TOO_SLOW } from "../src/edit/filter-safely.js";
 import type { Constraint, FetModel } from "../src/translator/model.js";
 import { readFet } from "../src/translator/read.js";
 
@@ -148,5 +149,27 @@ describe("locking and unlocking with the filter", () => {
     const l = preview(base, { op: "lockMany", lessons: LESSONS, which: { kind: "filter", filter: ann }, time: true, space: true });
     expect(l).toMatchObject({ timeConstraints: 3, spaceConstraints: 3, picked: { number: [3, 3] } });
     expect(filtered(base, ann)).toEqual([1, 3, 4]);
+  });
+});
+
+describe("running a filter's regular expressions on the server", () => {
+  it("picks as the filter does, and a regular expression that backtracks badly is stopped without holding the thread", async () => {
+    expect(await pickSafely(base, F([row("english|art", "regexp")]))).toEqual([2, 5]);
+    expect(await pickSafely(base, F([row("Ann")]))).toEqual([1, 3, 4]);
+    const slow = structuredClone(base);
+    slow.activities[0].comments = `${"a".repeat(40)}!`;
+    let ticks = 0;
+    const timer = setInterval(() => ticks++, 50);
+    const started = Date.now();
+    const r = await pickSafely(slow, F([row("(\\w+)+$", "regexp")]), 500);
+    clearInterval(timer);
+    expect(r).toBe(TOO_SLOW);
+    expect(Date.now() - started).toBeLessThan(3000);
+    // The thread went on answering while the worker ran.
+    expect(ticks).toBeGreaterThan(3);
+  });
+  it("uses the ids the server worked out, when it has them", () => {
+    const sent = { ...F([row("Ann")]), picked: [2] };
+    expect(filtered(base, sent)).toEqual([2]);
   });
 });

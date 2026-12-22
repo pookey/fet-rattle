@@ -55,6 +55,8 @@ const which = z.discriminatedUnion("kind", [
       all: z.boolean(),
       caseSensitive: z.boolean(),
       rows: z.array(z.object({ on: z.enum(FILTER_ON), how: z.enum(FILTER_HOW), text: z.string().max(1000) })).max(50),
+      // Set by the server only (filter-safely.ts); whatever a client sends here is thrown away (app.ts pickFirst).
+      picked: z.array(z.number().int()).max(1_000_000).optional(),
     }),
   }),
 ]);
