@@ -8,7 +8,10 @@ import { chromium, type Page } from "playwright";
 const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "http://localhost:8080";
 const shotsAt = process.argv.indexOf("--shots");
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
-const PAGES = [{ path: "/features", heading: "Features", must: ["What works now", "Not done yet", "Generate multiple"] }];
+const PAGES = [
+  { path: "/features", heading: "Features", must: ["What works now", "Not done yet", "Generate multiple"] },
+  { path: "/about", heading: "About", must: ["Faster, with the same timetables", "A changed search, with other timetables", "Where it is worse", "Explaining an impossible timetable"] },
+];
 const problems: string[] = [];
 const errors: string[] = [];
 const step = (s: string) => console.log("- " + s);
