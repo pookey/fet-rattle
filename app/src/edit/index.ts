@@ -13,6 +13,7 @@ import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./stu
 
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
+import { lock, move, unlockAll } from "./lock.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
@@ -37,6 +38,7 @@ const constraint = z.object({
   values: z.record(z.string(), z.unknown()),
 });
 
+const lesson = z.object({ id: z.number().int(), day: z.number().int().min(0), hour: z.number().int().min(0), room: z.string(), realRooms: z.array(z.string()) });
 const nameP = z.object({ name: z.string(), longName: z.string() });
 
 export const Edit = z.discriminatedUnion("op", [
@@ -66,6 +68,9 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("removeRoom"), name: z.string() }),
   z.object({ op: z.literal("roomVirtual"), name: z.string(), sets: z.array(z.array(z.string())) }),
   z.object({ op: z.literal("roomReal"), name: z.string() }),
+  z.object({ op: z.literal("lock"), lesson, time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("unlockAll"), time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
 export type Edit = z.infer<typeof Edit>;
@@ -535,6 +540,14 @@ function change(m: FetModel, e: Edit) {
       return removeRoom(m, e.name);
     case "timeNames":
       return timeNames(m, e);
+    case "lock":
+      if (!m.activities.some((a) => a.id === e.lesson.id)) refuse("Invalid selected activity");
+      if (!e.lesson.room) e.lesson.realRooms = [];
+      return refuse(lock(m, e.lesson, e.time, e.space));
+    case "move":
+      return refuse(move(m, e.id, e.to));
+    case "unlockAll":
+      return refuse(unlockAll(m, e.time, e.space));
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");
@@ -573,7 +586,7 @@ export function preview(model: FetModel, edit: Edit): { activities: number; time
       return null;
     }
   }
-  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding"].includes(edit.op)) return null;
+  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding", "unlockAll"].includes(edit.op)) return null;
   const copy = structuredClone(model);
   try {
     change(copy, edit);
