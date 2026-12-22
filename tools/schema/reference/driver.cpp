@@ -6,6 +6,8 @@
 // fet-readwrite IN_DIR OUT_DIR resize DAYS HOURS    (each N, +N or -N) changes the number of days and then of hours before writing, as DaysForm::ok
 // and HoursForm::ok do (new ones named as the forms name them, the last ones taken away); OUT/a.resize has the counts of the
 // constraints modified and removed by each
+// fet-readwrite IN_DIR OUT_DIR activities    also OUT/a.activities: for each activity, Activity::getDescription, getDetailedDescription
+// and getDetailedDescriptionWithConstraints (plain text), each followed by a line with a single \x1e
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -65,6 +67,16 @@ static void describe(const QString& path){
 	QTextStream o(&f);
 	for(TimeConstraint* c : std::as_const(r.timeConstraintsList)) o<<c->getDescription(r)<<"\n"<<c->getDetailedDescription(r)<<"\n";
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList)) o<<c->getDescription(r)<<"\n"<<c->getDetailedDescription(r)<<"\n";
+}
+
+// The three descriptions of each activity that the advanced lock and unlock filters search (advancedlockunlockform.cpp).
+static void activities(const QString& path){
+	Rules& r=gt.rules;
+	QFile f(path);
+	if(!f.open(QIODeviceBase::WriteOnly)) _exit(9);
+	QTextStream o(&f);
+	for(Activity* a : std::as_const(r.activitiesList))
+		o<<a->getDescription(r)<<"\n\x1e\n"<<a->getDetailedDescription(r)<<"\x1e\n"<<a->getDetailedDescriptionWithConstraints(r, false, false)<<"\x1e\n";
 }
 
 // The constraints' part of DaysForm::ok (interface/daysform.cpp 376-472) and HoursForm::ok, without the questions.
@@ -140,7 +152,8 @@ int main(int argc, char** argv){
 			if(ok){
 				ok=gt.rules.write(nullptr, base+".fet");
 				code=ok ? 0 : 3;
-				if(ok && argc>3 && QString(argv[3])!="resize") describe(base+".text");
+				if(ok && argc>3 && QString(argv[3])=="activities") activities(base+".activities");
+				else if(ok && argc>3 && QString(argv[3])!="resize") describe(base+".text");
 				if(ok && argc>3 && QString(argv[3])=="all"){
 					if(gt.rules.computeInternalStructure(nullptr)) internal(base+".internal");
 				}
