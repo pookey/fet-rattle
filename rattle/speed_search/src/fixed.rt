@@ -1,0 +1,94 @@
+//! What is worked out once, before the search.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::masks::{MOST, Masks, hours_from};
+use crate::people::People;
+use generate_input::problem::ALWAYS;
+use generate_input::{Problem, Sizes};
+use table::Row;
+
+#[derive(Drop)]
+pub struct Fixed {
+    pub sizes: Sizes,
+    pub people: People,
+    /// For each activity and day, the hours at which it can't start, and those at which a draw decides it.
+    pub never: Masks,
+    pub maybe: Masks,
+    /// For each teacher and day, the hours that count as a gap if they are between two activities.
+    pub idle: Masks,
+    /// The day and the hour of each slot.
+    pub day_of: Row,
+    pub hour_of: Row,
+    ghost small: { (sizes.days ≤ 63) × (sizes.hours ≤ 63) },
+    ghost for_people: { people.sizes ≡ sizes },
+    ghost for_masks: {
+        specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle sizes.teachers sizes.days
+    },
+    ghost for_slots: { sized.RowOf day_of sizes.slots sizes.days × sized.RowOf hour_of sizes.slots sizes.hours },
+}
+
+impl Fixed {
+    /// None if there are more than 63 days, or hours in a day, or too many of something.
+    pub fn new(p: &Problem) -> Option<Fixed>
+        ensures { (f : types.fixed-Fixed) → result ≡ Some f → f.sizes ≡ p.now.sizes }
+    {
+        let sizes = p.sizes;
+        if sizes.hours > MOST || sizes.days > MOST {
+            return None;
+        }
+        let mut day_of = Row::empty(sizes.days);
+        let mut hour_of = Row::empty(sizes.hours);
+        for slot in 0..sizes.slots {
+            let (day, hour) = sizes.parts(slot);
+            day_of.push(day);
+            hour_of.push(hour);
+        }
+        let never = list_starts(p, ALWAYS, ALWAYS)?;
+        let maybe = list_starts(p, 1, ALWAYS - 1)?;
+        Some(Fixed { sizes, people: People::new(p), never, maybe, idle: list_idle(p)?, day_of, hour_of })
+    }
+
+    /// The hours that an activity takes in its day, if it starts at this slot.
+    #[inline(always)]
+    pub fn bits(&self, p: &Problem, act: usize, slot: usize) -> u64
+        requires { (self.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    {
+        hours_from(self.hour_of.get(slot), p.duration.get(act))
+    }
+}
+
+/// For each activity and day, the hours where the weight against a start is from `least` to `most`.
+fn list_starts(p: &Problem, least: usize, most: usize) -> Option<Masks>
+    requires { p.now.sizes.hours ≤ 63 }
+    ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks p.now.sizes.acts p.now.sizes.days }
+{
+    let mut starts = Masks::new(p.sizes.acts, p.sizes.days)?;
+    for act in 0..p.sizes.acts {
+        for slot in 0..p.sizes.slots {
+            let (day, hour) = p.sizes.parts(slot);
+            let weight = p.not_allowed.get(act, slot);
+            if weight >= least && weight <= most {
+                starts.set(act, day, starts.get(act, day) | hours_from(hour, 1));
+            }
+        }
+    }
+    Some(starts)
+}
+
+fn list_idle(p: &Problem) -> Option<Masks>
+    requires { p.now.sizes.hours ≤ 63 }
+    ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks p.now.sizes.teachers p.now.sizes.days }
+{
+    let mut idle = Masks::new(p.sizes.teachers, p.sizes.days)?;
+    for who in 0..p.sizes.teachers {
+        for day in 0..p.sizes.days {
+            for hour in 0..p.sizes.hours {
+                if p.breaks.get(0, day, hour) == 0 && p.teacher_off.get(who, day, hour) == 0 {
+                    idle.set(who, day, idle.get(who, day) | hours_from(hour, 1));
+                }
+            }
+        }
+    }
+    Some(idle)
+}

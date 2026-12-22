@@ -1,0 +1,342 @@
+//! The rounds: `Generate::generate`, as in `generate_trial::run`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::board::Board;
+use crate::fixed::Fixed;
+use crate::rooms::Rooms;
+use crate::swap::random_swap;
+use crate::work::{Level, Work};
+use generate_input::{LEVELS, Problem, Sizes, Stop};
+use rng::Rng;
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+use table::Row;
+
+#[derive(Drop)]
+pub struct Finished {
+    /// The slot of each activity.
+    pub slots: Vec<usize>,
+    /// The room of each activity. It isn't below the number of rooms if the activity needs none.
+    pub rooms: Vec<usize>,
+    /// How many times it tried to place an activity, and how many calls of `randomSwap` and `moveActivity` that took.
+    pub rounds: usize,
+    pub calls: usize,
+    pub moves: usize,
+}
+
+/// Which search it is.
+#[derive(Clone, Copy)]
+pub enum Search {
+    /// FET's.
+    Original,
+    /// The one of `patches/fet-7.14.0-search`.
+    Learning,
+}
+
+/// Why there is no timetable.
+#[derive(Clone, Copy, Drop)]
+pub enum Failure {
+    /// The file has a constraint that only versions 3 and 4 of the input have, or more than 63 days or hours in a day.
+    NotSupported,
+    /// The rooms are for another school.
+    OtherRooms,
+    Stopped(Stop),
+}
+
+/// Gives every activity a slot, and a room if it needs one. `rounds` and `tries` limit the work, as in `generate_trial`.
+pub fn generate(p: &Problem, rooms: &Rooms, rng: &mut Rng, rounds: usize, tries: usize, search: Search) -> Result<Finished, Failure> {
+    if !is_supported(p) {
+        return Err(Failure::NotSupported);
+    }
+    if !rooms.sizes.same(&p.sizes) {
+        return Err(Failure::OtherRooms);
+    }
+    let Some(f) = Fixed::new(p) else {
+        return Err(Failure::NotSupported);
+    };
+    match search_all(p, &f, rooms, rng, rounds, tries, search) {
+        Ok(finished) => Ok(finished),
+        Err(stop) => Err(Failure::Stopped(stop)),
+    }
+}
+
+/// Whether none of the constraints that this search leaves out has a weight.
+fn is_supported(p: &Problem) -> bool {
+    let e = &p.extra;
+    let (min, max) = (&e.min, &e.max);
+    is_zero(&e.students.gaps_weight)
+        && is_zero(&e.students.early_weight)
+        && is_zero(&e.days.weight)
+        && is_zero(&e.student_days.weight)
+        && is_zero(&min.teacher_weight0)
+        && is_zero(&min.teacher_weight1)
+        && is_zero(&min.subgroup_weight0)
+        && is_zero(&min.subgroup_weight1)
+        && is_zero(&max.teacher_weight1)
+        && is_zero(&max.teacher_weight2)
+        && is_zero(&max.subgroup_weight1)
+        && is_zero(&max.subgroup_weight2)
+}
+
+fn is_zero(weights: &Row) -> bool {
+    for i in 0..weights.len() {
+        if weights.get(i) != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+fn search_all(
+    p: &Problem, f: &Fixed, rooms: &Rooms, rng: &mut Rng, rounds: usize, tries: usize, search: Search,
+) -> Result<Finished, Stop>
+    requires { (f.now.sizes ≡ p.now.sizes) × (rooms.now.sizes ≡ p.now.sizes) }
+{
+    let (learns, limit) = match search {
+        Search::Original => (false, 2 * p.sizes.acts),
+        Search::Learning => (true, most_calls(p.sizes.acts)),
+    };
+    let (Some(mut b), Some(mut work), Some(mut run)) =
+        (Board::new(p.sizes, limit, rooms.count), Work::new(p.sizes, tries, learns), Run::new(p))
+    else {
+        return Err(Stop::TooLarge);
+    };
+    run.start(p, &mut b);
+    let mut levels = new_levels(p.sizes);
+    let mut next = 0;
+    let mut round = 0;
+    while next < p.sizes.acts {
+        if round >= rounds {
+            return Err(Stop::TooLong);
+        }
+        round += 1;
+        next = place_next(p, f, rooms, &mut b, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
+    }
+    Ok(finish(p, &b, round))
+}
+
+/// `max(1, int(0.7*n))`, in floats like the C++: for 90 activities it is 62.
+fn most_calls(acts: usize) -> usize {
+    let count: MaybeNan<f64> = acts.cast();
+    let most: usize = (count * 0.7).cast();
+    if most == 0 { 1 } else { most }
+}
+
+fn new_levels(sizes: Sizes) -> Vec<Level> {
+    let mut levels = Vec::with_capacity(LEVELS);
+    for n in 0..LEVELS {
+        levels.push(Level::new(sizes));
+    }
+    levels
+}
+
+fn finish(p: &Problem, b: &Board, rounds: usize) -> Finished
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let mut slots = Vec::with_capacity(p.sizes.acts);
+    let mut rooms = Vec::with_capacity(p.sizes.acts);
+    for act in 0..p.sizes.acts {
+        slots.push(b.times.get(act));
+        rooms.push(b.rooms.get(act));
+    }
+    Finished { slots, rooms, rounds, calls: b.all_calls, moves: b.all_moves }
+}
+
+/// One turn of the original's main loop. It returns how many activities are placed after it.
+fn place_next(
+    p: &Problem, f: &Fixed, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, run: &mut Run, levels: &mut [Level], next: usize,
+) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (rooms.now.sizes ≡ p.now.sizes) }
+    requires { (work.old.sizes ≡ p.now.sizes) × (run.old.sizes ≡ p.now.sizes) × (next < p.now.sizes.acts) }
+    ensures { (b.new.sizes ≡ b.old.sizes) × (work.new.sizes ≡ work.old.sizes) × (run.new.sizes ≡ run.old.sizes) }
+{
+    run.release(p, f, b, next);
+    b.start_round();
+    let act = run.order.get(next);
+    b.set_moved(p, f, act, 1);
+    if random_swap(p, f, rooms, b, work, rng, levels, act)? {
+        return Ok(next + 1);
+    }
+    let slot = work.fallback;
+    if levels.len() == 0 || slot >= p.sizes.slots {
+        return Err(Stop::Internal(14));
+    }
+    let top = &levels[0];
+    if !top.sizes.same(&p.sizes) {
+        return Err(Stop::Internal(15));
+    }
+    run.split(b, top, slot, next)?;
+    let place = run.join(b, act)?;
+    run.unplace_lost(p, f, b)?;
+    b.shift(p, f, act, slot, top.rooms.get(slot))?;
+    Ok(place + 1)
+}
+
+/// The order of the activities, and which were removed lately.
+#[derive(Drop)]
+struct Run {
+    sizes: Sizes,
+    /// `permutation`
+    order: Row,
+    /// Those of the placed activities that stay and those that lose their slots, while the order is changed.
+    kept: Row,
+    lost: Row,
+    /// The last removals, which are the ones that `Board::tried` counts: `tabu_activities`, `tabu_times` and `crt_tabu_index`.
+    tabu_acts: Row,
+    tabu_times: Row,
+    tabu_at: usize,
+    ghost fits: { sized.RowOf order sizes.acts sizes.acts × (kept.bound ≡ sizes.acts) × (lost.bound ≡ sizes.acts) },
+    ghost tabu: { (tabu_acts.bound ≡ sizes.acts + 1) × (tabu_times.bound ≡ sizes.slots + 1) },
+}
+
+impl Run {
+    fn new(p: &Problem) -> Option<Run>
+        ensures { (run : types.run-Run) → result ≡ Some run → run.sizes ≡ p.now.sizes }
+    {
+        let sizes = p.sizes;
+        let memory = sizes.acts.checked_mul(sizes.slots)?;
+        Some(Run {
+            sizes,
+            order: p.order.copy(),
+            kept: Row::empty(sizes.acts),
+            lost: Row::empty(sizes.acts),
+            tabu_acts: Row::new(memory, sizes.acts + 1, sizes.acts),
+            tabu_times: Row::new(memory, sizes.slots + 1, sizes.slots),
+            tabu_at: 0,
+        })
+    }
+
+    /// The first order, which the input gives.
+    fn start(&mut self, p: &Problem, b: &mut Board)
+        requires { (self.old.sizes ≡ p.now.sizes) × (b.old.sizes ≡ p.now.sizes) }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+    {
+        for i in 0..p.sizes.acts {
+            self.put(b, i, p.order.get(i));
+        }
+    }
+
+    /// Puts an activity at a place in the order.
+    fn put(&mut self, b: &mut Board, place: usize, act: usize)
+        requires { (self.old.sizes ≡ b.old.sizes) × (place < self.old.sizes.acts) × (act < self.old.sizes.acts) }
+        ensures sizes { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+        ensures lists { (self.new.kept ≡ self.old.kept) × (self.new.lost ≡ self.old.lost) }
+    {
+        self.order.set(place, act);
+        b.set_rank(act, place);
+    }
+
+    /// The activities up to this place can be moved again.
+    fn release(&self, p: &Problem, f: &Fixed, b: &mut Board, last: usize)
+        requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (self.now.sizes ≡ p.now.sizes) × (last < p.now.sizes.acts) }
+        ensures { b.new.sizes ≡ b.old.sizes }
+    {
+        for i in 0..last + 1 {
+            b.set_moved(p, f, self.order.get(i), 0);
+        }
+    }
+
+    /// Divides the first activities of the order into those that stay and those that have to go for this slot, which count as removed.
+    fn split(&mut self, b: &mut Board, top: &Level, slot: usize, count: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ b.old.sizes) × (top.now.sizes ≡ b.old.sizes) × (slot < b.old.sizes.slots) × (count < self.old.sizes.acts) }
+        ensures sizes { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+        ensures lists { result ≡ Ok tt → length self.new.kept.items + length self.new.lost.items ≡ count }
+    {
+        let (start, end) = top.part(slot)?;
+        self.clear_lists();
+        for i in 0..count {
+            self.sort_out(b, &top.conflicts, start, end, i)?;
+        }
+        Ok(())
+    }
+
+    fn clear_lists(&mut self)
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures lists { (length self.new.kept.items ≡ 0) × (length self.new.lost.items ≡ 0) }
+    {
+        self.kept.truncate(0);
+        self.lost.truncate(0);
+    }
+
+    fn sort_out(&mut self, b: &mut Board, conflicts: &Row, start: usize, end: usize, i: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ b.old.sizes) × (i < self.old.sizes.acts) × (end ≤ length conflicts.now.items) }
+        ensures sizes { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+        ensures lists {
+            result ≡ Ok tt
+            → length self.new.kept.items + length self.new.lost.items ≡ length self.old.kept.items + length self.old.lost.items + 1
+        }
+    {
+        let act = self.order.get(i);
+        if !is_in(conflicts, start, end, act) {
+            self.kept.push(act);
+            return Ok(());
+        }
+        let slot = b.slot_of(act)?;
+        b.count_removal(act, slot, true)?;
+        self.remember(b, act, slot)?;
+        self.lost.push(act);
+        Ok(())
+    }
+
+    /// Remembers a removal in place of the oldest one, which no longer counts.
+    fn remember(&mut self, b: &mut Board, act: usize, slot: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ b.old.sizes) × (act < self.old.sizes.acts) × (slot < self.old.sizes.slots) }
+        ensures sizes { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+        ensures lists { (self.new.kept ≡ self.old.kept) × (self.new.lost ≡ self.old.lost) }
+    {
+        let at = self.tabu_at;
+        if at >= self.tabu_acts.len() || at >= self.tabu_times.len() {
+            return Err(Stop::Internal(16));
+        }
+        let old_act = self.tabu_acts.get(at);
+        let old_slot = self.tabu_times.get(at);
+        if old_act < self.sizes.acts && old_slot < self.sizes.slots {
+            b.count_removal(old_act, old_slot, false)?;
+        }
+        self.tabu_acts.set(at, act);
+        self.tabu_times.set(at, slot);
+        self.tabu_at = if at + 1 == self.tabu_acts.len() { 0 } else { at + 1 };
+        Ok(())
+    }
+
+    /// The new order: those that stay, the activity that had no slot, and those that lost theirs. It returns that activity's place.
+    fn join(&mut self, b: &mut Board, act: usize) -> Result<usize, Stop>
+        requires { (self.old.sizes ≡ b.old.sizes) × (act < self.old.sizes.acts) }
+        requires { length self.old.kept.items + length self.old.lost.items < self.old.sizes.acts }
+        ensures sizes { (self.new.sizes ≡ self.old.sizes) × (b.new.sizes ≡ b.old.sizes) }
+        ensures place { (place : ℕ) → result ≡ Ok place → place < self.old.sizes.acts }
+    {
+        let place = self.kept.len();
+        for i in 0..place {
+            self.put(b, i, self.kept.get(i));
+        }
+        self.put(b, place, act);
+        for i in 0..self.lost.len() {
+            self.put(b, place + 1 + i, self.lost.get(i));
+        }
+        Ok(place)
+    }
+
+    fn unplace_lost(&self, p: &Problem, f: &Fixed, b: &mut Board) -> Result<(), Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (self.now.sizes ≡ p.now.sizes) }
+        ensures { b.new.sizes ≡ b.old.sizes }
+    {
+        for i in 0..self.lost.len() {
+            b.clear(p, f, self.lost.get(i))?;
+        }
+        Ok(())
+    }
+}
+
+/// Whether a number is in this part of a list.
+fn is_in(list: &Row, start: usize, end: usize, value: usize) -> bool
+    requires { end ≤ length list.now.items }
+{
+    for i in start..end {
+        if list.get(i) == value {
+            return true;
+        }
+    }
+    false
+}
