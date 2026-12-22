@@ -14,6 +14,10 @@ describe("the About page's code", () => {
     expect(existsSync(path.join(ROOT, SEARCH))).toBe(IN_THE_APP.newSearch);
   });
 
+  it("says that the check for impossible timetables is in the app only if it is", () => {
+    expect(existsSync(path.join(ROOT, "app/src/engine/possible.ts"))).toBe(IN_THE_APP.impossibleCheck);
+  });
+
   for (const [name, x] of Object.entries(EXCERPTS) as [string, Excerpt][]) {
     if (x.patch.startsWith(SEARCH) && !IN_THE_APP.newSearch) continue; // not here yet; the test above fails once they are
     it(`${name} is quoted from ${path.basename(x.patch)}`, () => {

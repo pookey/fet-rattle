@@ -328,7 +328,8 @@ function Reproduce() {
           ["All measurements of builds", <Repo path="oracle/bench/RESULTS.md" />],
           ["The two search patches", IN_THE_APP.newSearch ? <Repo path="patches/fet-7.14.0-search/README.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
           ["Measurements of the search", IN_THE_APP.newSearch ? <Repo path="docs/status/fet-search.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
-          ["The constraint solver", <Repo path="docs/status/solver-research.md" />],
+          ["The research on the constraint solver", <Repo path="docs/status/solver-research.md" />],
+          ["The solver in the app", IN_THE_APP.impossibleCheck ? <Repo path="docs/status/impossible.md" /> : <Repo path="pull/15">Pull request 15</Repo>],
         ]}
       />
       <p>With FET's source unpacked in <code>upstream/fet-7.14.0</code>, these build the programs and repeat the checks of the speed patches:</p>

@@ -11,7 +11,7 @@ downsides. Anyone can read it without signing in.
 - Links to the code need `FET_SOURCE_URL`. Without it, the page shows paths instead.
 
 ## Checked
-- `test/about.test.ts`: every quoted line is in its patch, in order. It fails if the search patches are here and `newSearch` is still false.
+- `test/about.test.ts`: every quoted line is in its patch, in order. It also fails if a flag in `status.ts` does not match what the repository has.
 - `e2e/public.ts`: opens signed out and signed in, no accessibility faults (axe) in light and dark. No sideways scrolling at 390 pixels.
 - Read against FET 7.14.0's `generate.cpp`: the levels, the call limit, the use of `triedRemovals`, and the limit of two activities a day. `oracle/cpsat/explain.py` was run again on EEBLJ-Diurno.
 

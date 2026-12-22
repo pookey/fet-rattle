@@ -4,5 +4,5 @@ export const IN_THE_APP = {
   /** The choice of engine, with the search patches (patches/fet-7.14.0-search). */
   newSearch: false,
   /** The check that explains an impossible timetable (docs/status/impossible.md). */
-  impossibleCheck: false,
+  impossibleCheck: true,
 };
