@@ -1,0 +1,8 @@
+# For e2e/tmpfull.ts: a worker whose temporary folder is too small for FET's HTML level 6 on the small Danish example.
+# Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+services:
+  worker:
+    environment:
+      FET_MIN_FREE_TMP_MB: 1
+    tmpfs: !override
+      - /tmp:size=3m,uid=10001

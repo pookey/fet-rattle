@@ -17,7 +17,7 @@ import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "../server/config.js";
-import { enoughDisk, freeBytes, LOW_DISK, LOW_DISK_FILES, needed, pack } from "../server/disk.js";
+import { enoughDisk, filesCutShort, freeBytes, LOW_DISK, LOW_DISK_FILES, needed, pack, TMP_FULL } from "../server/disk.js";
 
 /** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
  * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
@@ -235,14 +235,20 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
     }
     let result: object | null = null;
     let error: string | null = null;
-    try {
+    const stem = res.timetableFolder ? path.basename(res.timetableFolder).replace(/-(highest|current)$/, "") : "";
+    const cutShort = filesCutShort(res.outDir, res.timetableFolder ? path.join(res.outDir, res.timetableFolder) : null, stem);
+    if (cutShort) {
+      // Not kept: what FET wrote can't be trusted. The job fails with the reason, and its series ends.
+      console.log(`job ${job.id}: FET's files were cut short for lack of room in the temporary folder`);
+      error = TMP_FULL;
+    } else try {
       result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model), ...(finding ? { finding } : {}) };
     } catch (e) {
       error = "The result files could not be read back: " + (e as Error).message;
     }
     const placed = (result as any)?.placements?.filter((p: any) => p.day !== null).length;
     // FET's files, compressed. If keeping them all would leave less than the minimum free, only those the app needs are kept.
-    const packed = res.files.map((f) => {
+    const packed = (cutShort ? [] : res.files).map((f) => {
       const data = readFileSync(path.join(res.outDir, f));
       return { path: f, size: data.length, data: pack(data) };
     });
@@ -255,7 +261,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       tx.update(jobs)
         .set({
           state,
-          outcome: res.outcome,
+          outcome: cutShort ? "error" : res.outcome,
           log: res.stdout.slice(0, 200_000),
           result,
           error: error ?? (state === "failed" ? failure(res.stdout, result as { errors?: string[] } | null) : cut ? INTERRUPTED : null),
@@ -269,7 +275,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       const series = (job.settings as Settings).series;
       if (series) trimSeries(tx, series.id, config.seriesKeepFiles);
     }, IMMEDIATE);
-    console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
+    console.log(`job ${job.id}: ${cutShort ? "error" : res.outcome}, ${packed.length} files`);
   } finally {
     check?.stop();
     rmSync(workDir, { recursive: true, force: true });
