@@ -8,6 +8,7 @@ import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
 import { jobFiles, jobs, revisions } from "../db/schema.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
+import { startCheck, type Check } from "../engine/possible.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
@@ -88,28 +89,62 @@ function failure(stdout: string, result: { errors?: string[] } | null) {
   return result?.errors?.length ? `${last}\n\n${result.errors.join("\n\n")}` : last;
 }
 
+/** What the check for impossible timetables found, once FET has ended. If FET has a timetable, or refused with its own reason, or
+ * was stopped, the check ends too. If FET found none, the check gets the rest of its time. */
+export async function endCheck(check: Check, outcome: Outcome, stopRequested: () => boolean, report: () => void) {
+  if (outcome === "timed out" || outcome === "impossible") {
+    let ended = false;
+    void check.done.then(() => (ended = true));
+    for (;;) {
+      await Promise.race([check.done, new Promise((r) => setTimeout(r, 1000))]);
+      if (ended) break;
+      if (stopRequested()) check.stop();
+      else report();
+    }
+  } else check.stop();
+  return outcome === "solved" || outcome === "rejected" || outcome === "error" ? null : check.finding();
+}
+
 async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   const rev = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, job.timetableId), eq(revisions.number, job.revision))).get();
   if (!rev) throw new Error("the revision of this job is gone");
   const model = rev.model as FetModel;
   const total = model.activities.filter((a) => a.active).length;
   const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
+  let check: Check | null = null;
+  const stopRequested = () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true; // gone: its timetable was deleted
+  let placedSoFar = 0;
+  const report = () => {
+    const finding = check?.finding();
+    const progress = { placed: placedSoFar, total, at: Date.now(), ...(finding ? { finding } : check?.proved() ? { proved: true } : {}) };
+    db.update(jobs).set({ progress }).where(eq(jobs.id, job.id)).run();
+  };
   try {
     db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
     const settings = job.settings as { timeLimitSeconds: number; fileName?: string };
+    const fet = writeFet(model);
+    check = startCheck({ fet, model, workDir, timeLimitSeconds: settings.timeLimitSeconds });
     const res = await generate({
-      fet: writeFet(model),
+      fet,
       baseName: settings.fileName ? fileStem(settings.fileName) : BASE,
       timeLimitSeconds: settings.timeLimitSeconds,
       seeds: job.seeds as number[],
       workDir,
-      onProgress: (placed) => db.update(jobs).set({ progress: { placed, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run(),
-      shouldStop: () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true, // gone: its timetable was deleted
+      onProgress: (placed) => {
+        placedSoFar = placed;
+        report();
+      },
+      shouldStop: stopRequested,
     });
+    const finding = await endCheck(check, res.outcome, stopRequested, report);
+    if (res.outcome === "solved" && check.finding()?.outcome === "impossible") {
+      // Both can't be right, and FET has the timetable to show for it.
+      console.error(`job ${job.id}: the check called this timetable impossible, but FET solved it. Report this: ${JSON.stringify(check.finding()!.rules!.map((r) => r.type))}`);
+    }
     let result: object | null = null;
     let error: string | null = null;
     try {
-      result = readResult(res.outcome, res.timetableFolder, res.outDir, model);
+      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model), ...(finding ? { finding } : {}) };
     } catch (e) {
       error = "The result files could not be read back: " + (e as Error).message;
     }
@@ -135,6 +170,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
     }, IMMEDIATE);
     console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
   } finally {
+    check?.stop();
     rmSync(workDir, { recursive: true, force: true });
   }
 }

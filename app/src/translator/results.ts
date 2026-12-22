@@ -16,6 +16,18 @@ export interface Placement {
   realRooms: string[];
 }
 
+/** What the check for impossible timetables found (src/engine/possible.ts). */
+export interface Finding {
+  outcome: "impossible" | "unknown" | "unsupported" | "failed";
+  /** For impossible: the rules that clash, in words, and the activities they clash for. */
+  rules?: { part: "time" | "space"; index: number; type: string; text: string }[];
+  activities?: number[];
+  /** Every rule and activity listed is needed for the clash. */
+  smallest?: boolean;
+  /** For unsupported and failed. */
+  why?: string;
+}
+
 function textOf(e: XmlElement): string {
   return e.items.filter((x): x is string => typeof x === "string").join("");
 }
