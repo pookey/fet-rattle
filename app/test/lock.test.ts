@@ -109,3 +109,82 @@ describe("unlocking every lesson", () => {
     expect(applyEdit(u, { op: "unlockAll", time: true, space: true })).toEqual({ ok: false, refusal: "No lessons are locked" });
   });
 });
+
+describe("advanced lock and unlock (FET's Timetable > Advanced lock/unlock)", () => {
+  // Three activities: 1 and 3 tagged "Lab"; the timetable puts 1 on Mon in R, 2 on Tue in V (real room R), 3 on Tue with no room.
+  const tagged = (() => {
+    const m = structuredClone(base);
+    m.activityTags.push({ name: "Lab", longName: "", code: "", comments: "", printable: true } as never);
+    m.activities.push({ ...structuredClone(m.activities[0]), id: 3 });
+    m.activities[0].tags = ["Lab"];
+    m.activities[2].tags = ["Lab"];
+    return m;
+  })();
+  const placed = [
+    { id: 2, day: 1, hour: 0, room: "V", realRooms: ["R"] },
+    { id: 1, day: 0, hour: 1, room: "R", realRooms: ["ignored"] },
+    { id: 3, day: 1, hour: 2, room: "", realRooms: [] },
+    { id: 9, day: 0, hour: 0, room: "R", realRooms: [] },
+  ];
+  const t = (id: number, day: number, hour: number, perm = false, active = true, w = 100) => ({ type: "ActivityPreferredStartingTime", weight: w, active, comments: "", values: { ActivityId: id, Day: day, Hour: hour, PermanentlyLocked: perm } });
+  const r = (id: number, room: string, real: string[], perm = false) => ({ type: "ActivityPreferredRoom", weight: 100, active: true, comments: "", values: { ActivityId: id, Room: room, RealRooms: real, PermanentlyLocked: perm } });
+
+  it("locks all in the order of the activities list, real rooms only of a virtual room, no room for a lesson without one", () => {
+    const m = ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: true, space: true });
+    expect(times(m)).toEqual([[1, 0, 1, false], [2, 1, 0, false], [3, 1, 2, false]]);
+    expect(rooms(m)).toEqual([[1, "R", []], [2, "V", ["R"]]]);
+    expect(ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: false, space: true }).timeConstraints.length).toBe(1);
+    expect(ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: true, space: false }).spaceConstraints.length).toBe(1);
+  });
+
+  it("adds nothing already there (an inactive or different lock doesn't count), and says so as FET does when nothing is added", () => {
+    const m = structuredClone(tagged);
+    m.timeConstraints.push(t(1, 0, 1), t(2, 1, 0, false, false), t(3, 1, 2, true));
+    m.spaceConstraints.push(r(1, "R", []), r(2, "V", []));
+    const l = ok(m, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: true, space: true });
+    expect(times(l).slice(3)).toEqual([[2, 1, 0, false]]);
+    expect(rooms(l).slice(2)).toEqual([[2, "V", ["R"]]]);
+    expect(applyEdit(l, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: true, space: true })).toEqual({
+      ok: false,
+      refusal: "There were added 0 locking time constraints and 0 locking space constraints. There were not added 3 locking time constraints and 2 locking space constraints, because these activities were already locked",
+    });
+  });
+
+  it("locks the lessons of some days, or of an activity tag", () => {
+    expect(times(ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "days", days: [1] }, time: true, space: true }))).toEqual([[2, 1, 0, false], [3, 1, 2, false]]);
+    expect(rooms(ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "days", days: [1] }, time: true, space: true }))).toEqual([[2, "V", ["R"]]]);
+    expect(times(ok(tagged, { op: "lockMany", lessons: placed, which: { kind: "tag", tag: "Lab" }, time: true, space: true }))).toEqual([[1, 0, 1, false], [3, 1, 2, false]]);
+    expect(applyEdit(tagged, { op: "lockMany", lessons: placed, which: { kind: "tag", tag: "Nope" }, time: true, space: true })).toEqual({ ok: false, refusal: "Invalid activity tag" });
+    expect(applyEdit(tagged, { op: "lockMany", lessons: placed, which: { kind: "days", days: [] }, time: true, space: true }).ok).toBe(false);
+  });
+
+  it("passes over inactive activities", () => {
+    const m = structuredClone(tagged);
+    m.activities[1].active = false;
+    expect(times(ok(m, { op: "lockMany", lessons: placed, which: { kind: "all" }, time: true, space: false }))).toEqual([[1, 0, 1, false], [3, 1, 2, false]]);
+  });
+
+  it("unlocks by days: the times on those days, and the rooms of those activities, even of one whose time is permanent", () => {
+    const m = structuredClone(tagged);
+    m.timeConstraints.push(t(1, 0, 1), t(2, 1, 0, true), t(3, 1, 2, false, false), t(1, 1, 1, false, true, 95));
+    m.spaceConstraints.push(r(1, "R", []), r(2, "R", []), r(2, "V", []), r(3, "V", ["R"]), r(3, "R", [], true));
+    const u = ok(m, { op: "unlockMany", which: { kind: "days", days: [1] }, time: true, space: true });
+    expect(times(u)).toEqual([[1, 0, 1, false], [2, 1, 0, true], [1, 1, 1, false]]);
+    expect(rooms(u)).toEqual([[1, "R", []], [2, "V", []], [3, "R", []]]);
+    // Rooms only: the times stay, and still pick the activities.
+    const s = ok(m, { op: "unlockMany", which: { kind: "days", days: [1] }, time: false, space: true });
+    expect(times(s).length).toBe(4);
+    expect(rooms(s).length).toBe(3);
+    expect(applyEdit(u, { op: "unlockMany", which: { kind: "days", days: [1] }, time: true, space: true })).toEqual({ ok: false, refusal: "No lessons on these days are locked" });
+  });
+
+  it("unlocks by activity tag", () => {
+    const m = structuredClone(tagged);
+    m.timeConstraints.push(t(1, 0, 1), t(2, 1, 0), t(3, 1, 2));
+    m.spaceConstraints.push(r(1, "R", []), r(2, "R", []));
+    const u = ok(m, { op: "unlockMany", which: { kind: "tag", tag: "Lab" }, time: true, space: true });
+    expect(times(u)).toEqual([[2, 1, 0, false]]);
+    expect(rooms(u)).toEqual([[2, "R", []]]);
+    expect(applyEdit(u, { op: "unlockMany", which: { kind: "tag", tag: "Lab" }, time: true, space: true })).toEqual({ ok: false, refusal: "No lessons with this activity tag are locked" });
+  });
+});

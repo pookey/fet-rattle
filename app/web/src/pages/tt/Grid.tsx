@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CalendarX2, LockOpen, Printer, Search } from "lucide-react";
+import { CalendarX2, Lock, Printer, Search } from "lucide-react";
 import { Publish } from "./Publish";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
@@ -9,9 +9,10 @@ import { api, type FetModel, type Job, type Placement, type PupilsResponse } fro
 import { EmptyState, Spinner } from "../../components/ui";
 import { useModel, useModelAt, useTimetableIds } from "../../useTimetable";
 import { WeekGrid, type View, type WeekActions } from "../../components/WeekGrid";
-import { EditDialog, useCanEdit, useEdit } from "../../edit";
+import { useCanEdit, useEdit } from "../../edit";
 import { LessonDialog } from "./Lesson";
 import { blockedAt } from "./blocked";
+import { LockManyDialog } from "./LockMany";
 
 
 /**
@@ -178,9 +179,9 @@ export function GridPage() {
         )}
         {engineName(job.data?.settings.engine) && <span className="muted text-sm">Made by {engineName(job.data?.settings.engine)}</span>}
         <div className="flex-1" />
-        {actions && locks.size > 0 && (
+        {actions && (
           <button type="button" className="btn-secondary" onClick={() => setUnlocking(true)}>
-            <LockOpen className="size-4" /> Unlock all
+            <Lock className="size-4" /> Lock or unlock
           </button>
         )}
         <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view })}`} relative="path">
@@ -200,9 +201,7 @@ export function GridPage() {
         </div>
       )}
       {send.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(send.error as Error).message}</p>}
-      <EditDialog open={unlocking} onOpenChange={setUnlocking} title="Unlock every lesson?" description="Every locked time and room is taken out, except those locked permanently, so the next generation places each lesson afresh. You can undo this from the history." submit="Unlock all" edit={() => ({ op: "unlockAll", time: true, space: true })}>
-        <span />
-      </EditDialog>
+      {actions && head.data && <LockManyDialog open={unlocking} onOpenChange={setUnlocking} model={head.data.model} placements={placements} anyLocked={locks.size > 0} />}
       {opened !== null && actions && head.data && (
         <LessonDialog
           open

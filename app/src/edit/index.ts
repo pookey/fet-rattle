@@ -13,7 +13,7 @@ import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./stu
 
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
-import { lock, move, unlockAll } from "./lock.js";
+import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
@@ -39,6 +39,11 @@ const constraint = z.object({
 });
 
 const lesson = z.object({ id: z.number().int(), day: z.number().int().min(0), hour: z.number().int().min(0), room: z.string(), realRooms: z.array(z.string()) });
+const which = z.discriminatedUnion("kind", [
+  z.object({ kind: z.literal("all") }),
+  z.object({ kind: z.literal("days"), days: z.array(z.number().int().min(0)).min(1, "Please select at least one day!") }),
+  z.object({ kind: z.literal("tag"), tag: z.string() }),
+]);
 const nameP = z.object({ name: z.string(), longName: z.string() });
 
 export const Edit = z.discriminatedUnion("op", [
@@ -70,6 +75,8 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("roomReal"), name: z.string() }),
   z.object({ op: z.literal("lock"), lesson, time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("unlockAll"), time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("lockMany"), lessons: z.array(lesson).max(100000), which, time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("unlockMany"), which, time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
@@ -548,6 +555,12 @@ function change(m: FetModel, e: Edit) {
       return refuse(move(m, e.id, e.to));
     case "unlockAll":
       return refuse(unlockAll(m, e.time, e.space));
+    case "lockMany":
+      if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
+      return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
+    case "unlockMany":
+      if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
+      return refuse(unlockMany(m, e.which, e.time, e.space));
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");
@@ -586,7 +599,7 @@ export function preview(model: FetModel, edit: Edit): { activities: number; time
       return null;
     }
   }
-  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding", "unlockAll"].includes(edit.op)) return null;
+  if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding", "unlockAll", "unlockMany"].includes(edit.op)) return null;
   const copy = structuredClone(model);
   try {
     change(copy, edit);
