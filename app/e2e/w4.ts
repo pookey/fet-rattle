@@ -124,7 +124,10 @@ async function open(c: (typeof CASES)[number], seeds?: number[]) {
     await page.goto(`${url}/view?job=${id}`);
     await page.getByText(`Made by ${name}`).waitFor();
     await page.goto(url + "/generate");
-    if (!(await page.getByRole("radio", { name }).isChecked())) problems.push(`${name} wasn't remembered as the last one used`);
+    await page
+      .getByRole("radio", { name, checked: true })
+      .waitFor({ timeout: 10_000 })
+      .catch(() => problems.push(`${name} wasn't remembered as the last one used`));
   }
   const same = (a: string, b: string) => JSON.stringify(made[a].result.placements) === JSON.stringify(made[b].result.placements);
   if (!same("original", "faster")) problems.push("Original FET and Faster FET gave different timetables for the same seeds");

@@ -54,11 +54,11 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
     queryFn: () => api.get<Job[]>(`/orgs/${org}/timetables/${tt}/jobs`),
     refetchInterval: (q) => (q.state.data?.some((j) => j.state === "queued" || j.state === "running") ? 1500 : false),
   });
-  // The engine this timetable last used, until another is picked.
+  // The engine this timetable last used, until another is picked. None while that is still loading, so that a quick click can't start the wrong one.
   const [picked, setPicked] = useState<EngineId | null>(null);
-  const engine = picked ?? jobs.data?.[0]?.settings.engine ?? DEFAULT_ENGINE;
+  const engine = picked ?? (jobs.isPending ? null : (jobs.data?.[0]?.settings.engine ?? DEFAULT_ENGINE));
   const start = useMutation({
-    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine }),
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs", org, tt] }),
   });
   const canEdit = info.role !== "viewer";
@@ -98,7 +98,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
                 <label
                   key={e.id}
                   className={clsx(
-                    "flex gap-2.5 rounded-lg border p-3 text-sm has-focus-visible:ring-2 has-focus-visible:ring-accent-500",
+                    "flex items-start gap-2.5 rounded-lg border p-3 text-sm has-focus-visible:ring-2 has-focus-visible:ring-accent-500",
                     canEdit && "cursor-pointer",
                     engine === e.id ? "border-accent-500 bg-accent-50 dark:bg-accent-500/15" : "border-slate-200 dark:border-slate-700",
                   )}
@@ -118,7 +118,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
             </div>
           </fieldset>
           <div className="mt-5 flex items-center gap-3">
-            <button className="btn-primary" disabled={!canEdit || start.isPending || !!active || info.summary.activities === 0} onClick={() => start.mutate()}>
+            <button className="btn-primary" disabled={!canEdit || !engine || start.isPending || !!active || info.summary.activities === 0} onClick={() => start.mutate()}>
               {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} Start generating
             </button>
             {active && <span className="muted text-sm">A generation is already running.</span>}
