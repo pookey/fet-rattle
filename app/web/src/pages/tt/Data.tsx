@@ -10,6 +10,7 @@ import { MAX_ROOM_CAPACITY } from "../../../../src/edit/behaviours";
 import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
 import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
+import { DivideYearDialog } from "./DivideYear";
 
 interface Column<T> {
   label: string;
@@ -163,6 +164,7 @@ type Open =
   | { kind: "building"; name?: string }
   | { kind: "time" }
   | { kind: "number"; name: string }
+  | { kind: "divide"; year: string }
   | null;
 
 function NameDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
@@ -508,6 +510,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
         ];
         if (r.level === 0) {
           out.push({ label: "Add a group", onSelect: () => setOpen({ kind: "addGroup", year: r.name }) });
+          out.push({ label: "Divide into groups", onSelect: () => setOpen({ kind: "divide", year: r.name }) });
           out.push({ label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `year ${r.name}`, edit: { op: "removeStudents", year: r.name, group: "", subgroup: "" } }) });
         } else if (r.level === 1) {
           const y = yearsOf(r.name)[0];
@@ -689,6 +692,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       <BuildingDialog open={open} onClose={close} />
       <TimeDialog open={open} onClose={close} model={m} />
       <NumberDialog open={open} onClose={close} model={m} />
+      {open?.kind === "divide" && <DivideYearDialog year={open.year} model={m} onClose={close} />}
       {open?.kind === "remove" && <RemoveDialog open onOpenChange={(x) => !x && close()} what={open.label} edit={open.edit} />}
       {open?.kind === "activity" && <ActivityDialog open onOpenChange={(x) => !x && close()} model={m} id={open.id} />}
       {open?.kind === "constraint" && <ConstraintDialog open onOpenChange={(x) => !x && close()} model={m} space={open.space} at={open.at} />}

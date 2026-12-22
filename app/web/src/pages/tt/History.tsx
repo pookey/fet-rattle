@@ -81,6 +81,10 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
+    case "divideYear": {
+      const n = (e.categories as string[][] | undefined)?.length ?? 0;
+      return n ? `Divided year ${s("year")} into groups by ${n === 1 ? "one category" : `${n} categories`}` : `Took the groups out of year ${s("year")}`;
+    }
     case "lockMany":
     case "unlockMany": {
       const w = e.which as { kind: string; days?: number[]; tag?: string };
