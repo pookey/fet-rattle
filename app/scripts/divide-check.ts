@@ -9,7 +9,7 @@ import { applyEdit } from "../src/edit/index.js";
 import type { FetModel } from "../src/translator/model.js";
 import { readFet } from "../src/translator/read.js";
 
-const EXAMPLES = path.resolve(import.meta.dirname, "../../upstream/fet-7.14.0/examples");
+const EXAMPLES = path.resolve(import.meta.dirname, "../../upstream/fet-7.14.1/examples");
 
 function* fetFiles(dir: string): Generator<string> {
   for (const f of readdirSync(dir).sort()) {
