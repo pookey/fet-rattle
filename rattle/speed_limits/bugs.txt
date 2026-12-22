@@ -8,7 +8,7 @@ src/week.rt | hours: Row::new(sizes.days, MOST + 2, 0), | hours: Row::new(sizes.
 src/week.rt | for day in 0..self.sizes.days {\n            self.set_day | for day in 0..self.sizes.days + 1 {\n            self.set_day
 # The limits
 src/gaps.rt | for place in of.start(t.act)..of.end(t.act) {\n        let who = of.get(place);\n        if !skip | for place in of.start(t.act)..of.end(t.act) + 1 {\n        let who = of.get(place);\n        if !skip
-src/students.rt | while !gaps_fit(rules, hours, week) {\n        let | while !gaps_fit(rules, hours, week) {\n        week.remove(p, f, b, t, who, week.sizes.acts)?;\n        let
+src/students.rt | while !gaps_fit(rules, hours, week.tally()) {\n        let | while !gaps_fit(rules, hours, week.tally()) {\n        week.remove(p, f, b, t, who, week.sizes.acts)?;\n        let
 src/max_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teachers + group + 1;
 src/max_hours.rt | if last < none {\n            return Ok(Some(last)); | if last <= none {\n            return Ok(Some(last));
 src/min_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teachers + p.sizes.subgroups;
@@ -25,3 +25,6 @@ src/runs.rt | p.sizes.teachers + group, &p.extra.runs.subgroups, group)? { | p.s
 src/runs.rt | b, week, rng, t, who, &p.extra.runs.teachers, who)? { | b, week, rng, t, who + 1, &p.extra.runs.teachers, who)? {
 src/runs.rt | for i in 0..self.found.len() { | for i in 0..self.found.len() + 1 {
 src/teacher_hours.rt | let (hours, gaps) = (int(hours + over), int(gaps - over)); | let (hours, gaps) = (int(hours + over), int(over - gaps));
+# The week in one word
+src/week.rt | for day in 0..self.sizes.days {\n            tally = | for day in 0..self.sizes.days + 1 {\n            tally =
+src/students.rt | if gaps_fit(rules, hours, b.tally_with(f, who, t.day, t.bits)) { | if gaps_fit(rules, hours, b.tally_with(f, who, t.bits as usize, t.bits)) {

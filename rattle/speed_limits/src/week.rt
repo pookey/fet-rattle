@@ -6,7 +6,7 @@ ghost { use Rattle.generate_input.specs as given };
 use generate_input::chance::choose;
 use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
-use speed_board::masks::{MOST, count_day, ends, has};
+use speed_board::masks::{MOST, Tally, count_day, ends, has};
 use speed_board::{Board, Fixed, Masks};
 use table::{ANY, Row};
 
@@ -82,6 +82,15 @@ impl Week {
         ensures { (result.0 < 65) × (result.1 < 65) × (result.2 < 65) }
     {
         (self.hours.get(day), self.gaps.get(day), self.firsts.get(day))
+    }
+
+    /// What the limits of a subgroup's week count.
+    pub fn tally(&self) -> Tally {
+        let mut tally = Tally::of(0, 0, 0);
+        for day in 0..self.sizes.days {
+            tally = tally.plus(Tally::of(self.hours.get(day), self.gaps.get(day), self.firsts.get(day)));
+        }
+        tally
     }
 
     /// The hours of the week, and the gaps of each day above `free`.

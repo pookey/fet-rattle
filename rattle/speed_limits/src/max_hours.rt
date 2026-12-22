@@ -46,6 +46,10 @@ fn shorten(
     if max < p.duration.get(t.act) {
         return Ok(false);
     }
+    // The rest of the week can only make room for gaps and late hours, so a day that fits with all of them needs no look at it.
+    if counted(rules, today) <= max {
+        return Ok(true);
+    }
     if rules.early_limit == 0 && rules.gaps_limit == 0 {
         return Ok(today.0 + today.1 + today.2 <= max);
     }
