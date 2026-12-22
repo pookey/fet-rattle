@@ -10,6 +10,7 @@ use model::text::{Text, add};
 use precompute_internal::{Internal, Stop};
 use precompute_pairs::Link;
 use precompute_pairs::links::Links;
+use precompute_rooms::Rooms;
 
 /// `trialWeight`: 0 for no constraint, 2^32 - 1 for 100%, else what `threshold` says.
 fn weight(w: i64) -> Result<u64, Stop> {
@@ -100,14 +101,15 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
-    // Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let linked = has_links(&d.links);
+    // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
+    let roomy = d.rooms.are_used();
+    let linked = roomy || has_links(&d.links);
     let mut students_days = linked;
     for &m in &d.students_days.max {
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -232,6 +234,9 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
             write_links(&mut out, links)?;
         }
     }
+    if roomy {
+        write_rooms(&mut out, &d.rooms)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
@@ -264,6 +269,46 @@ fn write_links(out: &mut Out, links: &Vec<Vec<Link>>) -> Result<(), Stop> {
         }
     }
     end(out);
+    Ok(())
+}
+
+/// The preferred rooms, which are numbered through all activities, the home rooms, and when each room isn't available.
+fn write_rooms(out: &mut Out, rooms: &Rooms) -> Result<(), Stop> {
+    let mut count: usize = 0;
+    for wishes in &rooms.wishes {
+        count = count.saturating_add(wishes.len());
+    }
+    for n in [rooms.count, count] {
+        num(out, n as u64);
+        end(out);
+    }
+    for wishes in &rooms.wishes {
+        for wish in wishes {
+            item(out, weight(wish.weight)?);
+        }
+    }
+    end(out);
+    for wishes in &rooms.wishes {
+        for wish in wishes {
+            list(out, &wish.rooms);
+        }
+    }
+    let mut next: usize = 0;
+    for wishes in &rooms.wishes {
+        let mut own = Vec::new();
+        for _ in 0..wishes.len() {
+            own.push(next);
+            next = next.saturating_add(1);
+        }
+        list(out, &own);
+    }
+    for home in &rooms.home {
+        list(out, home);
+    }
+    weights(out, &rooms.home_weight)?;
+    for row in &rooms.off {
+        weights(out, row)?;
+    }
     Ok(())
 }
 

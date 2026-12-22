@@ -2,7 +2,7 @@
 //! Original: `rules.cpp`, `Rules::computeInternalStructure`, lines 6589 to 7409, and the `computeInternalStructure` of each
 //! constraint in `timeconstraint.cpp` and `spaceconstraint.cpp`.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -12,6 +12,7 @@ pub mod students;
 mod constraints;
 mod ids;
 mod preferred;
+mod rooms;
 pub mod together;
 mod tests;
 
@@ -144,7 +145,14 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         time: Vec::new(),
         space: Vec::new(),
     };
-    let ok = constraints::compute(rules, &teachers, &mut internal, log)?;
+    let mut rooms = Names::new();
+    for room in &rules.rooms {
+        if rooms.has(&room.entity.name) {
+            return Err(Stop::Internal(4));
+        }
+        rooms.add(&room.entity.name);
+    }
+    let ok = constraints::compute(rules, &teachers, &rooms, &mut internal, log)?;
     if !ok {
         return Err(Stop::Refused);
     }

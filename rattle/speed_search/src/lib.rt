@@ -1,7 +1,7 @@
 //! The search of `generate_trial` with another data layout, to find out how fast it can be: `docs/status/rattle-speed.md`.
 //!
-//! It makes exactly the same search, call for call, for dumps of version 2 (basic clashes, times not available, minimum days between
-//! activities and teachers' gaps), and with rooms that always hold. It can also make the smarter search of `patches/fet-7.14.0-search`.
+//! It makes exactly the same search, call for call, for all the constraints that `generate_trial` has. It also chooses rooms. The
+//! timetables are in `speed_board`, and the limits of teachers' and students' weeks in `speed_limits`. It can also make the smarter search of `patches/fet-7.14.1-search`.
 //! What is different:
 //! - A person's day is one word with a bit for each hour, so hours and gaps are counted without a loop, and trying a slot writes nothing.
 //! - Before an activity tries the slots, it is known for all of them where its people are busy and with what can't move.
@@ -11,22 +11,16 @@
 //!
 //! The proofs say that it never panics or reads outside its tables.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. `generate_trial` cites the original.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. `generate_trial` cites the original.
 
 #![targets("x86_64-linux")]
 #![never_panics]
 
-mod board;
-mod fixed;
-mod gaps;
-mod learn;
-mod masks;
-mod people;
 mod rooms;
 mod run;
 mod swap;
+mod ties;
 mod view;
 mod work;
 
-pub use rooms::Rooms;
 pub use run::{Failure, Finished, Search, generate};

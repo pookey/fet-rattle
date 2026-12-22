@@ -1,0 +1,18 @@
+# The week
+src/week.rt | if i >= self.found.len() { | if i > self.found.len() {
+src/week.rt | if pick >= self.choices.len() { | if pick > self.choices.len() {
+src/week.rt | if act < self.sizes.acts && act != before { | if act != before {
+src/week.rt | if i >= self.choices.len() || i >= ANY { | if i >= ANY {
+src/week.rt | Ok(if one < self.sizes.acts && b.moved | Ok(if one <= self.sizes.acts && b.moved
+src/week.rt | hours: Row::new(sizes.days, MOST + 2, 0), | hours: Row::new(sizes.days, MOST + 1, 0),
+src/week.rt | for day in 0..self.sizes.days {\n            self.set_day | for day in 0..self.sizes.days + 1 {\n            self.set_day
+# The limits
+src/gaps.rt | for place in of.start(t.act)..of.end(t.act) { | for place in of.start(t.act)..of.end(t.act) + 1 {
+src/students.rt | while !gaps_fit(rules, hours, week) {\n        let | while !gaps_fit(rules, hours, week) {\n        week.remove(p, f, b, t, who, week.sizes.acts)?;\n        let
+src/max_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teachers + group + 1;
+src/max_hours.rt | if last < none {\n            return Ok(Some(last)); | if last <= none {\n            return Ok(Some(last));
+src/min_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teachers + p.sizes.subgroups;
+src/teacher_hours.rt | return Ok(if last < none { Some(last) } else { None }); | return Ok(Some(last));
+src/teacher_hours.rt | for other in 0..p.sizes.days { | for other in 0..p.sizes.days + 1 {
+src/max_days.rt | for day in 0..usize::min(p.sizes.days, ANY) { | for day in 0..p.sizes.days + ANY {
+src/max_days.rt | rank: p.sizes.acts };\n    let mut stuck | rank: p.sizes.acts };\n    let mut stuck = b.moved.get(p.sizes.acts) == 1;\n    let mut other

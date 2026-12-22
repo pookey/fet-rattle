@@ -3,8 +3,7 @@
 
   compare.py REPEATS SECONDS FILE_LIST NAME=KIND:PATH [NAME=KIND:PATH ...]
 
-FILE_LIST has a line for each school: its .fet file, its .dump, its .result, and with rooms its .rooms (the first from FET, the others as
-dump_one.sh leaves them). KIND is `fet`, for a fet-cl of build_ref.sh, which runs in the container BENCHBOX (docker exec), or `rattle` or `learning`,
+FILE_LIST has a line for each school: its .fet file, its .dump and its .result (the first from FET, the others as dump_one.sh leaves them). KIND is `fet`, for a fet-cl of build_ref.sh, which runs in the container BENCHBOX (docker exec), or `rattle` or `learning`,
 for the program of speed_search or generate_trial with FET's own search or the smarter one. The time is what `Generate::generate` or `generate` takes,
 without reading the file. Each program runs REPEATS times, in turns, on processor CPU (3), and the smallest time counts. If the first program is out of
 time after SECONDS, its number of rounds is the limit for the others. A result that differs from the first program's gets a `!`."""
@@ -17,8 +16,6 @@ CPU = ["taskset", "-c", os.environ.get("CPU", "3")]
 def run_fet(path, school, rounds, seconds):
     with tempfile.TemporaryDirectory(dir=os.environ.get("TMP_SHARED")) as d:
         env = [f"FET_TRIAL_RESULT={d}/result"] + ([f"FET_TRIAL_ROUNDS={rounds}"] if rounds else [])
-        if len(school) > 3:
-            env.append(f"FET_TRIAL_ROOMS={d}/rooms")
         out = subprocess.run(["docker", "exec", os.environ.get("BENCHBOX", "benchbox"), "env", *env, *CPU, path, "--inputfile=" + school[0],
                               f"--outputdir={d}/out", f"--timelimitseconds={seconds}", *SEEDS], capture_output=True, text=True)
         try:
@@ -31,7 +28,7 @@ def run_fet(path, school, rounds, seconds):
 def run_rattle(path, school, rounds, kind):
     args = [path, school[1], str(rounds or 1000000000), "2000000000"]
     if kind != "port":
-        args += ["learning" if kind == "learning" else "original", *school[3:4]]
+        args += ["learning" if kind == "learning" else "original"]
     out = subprocess.run([*CPU, *args], capture_output=True, text=True)
     return int(out.stderr.split()[-1]) / 1e9, out.stdout
 

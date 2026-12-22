@@ -1,7 +1,7 @@
 //! What has to be timetabled, as `generate` gets it from `generate_pre.cpp`. Everything has a number in place of its name.
 //!
 //! A weight is 0 if there is no constraint, `ALWAYS` if it always holds, and else 1 more than the number that a random number
-//! is compared with. `oracle/trial/trial.inc` writes this file, in versions 2 to 5; `extra.rt` reads what the later ones add.
+//! is compared with. `oracle/trial/trial.inc` writes this file, in versions 2 to 6; `extra.rt` reads what the later ones add.
 
 ghost { use Rattle.table.specs as sized };
 
@@ -64,7 +64,7 @@ pub struct Problem {
 impl Problem {
     pub fn read(from: &mut Numbers) -> Result<Problem, ReadError> {
         let version = from.next()?;
-        if version < 2 || version > 5 {
+        if version < 2 || version > 6 {
             return Err(ReadError::OtherFormat);
         }
         let days = from.next()?;
@@ -97,7 +97,7 @@ impl Problem {
         let breaks = from.table3(1, &sizes, 2)?;
         let teacher_off = from.table3(sizes.teachers, &sizes, 2)?;
         let subgroup_off = from.table3(sizes.subgroups, &sizes, 2)?;
-        let extra = if version >= 3 { Extra::read(from, sizes, version)? } else { Extra::none(sizes) };
+        let extra = if version >= 3 { Extra::read(from, sizes, version)? } else { Extra::none(sizes)? };
         if !from.is_at_end() {
             return Err(ReadError::OtherFormat);
         }

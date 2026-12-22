@@ -1,0 +1,52 @@
+//! Generates a timetable for a file that the patched original wrote, and lets `valid` check it:  program FILE ROUNDS TRIES
+//!
+//! It prints `certified` and the number of activities, or why there is no certified timetable, and on the other output the time
+//! that `solve` took and the time of `generate` alone, in nanoseconds.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use certified::{Failure, input_of, solve};
+use generate_input::{Numbers, Problem};
+use rng::Rng;
+use speed_search::{Search, generate};
+use std::env;
+use std::fs;
+use std::time::Instant;
+use valid::CheckedInput;
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let path = arguments.next().unwrap();
+    let rounds: usize = arguments.next().unwrap().parse().unwrap();
+    let tries: usize = arguments.next().unwrap().parse().unwrap();
+    let mut numbers = Numbers::new(fs::read(&path).unwrap());
+    let Ok(problem) = Problem::read(&mut numbers) else {
+        println!("unreadable");
+        return;
+    };
+    let Ok(input) = CheckedInput::new(input_of(&problem)) else {
+        println!("valid refuses the input");
+        return;
+    };
+    let Ok(mut random) = Rng::new(problem.seeds) else {
+        println!("bad seeds");
+        return;
+    };
+    let mut timetable = Vec::new();
+    let start = Instant::now();
+    let result = solve(&problem, &input, &mut timetable, &mut random, rounds, tries, Search::Original);
+    let time = start.elapsed();
+    match result {
+        Ok(certified) => println!("certified {}", certified.timetable().len()),
+        Err(Failure::Stopped(_)) => println!("stopped"),
+        Err(Failure::NotPlaced(act)) => println!("activity {} has no place", act),
+        Err(Failure::Refused(_)) => println!("valid refuses the timetable"),
+    }
+    let Ok(mut alone) = Rng::new(problem.seeds) else {
+        return;
+    };
+    let start = Instant::now();
+    let _ = generate(&problem, &mut alone, rounds, tries, Search::Original);
+    eprintln!("{} {}", time.as_nanos(), start.elapsed().as_nanos());
+}

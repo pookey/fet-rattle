@@ -1,6 +1,6 @@
 //! Checks that a timetable is valid. `specs/Lib.antt` says what that means, and is the file to review.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the clashes of `getTeachersMatrix`,
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the clashes of `getTeachersMatrix`,
 //! `getSubgroupsMatrix` and `getRoomsMatrix` (`src/engine/solution.cpp`), and the not-available times.
 //! This is a pilot with a few constraints. FET's other constraints aren't here, so it is no check of a whole `.fet` file.
 

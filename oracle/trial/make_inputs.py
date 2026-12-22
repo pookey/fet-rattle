@@ -55,7 +55,7 @@ def school(name, classes, hours, free, load, gaps, off):
         t = fit[0]
         taken[t] += need
         of[i] = t
-    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<fet version="7.14.0">', "<Mode>Official</Mode>",
+    out = ['<?xml version="1.0" encoding="UTF-8"?>', '<fet version="7.14.1">', "<Mode>Official</Mode>",
            "<Institution_Name>Example</Institution_Name>", "<Comments></Comments>"]
     out.append("<Days_List><Number_of_Days>%d</Number_of_Days>%s</Days_List>" % (len(DAYS), "".join("<Day><Name>%s</Name></Day>" % d for d in DAYS)))
     out.append("<Hours_List><Number_of_Hours>%d</Number_of_Hours>%s</Hours_List>" % (hours, "".join("<Hour><Name>%s</Name></Hour>" % h for h in hour_names)))

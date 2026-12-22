@@ -1,7 +1,7 @@
 //! The blocks of `randomSwap` for teachers' constraints: max gaps per week, max days per week, max hours daily, min hours
 //! daily.
 //!
-//! Part of a port of FET 7.14.0, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
+//! Part of a port of FET 7.14.1, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
 //! `src/engine/generate.cpp`. The proofs say that it never panics or uses memory wrongly.
 
 #![targets("x86_64-linux")]

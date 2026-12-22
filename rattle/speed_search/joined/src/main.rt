@@ -1,0 +1,154 @@
+//! From a `.fet` file to a timetable in one program:  program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [learning]
+//!
+//! Precomputes as `precompute/program` does, writing into the folder OUT the same `read.txt`, `warnings.txt`, `errors.txt` and
+//! `initial_order.txt`, then generates from precompute's numbers as they are, with no text and no file in between. It also writes
+//! them as `OUT/dump`, the text that the patched original writes, only so that a difference can be looked for there. It prints
+//! what precompute's program prints when precompute stops, and else what `speed_search/program` prints, which is what the original
+//! writes to its result file. ROUNDS and TRIES are as there, and so is the search, which is the original's without `learning`.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use generate_input::{Numbers, Problem, Stop};
+use precompute_internal::log::{Log, file};
+use rng::Rng;
+use speed_search::{Failure, Finished, Search, generate};
+use std::env;
+use std::fs;
+
+const BOM: &[u8] = b"\xef\xbb\xbf";
+
+#[unconfined]
+fn main() {
+    let mut arguments: Vec<String> = env::args().skip(1).collect();
+    let search = match if arguments.len() == 11 { arguments.pop() } else { None } {
+        None => Search::Original,
+        Some(name) => if name.as_str() == "learning" { Search::Learning } else { usage() },
+    };
+    let [input, out, rounds, tries, s10, s11, s12, s20, s21, s22] = arguments.as_slice() else {
+        usage()
+    };
+    let rounds: usize = rounds.parse().unwrap();
+    let tries: usize = tries.parse().unwrap();
+    let seeds = [s10.parse().unwrap(), s11.parse().unwrap(), s12.parse().unwrap(), s20.parse().unwrap(), s21.parse().unwrap(), s22.parse().unwrap()];
+    let values = precompute(input, out, &seeds);
+    let mut numbers = Numbers::from_values(values);
+    let Ok(problem) = Problem::read(&mut numbers) else {
+        println!("unreadable");
+        std::process::exit(4);
+    };
+    let Ok(mut random) = Rng::new(problem.seeds) else {
+        println!("bad seeds");
+        std::process::exit(4);
+    };
+    let result = generate(&problem, &mut random, rounds, tries, search);
+    print(&result);
+    let state = random.state();
+    println!("{} {} {} {} {} {}", state.s10, state.s11, state.s12, state.s20, state.s21, state.s22);
+    if let Ok(finished) = result {
+        for slot in &finished.slots {
+            print!("{} ", slot);
+        }
+        println!("");
+        if problem.extra.rooms.count > 0 {
+            for room in &finished.rooms {
+                if *room < problem.extra.rooms.count { print!("{} ", room) } else { print!("-1 ") }
+            }
+            println!("");
+        }
+    }
+}
+
+#[unconfined]
+fn usage() -> ! {
+    eprintln!("usage: program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [learning]");
+    std::process::exit(2);
+}
+
+/// What precompute's program does, giving the numbers of its dump. It ends the program when precompute stops.
+#[unconfined]
+fn precompute(input: &str, out: &str, seeds: &[u64; 6]) -> Vec<i64> {
+    fs::create_dir_all(out).unwrap();
+    let data = fs::read(input).unwrap();
+    let outcome = xml_fet::read(&data);
+    let mut read = Vec::new();
+    for m in &outcome.messages {
+        read.extend_from_slice(if m.is_warning { b"warning: " } else { b"error: " });
+        read.extend_from_slice(&m.text);
+        read.push(b'\n');
+    }
+    fs::write(format!("{}/read.txt", out), &read).unwrap();
+    let Some(checked) = outcome.rules else {
+        println!("unreadable");
+        std::process::exit(1);
+    };
+    let rules = checked.get();
+    let mut active = false;
+    for a in &rules.activities {
+        if a.active {
+            active = true;
+        }
+    }
+    if !active {
+        println!("Please input at least one active activity before generating");
+        std::process::exit(1);
+    }
+    let mut log = Log::new();
+    let result = match precompute_internal::compute(rules, &mut log) {
+        Ok(internal) => match precompute::compute(rules, &internal, &mut log) {
+            Ok(dense) => {
+                let mut order = BOM.to_vec();
+                order.extend_from_slice(&dense.initial_order);
+                fs::write(format!("{}/initial_order.txt", out), &order).unwrap();
+                precompute::dump::dump(&internal, &dense, seeds)
+            }
+            Err(stop) => Err(stop),
+        },
+        Err(precompute_internal::Stop::Refused) => {
+            write_logs(out, &log);
+            println!("Cannot compute internal structure - aborting");
+            std::process::exit(1);
+        }
+        Err(stop) => Err(stop),
+    };
+    write_logs(out, &log);
+    let dump = match result {
+        Ok(dump) => dump,
+        Err(precompute_internal::Stop::Refused) => {
+            println!("Cannot precompute - data is wrong - aborting");
+            std::process::exit(1);
+        }
+        Err(precompute_internal::Stop::NotSupported(what)) => {
+            println!("not supported yet: {}", String::from_utf8_lossy(&what));
+            std::process::exit(3);
+        }
+        Err(precompute_internal::Stop::Internal(test)) => {
+            println!("internal error {}", test);
+            std::process::exit(4);
+        }
+    };
+    fs::write(format!("{}/dump", out), &dump.text).unwrap();
+    dump.into_values()
+}
+
+#[unconfined]
+fn write_logs(out: &str, log: &Log) {
+    for (error, name) in [(false, "warnings.txt"), (true, "errors.txt")] {
+        let text = file(log, error);
+        if text.len() > 0 {
+            fs::write(format!("{}/{}", out, name), &text).unwrap();
+        }
+    }
+}
+
+#[unconfined]
+fn print(result: &Result<Finished, Failure>) {
+    match result {
+        Ok(finished) => println!("placed\n{} {} {}", finished.rounds, finished.calls, finished.moves),
+        Err(Failure::NotSupported) => println!("not supported yet: more than 63 days, or hours in a day"),
+        Err(Failure::Stopped(Stop::NoTime(act))) => println!("no time for activity {}", act),
+        Err(Failure::Stopped(Stop::TooLong)) => println!("too long"),
+        Err(Failure::Stopped(Stop::TooLarge)) => println!("too large"),
+        Err(Failure::Stopped(Stop::Rooms)) => println!("not supported yet: rooms, in this search"),
+        Err(Failure::Stopped(Stop::Internal(test))) => println!("internal error {}", test),
+    }
+}

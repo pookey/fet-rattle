@@ -1,0 +1,135 @@
+//! The constraints about rooms: which activities a constraint is about, and its rooms.
+//! Original: `spaceconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintRoomNotAvailableTimes`,
+//! `ConstraintActivityPreferredRoom` and `...Rooms`, `ConstraintSubjectPreferredRoom` and `...Rooms`,
+//! `ConstraintSubjectActivityTagPreferredRoom` and `...Rooms`, `ConstraintActivityTagPreferredRoom` and `...Rooms`,
+//! `ConstraintStudentsSetHomeRoom` and `...Rooms`, and `ConstraintTeacherHomeRoom` and `...Rooms`.
+//! `model_check` accepts only rooms that exist, and only days and hours inside the week, so the original's messages about others can't happen.
+
+use crate::constraints::{Kept, int, name, slots, texts};
+use crate::{Internal, Stop};
+use model::names::Names;
+use model::rules::{Activity, Constraint, Rules};
+use model::text::{Text, contains, same, text};
+use model_schema::kind;
+
+/// What a constraint about rooms refers to. The names of the types with a list of rooms end with one more `s`.
+#[derive(Clone, Copy)]
+enum About {
+    Room,
+    Activity,
+    Subject,
+    SubjectAndTag,
+    Tag,
+    Students,
+    Teacher,
+}
+
+const TYPES: [(&[u8], &[u8], About); 7] = [
+    (b"RoomNotAvailableTimes", b"RoomNotAvailableTimes", About::Room),
+    (b"ActivityPreferredRoom", b"ActivityPreferredRooms", About::Activity),
+    (b"SubjectPreferredRoom", b"SubjectPreferredRooms", About::Subject),
+    (b"SubjectActivityTagPreferredRoom", b"SubjectActivityTagPreferredRooms", About::SubjectAndTag),
+    (b"ActivityTagPreferredRoom", b"ActivityTagPreferredRooms", About::Tag),
+    (b"StudentsSetHomeRoom", b"StudentsSetHomeRooms", About::Students),
+    (b"TeacherHomeRoom", b"TeacherHomeRooms", About::Teacher),
+];
+
+/// What the constraint is about, and whether it has a list of rooms.
+fn about(c: &Constraint) -> Option<(About, bool)> {
+    let k = kind(c.kind)?;
+    for (one, several, about) in TYPES {
+        if same(k.name, one) {
+            return Some((about, false));
+        }
+        if same(k.name, several) {
+            return Some((about, true));
+        }
+    }
+    None
+}
+
+pub fn is_about_rooms(c: &Constraint) -> bool {
+    about(c).is_some()
+}
+
+/// `hasInactiveActivities`: only the constraints for one activity can be left out.
+pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
+    match about(c) {
+        Some((About::Activity, _)) => Ok(internal.inactive.has(int(c, 0)?)),
+        _ => Ok(false),
+    }
+}
+
+fn find(rooms: &Names, room: &Text) -> Result<usize, Stop> {
+    match rooms.find(room) {
+        Some(r) => Ok(r),
+        None => Err(Stop::Internal(821)),
+    }
+}
+
+/// The rooms of a constraint, in its order.
+fn listed(rooms: &Names, c: &Constraint, field: usize, several: bool) -> Result<Vec<usize>, Stop> {
+    let mut out = Vec::new();
+    if several {
+        for room in texts(c, field)? {
+            out.push(find(rooms, room)?);
+        }
+    } else {
+        out.push(find(rooms, name(c, field)?)?);
+    }
+    Ok(out)
+}
+
+/// Whether the only one of these names is that.
+fn is_only(names: &Vec<Text>, wanted: &Text) -> bool {
+    names.len() == 1 && same(&names[0], wanted)
+}
+
+fn matches(about: About, c: &Constraint, activity: &Activity) -> Result<bool, Stop> {
+    let wanted = name(c, 0)?;
+    Ok(match about {
+        About::Subject => same(&activity.subject, wanted),
+        About::SubjectAndTag => same(&activity.subject, wanted) && contains(&activity.tags, name(c, 1)?),
+        About::Tag => contains(&activity.tags, wanted),
+        About::Students => is_only(&activity.students, wanted),
+        About::Teacher => is_only(&activity.teachers, wanted),
+        _ => false,
+    })
+}
+
+pub fn kept(rules: &Rules, rooms: &Names, internal: &Internal, c: &Constraint) -> Result<Kept, Stop> {
+    let Some((about, several)) = about(c) else { return Err(Stop::Internal(822)) };
+    if let About::Room = about {
+        let mut times = Vec::new();
+        for slot in slots(c, 1)? {
+            if slot.day < 0 || slot.hour < 0 || slot.day as usize >= internal.days || slot.hour as usize >= internal.hours {
+                return Err(Stop::Internal(823));
+            }
+            times.push((slot.day as usize, slot.hour as usize));
+        }
+        return Ok(Kept::RoomOff(find(rooms, name(c, 0)?)?, times));
+    }
+    let mut acts = Vec::new();
+    if let About::Activity = about {
+        // The original's checks of real rooms need a virtual room.
+        if !several && texts(c, 2)?.len() > 0 {
+            return Err(Stop::NotSupported(text(b"a preferred room with real rooms")));
+        }
+        let Some(a) = internal.active.find(int(c, 0)?) else { return Err(Stop::Internal(824)) };
+        acts.push(a);
+    } else {
+        for a in 0..internal.activities.len() {
+            let Some(activity) = rules.activities.get(internal.activities[a].source) else { return Err(Stop::Internal(825)) };
+            if matches(about, c, activity)? {
+                acts.push(a);
+            }
+        }
+    }
+    let field: usize = if let About::SubjectAndTag = about { 2 } else { 1 };
+    let own = listed(rooms, c, field, several)?;
+    Ok(match about {
+        About::Students => Kept::HomeRooms(true, text(name(c, 0)?), acts, own),
+        About::Teacher => Kept::HomeRooms(false, text(name(c, 0)?), acts, own),
+        _ => Kept::PreferredRooms(acts, own),
+    })
+}

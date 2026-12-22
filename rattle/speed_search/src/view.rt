@@ -1,11 +1,10 @@
 //! What is known about all slots before one activity tries them, as words with a bit for each hour of a day.
 
-use crate::board::Board;
-use crate::fixed::Fixed;
-use crate::masks::{Masks, has, hours_from};
-use crate::rooms::Rooms;
 use generate_input::problem::ALWAYS;
 use generate_input::{Problem, Sizes};
+use speed_board::Board;
+use speed_board::Fixed;
+use speed_board::masks::{Masks, has, hours_from};
 
 /// For the activity that is being tried:
 #[derive(Drop)]
@@ -17,7 +16,7 @@ pub struct View {
     near: u64,
     /// Those of them where a draw decides whether that counts.
     draws: u64,
-    /// Whether checking the gaps and the room draws no numbers, whatever has to go.
+    /// Whether the limits and the room draw no numbers, whatever has to go.
     quiet: bool,
     ghost fits: { specs.MasksOf days sizes.days 2 },
 }
@@ -32,8 +31,8 @@ impl View {
         Some(View { sizes, days: Masks::new(sizes.days, 2)?, near: 0, draws: 0, quiet: false })
     }
 
-    pub fn look(&mut self, p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, act: usize)
-        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) }
+    pub fn look(&mut self, p: &Problem, f: &Fixed, b: &Board, act: usize)
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { act < p.now.sizes.acts }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
@@ -47,7 +46,7 @@ impl View {
             }
             self.set_day(day, taken, stuck);
         }
-        self.start(!rooms.has_some(act) && !has_limits(p, act));
+        self.start(!p.extra.rooms.has_some(act) && f.limited.quiet.get(act) == 1);
         for place in p.pairs.start(act)..p.pairs.end(act) {
             let slot = b.times.get(p.pairs.get(place));
             if slot < p.sizes.slots {
@@ -109,18 +108,6 @@ impl View {
     {
         self.quiet && (near_done || !has(self.draws, day))
     }
-}
-
-/// Whether one of the activity's teachers has a limit for gaps.
-fn has_limits(p: &Problem, act: usize) -> bool
-    requires { act < p.now.sizes.acts }
-{
-    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
-        if p.gap_weight.get(p.teachers_of.get(place)) > 0 {
-            return true;
-        }
-    }
-    false
 }
 
 /// The days less than `apart` from this one.

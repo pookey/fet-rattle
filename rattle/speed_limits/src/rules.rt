@@ -1,0 +1,36 @@
+//! What a subgroup's constraints of early beginnings and gaps allow, which its other limits count with.
+
+use generate_input::Problem;
+use generate_input::extra::NONE;
+
+/// A limit as the original has it: -1 for none.
+pub fn signed(limit: usize) -> i64 {
+    if limit == NONE { -1 } else { int(limit) }
+}
+
+pub fn int(x: usize) -> i64 {
+    i64::try_from(x).unwrap_or(i64::MAX)
+}
+
+/// Whether a subgroup has early and gaps constraints, and their limits.
+#[derive(Clone, Copy)]
+pub struct Rules {
+    pub max: i64,
+    pub early: bool,
+    pub gaps: bool,
+    pub early_limit: i64,
+    pub gaps_limit: i64,
+}
+
+pub fn rules_of(p: &Problem, who: usize, max: usize) -> Rules
+    requires { who < p.now.sizes.subgroups }
+{
+    let students = &p.extra.students;
+    Rules {
+        max: int(max),
+        early: students.early_weight.get(who) != 0,
+        gaps: students.gaps_weight.get(who) != 0,
+        early_limit: signed(students.early_limit.get(who)),
+        gaps_limit: signed(students.gaps_limit.get(who)),
+    }
+}

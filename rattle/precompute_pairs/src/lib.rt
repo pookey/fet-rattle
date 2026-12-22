@@ -1,7 +1,7 @@
 //! What pairs of activities have to do with each other: which can't be at once, which start together, and which must not overlap.
 //! These are steps of `processTimeSpaceConstraints` in `generate_pre.cpp`; each file says which.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

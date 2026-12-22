@@ -2,7 +2,7 @@
 //! order, clashes and min days between activities. The other blocks are in `generate_teachers` and `generate_students`, the
 //! state in `generate_state` and `generate_tables`, the input in `generate_input`.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
 //!
 //! The proofs say that it never panics or uses memory wrongly. They don't say that a timetable is right, which `valid` checks.
 //! Where a bound would take a long proof, the code tests it and returns `Stop::Internal` with the number of the test.

@@ -6,15 +6,25 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_search.crate.given use
-    masks-impl-Masks-new-given, people-impl-People-new-given, people-activities_of-given, people-see_all-given, people-list_all-given,
-    fixed-impl-Fixed-new-given, fixed-list_starts-given, fixed-list_idle-given,
-    learn-impl-Rates-new-given, learn-impl-Rates-sort-given, learn-impl-Bar-is_useless-given,
-    board-impl-Board-write-given, board-impl-Board-set_moved-given, board-impl-Board-undo_to-given,
-    view-impl-View-look-given, view-has_limits-given, rooms-impl-Rooms-none-given, rooms-impl-Rooms-read-given, rooms-impl-Rooms-is_free-given,
-    rooms-impl-Rank-of-given, rooms-impl-Choice-choose_room-given, rooms-impl-Choice-list-given, rooms-append-given, rooms-shuffle-given,
-    rooms-find_occupants-given, work-impl-Work-shuffle-given, work-impl-Level-new-given, work-impl-Level-sort-given,
-    work-impl-Level-take_with-given, work-impl-Level-sink-given, gaps-limit_gaps-given, gaps-impl-Work-thin_out-given, gaps-impl-Week-load-given,
-    gaps-impl-Week-pick_end-given,
+    ties-keep_from_overlapping-given,
+    ties-keep_together-given,
+    view-impl-View-look-given,
+    rooms-is_free-given,
+    rooms-impl-Rank-of-given,
+    rooms-impl-Choice-list_preferred-given,
+    rooms-impl-Choice-add_all-given,
+    rooms-impl-Choice-keep_common-given,
+    rooms-impl-Choice-is_listed-given,
+    rooms-impl-Choice-sort-given,
+    rooms-impl-Choice-find_best-given,
+    rooms-append-given,
+    rooms-shuffle-given,
+    rooms-find_occupants-given,
+    work-impl-Work-shuffle-given,
+    work-impl-Level-new-given,
+    work-impl-Level-sort-given,
+    work-impl-Level-take_with-given,
+    work-impl-Level-sink-given,
     swap-random_swap-given,
     swap-find_slots-given,
     swap-try_slots-given,
@@ -23,7 +33,6 @@ from Rattle.speed_search.crate.given use
     swap-clear_day-given,
     swap-find_fallback-given,
     swap-make_room-given,
-    run-is_zero-given,
     run-search_all-given,
     run-new_levels-given,
     run-finish-given,
@@ -34,80 +43,9 @@ from Rattle.speed_search.crate.given use
     run-impl-Run-unplace_lost-given,
     run-is_in-given
 from Rattle.generate_input.specs use any
-from Rattle.speed_search.specs use MasksOf, people
-from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of
+from Rattle.table.specs use RowOf
 from native.List use length
 from std.Path use ◌≡◌
-
-abbrev pub masks-impl-Masks-new {𝓁} : masks-impl-Masks-new-given {𝓁, _}
-masks-impl-Masks-new = record { loop-i = λ now. length now.items ≡ now.i; }
-
-abbrev pub people-impl-People-new {𝓁} : people-impl-People-new-given {𝓁, _}
-people-impl-People-new = record {
-  loop-act = λ now. ListsOf now.subgroups now.act (people now.p.now.sizes) × RowOf now.used now.p.now.sizes.subgroups 2
-    × RowOf now.seen now.p.now.sizes.acts (now.p.now.sizes.acts + 1);
-  loop-place = λ now. ListsOf now.subgroups now.act (people now.p.now.sizes) × RowOf now.used now.p.now.sizes.subgroups 2
-    × RowOf now.seen now.p.now.sizes.acts (now.p.now.sizes.acts + 1);
-}
-
-abbrev pub people-activities_of {𝓁} : people-activities_of-given {𝓁, _}
-people-activities_of = record {
-  loop-act = λ now. StacksOf now.acts_of now.p.now.sizes.subgroups now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
-  loop-place = λ now. StacksOf now.acts_of now.p.now.sizes.subgroups now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
-}
-
-abbrev pub people-see_all {𝓁} : people-see_all-given {𝓁, _}
-people-see_all = record { loop-i = λ now. RowOf now.seen.old (length now.args.seen.old.items) now.args.seen.old.bound; }
-
-abbrev pub people-list_all {𝓁} : people-list_all-given {𝓁, _}
-people-list_all = record {
-  loop-act = λ now. ListsOf now.all now.act now.count;
-  loop-place = λ now. ListsOf now.all now.act now.count;
-  loop-place-2 = λ now. ListsOf now.all now.act now.count;
-}
-
-abbrev pub fixed-impl-Fixed-new {𝓁} : fixed-impl-Fixed-new-given {𝓁, _}
-fixed-impl-Fixed-new = record {
-  loop-slot = λ now. RowOf now.day_of now.slot now.sizes.days × RowOf now.hour_of now.slot now.sizes.hours;
-}
-
-abbrev pub fixed-list_starts {𝓁} : fixed-list_starts-given {𝓁, _}
-fixed-list_starts = record {
-  loop-act = λ now. MasksOf now.starts now.p.now.sizes.acts now.p.now.sizes.days;
-  loop-slot = λ now. MasksOf now.starts now.p.now.sizes.acts now.p.now.sizes.days;
-}
-
-abbrev pub fixed-list_idle {𝓁} : fixed-list_idle-given {𝓁, _}
-fixed-list_idle = record {
-  loop-who = λ now. MasksOf now.idle now.p.now.sizes.teachers now.p.now.sizes.days;
-  loop-day = λ now. MasksOf now.idle now.p.now.sizes.teachers now.p.now.sizes.days;
-  loop-hour = λ now. MasksOf now.idle now.p.now.sizes.teachers now.p.now.sizes.days;
-}
-
-abbrev pub learn-impl-Rates-new {𝓁} : learn-impl-Rates-new-given {𝓁, _}
-learn-impl-Rates-new = record { loop-i = λ now. length now.items ≡ now.i; }
-
-abbrev pub learn-impl-Rates-sort {𝓁} : learn-impl-Rates-sort-given {𝓁, _}
-learn-impl-Rates-sort = record {
-  loop-i = λ now. RowOf now.acts.old (length now.args.acts.old.items) now.args.acts.old.bound;
-  loop-at = λ now. RowOf now.acts.old (length now.args.acts.old.items) now.args.acts.old.bound × (now.at ≤ now.i);
-}
-
-abbrev pub learn-impl-Bar-is_useless {𝓁} : learn-impl-Bar-is_useless-given {𝓁, _}
-learn-impl-Bar-is_useless = record { loop-i = λ now. ⊤; }
-
-abbrev pub board-impl-Board-write {𝓁} : board-impl-Board-write-given {𝓁, _}
-board-impl-Board-write = record {
-  loop-k = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes);
-  loop-place = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes);
-  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-}
-
-abbrev pub board-impl-Board-set_moved {𝓁} : board-impl-Board-set_moved-given {𝓁, _}
-board-impl-Board-set_moved = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
-
-abbrev pub board-impl-Board-undo_to {𝓁} : board-impl-Board-undo_to-given {𝓁, _}
-board-impl-Board-undo_to = record { loop-n = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
 abbrev pub view-impl-View-look {𝓁} : view-impl-View-look-given {𝓁, _}
 view-impl-View-look = record {
@@ -116,31 +54,32 @@ view-impl-View-look = record {
   loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
 
-abbrev pub view-has_limits {𝓁} : view-has_limits-given {𝓁, _}
-view-has_limits = record { loop-place = λ now. ⊤; }
-
-abbrev pub rooms-impl-Rooms-none {𝓁} : rooms-impl-Rooms-none-given {𝓁, _}
-rooms-impl-Rooms-none = record { loop-act = λ now. ListsOf now.allowed now.act any; }
-
-abbrev pub rooms-impl-Rooms-read {𝓁} : rooms-impl-Rooms-read-given {𝓁, _}
-rooms-impl-Rooms-read = record {
-  loop-act = λ now. RowOf now.shuffled now.act 2 × ListsOf now.allowed now.act any;
-  loop-k = λ now. ListsOf now.allowed now.act any;
-  loop-room = λ now. Table2Of now.off now.sizes.slots now.count any;
-  loop-slot = λ now. Table2Of now.off now.sizes.slots now.count any;
-}
-
-abbrev pub rooms-impl-Rooms-is_free {𝓁} : rooms-impl-Rooms-is_free-given {𝓁, _}
-rooms-impl-Rooms-is_free = record { loop-k = λ now. ⊤; }
+abbrev pub rooms-is_free {𝓁} : rooms-is_free-given {𝓁, _}
+rooms-is_free = record { loop-k = λ now. ⊤; }
 
 abbrev pub rooms-impl-Rank-of {𝓁} : rooms-impl-Rank-of-given {𝓁, _}
 rooms-impl-Rank-of = record { loop-i = λ now. ⊤; }
 
-abbrev pub rooms-impl-Choice-choose_room {𝓁} : rooms-impl-Choice-choose_room-given {𝓁, _}
-rooms-impl-Choice-choose_room = record { loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.gone.old.bound ≡ now.args.gone.old.bound); }
+abbrev pub rooms-impl-Choice-list_preferred {𝓁} : rooms-impl-Choice-list_preferred-given {𝓁, _}
+rooms-impl-Choice-list_preferred = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
-abbrev pub rooms-impl-Choice-list {𝓁} : rooms-impl-Choice-list-given {𝓁, _}
-rooms-impl-Choice-list = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+abbrev pub rooms-impl-Choice-add_all {𝓁} : rooms-impl-Choice-add_all-given {𝓁, _}
+rooms-impl-Choice-add_all = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub rooms-impl-Choice-keep_common {𝓁} : rooms-impl-Choice-keep_common-given {𝓁, _}
+rooms-impl-Choice-keep_common = record { loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.kept ≤ now.i); }
+
+abbrev pub rooms-impl-Choice-is_listed {𝓁} : rooms-impl-Choice-is_listed-given {𝓁, _}
+rooms-impl-Choice-is_listed = record { loop-place = λ now. ⊤; }
+
+abbrev pub rooms-impl-Choice-sort {𝓁} : rooms-impl-Choice-sort-given {𝓁, _}
+rooms-impl-Choice-sort = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-self = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub rooms-impl-Choice-find_best {𝓁} : rooms-impl-Choice-find_best-given {𝓁, _}
+rooms-impl-Choice-find_best = record { loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
 abbrev pub rooms-append {𝓁} : rooms-append-given {𝓁, _}
 rooms-append = record { loop-i = λ now. now.to.old.bound ≡ now.args.to.old.bound; }
@@ -175,28 +114,6 @@ abbrev pub work-impl-Level-sink {𝓁} : work-impl-Level-sink-given {𝓁, _}
 work-impl-Level-sink = record {
   loop-i = λ now. ⊤;
   loop-at = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-}
-
-abbrev pub gaps-limit_gaps {𝓁} : gaps-limit_gaps-given {𝓁, _}
-gaps-limit_gaps = record {
-  loop-place = λ now. now.work.old.sizes ≡ now.args.work.old.sizes;
-}
-
-abbrev pub gaps-impl-Work-thin_out {𝓁} : gaps-impl-Work-thin_out-given {𝓁, _}
-gaps-impl-Work-thin_out = record {
-  loop-self = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-}
-
-abbrev pub gaps-impl-Week-load {𝓁} : gaps-impl-Week-load-given {𝓁, _}
-gaps-impl-Week-load = record {
-  loop-d = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-}
-
-abbrev pub gaps-impl-Week-pick_end {𝓁} : gaps-impl-Week-pick_end-given {𝓁, _}
-gaps-impl-Week-pick_end = record {
-  loop-d = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
-  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
 
 abbrev pub swap-random_swap {𝓁} : swap-random_swap-given {𝓁, _}
@@ -244,11 +161,6 @@ swap-make_room = record {
   loop-i-3 = λ now. (now.b.old.sizes ≡ now.args.b.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes);
 }
 
-abbrev pub run-is_zero {𝓁} : run-is_zero-given {𝓁, _}
-run-is_zero = record {
-  loop-i = λ now. ⊤;
-}
-
 abbrev pub run-search_all {𝓁} : run-search_all-given {𝓁, _}
 run-search_all = record {
   loop-next = λ now. (now.b.sizes ≡ now.args.p.now.sizes) × (now.work.sizes ≡ now.args.p.now.sizes) × (now.run.sizes ≡ now.args.p.now.sizes);
@@ -294,3 +206,9 @@ abbrev pub run-is_in {𝓁} : run-is_in-given {𝓁, _}
 run-is_in = record {
   loop-i = λ now. ⊤;
 }
+
+abbrev pub ties-keep_together {𝓁} : ties-keep_together-given {𝓁, _}
+ties-keep_together = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-keep_from_overlapping {𝓁} : ties-keep_from_overlapping-given {𝓁, _}
+ties-keep_from_overlapping = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }

@@ -1,0 +1,184 @@
+//! Students' max hours daily, as in `generate_students::group_hours`, which cites the original.
+
+use crate::rules::{Rules, int, rules_of};
+use crate::week::{Part, Trial, Week};
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::count_day;
+use speed_board::{Board, Fixed};
+
+/// Finds what else has to go for the two limits of each of the activity's subgroups. False if that isn't possible.
+pub fn limit_group_hours(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (of, max) = (&f.limited.max_hours, &p.extra.max);
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        let (first, second) = (max.subgroup1.get(who), max.subgroup2.get(who));
+        if first != NONE && !shorten(p, f, b, week, rng, t, who, first, max.subgroup_weight1.get(who))? {
+            return Ok(false);
+        }
+        if second != NONE && !shorten(p, f, b, week, rng, t, who, second, max.subgroup_weight2.get(who))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, group: usize, max: usize, weight: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { group < p.now.sizes.subgroups }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let who = p.sizes.teachers + group;
+    let rules = rules_of(p, group, max);
+    let (busy, idle) = (b.busy.get(who, t.day), f.idle.get(who, t.day));
+    let today = count_day(busy | t.bits, idle);
+    // The draw comes before `is_longer` is looked at, as in the original.
+    if skip(weight, rng) || !is_longer(rules, today, count_day(busy, idle)) {
+        return Ok(true);
+    }
+    if max < p.duration.get(t.act) {
+        return Ok(false);
+    }
+    if rules.early_limit == 0 && rules.gaps_limit == 0 {
+        return Ok(today.0 + today.1 + today.2 <= max);
+    }
+    week.plan(f, b, t, who);
+    if fits(rules, t.day, week) {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    take_away(p, f, b, week, rng, t, who, rules)
+}
+
+/// Whether the activity adds to the day as the subgroup's constraints count it.
+fn is_longer(rules: Rules, now: (usize, usize, usize), before: (usize, usize, usize)) -> bool
+    requires { (now.0 ≤ 64) × (now.1 ≤ 64) × (now.2 ≤ 64) × (before.0 ≤ 64) × (before.1 ≤ 64) × (before.2 ≤ 64) }
+{
+    counted(rules, before) < counted(rules, now) || before.0 < now.0
+}
+
+fn counted(rules: Rules, day: (usize, usize, usize)) -> usize
+    requires { (day.0 ≤ 64) × (day.1 ≤ 64) × (day.2 ≤ 64) }
+{
+    day.0 + (if rules.gaps { day.1 } else { 0 }) + (if rules.early { day.2 } else { 0 })
+}
+
+/// Which ways of taking an activity away are still open. The original closes each once it finds none.
+#[derive(Clone, Copy)]
+struct Ways {
+    end: bool,
+    begin: bool,
+    anywhere: bool,
+}
+
+/// Takes activities away until the day keeps the limit. False if none can go.
+fn take_away(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, rules: Rules) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut ways = Ways { end: true, begin: rules.early_limit != 0, anywhere: rules.gaps_limit != 0 };
+    while !fits(rules, t.day, week) {
+        let Some(gone) = next_to_go(f, b, week, rng, t, who, rules, &mut ways)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+fn next_to_go(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, rules: Rules, ways: &mut Ways,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { t.day < week.old.sizes.days }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    let none = week.sizes.acts;
+    if ways.end {
+        let last = week.end_of(f, b, t, who, t.day, true)?;
+        if last < none {
+            return Ok(Some(last));
+        }
+    }
+    ways.end = false;
+    if ways.begin {
+        let first = week.end_of(f, b, t, who, t.day, false)?;
+        if rules.early_limit > 0 {
+            ways.begin = false;
+        }
+        if first < none {
+            return Ok(Some(first));
+        }
+    }
+    ways.begin = false;
+    if ways.anywhere {
+        let gone = week.pick_in(f, b, rng, t, who, t.day, Part::All)?;
+        if gone.is_some() {
+            return Ok(gone);
+        }
+    }
+    ways.anywhere = false;
+    if (rules.gaps_limit >= 0 || rules.early_limit >= 0) && int(week.day(t.day).0) <= rules.max {
+        return week.pick(f, b, rng, t, who, Part::Ends);
+    }
+    Ok(None)
+}
+
+/// `_ok` and `ok` in the original: whether the day keeps the limit, counting what the subgroup's other constraints add to it.
+fn fits(rules: Rules, day: usize, week: &Week) -> bool
+    requires { day < week.now.sizes.days }
+{
+    let (hours, gaps, firsts) = week.day(day);
+    let max = rules.max;
+    if int(hours) > max {
+        return false;
+    }
+    if !rules.gaps && !rules.early {
+        return true;
+    }
+    if rules.early && !rules.gaps {
+        return late_hours(rules, day, week, firsts).saturating_add(int(hours)) <= max;
+    }
+    let mut room = if rules.early { rules.gaps_limit.saturating_add(rules.early_limit) } else { rules.gaps_limit };
+    for other in 0..week.sizes.days {
+        if other != day {
+            let (h, g, first) = week.day(other);
+            let open = if rules.early { int(first + g) } else { int(g) };
+            let over = open.saturating_sub(max.saturating_sub(int(h)));
+            if over > 0 {
+                room = room.saturating_sub(over);
+            }
+        }
+    }
+    let open = if rules.early { int(gaps + firsts) } else { int(gaps) };
+    let left = open.saturating_sub(if room < 0 { 0 } else { room });
+    (if left < 0 { 0 } else { left }).saturating_add(int(hours)) <= max
+}
+
+/// With early beginnings and no max gaps: the hour that a late beginning adds, `ah` in the original.
+fn late_hours(rules: Rules, day: usize, week: &Week, firsts: usize) -> i64 {
+    if firsts == 0 {
+        return 0;
+    }
+    if firsts >= 2 {
+        return 1;
+    }
+    let mut late: i64 = 0;
+    for other in 0..week.sizes.days {
+        if other != day {
+            let (h, _, first) = week.day(other);
+            if int(h) >= rules.max && first == 1 {
+                late = late.saturating_add(1);
+            }
+        }
+    }
+    if rules.early_limit == 0 || rules.early_limit > 0 && late >= rules.early_limit { 1 } else { 0 }
+}
