@@ -5,7 +5,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
-import { randomSeeds } from "../engine/fetcl.js";
+import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
@@ -233,18 +233,68 @@ export function makeApp(data: Data) {
     const s = scope(c, "edit");
     const { number } = z.object({ number: z.number().int().min(1) }).parse(await c.req.json());
     const old = data.getRevision(s, c.req.param("tt"), number);
-    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number } }));
+    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number }, pupils: old.pupils }));
     return c.json({ revision }, 201);
+  });
+
+  // ---- pupils (src/pupils/derive.ts): names from the database, classes and subgroups from the revision
+
+  api.get("/orgs/:org/timetables/:tt/pupils", (c) => {
+    const s = scope(c, "view");
+    const r = data.getRevision(s, c.req.param("tt"), revParam(c));
+    const names = new Map(data.listPupils(s, r.timetable.id).map((p) => [p.id, p]));
+    const years = Object.entries(r.pupils).map(([year, yp]) => ({
+      year,
+      subgroups: yp.subgroups,
+      pupils: yp.pupils.map((p) => ({ ...p, name: names.get(p.id)?.name ?? null, code: names.get(p.id)?.code ?? "" })),
+    }));
+    return c.json({ revision: r.number, years });
+  });
+
+  api.put("/orgs/:org/timetables/:tt/pupils/:year", async (c) => {
+    const s = scope(c, "edit");
+    const pupil = z.object({ id: z.string().optional(), name: z.string().trim().min(1, "Every pupil needs a name").max(200), code: z.string().trim().max(100).default(""), classes: z.array(z.string().trim().min(1).max(200)).max(100) });
+    const body = z.object({ pupils: z.array(pupil).max(5000) }).parse(await c.req.json());
+    const revision = data.setYearPupils(s, c.req.param("tt"), c.req.param("year"), body.pupils);
+    return c.json({ revision }, 201);
+  });
+
+  api.delete("/orgs/:org/timetables/:tt/pupils/:pupil", (c) => {
+    data.removePupil(scope(c, "edit"), c.req.param("tt"), c.req.param("pupil"));
+    return c.json({ ok: true });
   });
 
   // ---- generation
   api.post("/orgs/:org/timetables/:tt/jobs", async (c) => {
     const s = scope(c, "edit");
-    const body = z.object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60) }).parse(await c.req.json().catch(() => ({})));
+    const body = z
+      .object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60), seeds: z.array(z.number()).optional() })
+      .parse(await c.req.json().catch(() => ({})));
+    if (body.seeds) {
+      const p = seedProblem(body.seeds);
+      if (p) throw new HttpError(422, p);
+    }
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
-    const id = data.startJob(s, r.timetable.id, body.timeLimitSeconds, randomSeeds());
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name) };
+    const id = data.startJob(s, r.timetable.id, settings, body.seeds ?? randomSeeds(), config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
+  });
+
+  /** Keeps a generated timetable as a new revision: FET's own *_data_and_timetable.fet of the run, which holds the data and
+   * every placement as a locked starting time and room (src/engine/timetableexport.cpp, where each placement becomes a 100% ConstraintActivityPreferredStartingTime and room, not permanently locked). */
+  api.post("/orgs/:org/jobs/:job/keep", (c) => {
+    const s = scope(c, "edit");
+    const j = data.getJob(s, c.req.param("job"));
+    const folder = (j.result as { folder?: string } | null)?.folder;
+    if (!folder) throw new HttpError(422, "This generation has no timetable to keep");
+    const name = folder.split("/").pop()!.replace(/-(highest|current)$/, "");
+    const f = data.getJobFile(s, j.id, `${folder}/${name}_data_and_timetable.fet`);
+    const read = readFet(Buffer.from(f.data));
+    if (!read.ok) throw new HttpError(422, "FET's file of this timetable could not be read: " + read.error);
+    const model = read.model;
+    const revision = data.addRevision(s, j.timetableId, () => ({ model, edit: { op: "keepTimetable", job: j.id, revision: j.revision } }));
+    return c.json({ revision }, 201);
   });
 
   api.get("/orgs/:org/timetables/:tt/jobs", (c) => c.json(data.listJobs(scope(c, "view"), c.req.param("tt"))));

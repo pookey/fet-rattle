@@ -2,11 +2,14 @@
 // organisation's data takes a Scope, which only `authorize` makes, and adds its organisation to every query. That is the
 // wall between organisations (docs/design/webapp.md, "Security and personal data").
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type { Db } from "../db/client.js";
-import { audit, jobFiles, jobs, memberships, orgs, people, revisions, sessions, timetables, type Role } from "../db/schema.js";
+import { audit, jobFiles, jobs, memberships, orgs, people, pupils, revisions, sessions, timetables, type Role } from "../db/schema.js";
+import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
 import { summarize, type FetModel } from "../translator/model.js";
+import { readFet } from "../translator/read.js";
+import { writeFet } from "../translator/write.js";
 
 export class HttpError extends Error {
   constructor(public readonly status: number, message: string) {
@@ -16,6 +19,9 @@ export class HttpError extends Error {
 
 /** What a role may do (the table "Roles" of webapp.md). */
 export type Action = "view" | "edit" | "manage";
+/** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
+ * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
+const IMMEDIATE = { behavior: "immediate" } as const;
 const ALLOWED: Record<Role, Action[]> = { owner: ["view", "edit", "manage"], editor: ["view", "edit"], viewer: ["view"] };
 
 declare const scopeBrand: unique symbol;
@@ -53,7 +59,7 @@ export function makeData(db: Db) {
         tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
         tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
         return { token, personId: person.id };
-      });
+      }, IMMEDIATE);
     },
 
     personForToken(token: string | undefined) {
@@ -107,7 +113,7 @@ export function makeData(db: Db) {
         tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId }).run();
         tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
         tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
-      });
+      }, IMMEDIATE);
       return id;
     },
 
@@ -122,29 +128,77 @@ export function makeData(db: Db) {
       const t = this.getTimetable(s, id);
       const n = number ?? t.headRevision;
       const r = db
-        .select({ number: revisions.number, createdAt: revisions.createdAt, model: revisions.model, authorId: revisions.authorId })
+        .select({ number: revisions.number, createdAt: revisions.createdAt, model: revisions.model, pupils: revisions.pupils, authorId: revisions.authorId })
         .from(revisions)
         .where(and(eq(revisions.timetableId, t.id), eq(revisions.number, n)))
         .get();
       if (!r) throw new HttpError(404, "No such revision");
-      return { timetable: t, number: r.number, createdAt: r.createdAt, model: r.model as FetModel };
+      return { timetable: t, number: r.number, createdAt: r.createdAt, model: r.model as FetModel, pupils: (r.pupils ?? {}) as PupilsData };
     },
 
     /**
      * A new revision from the newest one: `make` gets the newest model and gives the next, or throws to refuse. In one transaction, so
      * edits made at the same time are put in order and each applies to the one before.
      */
-    addRevision(s: Scope, id: string, make: (model: FetModel, number: number) => { model: FetModel; edit: object }) {
+    addRevision(s: Scope, id: string, make: (model: FetModel, number: number, pupils: PupilsData) => { model: FetModel; edit: object; pupils?: PupilsData }) {
       return db.transaction((tx) => {
         const t = tx.select().from(timetables).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).get();
         if (!t) throw new HttpError(404, "No such timetable");
-        const head = tx.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, id), eq(revisions.number, t.headRevision))).get();
-        const next = make(head!.model as FetModel, t.headRevision);
+        const head = tx.select({ model: revisions.model, pupils: revisions.pupils }).from(revisions).where(and(eq(revisions.timetableId, id), eq(revisions.number, t.headRevision))).get();
+        const before = (head!.pupils ?? {}) as PupilsData;
+        const next = make(head!.model as FetModel, t.headRevision, structuredClone(before));
+        // An edit that doesn't set the pupils carries them over, following a renamed year or class and dropping what is gone.
+        const e = next.edit as { op?: string; what?: string; name?: string; newName?: string };
+        const rename = e.op === "rename" && e.what === "students" ? { from: e.name!, to: e.newName! } : undefined;
+        const pupils = next.pupils ?? followEdit(before, next.model, rename);
         const number = t.headRevision + 1;
-        tx.insert(revisions).values({ timetableId: id, number, authorId: s.personId, model: next.model, edit: next.edit }).run();
+        tx.insert(revisions).values({ timetableId: id, number, authorId: s.personId, model: next.model, edit: next.edit, pupils: Object.keys(pupils).length ? pupils : null }).run();
         tx.update(timetables).set({ headRevision: number, summary: summarize(next.model), updatedAt: new Date() }).where(eq(timetables.id, id)).run();
         return number;
+      }, IMMEDIATE);
+    },
+
+    // ---- pupils: names here, ids and classes in each revision (src/pupils/derive.ts)
+
+    listPupils(s: Scope, timetableId: string) {
+      const t = this.getTimetable(s, timetableId);
+      return db.select({ id: pupils.id, name: pupils.name, code: pupils.code }).from(pupils).where(and(eq(pupils.timetableId, t.id), eq(pupils.orgId, s.orgId))).all();
+    },
+
+    /** Sets one year's pupils as a new revision. Pupils without an id are new; their names are stored, and ids given to them. A
+     * pupil left out of the list stays in the database until removed with removePupil, as older revisions still name them. */
+    setYearPupils(s: Scope, timetableId: string, year: string, list: { id?: string; name: string; code: string; classes: string[] }[]) {
+      const t = this.getTimetable(s, timetableId);
+      // In addRevision's transaction, so that the names and the revision are saved together or not at all.
+      return this.addRevision(s, t.id, (model, _n, data) => {
+        const known = new Set(db.select({ id: pupils.id }).from(pupils).where(and(eq(pupils.timetableId, t.id), eq(pupils.orgId, s.orgId))).all().map((p) => p.id));
+        const withIds = list.map((p) => {
+          if (p.id && !known.has(p.id)) throw new HttpError(422, "A pupil in the list is not one of this timetable's");
+          const id = p.id ?? randomUUID();
+          if (p.id) db.update(pupils).set({ name: p.name, code: p.code }).where(eq(pupils.id, id)).run();
+          else db.insert(pupils).values({ id, orgId: s.orgId, timetableId: t.id, name: p.name, code: p.code }).run();
+          return { id, classes: p.classes };
+        });
+        const m = structuredClone(model);
+        try {
+          setYearPupilsIn(m, data, year, withIds);
+        } catch (e) {
+          if (e instanceof PupilsRefused) throw new HttpError(422, e.message);
+          throw e;
+        }
+        const back = readFet(writeFet(m));
+        if (!back.ok) throw new HttpError(422, back.error);
+        return { model: back.model, edit: { op: "pupils", year, pupils: withIds.length }, pupils: followEdit(data, back.model) };
       });
+    },
+
+    /** Removes a pupil's name for good. Their id may stay in older revisions, with no name. Refused while the newest revision
+     * still has them in a class. */
+    removePupil(s: Scope, timetableId: string, pupilId: string) {
+      const head = this.getRevision(s, timetableId);
+      for (const yp of Object.values(head.pupils)) if (yp.pupils.some((p) => p.id === pupilId)) throw new HttpError(409, "Take the pupil out of their year first");
+      db.delete(pupils).where(and(eq(pupils.id, pupilId), eq(pupils.orgId, s.orgId), eq(pupils.timetableId, head.timetable.id))).run();
+      log(s.orgId, s.personId, "pupil.remove", pupilId);
     },
 
     /** Every revision, newest first, without its model. */
@@ -173,12 +227,23 @@ export function makeData(db: Db) {
 
     // ---- generation jobs
 
-    startJob(s: Scope, timetableId: string, timeLimitSeconds: number, seeds: number[]) {
-      const t = this.getTimetable(s, timetableId);
-      const id = randomUUID();
-      db.insert(jobs).values({ id, orgId: s.orgId, timetableId: t.id, revision: t.headRevision, settings: { timeLimitSeconds }, seeds, createdBy: s.personId }).run();
-      log(s.orgId, s.personId, "job.start", id);
-      return id;
+    /** Queues a generation of the timetable's latest revision. Refused while this timetable already has one waiting or running,
+     * or while the organisation has `maxActive` of them. */
+    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string }, seeds: number[], maxActive = Infinity) {
+      return db.transaction((tx) => {
+        const t = this.getTimetable(s, timetableId);
+        const active = tx
+          .select({ timetableId: jobs.timetableId })
+          .from(jobs)
+          .where(and(eq(jobs.orgId, s.orgId), inArray(jobs.state, ["queued", "running"])))
+          .all();
+        if (active.some((a) => a.timetableId === t.id)) throw new HttpError(409, "This timetable is already being generated. Stop that generation first, or wait for it to end.");
+        if (active.length >= maxActive) throw new HttpError(429, `Your organisation already has ${active.length} generations waiting or running, the most it can have at once. Try again when one ends.`);
+        const id = randomUUID();
+        tx.insert(jobs).values({ id, orgId: s.orgId, timetableId: t.id, revision: t.headRevision, settings, seeds, createdBy: s.personId }).run();
+        log(s.orgId, s.personId, "job.start", id);
+        return id;
+      }, IMMEDIATE);
     },
 
     listJobs(s: Scope, timetableId: string) {

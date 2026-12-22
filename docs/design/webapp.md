@@ -117,6 +117,29 @@ the stock program and a Rattle binary are interchangeable.
 - The app follows each open timetable over server-sent events: new revisions, who made them, who else is looking, and job progress.
 - History: open any revision, compare two (which entities and constraints differ), restore one as a new revision.
 
+## Pupils and their classes (W4p)
+FET has no record of individual pupils. Its students are years, which hold groups, which hold subgroups, each with a number of
+students; a subgroup may sit in several groups of its year (`Rules::addSubgroup` in `src/engine/rules.cpp` adds an existing subgroup to
+another group). FET never puts one subgroup in two places at once, and a group's or year's activity takes all of its subgroups. So a
+class that mixes pupils of several forms is a group whose subgroups are the combinations of choices its pupils make. FET's own "Divide
+year by categories" (`src/interface/splityearform.cpp`) makes every combination of the categories' divisions, up to
+`MAX_TOTAL_SUBGROUPS` (30000), whether or not any pupil takes it; by hand, with many options, this is slow and error-prone.
+
+The app adds what FET lacks:
+- Per year, a list of pupils (a name, and an optional code), and the classes each takes. Classes are the year's groups that pupils are
+  put in; a class may belong to an option block. Entered in a table, or uploaded as CSV (one row per pupil, one column per block).
+- From that, the app works out the students sets: one subgroup for each distinct set of classes that at least one pupil takes, with the
+  number of those pupils, placed in each of those classes' groups. Subgroups get stable names from their classes, so that constraints on
+  them survive a change of one pupil's choices where they can; when a subgroup disappears its constraints go the way FET's own removal
+  does (`src/edit/remove.ts`), and the app says which before saving.
+- This is one edit, so a change of pupils is a revision like any other, can be compared and restored.
+- Each pupil's own timetable is their subgroup's, shown and printed by name.
+- Checks: every pupil in exactly one subgroup of their year; each class's group holds exactly its pupils' subgroups; the counts add up;
+  a warning before going past FET's limits.
+- Personal data: pupils' names are children's personal data. They stay in the app's database, scoped to the organisation; the `.fet`
+  file sent to the engine and exported carries only the subgroups' names and counts. A pupil can be removed with everything about them.
+  Made-up names only until W7 allows real data.
+
 ## The API
 JSON under `/api/v1`: `/me`; `/orgs`, `/orgs/ORG`, `.../members`; `.../timetables` (list, create, import a `.fet`);
 `.../timetables/TT?rev=N`; `POST .../edits` with `{base, edit}`; `.../revisions` and the `.fet` of any revision; `.../events`;

@@ -118,6 +118,7 @@ These come first. They need only stock FET and what is in this repository; the p
 | W2 | **The app, to look at**: design system, import screen, timetables list, every part of the data browsable, the timetable grid for a file with a timetable | Playwright: one example of each mode imported and every screen opened; accessibility checks pass | Sonnet, high |
 | W3 | **Editing**: every editor, constraint forms from `/schema` with the dialogs' starting values, revisions, history, compare, restore | `drive.py`'s edits made through the app give the same exported file as `model_cli` for the same edits | Sonnet, high, two |
 | W4 | **Generating**: jobs, progress, stop, limits, best-so-far on a timeout, conflicts shown | The golden cases run through the app give the original's recorded results | Opus, high |
+| W4p | **Pupils and their classes** (the user asked, 2026-12-21): enter pupils by year and the classes each takes, or upload them as CSV; the app works out the groups and subgroups FET needs, one subgroup for each combination that some pupil actually takes, and each pupil's own timetable. Pupils' names stay in the app and never go into the `.fet` file | For made-up years of up to 300 pupils with option blocks: every pupil is in exactly one subgroup, every class's group holds exactly its pupils' subgroups with the right counts, FET reads the export, and a generated timetable never puts a pupil in two places at once | Opus, high |
 | W5 | **Organisations and people**: OpenID Connect sign-in, roles, invitations, the data layer that scopes every query to its organisation | Every route tried with every role, and by a person of another organisation, is refused where the table says | Opus, xhigh |
 | W6 | **Together and published**: editing at the same time, live updates, who is here, export downloads, published links, printing | Ten simulated people editing one timetable lose no edit and every revision exports and opens in FET; a published link shows only its timetable | Opus, high |
 | W7 | **Hosting**: staging and production, backups and a tested restore, monitoring, the source offer, privacy documents, an outside security test | No open serious findings. Real data only after that and the user's decision | Opus, high, and people |
@@ -140,10 +141,14 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
   shows the timetable; the translator passes the three checks of `webapp.md`.
 - W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W3 to W7.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W5 to W7.
 - W3 done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore; what is not
   yet editable is listed there.
-- Next: W4, generating (best-so-far, conflicts shown, the golden cases through the app). The port's work (7b's verdicts, 5c, phase 4) can go on
+- Added 2026-12-21 at the user's request: W4p, pupils and their classes, after W4 and before W5 (`webapp.md`, "Pupils and their classes").
+- W4 done (`docs/status/W4.md`): limits, seeds, best-so-far, FET's reasons shown, keep a timetable; all 324 golden cases through the
+  app's API give the original's results.
+- W4p done (`docs/status/W4p.md`): pupils and their classes, CSV upload, subgroups worked out, each pupil's timetable.
+- Next: W5, organisations and people. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

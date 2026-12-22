@@ -1,8 +1,8 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
-import type { FetModel, Summary } from "../../src/translator/model";
+import type { Activity, FetModel, Summary } from "../../src/translator/model";
 import type { Placement, SoftConflicts } from "../../src/translator/results";
 
-export type { FetModel, Placement, Summary };
+export type { Activity, FetModel, Placement, Summary };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) {
@@ -31,6 +31,7 @@ export const api = {
   get: <T>(url: string) => call<T>("GET", url),
   post: <T>(url: string, body?: unknown) => call<T>("POST", url, body ?? {}),
   patch: <T>(url: string, body: unknown) => call<T>("PATCH", url, body),
+  put: <T>(url: string, body: unknown) => call<T>("PUT", url, body),
   del: <T>(url: string) => call<T>("DELETE", url),
   upload: <T>(url: string, file: Blob) => call<T>("POST", url, undefined, file),
 };
@@ -84,6 +85,10 @@ export interface JobResult {
   softConflicts: SoftConflicts | null;
   seedsBefore: number[] | null;
   seedsAfter: number[] | null;
+  /** FET's logs/difficult_activities.txt, after "Impossible" or a time-out. */
+  difficult?: { suspect: number | null; chain: number[] } | null;
+  errors?: string[];
+  warnings?: string[];
 }
 
 export interface Job {
@@ -139,4 +144,18 @@ export interface SectionDiff {
   added: string[];
   removed: string[];
   changed: string[];
+}
+
+/** A year's pupils as one revision has them (src/pupils/derive.ts), with names from the database; null for a removed pupil. */
+export interface PupilRow {
+  id: string;
+  name: string | null;
+  code: string;
+  classes: string[];
+  subgroup: string;
+}
+
+export interface PupilsResponse {
+  revision: number;
+  years: { year: string; subgroups: string[]; pupils: PupilRow[] }[];
 }

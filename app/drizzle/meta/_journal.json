@@ -15,6 +15,13 @@
       "when": 1797874014669,
       "tag": "0001_timetable_summary",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797897823369,
+      "tag": "0002_pupils",
+      "breakpoints": true
     }
   ]
 }

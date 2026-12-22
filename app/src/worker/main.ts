@@ -7,12 +7,15 @@ import os from "node:os";
 import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
 import { jobFiles, jobs, revisions } from "../db/schema.js";
-import { generate, type Outcome } from "../engine/fetcl.js";
+import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import type { FetModel } from "../translator/model.js";
-import { readActivitiesXml, readSeeds, readSoftConflicts } from "../translator/results.js";
+import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "../server/config.js";
 
+/** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
+ * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
+const IMMEDIATE = { behavior: "immediate" } as const;
 const WORKER = `${os.hostname()}-${process.pid}`;
 const BASE = "timetable";
 
@@ -22,7 +25,7 @@ function claim(db: Db) {
     if (!next) return null;
     const r = tx.update(jobs).set({ state: "running", startedAt: new Date(), worker: WORKER }).where(and(eq(jobs.id, next.id), eq(jobs.state, "queued"))).run();
     return r.changes === 1 ? tx.select().from(jobs).where(eq(jobs.id, next.id)).get()! : null;
-  });
+  }, IMMEDIATE);
 }
 
 /** A running job's progress is written every second. One silent for two minutes lost its worker: it can't be resumed,
@@ -40,17 +43,30 @@ function recover(db: Db) {
   }
 }
 
+function readOr(file: string): string | null {
+  try {
+    return readFileSync(file, "utf8");
+  } catch {
+    return null;
+  }
+}
+
+/** What the app keeps of a run: the best timetable's placements, soft conflicts and seeds, and FET's own words about what went
+ * wrong: the activities it could not place (logs/difficult_activities.txt) and the messages it would have shown (errors and
+ * warnings). */
 export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel) {
-  if (!folder) return { outcome, placements: [], softConflicts: null, seedsBefore: null, seedsAfter: null };
-  const dir = path.join(outDir, folder);
-  const name = path.basename(folder);
-  const read = (suffix: string) => {
-    try {
-      return readFileSync(path.join(dir, `${name}_${suffix}`), "utf8");
-    } catch {
-      return null;
-    }
+  const logs = (f: string) => readOr(path.join(outDir, "logs", f));
+  const difficultText = logs("difficult_activities.txt");
+  const diagnostics = {
+    difficult: difficultText ? readDifficult(difficultText) : null,
+    errors: readFetMessages(logs("errors.txt") ?? ""),
+    warnings: readFetMessages(logs("warnings.txt") ?? ""),
   };
+  if (!folder) return { outcome, placements: [], softConflicts: null, seedsBefore: null, seedsAfter: null, ...diagnostics };
+  const dir = path.join(outDir, folder);
+  // NAME/, or NAME-highest/ and NAME-current/ after a stop: the files inside are named NAME_... in each.
+  const name = path.basename(folder).replace(/-(highest|current)$/, "");
+  const read = (suffix: string) => readOr(path.join(dir, `${name}_${suffix}`));
   const acts = read("activities.xml");
   const soft = read("soft_conflicts.txt");
   const before = read("random_seed_before.txt");
@@ -62,7 +78,14 @@ export function readResult(outcome: Outcome, folder: string | null, outDir: stri
     softConflicts: soft ? readSoftConflicts(soft) : null,
     seedsBefore: before ? readSeeds(before) : null,
     seedsAfter: after ? readSeeds(after) : null,
+    ...diagnostics,
   };
+}
+
+/** Why a run failed, in FET's words: its error messages if it wrote any, otherwise the last lines it printed. */
+function failure(stdout: string, result: { errors?: string[] } | null) {
+  const last = stdout.trim().split("\n").slice(-3).join("\n");
+  return result?.errors?.length ? `${last}\n\n${result.errors.join("\n\n")}` : last;
 }
 
 async function runJob(db: Db, job: typeof jobs.$inferSelect) {
@@ -73,10 +96,10 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
   try {
     db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
-    const settings = job.settings as { timeLimitSeconds: number };
+    const settings = job.settings as { timeLimitSeconds: number; fileName?: string };
     const res = await generate({
       fet: writeFet(model),
-      baseName: BASE,
+      baseName: settings.fileName ? fileStem(settings.fileName) : BASE,
       timeLimitSeconds: settings.timeLimitSeconds,
       seeds: job.seeds as number[],
       workDir,
@@ -103,13 +126,13 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
           outcome: res.outcome,
           log: res.stdout.slice(0, 200_000),
           result,
-          error: error ?? (state === "failed" ? res.stdout.trim().split("\n").slice(-5).join("\n") : null),
+          error: error ?? (state === "failed" ? failure(res.stdout, result as { errors?: string[] } | null) : null),
           finishedAt: new Date(),
           progress: { placed: placed ?? 0, total, at: Date.now() },
         })
         .where(eq(jobs.id, job.id))
         .run();
-    });
+    }, IMMEDIATE);
     console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
   } finally {
     rmSync(workDir, { recursive: true, force: true });

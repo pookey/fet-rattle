@@ -78,3 +78,41 @@ export function readSoftConflicts(text: string): SoftConflicts | null {
           .filter((l) => l !== "");
   return { broken: Number(broken[1]), total: total[1], list };
 }
+
+/** What FET says about the activities it could not place, in `logs/difficult_activities.txt` (src/cl/fetcl.cpp, after
+ * "Impossible" or "Time exceeded"). `suspect` is the activity after the most it placed in the initial order, which FET names
+ * on a time-out as the one that "might cause problems"; `chain` the placed activities that led to the inconsistency, in order,
+ * the last ones most likely the difficult ones. */
+export interface Difficult {
+  suspect: number | null;
+  chain: number[];
+}
+
+export function readDifficult(text: string): Difficult {
+  const t = text.replace(/^\uFEFF/, "");
+  const sep = t.indexOf("----------");
+  const head = sep >= 0 ? t.slice(0, sep) : "";
+  const body = sep >= 0 ? t.slice(sep) : t;
+  const s = /(?:^|\n)Id: (\d+) \(/.exec(head);
+  const chain: number[] = [];
+  for (const m of body.matchAll(/(?:^|\n)No: \d+, Id: (\d+) \(/g)) chain.push(Number(m[1]));
+  return { suspect: s ? Number(s[1]) : null, chain };
+}
+
+/** The messages of `logs/errors.txt` or `logs/warnings.txt`: each dialog FET would have shown, written as "Title:", "Message:"
+ * (one or more lines), then its buttons (src/cl/messageboxescl.cpp). */
+export function readFetMessages(text: string): string[] {
+  const out: string[] = [];
+  const lines = text.replace(/^\uFEFF/, "").split("\n");
+  let cur: string[] | null = null;
+  for (const l of lines) {
+    if (l.startsWith("Message: ")) {
+      cur = [l.slice(9)];
+    } else if (cur && (/^Button \d+ text:/.test(l) || l.startsWith("Default button:") || l.startsWith("Title: ") || l.startsWith("Pressing "))) {
+      out.push(cur.join("\n").trim());
+      cur = null;
+    } else if (cur) cur.push(l);
+  }
+  if (cur) out.push(cur.join("\n").trim());
+  return out.filter((m) => m !== "");
+}

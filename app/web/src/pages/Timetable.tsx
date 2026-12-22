@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, Users } from "lucide-react";
+import { BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
@@ -10,6 +10,7 @@ import { HistoryPage } from "./tt/History";
 import { GeneratePage } from "./tt/Generate";
 import { GridPage } from "./tt/Grid";
 import { Overview } from "./tt/Overview";
+import { PupilsPage } from "./tt/Pupils";
 import type { Message } from "../api";
 
 const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = [
@@ -22,6 +23,7 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "data/tags", label: "Activity tags", icon: <Tags className="size-4" /> },
   { to: "data/teachers", label: "Teachers", icon: <Users className="size-4" /> },
   { to: "data/students", label: "Students", icon: <GraduationCap className="size-4" /> },
+  { to: "pupils", label: "Pupils", icon: <UserRound className="size-4" /> },
   { to: "data/rooms", label: "Rooms and buildings", icon: <Building2 className="size-4" /> },
   { to: "data/activities", label: "Activities", icon: <Shapes className="size-4" /> },
   { to: "data/time-constraints", label: "Time constraints", icon: <CalendarClock className="size-4" />, section: "Constraints" },
@@ -118,6 +120,7 @@ export function TimetablePage() {
           <Route path="view" element={<GridPage />} />
           <Route path="data/:section" element={<DataPage />} />
           <Route path="history" element={<HistoryPage />} />
+          <Route path="pupils" element={<PupilsPage />} />
         </Routes>
       </div>
     </div>

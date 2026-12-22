@@ -18,7 +18,8 @@ export type Outcome = "solved" | "impossible" | "timed out" | "interrupted" | "r
 export interface GenerateRequest {
   /** The .fet file's text. */
   fet: string;
-  /** The input file's name without .fet: it names the output folder and files. Letters, digits, - and _ only. */
+  /** The input file's name without .fet: it names the output folder and files, and FET writes it into some of them.
+   * Letters, digits, spaces and . _ ( ) - only (see fileStem). */
   baseName: string;
   timeLimitSeconds: number;
   seeds: number[];
@@ -51,6 +52,30 @@ export function randomSeeds(): number[] {
   return [M1, M1, M1, M2, M2, M2].map((m) => randomInt(1, m));
 }
 
+/** The seeds fet-cl accepts (src/cl/fetcl.cpp, main): six whole numbers from 0 to m1 - 1, where FET checks all six, the
+ * second component's too, against m1 (not m2), and neither component all zero. Returns the reason it refuses, or null. */
+export function seedProblem(seeds: number[]): string | null {
+  if (seeds.length !== 6) return "Give six random seed numbers";
+  const names = ["s10", "s11", "s12", "s20", "s21", "s22"];
+  for (let i = 0; i < 6; i++) {
+    if (!Number.isInteger(seeds[i]) || seeds[i] < 0 || seeds[i] >= M1) return `The random seed ${names[i]} component must be an integer number at least 0 and at most ${M1 - 1}`;
+  }
+  if (seeds[0] === 0 && seeds[1] === 0 && seeds[2] === 0) return "The random seed numbers for component 1: s10, s11, and s12, must not all be zero";
+  if (seeds[3] === 0 && seeds[4] === 0 && seeds[5] === 0) return "The random seeds numbers for component 2: s20, s21, and s22, must not all be zero";
+  return null;
+}
+
+const STEM = /^[\p{L}\p{N}_()-][\p{L}\p{N} ._()-]{0,99}$/u;
+
+/** The name of the file fet-cl is given, without .fet: the uploaded file's own name where it is a plain one, so that FET's
+ * output files are named and written as they would be for that file; otherwise one made from the timetable's name. */
+export function fileStem(source: string, name = "timetable"): string {
+  const base = source.split(/[\\/]/).pop()!.replace(/\.fet$/i, "");
+  if (STEM.test(base) && !base.endsWith(".")) return base;
+  const made = name.normalize("NFC").replace(/[^\p{L}\p{N}_()-]+/gu, "_").replace(/^_+|_+$/g, "").slice(0, 100);
+  return made || "timetable";
+}
+
 export function classify(stdout: string, exitCode: number | null): Outcome {
   const lines = stdout.split("\n").map((l) => l.trim());
   if (lines.includes("Generation successful")) return "solved";
@@ -78,7 +103,7 @@ export function lastPlaced(log: string): number | null {
 }
 
 export async function generate(req: GenerateRequest): Promise<GenerateResult> {
-  if (!/^[A-Za-z0-9_-]+$/.test(req.baseName)) throw new Error("bad base name");
+  if (fileStem(req.baseName) !== req.baseName) throw new Error("bad base name");
   if (!(req.timeLimitSeconds >= 1)) throw new Error("the time limit must be at least one second");
   const inDir = path.join(req.workDir, "in");
   const outDir = path.join(req.workDir, "out");

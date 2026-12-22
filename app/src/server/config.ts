@@ -19,6 +19,8 @@ export const config = {
   origins: (process.env.FET_ORIGINS ?? "").split(",").filter(Boolean),
   maxUploadBytes: Number(process.env.FET_MAX_UPLOAD_BYTES ?? 20 * 1024 * 1024),
   maxTimeLimitSeconds: Number(process.env.FET_MAX_TIME_LIMIT ?? 3600),
+  /** Generations waiting or running at once, per organisation: more are refused until one ends. */
+  maxActiveJobsPerOrg: Number(process.env.FET_MAX_ACTIVE_JOBS ?? 3),
   /** Where the source of this running version is (AGPL-3.0, section 13). */
   sourceUrl: process.env.FET_SOURCE_URL ?? "",
 };
