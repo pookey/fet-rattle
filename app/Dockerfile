@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1
-# The FET web app: the API, the worker and the unmodified FET 7.14.0 command-line engine (fet-cl), in one image.
+# The FET web app: the API, the worker and the FET 7.14.0 command-line engine (fet-cl) with the speed patches of patches/fet-7.14.0,
+# in one image.
 # Build from the repository's root folder:  docker build -f app/Dockerfile .   (compose.yaml does this for you)
 # Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
@@ -23,11 +24,11 @@ RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Relea
  && cmake --build /b --parallel \
  && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
 
-# ---- the engine the app runs: the same unmodified source, built with Clang guided by a profile of real runs. The results are
-# the same as the reference's and it is faster: oracle/bench/RESULTS.md. Trains here, so the profile suits this processor.
-# FET_BUILD=patched-clang-pgo-lto adds the speed patches of patches/fet-7.14.0, which do change the source.
+# ---- the engine the app runs: FET with the speed patches of patches/fet-7.14.0, built with Clang guided by a profile of real
+# runs. Its results are the same as the reference's and it is about twice as fast: oracle/bench/RESULTS.md. Trains here, so the
+# profile suits this processor. For the unmodified source, built the same way: --build-arg FET_BUILD=clang-pgo-lto
 FROM ubuntu:26.04 AS engine-fast
-ARG FET_BUILD=clang-pgo-lto
+ARG FET_BUILD=patched-clang-pgo-lto
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*
 COPY oracle/bench/build.sh /src/oracle/bench/
 COPY patches /src/patches
@@ -65,6 +66,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs libqt6co
 COPY --from=engine-fast /fet-cl /usr/local/bin/fet-cl
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
+COPY patches/fet-7.14.0 /opt/fet/patches
 WORKDIR /app
 COPY --from=app-build /src/app/node_modules ./node_modules
 COPY --from=app-build /src/app/dist ./dist
