@@ -61,7 +61,8 @@ Where a bound would need products of unknown sizes, the code checks it as it run
 
 ## Not covered, not checked
 - Only basic clashes, times not available, minimum days between activities, teachers' gaps, preferred times, and rooms that always hold.
-  At most 63 days and 63 hours. Everything else gives "not supported yet". Each further constraint type costs time in both languages, and those
+  At most 63 days and 63 hours. Everything else gives "not supported yet". That includes activities with one allowed slot,
+  which the original never moves, and the ties of version 5 of the input. Each further constraint type costs time in both languages, and those
   that don't fit in a day's word could reduce the gain. The app's engine takes 15 to 26% longer because of the blocks that aren't used here.
 - All times are from a shared x86-64 cloud machine, where one run varies by 10 to 20%. Rattle makes programs for x86-64 with AVX2 only, so on
   an Apple M4 it would run emulated, against a native FET. That wasn't measured, and could use up much of the gain.

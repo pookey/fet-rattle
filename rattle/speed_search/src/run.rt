@@ -37,7 +37,8 @@ pub enum Search {
 /// Why there is no timetable.
 #[derive(Clone, Copy, Drop)]
 pub enum Failure {
-    /// The file has a constraint that only versions 3 and 4 of the input have, or more than 63 days or hours in a day.
+    /// The file has a constraint that only versions 3 to 5 of the input have, an activity with one allowed slot, or more than
+    /// 63 days or hours in a day.
     NotSupported,
     /// The rooms are for another school.
     OtherRooms,
@@ -61,11 +62,17 @@ pub fn generate(p: &Problem, rooms: &Rooms, rng: &mut Rng, rounds: usize, tries:
     }
 }
 
-/// Whether none of the constraints that this search leaves out has a weight.
+/// Whether none of the constraints that this search leaves out has a weight, and no activity has only one allowed slot: the original
+/// never moves those (`fixedTimeActivity`), and this search would.
 fn is_supported(p: &Problem) -> bool {
     let e = &p.extra;
     let (min, max) = (&e.min, &e.max);
-    is_zero(&e.students.gaps_weight)
+    is_zero(&e.ties.same_time.weight)
+        && is_zero(&e.ties.same_hour.weight)
+        && is_zero(&e.ties.same_day.weight)
+        && is_zero(&e.ties.apart.weight)
+        && is_zero(&p.fixed)
+        && is_zero(&e.students.gaps_weight)
         && is_zero(&e.students.early_weight)
         && is_zero(&e.days.weight)
         && is_zero(&e.student_days.weight)

@@ -63,7 +63,9 @@ fn main() {
 fn print(result: &Result<Finished, Failure>) {
     match result {
         Ok(finished) => println!("placed\n{} {} {}", finished.rounds, finished.calls, finished.moves),
-        Err(Failure::NotSupported) => println!("not supported yet: a constraint of versions 3 and 4 of the input, or more than 63 hours in a day"),
+        Err(Failure::NotSupported) => println!(
+            "not supported yet: a constraint of versions 3 to 5 of the input, an activity with one allowed slot, or more than 63 hours in a day"
+        ),
         Err(Failure::OtherRooms) => println!("the rooms are for another school"),
         Err(Failure::Stopped(Stop::NoTime(act))) => println!("no time for activity {}", act),
         Err(Failure::Stopped(Stop::TooLong)) => println!("too long"),
