@@ -12,6 +12,7 @@ Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. Gener
 | `verify_port.py` | Compares the port in `rattle/` with the original, on the same files |
 | `random_rules.py` | Random timetables, of the kind that the port's `Writable` accepts, written as the original writes them; the original reads and writes them, for `verify_port.py` |
 | `rattle_tables.py` | Writes the tables in `rattle/model_schema` and `rattle/xml_table` from the two JSON files. `--check` only compares |
+| `dayhour.py` | Writes `app/src/edit/dayhour.ts`: each type's `hasWrongDayOrHour`, `canRepairWrongDayOrHour` and `repairWrongDayOrHour`, translated line by line. `--check` only compares |
 | `reference/` | Builds the docker image `fet-readwrite:7.14.0`: the original's engine with a small `main` |
 
     python3 tools/schema/extract.py           # write; add --check to compare with the checked-in files

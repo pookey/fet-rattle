@@ -12,6 +12,7 @@ import { removeActivity, removeSubject, removeTag, removeTeacher, removeGroup, r
 import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./students.js";
 
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
+import { resize, type Resized } from "./dayhour-run.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
@@ -251,13 +252,19 @@ function renameBuilding(m: FetModel, old: string, name: string) {
   b!.name = name;
 }
 
-/** DaysForm::ok (daysform.cpp 327) and HoursForm::ok: names must be given and differ, days from days and hours from hours (and the
- * real ones, in the mornings-afternoons mode). Only the names: changing how many there are is not supported yet. */
-function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>) {
+/** DaysForm::ok (daysform.cpp 327) and then HoursForm::ok (hoursform.cpp 309): names must be given and differ, days from days and
+ * hours from hours (and the real ones, in the mornings-afternoons mode). A new number of days or hours repairs or removes the
+ * constraints that no longer fit, as the original does (dayhour-run.ts). */
+function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>): Resized {
   const same = (a: unknown[] | null, b: unknown[] | null) => (a?.length ?? -1) === (b?.length ?? -1);
-  if (!same(e.days, m.days) || !same(e.hours, m.hours) || !same(e.realDays, m.realDays) || !same(e.realHours, m.realHours)) {
-    refuse("Changing the number of days or hours is not supported yet");
-  }
+  const counts = !same(e.days, m.days) || !same(e.hours, m.hours);
+  if (counts && m.mode === "Mornings_Afternoons") refuse("Changing the number of days or hours in the mornings-afternoons mode is not supported yet");
+  if (!same(e.realDays, m.realDays) || !same(e.realHours, m.realHours)) refuse("Changing the number of real days or real hours is not supported yet");
+  // DaysForm::removeDay and HoursForm::removeHour keep at least one; the spin boxes stop at MAX_DAYS_PER_WEEK and MAX_HOURS_PER_DAY.
+  if (e.days.length < 1) refuse("The number of days must be at least 1");
+  if (e.hours.length < 1) refuse("The number of hours must be at least 1");
+  if (e.days.length > 1000) refuse("Maximum number of days reached");
+  if (e.hours.length > 1440) refuse("Maximum number of hours reached");
   const check = (list: { name: string }[], what: string) => {
     const seen = new Map<string, number>();
     list.forEach((x, i) => {
@@ -266,11 +273,21 @@ function timeNames(m: FetModel, e: Extract<Edit, { op: "timeNames" }>) {
       seen.set(x.name, i);
     });
   };
+  const out = { modified: 0, removedTime: 0, removedSpace: 0 };
+  const add = (x: Resized) => {
+    out.modified += x.modified;
+    out.removedTime += x.removedTime;
+    out.removedSpace += x.removedSpace;
+  };
   check(e.days, "day");
   if (e.realDays) check(e.realDays, "real day");
+  if (e.days.length !== m.days.length) add(resize(m, "days", e.days.length));
+  Object.assign(m, { days: e.days, realDays: e.realDays });
   check(e.hours, "hour");
   if (e.realHours) check(e.realHours, "real hour");
-  Object.assign(m, { days: e.days, hours: e.hours, realDays: e.realDays, realHours: e.realHours });
+  if (e.hours.length !== m.hours.length) add(resize(m, "hours", e.hours.length));
+  Object.assign(m, { hours: e.hours, realHours: e.realHours });
+  return out;
 }
 
 // ---- applying an edit
@@ -430,7 +447,16 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number } | null {
+  if (edit.op === "timeNames") {
+    // The question of DaysForm::ok: "%1 constraints will be removed. %2 constraints will be modified."
+    try {
+      const x = timeNames(structuredClone(model), edit);
+      return x.modified || x.removedTime || x.removedSpace ? { activities: 0, timeConstraints: x.removedTime, spaceConstraints: x.removedSpace, modified: x.modified } : null;
+    } catch {
+      return null;
+    }
+  }
   if (!["remove", "removeStudents", "removeActivity", "removeRoom", "removeBuilding"].includes(edit.op)) return null;
   const copy = structuredClone(model);
   try {

@@ -1,6 +1,6 @@
 // Edits that the check against FET (scripts/w3-check.py) doesn't make: the names of days and hours.
 import { describe, expect, it } from "vitest";
-import { applyEdit } from "../src/edit/index.js";
+import { applyEdit, preview } from "../src/edit/index.js";
 import { readFet } from "../src/translator/read.js";
 import { writeFet } from "../src/translator/write.js";
 
@@ -20,9 +20,20 @@ describe("names of days and hours", () => {
     expect(out).toContain("<Hour>H2</Hour>");
   });
 
-  it("refuses empty and duplicate names with DaysForm's messages, and a change of number as not supported yet", () => {
+  it("refuses empty and duplicate names with DaysForm's messages", () => {
     expect(applyEdit(m, names(["Monday", ""], ["1", "2"]))).toEqual({ ok: false, refusal: "Empty names not allowed (the day number 2 has an empty name)." });
     expect(applyEdit(m, names(["A", "A"], ["1", "2"]))).toEqual({ ok: false, refusal: "Duplicate names not allowed (the day number 2 has the same name as the day number 1)." });
-    expect(applyEdit(m, names(["A"], ["1", "2"]))).toEqual({ ok: false, refusal: "Changing the number of days or hours is not supported yet" });
+    expect(applyEdit(m, names([], ["1", "2"]))).toEqual({ ok: false, refusal: "The number of days must be at least 1" });
+  });
+
+  it("repairs a constraint that names a day taken away, as repairWrongDayOrHour does, and says so first", () => {
+    const edit = names(["Mon"], ["1", "2"]);
+    expect(preview(m, edit)).toEqual({ activities: 0, timeConstraints: 0, spaceConstraints: 0, modified: 1 });
+    const a = applyEdit(m, edit);
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.timeConstraints[1].values.Slots).toEqual([]);
+    expect(writeFet(a.model)).toContain("<Number_of_Not_Available_Times>0</Number_of_Not_Available_Times>");
+    // More hours: nothing is wrong, so nothing changes but the hours.
+    expect(preview(m, names(["Mon", "Tue"], ["1", "2", "3"]))).toBeNull();
   });
 });

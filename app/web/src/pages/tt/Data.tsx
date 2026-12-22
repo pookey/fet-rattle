@@ -1,14 +1,15 @@
 import { clsx } from "clsx";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { MoreHorizontal, Plus, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Minus, MoreHorizontal, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
-import { type ConstraintTypeInfo, type FetModel } from "../../api";
+import { api, type ConstraintTypeInfo, type FetModel } from "../../api";
 import { ActivityDialog, ConstraintDialog, EditDialog, MultiPick, Pick, RemoveDialog, TextField, useCanEdit, useEdit, useSchema, type Edit } from "../../edit";
 import { MAX_ROOM_CAPACITY } from "../../../../src/edit/behaviours";
 import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
-import { hueOf, useModel, type ModelResponse } from "../../useTimetable";
+import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
 
 interface Column<T> {
   label: string;
@@ -291,40 +292,78 @@ function BuildingDialog({ open, onClose }: { open: Open; onClose: () => void }) 
   );
 }
 
-/** The names of the days and hours (DaysForm, HoursForm); how many there are can't be changed yet. */
+/** The days and hours (DaysForm, HoursForm): their names, and how many there are. A new number repairs or removes the
+ * constraints that no longer fit, as FET does; the dialog says how many first, as FET asks. */
 function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
   const shown = open?.kind === "time";
+  const { org, tt } = useTimetableIds();
   type L = { name: string; longName: string }[];
   const [days, setDays] = useState<L>([]);
   const [hours, setHours] = useState<L>([]);
   const [realDays, setRealDays] = useState<L | null>(null);
   const [realHours, setRealHours] = useState<L | null>(null);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
-    if (shown) (setDays(model.days.map((x) => ({ ...x }))), setHours(model.hours.map((x) => ({ ...x }))), setRealDays(model.realDays?.map((x) => ({ ...x })) ?? null), setRealHours(model.realHours?.map((x) => ({ ...x })) ?? null));
+    if (shown) (setDays(model.days.map((x) => ({ ...x }))), setHours(model.hours.map((x) => ({ ...x }))), setRealDays(model.realDays?.map((x) => ({ ...x })) ?? null), setRealHours(model.realHours?.map((x) => ({ ...x })) ?? null), setMoved(false));
   }, [shown]);
+  const edit: Edit = { op: "timeNames", days, hours, realDays, realHours };
+  const counts = days.length !== model.days.length || hours.length !== model.hours.length;
+  const takes = useQuery({
+    queryKey: ["preview", org, tt, JSON.stringify(edit)],
+    queryFn: () => api.post<{ takes: { timeConstraints: number; spaceConstraints: number; modified?: number } | null }>(`/orgs/${org}/timetables/${tt}/edits/preview`, { edit }),
+    enabled: shown && counts,
+    gcTime: 0,
+  });
   if (!shown) return null;
-  const table = (title: string, list: L, set: (l: L) => void) => (
+  // The mornings-afternoons mode also has real days and hours, which the app can't count yet.
+  const resizable = model.mode !== "Mornings_Afternoons";
+  const t = counts ? takes.data?.takes : null;
+  const removed = t ? t.timeConstraints + t.spaceConstraints : 0;
+  const table = (title: string, list: L, set: (l: L) => void, long: string | null) => (
     <fieldset>
-      <legend className="label">{title}</legend>
+      <legend className="label">
+        {title} <span className="muted font-normal">({list.length})</span>
+      </legend>
       <div className="space-y-1.5">
         {list.map((x, i) => (
-          <div key={i} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-2">
+          <div key={i} className={`grid ${long ? "grid-cols-[2rem_1fr_1fr_2rem]" : "grid-cols-[2rem_1fr_1fr]"} items-center gap-2`}>
             <span className="muted text-right text-xs tabular-nums">{i + 1}</span>
             <input className="input py-1.5" aria-label={`${title}: name ${i + 1}`} value={x.name} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
             <input className="input py-1.5" aria-label={`${title}: long name ${i + 1}`} placeholder="Long name" value={x.longName} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, longName: e.target.value } : y)))} />
+            {long && (
+              <button type="button" className="btn-ghost px-1.5 py-1" aria-label={`Remove ${x.name || `${long.toLowerCase()} ${i + 1}`}`} disabled={list.length < 2} onClick={() => (set(list.filter((_, j) => j !== i)), i < list.length - 1 && setMoved(true))}>
+                <Minus className="size-4" />
+              </button>
+            )}
           </div>
         ))}
       </div>
+      {long && (
+        // DaysForm::insertDay names a new day by its number, with the long name "Day N" (hours: "Hour N").
+        <button type="button" className="btn-ghost mt-2 text-sm" onClick={() => set([...list, { name: String(list.length + 1), longName: `${long} ${list.length + 1}` }])}>
+          <Plus className="size-4" /> Add {long.toLowerCase()}
+        </button>
+      )}
     </fieldset>
   );
   return (
-    <EditDialog open onOpenChange={(v) => !v && onClose()} title="Names of days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => ({ op: "timeNames", days, hours, realDays, realHours })} wide>
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title="Days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => edit} wide>
       <div className="grid gap-6 md:grid-cols-2">
-        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays)}
-        {table("Hours", hours, setHours)}
-        {realDays && table("Real days", realDays, setRealDays)}
-        {realHours && table("Real hours", realHours, setRealHours)}
+        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays, resizable ? "Day" : null)}
+        {table("Hours", hours, setHours, resizable ? "Hour" : null)}
+        {realDays && table("Real days", realDays, setRealDays, null)}
+        {realHours && table("Real hours", realHours, setRealHours, null)}
       </div>
+      {moved && (
+        <Alert tone="warning" title="Later ones move up">
+          Constraints name days and hours by their place, as in FET, so what was set for the next one now applies to the one that took its place.
+        </Alert>
+      )}
+      {counts && t && (
+        <Alert tone="warning" title="Some constraints no longer fit">
+          {[t.modified && `${t.modified} ${t.modified === 1 ? "constraint" : "constraints"} will be changed to fit`, removed && `${removed} ${removed === 1 ? "constraint" : "constraints"} will be removed`].filter(Boolean).join(", ")}, as FET does. You can restore the old ones from the history.
+        </Alert>
+      )}
     </EditDialog>
   );
 }
@@ -386,7 +425,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
     case "time":
       body = (
         <div className="grid gap-6 md:grid-cols-2">
-          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} actions={can ? <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "time" })}>Edit names</button> : null} />
+          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} actions={can ? <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "time" })}>Change days and hours</button> : null} />
           <DataTable title="Hours" rows={m.hours} empty="No hours" columns={[...basics, long]} />
         </div>
       );
