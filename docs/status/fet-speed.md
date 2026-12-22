@@ -42,7 +42,8 @@ they are impossible.
 - What is left can't be shortened much without changing the search: ordering the slots (7 to 19%) and drawing random numbers (2 to 7%) have to happen
   in the same way and number.
 
-## Ideas that would change the search (not done)
+## Ideas that would change the search
+Since tried: `docs/status/fet-search.md`. Idea 1 is done in part already in 7.14.0, which stops at a slot without conflicts.
 Each gives other timetables for the same seeds, so they need many seeds per case and the time to a full timetable as the measure, not the time per step.
 1. **Stop early.** FET evaluates every slot of an activity even after it has found one without conflicts. Skipping the rest saves their checks, but also
    the random numbers these draw. Likely the largest gain per step.

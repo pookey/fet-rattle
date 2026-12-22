@@ -158,7 +158,7 @@ export function JobActions({ job, canEdit }: { job: Job; canEdit: boolean }) {
     },
   });
   const again = useMutation({
-    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: job.settings.timeLimitSeconds, seeds: job.seeds }),
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: job.settings.timeLimitSeconds, engine: job.settings.engine, seeds: job.seeds }),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs", org, tt] }),
   });
   if (!canEdit) return null;

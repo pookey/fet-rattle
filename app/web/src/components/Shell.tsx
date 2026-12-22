@@ -79,7 +79,7 @@ export function Shell({ me }: { me: Me }) {
         <Outlet />
       </main>
       <footer className="border-t border-slate-200 py-4 text-center text-xs text-slate-500 dark:border-slate-800 dark:text-slate-400">
-        Generates timetables with a modified build (faster, with the same results) of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. Free software under the GNU AGPL v3.{" "}
+        Generates timetables with FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, as published or in one of our two faster, modified builds. Free software under the GNU AGPL v3.{" "}
         {config.data?.sourceUrl ? (
           <a className="underline hover:text-slate-700" href={config.data.sourceUrl}>
             Source code

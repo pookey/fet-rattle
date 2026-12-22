@@ -41,6 +41,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     title: "Generating",
     items: [
       "FET 7.14's own engine, in a build that is faster and gives the same timetables.",
+      "A choice of engine each time: that one, the original FET, or a new search that is faster still and finds other timetables under the same rules.",
       "Runs on the server: choose a time limit, watch its progress, and leave the page if you like.",
       "Says which activities couldn't be placed and which constraints weren't met.",
       "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
@@ -79,9 +80,8 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
   },
 ];
 
-const COMING: { title: string; text: string }[] = [
-  { title: "A choice of engine", text: "Original FET, the faster build with the same results, or a new search that is faster still and finds different timetables." },
-];
+/** What is being built. The heading is left out while there is nothing here. */
+const COMING: { title: string; text: string }[] = [];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
@@ -125,19 +125,21 @@ export function Features() {
         </div>
       </section>
 
-      <section aria-labelledby="coming" className="mt-12">
-        <h2 id="coming" className="flex items-center gap-2 text-xl font-semibold">
-          <Hammer className="size-5" aria-hidden /> Being built now
-        </h2>
-        <ul className="mt-4 grid gap-4 md:grid-cols-2">
-          {COMING.map((x) => (
-            <li key={x.title} className="card p-5">
-              <h3 className="font-semibold">{x.title}</h3>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{x.text}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {COMING.length > 0 && (
+        <section aria-labelledby="coming" className="mt-12">
+          <h2 id="coming" className="flex items-center gap-2 text-xl font-semibold">
+            <Hammer className="size-5" aria-hidden /> Being built now
+          </h2>
+          <ul className="mt-4 grid gap-4 md:grid-cols-2">
+            {COMING.map((x) => (
+              <li key={x.title} className="card p-5">
+                <h3 className="font-semibold">{x.title}</h3>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{x.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="not-yet" className="mt-12">
         <h2 id="not-yet" className="flex items-center gap-2 text-xl font-semibold">
