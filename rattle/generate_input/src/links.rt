@@ -1,0 +1,62 @@
+//! What version 5 of the input adds: for each activity, others that it has to start with or must not overlap.
+//! Original: `activitiesSameStartingTimeActivities` and `...Percentages`, the same for `...SameStartingHour...` and
+//! `...SameStartingDay...`, and `activitiesNotOverlapping...`, all in `generate_pre.cpp`.
+
+use crate::extra::empty_lists;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+#[derive(Drop)]
+pub struct Links {
+    pub sizes: Sizes,
+    pub of: Lists,
+    /// For each place in `of`.
+    pub weight: Row,
+    ghost fits: { specs.LinksFit sizes of weight },
+}
+
+#[derive(Drop)]
+pub struct Ties {
+    pub sizes: Sizes,
+    pub same_time: Links,
+    pub same_hour: Links,
+    pub same_day: Links,
+    pub apart: Links,
+    ghost same: { (same_time.sizes ≡ sizes) × (same_hour.sizes ≡ sizes) × (same_day.sizes ≡ sizes) × (apart.sizes ≡ sizes) },
+}
+
+impl Links {
+    fn none(sizes: Sizes) -> Links
+        ensures { result.sizes ≡ sizes }
+    {
+        let of = empty_lists(sizes.acts, sizes.acts);
+        let weight = Row::new(of.total(), ANY, 0);
+        Links { sizes, of, weight }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Links, ReadError>
+        ensures { (links : types.links-Links) → result ≡ Ok links → links.sizes ≡ sizes }
+    {
+        let of = from.lists(sizes.acts, sizes.acts)?;
+        let weight = from.row(of.total(), ANY)?;
+        Ok(Links { sizes, of, weight })
+    }
+}
+
+impl Ties {
+    pub fn none(sizes: Sizes) -> Ties
+        ensures { result.sizes ≡ sizes }
+    {
+        Ties { sizes, same_time: Links::none(sizes), same_hour: Links::none(sizes), same_day: Links::none(sizes), apart: Links::none(sizes) }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Ties, ReadError>
+        ensures { (ties : types.links-Ties) → result ≡ Ok ties → ties.sizes ≡ sizes }
+    {
+        let same_time = Links::read(from, sizes)?;
+        let same_hour = Links::read(from, sizes)?;
+        let same_day = Links::read(from, sizes)?;
+        let apart = Links::read(from, sizes)?;
+        Ok(Ties { sizes, same_time, same_hour, same_day, apart })
+    }
+}

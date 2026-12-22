@@ -1,0 +1,12 @@
+# Level 1 and 2 only, as in the other precompute crates: an index instead of `get`, or `+` and `-` instead of a saturating one.
+src/links.rt | let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };\n                    list.push(place); | constraints[a].push(place);
+src/links.rt | let Some(used) = internal.time.get(place) else { return Err(Stop::Internal(1203)) }; | let used = &internal.time[place];
+src/links.rt | let Some(place) = self.places.get_mut(other) else { return Err(Stop::Internal(1204)) }; | let place = &mut self.places[other];
+src/links.rt | (*place).saturating_sub(1) | *place - 1
+src/links.rt | for place in 0..internal.time.len() { | for place in 0..internal.time.len() + 1 {
+src/conflicts.rt | let Some(list) = of_teacher.get_mut(t) else { return Err(Stop::Internal(1211)) };\n            list.push(a); | of_teacher[t].push(a);
+src/conflicts.rt | let Some(apart) = links.apart.get(a) else { return Err(Stop::Internal(1215)) }; | let apart = &links.apart[a];
+src/same_time.rt | for k in j..acts.len() { | for k in j..acts.len() + 1 {
+src/same_time.rt | let Some(c) = rules.time_constraints.get(source) else { return Err(Stop::Internal(1222)) }; | let c = &rules.time_constraints[source];
+src/same_time.rt | let Some(&mark) = joined.get(*f) else { return Err(Stop::Internal(1230)) }; | let mark = joined[*f];
+src/same_time.rt | let Some(list) = members.get_mut(f) else { return Err(Stop::Internal(1229)) };\n        list.push(a); | members[f].push(a);

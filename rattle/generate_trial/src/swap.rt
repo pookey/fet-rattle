@@ -4,6 +4,7 @@
 
 use crate::clashes::clear_hours;
 use crate::days::keep_apart;
+use crate::ties::keep_ties;
 use generate_input::chance::{choose, skip};
 use generate_input::{LEVELS, Problem, Stop};
 use generate_state::state::State;
@@ -118,7 +119,10 @@ fn is_possible(
     if first + span > p.sizes.hours {
         return Ok(false);
     }
-    if !clear_hours(p, s, act, day, first, span, &mut work.found) || !keep_apart(p, s, rng, act, day, first, &mut work.found) {
+    if !clear_hours(p, s, act, day, first, span, &mut work.found)
+        || !keep_apart(p, s, rng, act, day, first, &mut work.found)
+        || !keep_ties(p, s, rng, act, slot, &mut work.found)
+    {
         return Ok(false);
     }
     s.plan(p, act, day, first, span);

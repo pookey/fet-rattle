@@ -8,6 +8,8 @@ use crate::{Dense, FULL};
 use model::number::{digits, write_int};
 use model::text::{Text, add};
 use precompute_internal::{Internal, Stop};
+use precompute_pairs::Link;
+use precompute_pairs::links::Links;
 
 /// `trialWeight`: 0 for no constraint, 2^32 - 1 for 100%, else what `threshold` says.
 fn weight(w: i64) -> Result<u64, Stop> {
@@ -98,13 +100,14 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
-    // Version 4 is version 3 and then the students' max days per week.
-    let mut students_days = false;
+    // Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
+    let linked = has_links(&d.links);
+    let mut students_days = linked;
     for &m in &d.students_days.max {
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -224,10 +227,44 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
             list(&mut out, of);
         }
     }
+    if linked {
+        for links in [&d.links.same_time, &d.links.same_hour, &d.links.same_day, &d.links.apart] {
+            write_links(&mut out, links)?;
+        }
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
     Ok(out)
+}
+
+fn has_links(links: &Links) -> bool {
+    for kind in [&links.same_time, &links.same_hour, &links.same_day, &links.apart] {
+        for list in kind {
+            if list.len() > 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// For each activity the others, and then all their weights.
+fn write_links(out: &mut Out, links: &Vec<Vec<Link>>) -> Result<(), Stop> {
+    for of in links {
+        let mut others = Vec::new();
+        for link in of {
+            others.push(link.other);
+        }
+        list(out, &others);
+    }
+    for of in links {
+        for link in of {
+            item(out, weight(link.weight)?);
+        }
+    }
+    end(out);
+    Ok(())
 }
 
 fn ints(out: &mut Out, items: &Vec<i32>) {

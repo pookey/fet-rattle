@@ -22,6 +22,8 @@ use precompute_internal::{Internal, Stop};
 pub use precompute_limits::{FULL, NONE, Pair};
 use precompute_daily::{max_hours, min_hours};
 use precompute_limits::{days, hours, students, times};
+use precompute_pairs::links::{self, Links};
+use precompute_pairs::{conflicts, same_time};
 
 /// Places are the internal ones: activities, teachers, subgroups. A slot is `day + hour * days`, as in the original.
 #[derive(Drop)]
@@ -57,6 +59,8 @@ pub struct Dense {
     pub max_days: days::MaxDays,
     /// The same for each subgroup, and for each activity its subgroups with that limit.
     pub students_days: days::MaxDays,
+    /// For each activity, those that start with it or must not overlap it.
+    pub links: Links,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
     pub teacher_off: Vec<Vec<Vec<bool>>>,
@@ -98,6 +102,9 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let max_days = days::teachers(internal, log)?;
     let teacher_hours = hours::teacher_hours(internal, &off, &max_days.max, log)?;
     let (gaps_weight, gaps_limit) = hours::gaps_per_week(rules, internal, log)?;
+    let links = links::links(internal)?;
+    let conflicts = conflicts::conflicts(internal, &links)?;
+    let classes = same_time::classes(rules, internal, &conflicts, log)?;
     let teacher_max = max_hours::teachers(internal, &off, &teacher_hours, &max_days.max, log)?;
     let teachers_min = min_hours::teachers(internal, &teacher_hours, log)?;
     let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, &students_days.max, log)?;
@@ -111,7 +118,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let teacher_weights = greatest(&min_hours.teacher_weight, &teacher_max)?;
     let (teacher_counted, counted_of) = hours::counted_teachers(internal, &gaps_weight, &teacher_weights)?;
     order::check_fixed(internal, &off.not_allowed)?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts)?;
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }
@@ -139,6 +146,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         subgroup_max,
         max_days,
         students_days,
+        links,
         breaks: off.breaks,
         teacher_off: off.teacher_off,
         subgroup_off: off.subgroup_off,

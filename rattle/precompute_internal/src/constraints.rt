@@ -4,9 +4,10 @@
 //! `computeInternalStructure`); in `timeconstraint.cpp`, `ConstraintBreakTimes::computeInternalStructure` (line 16936),
 //! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
 //! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
-//! Preferred times are in `preferred.rt`.
+//! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`.
 
 use crate::log::{Buttons, Log};
+use crate::together::Relation;
 use crate::{Internal, Stop, with_description};
 use model::names::Names;
 use model::rules::{Constraint, Rules, Slot, Value};
@@ -46,6 +47,8 @@ pub enum Kept {
     StartAt(usize, usize, usize),
     /// Activities and their allowed times: starts, or with `true` times that the whole activity must be inside.
     Starts(Vec<usize>, Vec<(usize, usize)>, bool),
+    /// Activities that start together in some way, or must not overlap, in the constraint's order.
+    Together(Relation, Vec<usize>),
 }
 
 #[derive(Drop, Clone)]
@@ -110,7 +113,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
                     known = true;
                 }
             }
-            if !known && !crate::preferred::is_preferred(c) {
+            if !known && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
                 return Err(not_supported(c));
             }
         }
@@ -159,15 +162,22 @@ pub fn compute(rules: &Rules, teachers: &Names, internal: &mut Internal, log: &m
     Ok(ok)
 }
 
-/// Minimum days is left out when at most one of its activities is active.
+/// Minimum days, and a constraint of `together.rt`, is left out when at most one of its activities is active.
 fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -> Result<bool, Stop> {
     if crate::preferred::is_preferred(c) {
         return crate::preferred::has_inactive(rules, internal, c);
     }
+    if crate::together::relation(c).is_some() {
+        return one_left(internal, ints(c, 0)?);
+    }
     if !is(c, b"MinDaysBetweenActivities") {
         return Ok(false);
     }
-    let ids = ints(c, 1)?;
+    one_left(internal, ints(c, 1)?)
+}
+
+/// Whether at most one of these activities is active.
+fn one_left(internal: &Internal, ids: &Vec<i32>) -> Result<bool, Stop> {
     let mut inactive: usize = 0;
     for &id in ids {
         if internal.inactive.has(id) {
@@ -277,6 +287,22 @@ fn teacher_min_hours(rules: &Rules, teachers: &Names, c: &Constraint, log: &mut 
     Ok(Some(Kept::TeacherMinHours(Some(teacher), min)))
 }
 
+/// The active ones of these activities, or `None` after the original's message if fewer than two are.
+fn two_or_more(rules: &Rules, internal: &Internal, c: &Constraint, ids: &Vec<i32>, log: &mut Log) -> Option<Vec<usize>> {
+    let mut acts = Vec::new();
+    for &id in ids {
+        if let Some(a) = internal.active.find(id) {
+            acts.push(a);
+        }
+    }
+    if acts.len() <= 1 {
+        let description = model_describe::long(rules, c);
+        log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because you need 2 or more activities). Please correct it:\n", &description));
+        return None;
+    }
+    Some(acts)
+}
+
 /// A constraint's internal structure, or `None` if it is wrong.
 fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
     let (days, hours) = (internal.days, internal.hours);
@@ -307,17 +333,7 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
         return Ok(Some(Kept::StudentsOff(text(set), subgroups.clone(), times)));
     }
     if is(c, b"MinDaysBetweenActivities") {
-        let mut acts = Vec::new();
-        for &id in ints(c, 1)? {
-            if let Some(a) = internal.active.find(id) {
-                acts.push(a);
-            }
-        }
-        if acts.len() <= 1 {
-            let description = model_describe::long(rules, c);
-            log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because you need 2 or more activities). Please correct it:\n", &description));
-            return Ok(None);
-        }
+        let Some(acts) = two_or_more(rules, internal, c, ints(c, 1)?, log) else { return Ok(None) };
         return Ok(Some(Kept::MinDays(acts, int(c, 2)?, flag(c, 0)?)));
     }
     if is(c, b"TeacherMaxGapsPerWeek") {
@@ -411,6 +427,10 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     }
     if crate::preferred::is_preferred(c) {
         return crate::preferred::kept(rules, internal, c, log);
+    }
+    if let Some(relation) = crate::together::relation(c) {
+        let Some(acts) = two_or_more(rules, internal, c, ints(c, 0)?, log) else { return Ok(None) };
+        return Ok(Some(Kept::Together(relation, acts)));
     }
     Err(not_supported(c))
 }

@@ -148,6 +148,12 @@ def max_days(n, who=None, w=100):
             % (kind, weight(w), who_xml, n, kind))
 
 
+def together(kind, ids, w=100):
+    """`kind` is SameStartingTime, SameStartingHour, SameStartingDay or NotOverlapping."""
+    return ('<ConstraintActivities%s>%s<Number_of_Activities>%d</Number_of_Activities>%s<Active>true</Active><Comments></Comments>'
+            '</ConstraintActivities%s>' % (kind, weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), kind))
+
+
 def school(acts, time, space=None, years=None, teachers=4):
     years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] if years is None else years
     space = [basic_space()] if space is None else space
@@ -229,6 +235,25 @@ def cases():
     c['max-days-min-days'] = school(acts, [basic_time(), max_days(2, 'T0'), min_days([1, 2, 3], 1, w=100)])
     c['max-days-two-on-a-day'] = school(acts, [basic_time(), max_days(1, 'T0'), min_days([1, 2, 3], 1)])
     c['max-days'] = school(acts, [basic_time(), max_days(4), max_days(2, 'T1'), max_days(3, 'T3')])
+    # Activities 60 to 67 have teachers and students of their own, so only what a case adds makes them conflict. 99 is inactive.
+    own = acts + [activity(60 + i, 'T%d' % (4 + i), 'D%d' % i, duration=1 + i % 2) for i in range(8)] + [activity(99, 'T0', 'C0', active=False)]
+    own_years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] + [('D%d' % i, []) for i in range(8)]
+
+    def own_school(time):
+        return school(own, [basic_time()] + time, teachers=12, years=own_years)
+
+    c['same-time-clash'] = own_school([together('SameStartingTime', [1, 2])])
+    c['same-time-clash-weak'] = own_school([together('SameStartingTime', [1, 60, 2, 3], 95)])
+    c['same-time-indirect'] = own_school([together('SameStartingTime', [1, 60]), together('SameStartingTime', [60, 61]),
+                                          together('SameStartingTime', [2, 61]), together('SameStartingTime', [62, 63])])
+    c['same-time-must-not-overlap'] = own_school([together('SameStartingTime', [60, 61]), together('NotOverlapping', [61, 60, 62])])
+    c['same-time-may-overlap'] = own_school([together('SameStartingTime', [60, 61]), together('NotOverlapping', [61, 60, 62], 99.5)])
+    c['same-time-order'] = own_school([together('SameStartingTime', [66, 1]), together('SameStartingTime', [62, 64], 80),
+                                       together('SameStartingTime', [64, 66], 85), together('SameStartingTime', [63, 1], 79.9),
+                                       together('NotOverlapping', [65, 67], 80), together('NotOverlapping', [67, 61, 63], 79.99),
+                                       together('NotOverlapping', [66, 60], 81)])
+    c['together-inactive'] = own_school([together(k, [1, 99]) for k in ('SameStartingTime', 'SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
+    c['together'] = own_school([together(k, [60, 62, 64]) for k in ('SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
     return c
 
 

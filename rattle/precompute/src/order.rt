@@ -1,15 +1,17 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
 //! Original: `generate_pre.cpp`, `computeFixedActivities` (line 25851) and `sortActivities` (26567 to 27401). Without fixed
-//! activities, same starting times, consecutive or grouped pairs, rooms and grouping in the initial order, which aren't ported,
-//! an activity's weight is its conflicts and forbidden times, and `nMinDaysConstraintsBroken` is 0.
+//! activities, consecutive or grouped pairs, rooms and grouping in the initial order, which aren't ported, an activity's weight is
+//! its conflicts and forbidden times, made equal for activities that start together, and `nMinDaysConstraintsBroken` is 0.
 
 use crate::FULL;
 use crate::sort::stable_descending;
 use model::number::write_int;
 use model::rules::Rules;
 use model::text::{Text, add, text};
+use precompute_internal::{Internal, Kept, Relation, Stop};
 use precompute_limits::days::MaxDays;
-use precompute_internal::{Internal, Stop};
+use precompute_pairs::Link;
+use precompute_pairs::same_time::Classes;
 
 /// The original's `THRESHOLD=80.0`, in millionths of a percent.
 const THRESHOLD: i64 = 80000000;
@@ -51,51 +53,63 @@ fn days_lost(internal: &Internal, who: &Vec<usize>, max_days: &MaxDays) -> Resul
     Ok(total)
 }
 
-/// `nIncompatible`: the durations of the activities that share a teacher or a subgroup with this one, and its forbidden
-/// times, times its duration.
-fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays) -> Result<Vec<u64>, Stop> {
+/// The durations of the activities that can't be at the same time as this class, at `THRESHOLD` or more. Activities that must start
+/// together have each other's conflicts (`sortActivities` line 26644), so it is the same for the whole class: that of every class
+/// with an activity in conflict with one of this class.
+fn conflict_hours(internal: &Internal, classes: &Classes, conflicts: &Vec<Vec<Link>>, class: usize, seen: &mut Vec<usize>) -> Result<u64, Stop> {
+    let Some(members) = classes.members.get(class) else { return Err(Stop::Internal(601)) };
+    // `seen[c] == class + 1` once class c is counted for this one.
+    let mark = class.saturating_add(1);
+    if let Some(s) = seen.get_mut(class) {
+        *s = mark;
+    }
+    let mut total: u64 = 0;
+    for &a in members {
+        let Some(list) = conflicts.get(a) else { return Err(Stop::Internal(602)) };
+        for link in list {
+            let Some(&other) = classes.first.get(link.other) else { return Err(Stop::Internal(603)) };
+            let Some(s) = seen.get_mut(other) else { return Err(Stop::Internal(604)) };
+            if link.weight >= THRESHOLD && *s != mark {
+                *s = mark;
+                total = total.saturating_add(hours_of(internal, classes, other)?);
+            }
+        }
+    }
+    Ok(total)
+}
+
+/// The durations of a class.
+fn hours_of(internal: &Internal, classes: &Classes, class: usize) -> Result<u64, Stop> {
+    let Some(members) = classes.members.get(class) else { return Err(Stop::Internal(605)) };
+    let mut total: u64 = 0;
+    for &a in members {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(606)) };
+        total = total.saturating_add(act.duration as u64);
+    }
+    Ok(total)
+}
+
+/// `nIncompatible` before the classes are made equal: the activity's conflicts and its forbidden times, times its duration.
+fn weights(
+    internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
+    conflicts: &Vec<Vec<Link>>,
+) -> Result<Vec<u64>, Stop> {
     let n = internal.activities.len();
-    let mut of_teacher: Vec<Vec<usize>> = Vec::new();
-    for _ in 0..internal.teachers {
-        of_teacher.push(Vec::new());
-    }
-    let mut of_subgroup: Vec<Vec<usize>> = Vec::new();
-    for _ in 0..internal.students.subgroups.len() {
-        of_subgroup.push(Vec::new());
-    }
-    for a in 0..n {
-        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(601)) };
-        for &t in &act.teachers {
-            let Some(list) = of_teacher.get_mut(t) else { return Err(Stop::Internal(602)) };
-            list.push(a);
-        }
-        for &s in &act.subgroups {
-            let Some(list) = of_subgroup.get_mut(s) else { return Err(Stop::Internal(603)) };
-            list.push(a);
-        }
-    }
-    // `seen[j] == i + 1` once activity j is counted for activity i.
     let mut seen: Vec<usize> = Vec::new();
+    let mut of_class: Vec<u64> = Vec::new();
     for _ in 0..n {
         seen.push(0);
     }
+    for class in 0..n {
+        of_class.push(conflict_hours(internal, classes, conflicts, class, &mut seen)?);
+    }
     let mut out = Vec::new();
     for i in 0..n {
-        let Some(act) = internal.activities.get(i) else { return Err(Stop::Internal(604)) };
-        let mut total: u64 = 0;
-        let mark = i.saturating_add(1);
-        if let Some(s) = seen.get_mut(i) {
-            *s = mark;
-        }
-        for &t in &act.teachers {
-            let Some(list) = of_teacher.get(t) else { return Err(Stop::Internal(605)) };
-            total = total.saturating_add(count_new(internal, list, &mut seen, mark)?);
-        }
-        for &s in &act.subgroups {
-            let Some(list) = of_subgroup.get(s) else { return Err(Stop::Internal(606)) };
-            total = total.saturating_add(count_new(internal, list, &mut seen, mark)?);
-        }
-        let Some(row) = not_allowed.get(i) else { return Err(Stop::Internal(607)) };
+        let (Some(act), Some(&class), Some(row)) = (internal.activities.get(i), classes.first.get(i), not_allowed.get(i)) else {
+            return Err(Stop::Internal(607));
+        };
+        let Some(&hours) = of_class.get(class) else { return Err(Stop::Internal(608)) };
+        let mut total = hours;
         for &w in row {
             if w >= THRESHOLD {
                 total = total.saturating_add(1);
@@ -109,25 +123,37 @@ fn weights(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays,
     Ok(out)
 }
 
-/// The durations of the activities in `list` not counted yet, which it marks.
-fn count_new(internal: &Internal, list: &Vec<usize>, seen: &mut Vec<usize>, mark: usize) -> Result<u64, Stop> {
-    let mut total: u64 = 0;
-    for &j in list {
-        let Some(s) = seen.get_mut(j) else { return Err(Stop::Internal(608)) };
-        if *s != mark {
-            *s = mark;
-            let Some(other) = internal.activities.get(j) else { return Err(Stop::Internal(609)) };
-            total = total.saturating_add(other.duration as u64);
-        }
+/// Gives each of these activities the greatest weight of any of them.
+fn level(keys: &mut Vec<u64>, acts: &Vec<usize>) -> Result<(), Stop> {
+    let mut most: u64 = 0;
+    for &a in acts {
+        let Some(&key) = keys.get(a) else { return Err(Stop::Internal(609)) };
+        most = most.max(key);
     }
-    Ok(total)
+    for &a in acts {
+        let Some(key) = keys.get_mut(a) else { return Err(Stop::Internal(613)) };
+        *key = most;
+    }
+    Ok(())
 }
 
 /// `copyOfInitialPermutation`.
-pub fn initial_order(internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays)
-    -> Result<Vec<usize>, Stop>
-{
-    let keys = weights(internal, not_allowed, max_days, students_days)?;
+pub fn initial_order(
+    internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
+    conflicts: &Vec<Vec<Link>>,
+) -> Result<Vec<usize>, Stop> {
+    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts)?;
+    for members in &classes.members {
+        level(&mut keys, members)?;
+    }
+    // Then each constraint at `THRESHOLD` or more, one after the other (line 26915), which also joins across classes.
+    for used in &internal.time {
+        if let Kept::Together(relation, acts) = &used.kept {
+            if relation.is(Relation::SameTime) && used.weight as i64 >= THRESHOLD {
+                level(&mut keys, acts)?;
+            }
+        }
+    }
     stable_descending(&keys)
 }
 

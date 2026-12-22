@@ -1,0 +1,54 @@
+//! Which activities can't be at once: they share a teacher or a subgroup, or must not overlap.
+//! Original: `activitiesConflictingPercentage` as `computeActivitiesConflictingPercentage` (`generate_pre.cpp` line 17320) makes it.
+//! There an activity also conflicts with itself, which every use leaves out, and the weight of activities not overlapping is cut to a
+//! whole percent, which changes no comparison with 80 or 100, the only two that are made.
+
+use crate::links::{Gather, Links, empty};
+use crate::{FULL, Link};
+use precompute_internal::{Internal, Stop};
+
+/// For each activity, those that it conflicts with.
+pub fn conflicts(internal: &Internal, links: &Links) -> Result<Vec<Vec<Link>>, Stop> {
+    let n = internal.activities.len();
+    let mut of_teacher: Vec<Vec<usize>> = empty(internal.teachers);
+    let mut of_subgroup: Vec<Vec<usize>> = empty(internal.students.subgroups.len());
+    for a in 0..n {
+        let act = &internal.activities[a];
+        for &t in &act.teachers {
+            let Some(list) = of_teacher.get_mut(t) else { return Err(Stop::Internal(1211)) };
+            list.push(a);
+        }
+        for &s in &act.subgroups {
+            let Some(list) = of_subgroup.get_mut(s) else { return Err(Stop::Internal(1212)) };
+            list.push(a);
+        }
+    }
+    let mut gather = Gather::new(n);
+    let mut out = Vec::new();
+    for a in 0..n {
+        let act = &internal.activities[a];
+        for &t in &act.teachers {
+            let Some(list) = of_teacher.get(t) else { return Err(Stop::Internal(1213)) };
+            add_all(&mut gather, a, list)?;
+        }
+        for &s in &act.subgroups {
+            let Some(list) = of_subgroup.get(s) else { return Err(Stop::Internal(1214)) };
+            add_all(&mut gather, a, list)?;
+        }
+        let Some(apart) = links.apart.get(a) else { return Err(Stop::Internal(1215)) };
+        for link in apart {
+            gather.add(link.other, link.weight)?;
+        }
+        out.push(gather.take()?);
+    }
+    Ok(out)
+}
+
+fn add_all(gather: &mut Gather, a: usize, list: &Vec<usize>) -> Result<(), Stop> {
+    for &b in list {
+        if b != a {
+            gather.add(b, FULL)?;
+        }
+    }
+    Ok(())
+}

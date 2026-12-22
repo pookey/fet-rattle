@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "precompute_pairs",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//model_describe", "//precompute_internal", "@rattle//library/std"],
+)

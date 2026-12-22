@@ -1,0 +1,47 @@
+//! Activities that start at the same time, hour or day, or that must not overlap. Each constraint is a list of activities.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintActivitiesSameStartingTime`
+//! (lines 10610 and 10677), `ConstraintActivitiesNotOverlapping` (10938, 11005), and the same of `...SameStartingHour` and
+//! `...SameStartingDay` (24302, 24369), which are copies of the first.
+
+use model::rules::Constraint;
+use model::text::same;
+use model_schema::kind;
+
+/// What two activities of the constraint have to do.
+#[derive(Clone, Copy)]
+pub enum Relation {
+    SameTime,
+    SameHour,
+    SameDay,
+    Apart,
+}
+
+impl Relation {
+    pub fn is(self, other: Relation) -> bool {
+        match (self, other) {
+            (Relation::SameTime, Relation::SameTime) => true,
+            (Relation::SameHour, Relation::SameHour) => true,
+            (Relation::SameDay, Relation::SameDay) => true,
+            (Relation::Apart, Relation::Apart) => true,
+            _ => false,
+        }
+    }
+}
+
+/// The relation of a constraint of these four types.
+pub fn relation(c: &Constraint) -> Option<Relation> {
+    let Some(k) = kind(c.kind) else { return None };
+    if same(k.name, b"ActivitiesSameStartingTime") {
+        return Some(Relation::SameTime);
+    }
+    if same(k.name, b"ActivitiesSameStartingHour") {
+        return Some(Relation::SameHour);
+    }
+    if same(k.name, b"ActivitiesSameStartingDay") {
+        return Some(Relation::SameDay);
+    }
+    if same(k.name, b"ActivitiesNotOverlapping") {
+        return Some(Relation::Apart);
+    }
+    None
+}

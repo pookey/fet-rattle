@@ -18,3 +18,7 @@ src/run.rt | self.lost.push(act);\n        Ok(()) | self.lost.push(act);\n      
 src/run.rt | for i in 0..last + 1 { | for i in 0..last + 2 {
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
+# 5d: activities that start together or must not overlap
+src/ties.rt | for place in links.of.start(act)..links.of.end(act) {\n        let other = links.of.get(place);\n        let at = s.times.get(other);\n        if at < p.sizes.slots {\n            let ignored | for place in links.of.start(act)..links.of.end(act) + 1 {\n        let other = links.of.get(place);\n        let at = s.times.get(other);\n        if at < p.sizes.slots {\n            let ignored
+src/ties.rt | if at < p.sizes.slots {\n            let (other_day | if at <= p.sizes.slots {\n            let (other_day
+src/ties.rt | keep_from_overlapping(p, s, rng, &ties.apart, act, slot, found) | keep_from_overlapping(p, s, rng, &ties.apart, slot, slot, found)

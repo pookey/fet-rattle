@@ -1,10 +1,11 @@
 //! What version 3 of the input adds: the limits of the constraints that task 5b ported, one struct for each kind; and what
-//! version 4 adds to version 3, the students' max days per week.
+//! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
 ghost { use Rattle.table.specs as sized };
 
+use crate::links::Ties;
 use crate::{Numbers, ReadError, Sizes};
 use table::{ANY, Lists, Row};
 
@@ -19,7 +20,8 @@ pub struct Extra {
     pub max: MaxHours,
     pub days: MaxDays,
     pub student_days: StudentDays,
-    ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) },
+    pub ties: Ties,
+    ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -109,19 +111,21 @@ impl Extra {
             max: MaxHours::none(sizes),
             days: MaxDays::none(sizes),
             student_days: StudentDays::none(sizes),
+            ties: Ties::none(sizes),
         }
     }
 
-    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days only in version 4.
-    pub fn read(from: &mut Numbers, sizes: Sizes, version_4: bool) -> Result<Extra, ReadError>
+    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
         let students = Students::read(from, sizes)?;
         let min = MinHours::read(from, sizes)?;
         let max = MaxHours::read(from, sizes)?;
         let days = MaxDays::read(from, sizes)?;
-        let student_days = if version_4 { StudentDays::read(from, sizes)? } else { StudentDays::none(sizes) };
-        Ok(Extra { sizes, students, min, max, days, student_days })
+        let student_days = if version >= 4 { StudentDays::read(from, sizes)? } else { StudentDays::none(sizes) };
+        let ties = if version >= 5 { Ties::read(from, sizes)? } else { Ties::none(sizes) };
+        Ok(Extra { sizes, students, min, max, days, student_days, ties })
     }
 }
 
@@ -272,7 +276,7 @@ impl StudentDays {
     }
 }
 
-fn empty_lists(count: usize, bound: usize) -> Lists
+pub fn empty_lists(count: usize, bound: usize) -> Lists
     requires { bound ≤ 2 ^ 32 }
     ensures { sized.ListsOf result count bound }
 {

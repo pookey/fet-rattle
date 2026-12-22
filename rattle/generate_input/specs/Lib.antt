@@ -69,3 +69,7 @@ MaxDaysFit sizes max weight of = RowOf max sizes.teachers any × RowOf weight si
 -- The same for subgroups.
 abbrev pub StudentDaysFit : Sizes → (max weight : Row) → (of : Lists) → Type 0
 StudentDaysFit sizes max weight of = RowOf max sizes.subgroups any × RowOf weight sizes.subgroups any × ListsOf of sizes.acts sizes.subgroups
+
+-- For each activity, others that a constraint ties it to, and a weight for each of these.
+abbrev pub LinksFit : Sizes → (of : Lists) → (weight : Row) → Type 0
+LinksFit sizes of weight = ListsOf of sizes.acts sizes.acts × RowOf weight (length of.items.items) any

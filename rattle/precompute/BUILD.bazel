@@ -3,7 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "precompute",
     visibility = ["//visibility:public"],
-    deps = ["//model", "//model_describe", "//model_schema", "//precompute_daily", "//precompute_internal", "//precompute_limits", "@rattle//library/std"],
+    deps = ["//model", "//model_describe", "//model_schema", "//precompute_daily", "//precompute_internal", "//precompute_limits", "//precompute_pairs", "@rattle//library/std"],
 )
 
 rattle_test(

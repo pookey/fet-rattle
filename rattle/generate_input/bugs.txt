@@ -29,3 +29,7 @@ src/numbers.rt |         if value == -1 {\n            return Ok(bound - 1); |  
 # 5c: version 4, the students' max days per week
 src/extra.rt |         StudentDays { sizes, max: Row::new(s, ANY, NONE), weight: Row::new(s, ANY, 0), of: empty_lists(sizes.acts, s) } |         StudentDays { sizes, max: Row::new(sizes.teachers, ANY, NONE), weight: Row::new(s, ANY, 0), of: empty_lists(sizes.acts, s) }
 src/extra.rt |         let of = from.lists(sizes.acts, s)?;\n        Ok(StudentDays | let of = from.lists(sizes.acts, sizes.teachers)?;\n        Ok(StudentDays
+# 5d: version 5, activities that start together or must not overlap
+src/links.rt | let weight = from.row(of.total(), ANY)?; | let weight = from.row(sizes.acts, ANY)?;
+src/links.rt | let of = from.lists(sizes.acts, sizes.acts)?; | let of = from.lists(sizes.acts, sizes.slots)?;
+src/links.rt | let of = empty_lists(sizes.acts, sizes.acts); | let of = empty_lists(sizes.slots, sizes.acts);
