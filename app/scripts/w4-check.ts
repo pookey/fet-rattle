@@ -81,7 +81,8 @@ async function main() {
   const cases: any[] = manifest.cases.filter((c: any) => glob.test(c.id));
   if (!existsSync(EXAMPLES)) throw new Error(`FET's examples are not in ${EXAMPLES}`);
 
-  const r = await call("POST", "/dev/sign-in", JSON.stringify({ email: "w4-check@example.org", name: "W4 check" }));
+  // A new organisation each run, so that no job left over from an earlier run counts towards its limit.
+  const r = await call("POST", "/dev/sign-in", JSON.stringify({ email: `w4-check-${Date.now()}@example.org`, name: "W4 check" }));
   if (!r.ok) throw new Error("dev sign-in failed: " + r.status);
   cookie = r.headers.get("set-cookie")!.split(";")[0];
   const org = (await json("GET", "/me")).orgs[0].id as string;
