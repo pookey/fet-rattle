@@ -103,3 +103,13 @@ pub fn ends(busy: u64) -> (usize, usize)
 {
     ((busy.trailing_zeros() & 63) as usize, 63 - (busy.leading_zeros() & 63) as usize)
 }
+
+/// How many hours without a break there are around the hours of `part`, which are one run, when `busy` has more.
+#[inline(always)]
+pub fn run(busy: u64, part: u64) -> usize {
+    let all = busy | part;
+    let first = (part.trailing_zeros() & 63) as usize;
+    let after = !(all >> first);
+    let before = !(all << 1 << (63 - first));
+    after.trailing_zeros() as usize + before.leading_zeros() as usize
+}

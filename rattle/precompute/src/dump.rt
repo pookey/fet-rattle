@@ -7,6 +7,7 @@ use crate::weight::threshold;
 use crate::{Dense, FULL};
 use model::number::{digits, write_int};
 use model::text::{Text, add};
+use precompute_daily::max_hours::Two;
 use precompute_internal::{Internal, Stop};
 use precompute_pairs::Link;
 use precompute_pairs::links::Links;
@@ -101,15 +102,17 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let roomy = d.rooms.are_used();
+    let more = has_more(d);
+    let roomy = more || d.rooms.are_used();
     let linked = roomy || has_links(&d.links);
     let mut students_days = linked;
     for &m in &d.students_days.max {
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -237,10 +240,35 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if roomy {
         write_rooms(&mut out, &d.rooms)?;
     }
+    if more {
+        ints(&mut out, &d.gaps_daily);
+        for two in [&d.teacher_run, &d.subgroup_run] {
+            write_two(&mut out, two)?;
+        }
+        write_links(&mut out, &d.links.after)?;
+        write_links(&mut out, &d.links.before)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
     Ok(out)
+}
+
+/// Whether something needs version 7.
+fn has_more(d: &Dense) -> bool {
+    for limits in [&d.gaps_daily, &d.teacher_run.max1, &d.subgroup_run.max1] {
+        for &m in limits {
+            if m >= 0 {
+                return true;
+            }
+        }
+    }
+    for list in &d.links.after {
+        if list.len() > 0 {
+            return true;
+        }
+    }
+    false
 }
 
 fn has_links(links: &Links) -> bool {
@@ -327,6 +355,13 @@ fn weights(out: &mut Out, items: &Vec<i64>) -> Result<(), Stop> {
     Ok(())
 }
 
+fn write_two(out: &mut Out, two: &Two) -> Result<(), Stop> {
+    ints(out, &two.max1);
+    weights(out, &two.weight1)?;
+    ints(out, &two.max2);
+    weights(out, &two.weight2)
+}
+
 fn students(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     weights(out, &d.students.gaps_weight)?;
     ints(out, &d.students.gaps_limit);
@@ -361,10 +396,7 @@ fn students(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     }
     end(out);
     for two in [&d.teacher_max, &d.subgroup_max] {
-        ints(out, &two.max1);
-        weights(out, &two.weight1)?;
-        ints(out, &two.max2);
-        weights(out, &two.weight2)?;
+        write_two(out, two)?;
     }
     item(out, flag(d.teacher_max.under_full));
     item(out, flag(d.subgroup_max.under_full));

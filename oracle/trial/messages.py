@@ -154,6 +154,20 @@ def together(kind, ids, w=100):
             '</ConstraintActivities%s>' % (kind, weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), kind))
 
 
+def day_gaps(n, t=None, w=100):
+    kind, who = ('TeacherMaxGapsPerDay', '<Teacher_Name>%s</Teacher_Name>' % t) if t else ('TeachersMaxGapsPerDay', '')
+    return '<Constraint%s>%s%s<Max_Gaps>%d</Max_Gaps><Active>true</Active><Comments></Comments></Constraint%s>' % (kind, weight(w), who, n, kind)
+
+
+def max_run(n, who=None, w=100, students_=False):
+    return max_hours(n, who, w, students_).replace('MaxHoursDaily', 'MaxHoursContinuously').replace('Maximum_Hours_Daily', 'Maximum_Hours_Continuously')
+
+
+def follow(first, second, w=100):
+    return ('<ConstraintTwoActivitiesConsecutive>%s<First_Activity_Id>%d</First_Activity_Id><Second_Activity_Id>%d</Second_Activity_Id>'
+            '<Active>true</Active><Comments></Comments></ConstraintTwoActivitiesConsecutive>' % (weight(w), first, second))
+
+
 def preferred_room(kind, about, rooms, w=100):
     """`about` has the fields before the rooms, as in <Subject>S0</Subject>. One room, or the kind with a list."""
     if isinstance(rooms, str):
@@ -286,6 +300,19 @@ def cases():
                                        together('NotOverlapping', [66, 60], 81)])
     c['together-inactive'] = own_school([together(k, [1, 99]) for k in ('SameStartingTime', 'SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
     c['together'] = own_school([together(k, [60, 62, 64]) for k in ('SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
+
+    c['day-gaps-weights'] = school(acts, [basic_time(), day_gaps(3), day_gaps(2, 'T0', 90), day_gaps(1, w=80), teacher_gaps('T0', 2, 90)])
+    c['day-gaps'] = school(acts, [basic_time(), day_gaps(3), day_gaps(2, 'T0'), day_gaps(5, 'T1'), teachers_gaps(1)])
+    c['run-too-many'] = school(acts, [basic_time(), max_run(6), max_run(5, 'T1', 95), max_run(4, 'T1', 90),
+                                      max_run(6, students_=True), max_run(5, 'C1', 95, True), max_run(4, 'C1b', 90, True)])
+    c['run-duration'] = school(acts + [activity(20, 'T3', 'C1b1', duration=3)], [basic_time(), max_run(2, 'T3'), max_hours(2, 'T3'), max_run(1, 'T3', 100),
+                               max_run(2, 'C1', students_=True), max_hours(2, 'C1', students_=True), max_run(1, 'C1b1', 90, True)])
+    c['run-duration-weak'] = school(acts, [basic_time(), max_run(1, w=95), max_run(1, 'C1', 50, True)])
+    c['run'] = school(acts, [basic_time(), max_run(5), max_run(4, 'T0', 99), max_run(5, 'C0', 90, True), max_run(3, students_=True)])
+    c['follow-inactive'] = own_school([follow(1, 99), follow(99, 60), follow(60, 61)])
+    c['follow-itself'] = own_school([follow(60, 60), follow(61, 62)])
+    c['follow-order'] = own_school([follow(66, 1), follow(62, 64, 80), follow(64, 66, 85), follow(63, 1, 79.9), follow(65, 67),
+                                    together('SameStartingTime', [67, 61]), follow(63, 65, 90)])
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

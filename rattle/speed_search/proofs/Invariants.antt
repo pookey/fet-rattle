@@ -8,6 +8,8 @@ from RattleGenerated.Prelude use ⊤
 from Rattle.speed_search.crate.given use
     ties-keep_from_overlapping-given,
     ties-keep_together-given,
+    ties-keep_following-given,
+    ties-follows-given,
     view-impl-View-look-given,
     rooms-is_free-given,
     rooms-impl-Rank-of-given,
@@ -212,3 +214,9 @@ ties-keep_together = record { loop-place = λ now. now.found.old.bound ≡ now.a
 
 abbrev pub ties-keep_from_overlapping {𝓁} : ties-keep_from_overlapping-given {𝓁, _}
 ties-keep_from_overlapping = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-keep_following {𝓁} : ties-keep_following-given {𝓁, _}
+ties-keep_following = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-follows {𝓁} : ties-follows-given {𝓁, _}
+ties-follows = record { loop-hour = λ now. ⊤; }

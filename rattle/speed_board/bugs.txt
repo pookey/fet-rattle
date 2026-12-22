@@ -23,3 +23,8 @@ src/learn.rt | while at > start && self.get | while at >= start && self.get
 src/board.rt | if slot < self.sizes.slots {\n            return self.days.add | if slot <= self.sizes.slots {\n            return self.days.add
 src/board.rt | let value = if p.fixed.get(act) == 1 { 1 } else { swapped }; | let value = if p.fixed.get(act) == 1 { 2 } else { swapped };
 src/board.rt | if from < p.sizes.slots {\n            self.days.remove | if from <= p.sizes.slots {\n            self.days.remove
+# 5g
+src/limited.rt | let teacher_runs = list_teachers(p, Kind::Runs); | let teacher_runs = list_groups(p, Kind::Runs);
+src/limited.rt | Kind::Runs => p.extra.runs.subgroups.limits(who), | Kind::Runs => p.extra.runs.teachers.limits(who),
+src/masks.rt | let first = (part.trailing_zeros() & 63) as usize; | let first = part.trailing_zeros() as usize;
+src/masks.rt | let before = !(all << 1 << (63 - first)); | let before = !(all << (64 - first));

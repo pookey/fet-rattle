@@ -1,5 +1,5 @@
 //! Activities that have to start at the same time, hour or day, and activities that must not overlap, as in `generate_trial::ties`, which
-//! cites the original.
+//! cites the original, and activities that must follow each other.
 
 use crate::swap::claim;
 use generate_input::chance::skip;
@@ -28,6 +28,8 @@ pub fn keep_ties(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, s
         && keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found)
         && keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found)
         && keep_from_overlapping(p, f, b, rng, &ties.apart, act, slot, found)
+        && keep_following(p, f, b, rng, &p.extra.runs.after, true, act, slot, found)
+        && keep_following(p, f, b, rng, &p.extra.runs.before, false, act, slot, found)
 }
 
 /// The original draws for each of the others that has a time, before it looks at that time.
@@ -73,6 +75,47 @@ fn keep_from_overlapping(
             if !ignored && f.bits(p, other, at) & bits != 0 && !claim(b, other, found) {
                 return false;
             }
+        }
+    }
+    true
+}
+
+/// `generate.cpp`, `randomSwap`, "allowed from two activities consecutive" (line 11592). The others come right after `act`, or right before
+/// it. The original draws for each of them that has a time.
+fn keep_following(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, links: &Links, after: bool, act: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (links.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots {
+            let ignored = skip(links.weight.get(place), rng);
+            let agree = if after { follows(p, f, act, slot, at) } else { follows(p, f, other, at, slot) };
+            if !ignored && !agree && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether slot `next` is right after `act` at `slot`, on the same day, with nothing but break hours between.
+fn follows(p: &Problem, f: &Fixed, act: usize, slot: usize, next: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) × (next < p.now.sizes.slots) }
+{
+    let day = f.day_of.get(slot);
+    let end = f.hour_of.get(slot) + p.duration.get(act);
+    let start = f.hour_of.get(next);
+    if f.day_of.get(next) != day || start < end {
+        return false;
+    }
+    for hour in end..start {
+        if p.breaks.get(0, day, hour) == 0 {
+            return false;
         }
     }
     true

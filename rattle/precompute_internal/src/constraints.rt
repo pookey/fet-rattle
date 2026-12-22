@@ -49,6 +49,13 @@ pub enum Kept {
     Starts(Vec<usize>, Vec<(usize, usize)>, bool),
     /// Activities that start together in some way, or must not overlap, in the constraint's order.
     Together(Relation, Vec<usize>),
+    /// Two activities, the second right after the first.
+    Follow(usize, usize),
+    /// Teachers' gaps per day: the teacher (`None` for all) and the limit.
+    TeacherGapsDaily(Option<usize>, i32),
+    /// Max hours continuously: the teacher or the subgroups (`None` for all) and the limit.
+    TeacherMaxRun(Option<usize>, i32),
+    StudentsMaxRun(Option<Vec<usize>>, i32),
     /// A room and when it isn't available.
     RoomOff(usize, Vec<(usize, usize)>),
     /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
@@ -119,7 +126,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
                     known = true;
                 }
             }
-            if !known && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
+            if !known && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
                 return Err(not_supported(c));
             }
         }
@@ -182,6 +189,10 @@ fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -
     }
     if crate::together::relation(c).is_some() {
         return one_left(internal, ints(c, 0)?);
+    }
+    if crate::runs::is_follow(c) {
+        // Unlike the others, it is left out when either is inactive (`timeconstraint.cpp` 24676).
+        return Ok(internal.inactive.has(int(c, 0)?) || internal.inactive.has(int(c, 1)?));
     }
     if !is(c, b"MinDaysBetweenActivities") {
         return Ok(false);
@@ -451,6 +462,9 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     if let Some(relation) = crate::together::relation(c) {
         let Some(acts) = two_or_more(rules, internal, c, ints(c, 0)?, log) else { return Ok(None) };
         return Ok(Some(Kept::Together(relation, acts)));
+    }
+    if crate::runs::is_about_runs(c) {
+        return crate::runs::kept(rules, teachers, internal, c, log);
     }
     Err(not_supported(c))
 }

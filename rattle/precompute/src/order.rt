@@ -1,7 +1,7 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
-//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without consecutive or grouped pairs and grouping in the
+//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without grouped pairs and grouping in the
 //! initial order, which aren't ported, an activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
-//! start together. Those with a fixed time come first (`fixed.rt`).
+//! start together or follow each other. Those with a fixed time come first (`fixed.rt`).
 
 use crate::fixed;
 use crate::sort::stable_descending;
@@ -12,7 +12,7 @@ use precompute_internal::{Internal, Kept, Relation, Stop};
 use precompute_limits::Pair;
 use precompute_limits::days::MaxDays;
 use precompute_pairs::Link;
-use precompute_pairs::same_time::Classes;
+use precompute_pairs::same_time::{Classes, with_followers};
 use precompute_rooms::Rooms;
 use precompute_rooms::difficulty::difficulty;
 
@@ -131,7 +131,7 @@ pub fn initial_order(
 ) -> Result<Vec<usize>, Stop> {
     let slots = fixed::fixed_slots(internal, not_allowed)?;
     let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots, rooms)?;
-    for members in &classes.members {
+    for members in &with_followers(internal, classes)?.members {
         level(&mut keys, members)?;
     }
     // Then each constraint at `THRESHOLD` or more, one after the other (line 26915), which also joins across classes.
@@ -139,6 +139,14 @@ pub fn initial_order(
         if let Kept::Together(relation, acts) = &used.kept {
             if relation.is(Relation::SameTime) && used.weight as i64 >= THRESHOLD {
                 level(&mut keys, acts)?;
+            }
+        }
+        if let Kept::Follow(first, second) = &used.kept {
+            if used.weight as i64 >= THRESHOLD {
+                let mut both = Vec::new();
+                both.push(*first);
+                both.push(*second);
+                level(&mut keys, &both)?;
             }
         }
     }

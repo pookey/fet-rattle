@@ -14,6 +14,10 @@ pub struct Links {
     pub same_hour: Vec<Vec<Link>>,
     pub same_day: Vec<Vec<Link>>,
     pub apart: Vec<Vec<Link>>,
+    /// Those that must come right after the activity, and those that must come right before it: `constrTwoActivitiesConsecutiveActivities`
+    /// and `inverseConstrTwoActivitiesConsecutiveActivities`, from `computeConstrTwoActivitiesConsecutive` (line 17508).
+    pub after: Vec<Vec<Link>>,
+    pub before: Vec<Vec<Link>>,
 }
 
 pub fn links(internal: &Internal) -> Result<Links, Stop> {
@@ -22,6 +26,8 @@ pub fn links(internal: &Internal) -> Result<Links, Stop> {
         same_hour: of(internal, Relation::SameHour)?,
         same_day: of(internal, Relation::SameDay)?,
         apart: of(internal, Relation::Apart)?,
+        after: following(internal, false)?,
+        before: following(internal, true)?,
     })
 }
 
@@ -65,6 +71,32 @@ fn of(internal: &Internal, wanted: Relation) -> Result<Vec<Vec<Link>>, Stop> {
         out.push(gather.take()?);
     }
     Ok(out)
+}
+
+/// For each activity, the second ones of the constraints that have it first, or with `inverse` the other way round.
+fn following(internal: &Internal, inverse: bool) -> Result<Vec<Vec<Link>>, Stop> {
+    let n = internal.activities.len();
+    let mut out: Vec<Vec<Link>> = empty(n);
+    for used in &internal.time {
+        let Kept::Follow(first, second) = &used.kept else { continue };
+        let (a, b) = if inverse { (*second, *first) } else { (*first, *second) };
+        let Some(list) = out.get_mut(a) else { return Err(Stop::Internal(1207)) };
+        strengthen(list, b, used.weight as i64);
+    }
+    Ok(out)
+}
+
+/// Adds a link, or raises its weight if it is there.
+fn strengthen(list: &mut Vec<Link>, other: usize, weight: i64) {
+    for link in list.iter_mut() {
+        if link.other == other {
+            if link.weight < weight {
+                link.weight = weight;
+            }
+            return;
+        }
+    }
+    list.push(Link { other, weight });
 }
 
 /// A list of links that keeps one for each activity, with the greatest weight, at the place of the first.

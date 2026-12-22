@@ -1,0 +1,110 @@
+//! Max hours continuously, for teachers and for students: how many hours without a break an activity can be part of.
+//! Original: `generate.cpp`, `randomSwap`, "allowed from students max hours continuously" (line 21342) and the same for teachers (31508).
+
+use crate::week::{Trial, Week};
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::runs::Two;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::run;
+use speed_board::{Board, Fixed};
+
+/// Finds what else has to go for the activity's subgroups. False if that isn't possible.
+pub fn limit_group_runs(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.group_runs;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !shorten_both(p, f, b, week, rng, t, p.sizes.teachers + group, &p.extra.runs.subgroups, group)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for its teachers.
+pub fn limit_teacher_runs(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.teacher_runs;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        if !shorten_both(p, f, b, week, rng, t, who, &p.extra.runs.teachers, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Both limits of person `who`, which are at place `i` of `limits`.
+fn shorten_both(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, limits: &Two, i: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { (who < specs.people p.now.sizes) × (i < limits.now.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    Ok(shorten(p, f, b, week, rng, t, who, limits.max1.get(i), limits.weight1.get(i))?
+        && shorten(p, f, b, week, rng, t, who, limits.max2.get(i), limits.weight2.get(i))?)
+}
+
+/// Takes activities out of the run until it is short enough. False if none of them can go.
+fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, weight: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { who < specs.people p.now.sizes }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    // Where the person has no free hour now, the activity makes no run longer: `increased` in the original. What has to go already can
+    // only make a run shorter, so it needs a look only when the run is too long with it.
+    let now = b.busy.get(who, t.day);
+    if max == NONE || now & t.bits == t.bits || run(now, t.bits) <= max {
+        return Ok(true);
+    }
+    let mut busy = week.left_of_day(p, f, b, t, who)?;
+    // The draw comes only for a run that is too long, unlike with max hours daily.
+    if run(busy, t.bits) <= max || skip(weight, rng) {
+        return Ok(true);
+    }
+    if p.duration.get(t.act) > max {
+        return Ok(false);
+    }
+    while run(busy, t.bits) > max {
+        let Some(gone) = week.pick_beside(f, b, rng, t, who, busy)? else {
+            return Ok(false);
+        };
+        busy = busy & !week.take_away(p, f, b, gone)?;
+    }
+    Ok(true)
+}
+
+impl Week {
+    /// The hours that the person has on the day that is being tried, without what has to go and without the activity that is being tried.
+    fn left_of_day(&self, p: &Problem, f: &Fixed, b: &Board, t: Trial, who: usize) -> Result<u64, Stop>
+        requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes self.now.sizes t.day × (who < specs.people p.now.sizes) }
+    {
+        let mut busy = b.busy.get(who, t.day);
+        for i in 0..self.found.len() {
+            let gone = self.found.get(i);
+            let slot = b.slot_of(gone)?;
+            if f.day_of.get(slot) == t.day && b.cells.get(slot, who) == gone {
+                busy = busy & !f.bits(p, gone, slot);
+            }
+        }
+        Ok(busy)
+    }
+
+    /// Adds an activity to what has to go. It returns the hours that it had.
+    fn take_away(&mut self, p: &Problem, f: &Fixed, b: &Board, gone: usize) -> Result<u64, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (gone < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.found.push(gone);
+        Ok(f.bits(p, gone, b.slot_of(gone)?))
+    }
+}

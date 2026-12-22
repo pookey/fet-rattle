@@ -13,3 +13,7 @@ src/max_hours.rt | if total < 0 || (total as u64) < (n as u64) { | if (total as 
 src/max_hours.rt | if weight == FULL && (max < 0 || (duration as u64) > (max as u64)) { | if weight == FULL && (duration as u64) > (max as u64) {
 src/max_hours.rt | let Some(name) = names.get(i) else { return Err(Stop::Internal(1004)) }; | let name = &names[i];
 src/max_hours.rt | let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1007)) }; | let name = &internal.teacher_names[t];
+# 5g
+src/max_run.rt | if weight >= 0 && (max < 0 || (duration as u64) > (max as u64)) { | if weight >= 0 && (duration as u64) > (max as u64) {
+src/max_run.rt | let Some(name) = names.get(i) else { return Err(Stop::Internal(1011)) }; | let name = &names[i];
+src/max_run.rt | let (Some(&max), Some(&weight)) = (limits.get(i), weights.get(i)) else { return Err(Stop::Internal(1012)) }; | let (max, weight) = (limits[i], weights[i]);

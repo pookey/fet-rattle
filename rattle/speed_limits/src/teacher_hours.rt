@@ -1,4 +1,5 @@
-//! Teachers' max and min hours daily, as in `generate_teachers::max_hours` and `teacher_min`, which cite the original.
+//! Teachers' max and min hours daily, as in `generate_teachers::max_hours` and `teacher_min`, which cite the original. Those don't know
+//! max gaps per day, which count here too (`generate.cpp`, lines 30849 and 32215).
 
 use crate::rules::int;
 use crate::week::{Part, Trial, Week};
@@ -35,7 +36,8 @@ fn shorten(
     requires { who < p.now.sizes.teachers }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
-    let with_gaps = p.gap_weight.get(who) != 0;
+    let (weekly, daily) = (p.gap_weight.get(who) != 0, p.extra.runs.gaps.get(who));
+    let with_gaps = weekly || daily != NONE;
     let (busy, idle) = (b.busy.get(who, t.day), f.idle.get(who, t.day));
     let (hours, gaps, _) = count_day(busy | t.bits, idle);
     let (old_hours, old_gaps, _) = count_day(busy, idle);
@@ -54,7 +56,7 @@ fn shorten(
     week.drop_found(p, f, b, t, who)?;
     // Each way of taking an activity away is closed once it finds none.
     let mut ends = true;
-    let mut anywhere = !with_gaps || p.gap_limit.get(who) != 0;
+    let mut anywhere = (!weekly || p.gap_limit.get(who) != 0) && daily != 0;
     while !day_fits(p, who, max, t.day, week) {
         let mut gone = None;
         if ends {
@@ -80,7 +82,8 @@ fn shorten(
     Ok(true)
 }
 
-/// Whether the day keeps the limit, counting the gaps that the teacher's max gaps per week can't take: `_ok` and `ok` in the original.
+/// Whether the day keeps the limit, counting the gaps that the teacher's max gaps per week and per day can't take: `_ok` and `ok` in the
+/// original.
 fn day_fits(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> bool
     requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
 {
@@ -88,9 +91,18 @@ fn day_fits(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> boo
     if hours > max {
         return false;
     }
-    if p.gap_weight.get(who) == 0 {
-        return true;
+    // A teacher without a limit per day has `NONE`, which is above all gaps.
+    let mut room = p.extra.runs.gaps.get(who);
+    if p.gap_weight.get(who) != 0 {
+        room = usize::min(room, week_room(p, who, max, day, week));
     }
+    gaps.saturating_sub(room) + hours <= max
+}
+
+/// The gaps of the week that the other days leave for this one.
+fn week_room(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> usize
+    requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+{
     let mut room = p.gap_limit.get(who);
     for other in 0..p.sizes.days {
         if other != day {
@@ -98,7 +110,7 @@ fn day_fits(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> boo
             room = room.saturating_sub((h + g).saturating_sub(max));
         }
     }
-    gaps.saturating_sub(room) + hours <= max
+    room
 }
 
 /// The first or the last activity of the day, if it can go: `teacherRemoveAnActivityFromBeginOrEndCertainDay`. It draws only if both can and
@@ -164,7 +176,8 @@ fn fill_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, 
     Ok(true)
 }
 
-/// Whether the teacher has enough hours to raise each day that isn't empty to the limit, and not too many gaps then.
+/// Whether the teacher has enough hours to raise each day that isn't empty to the limit, and not too many gaps then. Gaps above the limit
+/// of a day count as hours of it.
 fn days_fit(p: &Problem, who: usize, week: &Week) -> bool
     requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
 {
@@ -174,7 +187,8 @@ fn days_fit(p: &Problem, who: usize, week: &Week) -> bool
     let mut total: i64 = 0;
     for day in 0..p.sizes.days {
         let (hours, gaps, _) = week.day(day);
-        let (hours, gaps) = (int(hours), int(gaps));
+        let over = gaps.saturating_sub(p.extra.runs.gaps.get(who));
+        let (hours, gaps) = (int(hours + over), int(gaps - over));
         let missing = if hours > 0 && hours < min { min.saturating_sub(hours) } else { 0 };
         total = total.saturating_add(hours).saturating_add(missing);
         if gaps > missing {

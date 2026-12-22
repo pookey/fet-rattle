@@ -24,7 +24,7 @@ pub struct Trial {
 impl Trial {
     /// Those of its hours that are on this day.
     #[inline(always)]
-    fn on(&self, day: usize) -> u64 {
+    pub fn on(&self, day: usize) -> u64 {
         if day == self.day { self.bits } else { 0 }
     }
 }
@@ -84,11 +84,11 @@ impl Week {
         (self.hours.get(day), self.gaps.get(day), self.firsts.get(day))
     }
 
-    /// The hours and gaps of the week.
-    pub fn total(&self) -> usize {
+    /// The hours of the week, and the gaps of each day above `free`.
+    pub fn total(&self, free: usize) -> usize {
         let mut total: usize = 0;
         for day in 0..self.sizes.days {
-            total = total.saturating_add(self.hours.get(day) + self.gaps.get(day));
+            total = total.saturating_add(self.hours.get(day) + self.gaps.get(day).saturating_sub(free));
         }
         total
     }
@@ -218,6 +218,56 @@ impl Week {
         self.clear_choices();
         self.add_day(f, b, t, who, day, part)?;
         self.pick_choice(b, rng, t.level)
+    }
+
+    /// Picks one of the activities next to the one that is being tried, without a free hour between, that can go. `busy` has the hours of the
+    /// person's others on that day. First come those before it, from the last to the first, and then those after it.
+    pub fn pick_beside(&mut self, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, who: usize, busy: u64) -> Result<Option<usize>, Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
+        requires { t.day < self.old.sizes.days }
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < self.old.sizes.acts }
+    {
+        self.clear_choices();
+        let (first, last) = ends(t.bits);
+        self.add_before(f, b, t, who, busy, first)?;
+        self.add_after(f, b, t, who, busy, last)?;
+        self.pick_choice(b, rng, t.level)
+    }
+
+    fn add_before(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize, busy: u64, first: usize) -> Result<(), Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
+        requires { (t.day < self.old.sizes.days) × (first < 64) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut before = self.sizes.acts;
+        for back in 0..first {
+            let hour = first - 1 - back;
+            if !has(busy, hour) {
+                return Ok(());
+            }
+            let one = self.if_free(f, b, t, who, t.day, hour)?;
+            self.add_choice(one, before);
+            before = one;
+        }
+        Ok(())
+    }
+
+    fn add_after(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize, busy: u64, last: usize) -> Result<(), Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
+        requires { (t.day < self.old.sizes.days) × (last < 64) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut before = self.sizes.acts;
+        for hour in last + 1..64 {
+            if !has(busy, hour) {
+                return Ok(());
+            }
+            let one = self.if_free(f, b, t, who, t.day, hour)?;
+            self.add_choice(one, before);
+            before = one;
+        }
+        Ok(())
     }
 
     fn clear_choices(&mut self)

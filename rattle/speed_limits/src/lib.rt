@@ -1,7 +1,7 @@
 //! The limits of teachers' and students' weeks, on the words of hours of `speed_board`. Each function says whether an activity can be where it
 //! is tried, and adds what else has to go for that.
 //!
-//! They make the same choices and draws as `generate_teachers` and `generate_students`, which cite the original. A limit is only looked at for
+//! They make the same choices and draws as `generate_teachers` and `generate_students`, which cite the original, or cite it themselves. A limit is only looked at for
 //! the people that `Limited` lists for the activity. The proofs say that nothing here panics or reads outside its tables.
 //!
 //! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
@@ -14,6 +14,7 @@ pub mod max_days;
 pub mod max_hours;
 pub mod min_hours;
 pub mod rules;
+pub mod runs;
 pub mod students;
 pub mod teacher_hours;
 pub mod week;

@@ -64,7 +64,7 @@ pub struct Problem {
 impl Problem {
     pub fn read(from: &mut Numbers) -> Result<Problem, ReadError> {
         let version = from.next()?;
-        if version < 2 || version > 6 {
+        if version < 2 || version > 7 {
             return Err(ReadError::OtherFormat);
         }
         let days = from.next()?;

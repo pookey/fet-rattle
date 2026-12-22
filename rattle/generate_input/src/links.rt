@@ -26,7 +26,7 @@ pub struct Ties {
 }
 
 impl Links {
-    fn none(sizes: Sizes) -> Links
+    pub fn none(sizes: Sizes) -> Links
         ensures { result.sizes ≡ sizes }
     {
         let of = empty_lists(sizes.acts, sizes.acts);
@@ -34,7 +34,7 @@ impl Links {
         Links { sizes, of, weight }
     }
 
-    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Links, ReadError>
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Links, ReadError>
         ensures { (links : types.links-Links) → result ≡ Ok links → links.sizes ≡ sizes }
     {
         let of = from.lists(sizes.acts, sizes.acts)?;
