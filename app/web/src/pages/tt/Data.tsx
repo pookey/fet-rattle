@@ -11,6 +11,7 @@ import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
 import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
 import { DivideYearDialog } from "./DivideYear";
+import { RedundantDialog, SpreadDialog } from "./SpreadTools";
 
 interface Column<T> {
   label: string;
@@ -165,6 +166,8 @@ type Open =
   | { kind: "time" }
   | { kind: "number"; name: string }
   | { kind: "divide"; year: string }
+  | { kind: "spread" }
+  | { kind: "redundant" }
   | null;
 
 function NameDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
@@ -643,7 +646,21 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           title={space ? "Space constraints" : "Time constraints"}
           rows={rows}
           empty="No constraints yet"
-          actions={addButton("Add", { kind: "constraint", space })}
+          actions={
+            <>
+              {can && !space && (
+                <>
+                  <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "spread" })}>
+                    Spread split lessons
+                  </button>
+                  <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "redundant" })}>
+                    Remove redundant
+                  </button>
+                </>
+              )}
+              {addButton("Add", { kind: "constraint", space })}
+            </>
+          }
           rowActions={
             can
               ? (r) => (
@@ -693,6 +710,8 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       <TimeDialog open={open} onClose={close} model={m} />
       <NumberDialog open={open} onClose={close} model={m} />
       {open?.kind === "divide" && <DivideYearDialog year={open.year} model={m} onClose={close} />}
+      {open?.kind === "spread" && <SpreadDialog onClose={close} descriptions={data.descriptions.time} />}
+      {open?.kind === "redundant" && <RedundantDialog onClose={close} descriptions={data.descriptions.time} />}
       {open?.kind === "remove" && <RemoveDialog open onOpenChange={(x) => !x && close()} what={open.label} edit={open.edit} />}
       {open?.kind === "activity" && <ActivityDialog open onOpenChange={(x) => !x && close()} model={m} id={open.id} />}
       {open?.kind === "constraint" && <ConstraintDialog open onOpenChange={(x) => !x && close()} model={m} space={open.space} at={open.at} />}
