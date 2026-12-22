@@ -13,12 +13,14 @@ mod constraints;
 mod ends;
 mod ids;
 mod preferred;
+mod relations;
 mod rooms;
 pub mod runs;
 pub mod together;
 mod tests;
 
 pub use constraints::{Kept, Used};
+pub use ends::Edge;
 pub use ids::Ids;
 pub use together::Relation;
 

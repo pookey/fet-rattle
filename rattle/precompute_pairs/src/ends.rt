@@ -1,60 +1,112 @@
-//! Gaps between activities on the same day, and activities that must be the last of the students' day.
-//! Original: `generate_pre.cpp`, `computeMinGapsBetweenActivities` (line 17214) and `computeActivityEndsStudentsDayPercentages` (17735).
+//! Limits between activities, and activities that should be the first or last of a day.
+//! Original: `generate_pre.cpp`, `computeMinGapsBetweenActivities` (line 17214), `computeMaxDays` (16942), `computeMaxHourlySpan` (17068), and
+//! `computeActivityEndsStudentsDayPercentages` (17735) with the five after it, which are copies.
 
 use crate::links::empty;
+use model::number::{digits, write_int};
 use model::rules::Rules;
-use model::text::fill;
+use model::text::{Text, fill};
 use precompute_internal::log::{Log, skip_or_next};
-use precompute_internal::{Internal, Kept, Stop};
+use precompute_internal::{Edge, Internal, Kept, Stop, Used};
 
-/// Another activity, the least hours between the two if they are on the same day, and the weight.
+/// Another activity, the limit in hours or days, and the weight.
 #[derive(Clone, Copy)]
 pub struct Gap {
     pub other: usize,
-    pub hours: i32,
+    pub limit: i32,
     pub weight: i64,
 }
 
-/// For each activity: `minGapsBetweenActivitiesListOfActivities`, `...ListOfMinGaps` and `...ListOfWeightPercentages`. Two constraints with
-/// the same activities give two entries, each with its own draw.
-pub fn gaps(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Vec<Vec<Gap>>, Stop> {
+#[derive(Clone, Copy)]
+pub enum Between {
+    /// The least hours between two on the same day.
+    MinGaps,
+    /// The most days between two.
+    MaxDays,
+    /// The most hours from the start of one to the end of the other, on whatever days.
+    Span,
+}
+
+const SAME_GAPS: &[u8] = b"Cannot optimize, because you have a constraint min gaps between activities with duplicate activities. The constraint is: %1. Please correct that.";
+const SAME_DAYS: &[u8] = b"Cannot optimize, because you have a constraint max days between activities with duplicate activities. The constraint is: %1. Please correct that.";
+const SAME_SPAN: &[u8] = b"Cannot optimize, because you have a constraint activities max hourly span with duplicate activities. The constraint is: %1. Please correct that.";
+const TOO_LONG: &[u8] = b"Cannot optimize, because you have a constraint activities max hourly span containing the activity with id=%1 having duration=%2, which is greater than the maximum allowed hourly span. The constraint is: %3. Please correct that.";
+
+/// The activities and the limit of a constraint of this kind.
+fn wanted(kept: &Kept, between: Between) -> Option<(&Vec<usize>, i32)> {
+    match (between, kept) {
+        (Between::MinGaps, Kept::MinGaps(acts, limit)) => Some((acts, *limit)),
+        (Between::MaxDays, Kept::MaxDays(acts, limit)) => Some((acts, *limit)),
+        (Between::Span, Kept::Span(acts, limit)) => Some((acts, *limit)),
+        _ => None,
+    }
+}
+
+fn describe(rules: &Rules, used: &Used) -> Result<Text, Stop> {
+    let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(1242)) };
+    Ok(model_describe::long(rules, c))
+}
+
+/// Whether all fit in the span, after a message about the first that doesn't.
+fn all_fit(rules: &Rules, internal: &Internal, used: &Used, acts: &Vec<usize>, limit: i32, log: &mut Log) -> Result<bool, Stop> {
+    for &a in acts {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1244)) };
+        if limit < 0 || act.duration as u64 > limit as u64 {
+            let message = fill(TOO_LONG, &[&write_int(act.id), &digits(act.duration as u64), &describe(rules, used)?]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// For each activity the others that a constraint of this kind has with it, such as `minGapsBetweenActivitiesListOfActivities`,
+/// `...ListOfMinGaps` and `...ListOfWeightPercentages`. Two constraints with the same activities give two entries, each with its own draw.
+pub fn gaps(rules: &Rules, internal: &Internal, between: Between, log: &mut Log) -> Result<Vec<Vec<Gap>>, Stop> {
     let mut gaps: Vec<Vec<Gap>> = empty(internal.activities.len());
     let mut ok = true;
     for used in &internal.time {
-        let Kept::MinGaps(acts, hours) = &used.kept else { continue };
+        let Some((acts, limit)) = wanted(&used.kept, between) else { continue };
+        if let Between::Span = between {
+            ok = all_fit(rules, internal, used, acts, limit, log)? && ok;
+        }
         let mut twice = false;
         for j in 0..acts.len() {
             for k in 0..acts.len() {
                 if j != k {
                     twice = twice || acts[j] == acts[k];
                     let Some(list) = gaps.get_mut(acts[j]) else { return Err(Stop::Internal(1241)) };
-                    list.push(Gap { other: acts[k], hours: *hours, weight: used.weight as i64 });
+                    list.push(Gap { other: acts[k], limit, weight: used.weight as i64 });
                 }
             }
         }
         if twice {
             ok = false;
-            let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(1242)) };
-            let description = model_describe::long(rules, c);
-            let message = fill(b"Cannot optimize, because you have a constraint min gaps between activities with duplicate activities. The constraint is: %1. Please correct that.", &[&description]);
-            log.confirm(true, b"FET warning", message, skip_or_next());
+            let start = match between {
+                Between::MinGaps => SAME_GAPS,
+                Between::MaxDays => SAME_DAYS,
+                Between::Span => SAME_SPAN,
+            };
+            log.confirm(true, b"FET warning", fill(start, &[&describe(rules, used)?]), skip_or_next());
         }
     }
     if ok { Ok(gaps) } else { Err(Stop::Refused) }
 }
 
-/// For each activity, the greatest weight of the constraints that want it at the end of its students' day, or -1.
-pub fn last(internal: &Internal) -> Result<Vec<i64>, Stop> {
-    let mut last: Vec<i64> = Vec::new();
+/// For each activity, the greatest weight of the constraints that want it at this end of a day, or -1.
+pub fn edge(internal: &Internal, wanted: Edge) -> Result<Vec<i64>, Stop> {
+    let mut weights: Vec<i64> = Vec::new();
     for _ in 0..internal.activities.len() {
-        last.push(-1);
+        weights.push(-1);
     }
     for used in &internal.time {
-        let Kept::EndsDay(acts) = &used.kept else { continue };
-        for &a in acts {
-            let Some(weight) = last.get_mut(a) else { return Err(Stop::Internal(1243)) };
-            *weight = (*weight).max(used.weight as i64);
+        let Kept::Edge(edge, acts) = &used.kept else { continue };
+        if edge.place() == wanted.place() {
+            for &a in acts {
+                let Some(weight) = weights.get_mut(a) else { return Err(Stop::Internal(1243)) };
+                *weight = (*weight).max(used.weight as i64);
+            }
         }
     }
-    Ok(last)
+    Ok(weights)
 }

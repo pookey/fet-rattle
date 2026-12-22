@@ -1,0 +1,167 @@
+//! Activities that should be the first or the last of a day: `generate.cpp`, `randomSwap`, "allowed from activity begins students day" (line
+//! 12325), "ends students day" (12419), "begins teachers day" (12972) and "ends teachers day" (13040), which are nearly copies.
+
+use crate::rank::claim;
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::problem::ALWAYS;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use table::{Lists, Row};
+
+/// The ends of a day that activities should be at.
+#[derive(Clone, Copy)]
+pub enum End {
+    BeginsStudents,
+    EndsStudents,
+    BeginsTeachers,
+    EndsTeachers,
+}
+
+/// Finds what has to go because `act` or another one should be at one end of the day. False if that isn't possible. Subgroups that show nothing
+/// new are left out, since the others show the same activities earlier.
+pub fn keep_end(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, end: End, t: Trial, first: usize, seen: &mut Row, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (seen.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (seen.new.bound ≡ seen.old.bound) }
+{
+    let (edges, groups) = (&p.extra.relations.edges, &f.people.subgroups);
+    match end {
+        End::BeginsStudents => keep_one(p, f, b, rng, &edges.begins_students, groups, false, true, t, first, seen, found),
+        End::EndsStudents => keep_one(p, f, b, rng, &p.extra.ends.last, groups, true, false, t, first, seen, found),
+        End::BeginsTeachers => keep_one(p, f, b, rng, &edges.begins_teachers, &p.teachers_of, false, false, t, first, seen, found),
+        End::EndsTeachers => keep_one(p, f, b, rng, &edges.ends_teachers, &p.teachers_of, true, false, t, first, seen, found),
+    }
+}
+
+/// The same for the activities with these weights, whose people are in the lists. `last` says which end it is. `early` says that the limit on early
+/// beginnings counts: then an activity can't be the first where the students would start too late.
+fn keep_one(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, weights: &Row, people: &Lists, last: bool, early: bool, t: Trial, first: usize,
+    seen: &mut Row, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (seen.old.bound ≡ p.now.sizes.acts) }
+    requires { specs.PeopleOf p.now.sizes people.now × (length weights.now.items ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (seen.new.bound ≡ seen.old.bound) }
+{
+    let end = first + p.duration.get(t.act);
+    if end == 0 || end > p.sizes.hours {
+        return Err(Stop::Internal(32));
+    }
+    let weight = weights.get(t.act);
+    if weight != 0 && !skip(weight, rng) {
+        if early && !can_begin(p, f, t.act, t.day, first) {
+            return Ok(false);
+        }
+        let (from, to) = if last { (end, p.sizes.hours) } else { (0, first) };
+        if !clear(f, b, people, t, from, to, !last, found)? {
+            return Ok(false);
+        }
+    }
+    let (from, to) = if last { (0, first) } else { (end, p.sizes.hours) };
+    clear_marked(f, b, rng, weights, people, t, from, to, last, seen, found)
+}
+
+/// Whether the students can begin their day at this hour: the first that they can use, or the second if they may sometimes begin later.
+fn can_begin(p: &Problem, f: &Fixed, act: usize, day: usize, first: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+{
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        if first > latest(p, f, p.subgroups_of.get(place), day) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The last hour at which a subgroup's day may begin.
+pub fn latest(p: &Problem, f: &Fixed, group: usize, day: usize) -> usize
+    requires { (f.now.sizes ≡ p.now.sizes) × (group < p.now.sizes.subgroups) × (day < p.now.sizes.days) }
+{
+    let limit = p.extra.students.early_limit.get(group);
+    let usable = f.idle.get(p.sizes.teachers + group, day);
+    if limit == NONE {
+        p.sizes.hours
+    } else if limit == 0 {
+        usable.trailing_zeros() as usize
+    } else {
+        (usable & usable.wrapping_sub(1)).trailing_zeros() as usize
+    }
+}
+
+/// Hour `k` of those from `from` to `to`, counted from the end if `back`.
+#[inline(always)]
+pub fn nth(from: usize, to: usize, back: bool, k: usize) -> usize
+    requires { (k + from < to) × (to < 64) }
+    ensures { result < to }
+{
+    if back { to - 1 - k } else { from + k }
+}
+
+/// All that the people of the activity have in these hours has to go. False if that isn't possible.
+fn clear(f: &Fixed, b: &Board, people: &Lists, t: Trial, from: usize, to: usize, back: bool, found: &mut Row) -> Result<bool, Stop>
+    requires { (f.now.sizes ≡ b.now.sizes) × (t.act < b.now.sizes.acts) × (t.day < b.now.sizes.days) × (to ≤ b.now.sizes.hours) }
+    requires { specs.PeopleOf b.now.sizes people.now × (found.old.bound ≡ b.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in people.start(t.act)..people.end(t.act) {
+        let who = people.get(place);
+        for k in 0..to.saturating_sub(from) {
+            let other = b.at(f, who, t.day, nth(from, to, back, k))?;
+            if other < b.sizes.acts && !claim(b, other, found) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// Those of them that should be at the end of the day where `act` would be nearer have to go, from `act` on. Each is drawn for once, so `seen`
+/// keeps those that were.
+fn clear_marked(
+    f: &Fixed, b: &Board, rng: &mut Rng, weights: &Row, people: &Lists, t: Trial, from: usize, to: usize, back: bool, seen: &mut Row,
+    found: &mut Row,
+) -> Result<bool, Stop>
+    requires { (f.now.sizes ≡ b.now.sizes) × (t.act < b.now.sizes.acts) × (t.day < b.now.sizes.days) × (to ≤ b.now.sizes.hours) }
+    requires { specs.PeopleOf b.now.sizes people.now × (length weights.now.items ≡ b.now.sizes.acts) }
+    requires { (found.old.bound ≡ b.now.sizes.acts) × (seen.old.bound ≡ b.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (seen.new.bound ≡ seen.old.bound) }
+{
+    seen.truncate(0);
+    let beside = if back { to } else { from.saturating_sub(1) };
+    for place in people.start(t.act)..people.end(t.act) {
+        let who = people.get(place);
+        let mut next = b.at(f, who, t.day, beside & 63)?;
+        for k in 0..to.saturating_sub(from) {
+            let other = b.at(f, who, t.day, nth(from, to, back, k))?;
+            if other < b.sizes.acts && other != next && counts(rng, weights, other, seen) && !claim(b, other, found) {
+                return Ok(false);
+            }
+            next = other;
+        }
+    }
+    Ok(true)
+}
+
+/// Whether `other` should be at that end, by a draw the first time that it's seen. After that it has gone already or may stay.
+fn counts(rng: &mut Rng, weights: &Row, other: usize, seen: &mut Row) -> bool
+    requires { (other < length weights.now.items) × (other < seen.old.bound) }
+    ensures { seen.new.bound ≡ seen.old.bound }
+{
+    let weight = weights.get(other);
+    if weight == 0 {
+        return false;
+    }
+    if weight >= ALWAYS {
+        return true;
+    }
+    if seen.contains(other) {
+        return false;
+    }
+    seen.push(other);
+    !skip(weight, rng)
+}

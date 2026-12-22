@@ -15,7 +15,10 @@ pub mod learn;
 pub mod limited;
 pub mod masks;
 pub mod people;
+pub mod related;
+pub mod trial;
 
 pub use board::Board;
 pub use fixed::Fixed;
 pub use masks::Masks;
+pub use trial::Trial;

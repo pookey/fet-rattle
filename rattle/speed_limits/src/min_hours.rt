@@ -1,11 +1,11 @@
 //! Students' min hours daily, as in `generate_students::group_min`, which cites the original.
 
 use crate::rules::{Rules, int, rules_of};
-use crate::week::{Part, Trial, Week};
+use crate::week::{Part, Week};
 use generate_input::chance::skip;
 use generate_input::{Problem, Stop};
 use rng::Rng;
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 
 /// Finds what else has to go so that the activity's subgroups can have enough hours on each day. False if that isn't possible.
 pub fn limit_group_min(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>

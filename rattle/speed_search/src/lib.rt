@@ -1,7 +1,8 @@
 //! The search of `generate_trial` with another data layout, to find out how fast it can be: `docs/status/rattle-speed.md`.
 //!
 //! It makes exactly the same search, call for call, for all the constraints that `generate_trial` has. It also chooses rooms. The
-//! timetables are in `speed_board`, and the limits of teachers' and students' weeks in `speed_limits`. It can also make the smarter search of `patches/fet-7.14.1-search`.
+//! timetables are in `speed_board`, the limits of teachers' and students' weeks in `speed_limits`, and the relations between activities in
+//! `speed_ties`. It can also make the smarter search of `patches/fet-7.14.1-search`.
 //! What is different:
 //! - A person's day is one word with a bit for each hour, so hours and gaps are counted without a loop, and trying a slot writes nothing.
 //! - Before an activity tries the slots, it is known for all of them where its people are busy and with what can't move.
@@ -16,11 +17,9 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
-mod ends;
 mod rooms;
 mod run;
 mod swap;
-mod ties;
 mod view;
 mod work;
 

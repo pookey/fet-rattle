@@ -1,4 +1,5 @@
-//! What pairs of activities have to do with each other: which can't be at once, which start together, and which must not overlap.
+//! What pairs of activities have to do with each other: which can't be at once, which start together or must not overlap,
+//! which are grouped or in an order, and which should begin or end a day.
 //! These are steps of `processTimeSpaceConstraints` in `generate_pre.cpp`; each file says which.
 //!
 //! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
@@ -9,6 +10,7 @@
 pub mod conflicts;
 pub mod ends;
 pub mod links;
+pub mod relations;
 pub mod same_time;
 
 /// A weight of 100%, in millionths of a percent.

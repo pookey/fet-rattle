@@ -5,9 +5,10 @@
 //! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
 //! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
 //! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`,
-//! what comes after what in `runs.rt`, and the end of the students' day and gaps between activities in `ends.rt`.
+//! what comes after what in `runs.rt`, the ends of a day and gaps between activities in `ends.rt`, and other relations between activities
+//! in `relations.rt`.
 
-use crate::ends::About;
+use crate::ends::{About, Edge};
 use crate::log::{Log, skip_or_next};
 use crate::together::Relation;
 use crate::{Internal, Stop, with_description};
@@ -58,10 +59,26 @@ pub enum Kept {
     /// Max hours continuously: the teacher or the subgroups (`None` for all) and the limit.
     TeacherMaxRun(Option<usize>, i32),
     StudentsMaxRun(Option<Vec<usize>>, i32),
-    /// Activities after which their students have nothing on that day.
-    EndsDay(Vec<usize>),
+    /// Activities that should be the first or last of the day of their students or teachers.
+    Edge(Edge, Vec<usize>),
     /// Activities with at least this many free hours between any two on the same day.
     MinGaps(Vec<usize>, i32),
+    /// Activities with at most this many days between any two.
+    MaxDays(Vec<usize>, i32),
+    /// The same for each and the next one, in the order of time. With `true` the first follows the last, a week later.
+    Chain(Vec<usize>, i32, bool),
+    /// Activities that all fit in this many hours of the day, on whatever days.
+    Span(Vec<usize>, i32),
+    /// Activities that have the same time if any two overlap.
+    Whole(Vec<usize>),
+    /// Two or three activities next to each other on the same day, in any order.
+    Two(usize, usize),
+    Three(usize, usize, usize),
+    /// Each of the first after which each of the others must come; and two for which that only counts on the same day.
+    Ordered(Vec<usize>, Vec<usize>),
+    OrderedOnDay(usize, usize),
+    /// Lists of activities with a tag. Those of different lists must not overlap.
+    TagsApart(Vec<Vec<usize>>),
     /// A room and when it isn't available.
     RoomOff(usize, Vec<(usize, usize)>),
     /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
@@ -132,7 +149,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
                     known = true;
                 }
             }
-            if !known && crate::ends::about(c).is_none() && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
+            if !known && crate::relations::about(c).is_none() && crate::ends::about(c).is_none() && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
                 return Err(not_supported(c));
             }
         }
@@ -198,10 +215,13 @@ fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -
     }
     if let Some(about) = crate::ends::about(c) {
         return match about {
-            About::One => Ok(internal.inactive.has(int(c, 0)?)),
-            About::Many => Ok(false),
+            About::One(_) => Ok(internal.inactive.has(int(c, 0)?)),
+            About::Many(_) => Ok(false),
             About::Gaps => one_left(internal, ints(c, 0)?),
         };
+    }
+    if let Some(about) = crate::relations::about(c) {
+        return crate::relations::has_inactive(internal, c, about);
     }
     if crate::runs::is_follow(c) {
         // Unlike the others, it is left out when either is inactive (`timeconstraint.cpp` 24676).
@@ -214,7 +234,7 @@ fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -
 }
 
 /// Whether at most one of these activities is active.
-fn one_left(internal: &Internal, ids: &Vec<i32>) -> Result<bool, Stop> {
+pub fn one_left(internal: &Internal, ids: &Vec<i32>) -> Result<bool, Stop> {
     let mut inactive: usize = 0;
     for &id in ids {
         if internal.inactive.has(id) {
@@ -478,6 +498,9 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     }
     if let Some(about) = crate::ends::about(c) {
         return crate::ends::kept(rules, internal, c, about, log);
+    }
+    if let Some(about) = crate::relations::about(c) {
+        return crate::relations::kept(rules, internal, c, about, log);
     }
     if crate::runs::is_about_runs(c) {
         return crate::runs::kept(rules, teachers, internal, c, log);

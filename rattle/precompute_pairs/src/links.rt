@@ -2,7 +2,7 @@
 //! Original: `generate_pre.cpp`, the lists that `computeActivitiesSameStartingTime` (line 12763), `computeActivitiesSameStartingHour`
 //! (12977), `computeActivitiesSameStartingDay` (13014) and `computeActivitiesNotOverlapping` (12693) make. The order in a list is that
 //! of the constraints and then of their activities. The original goes constraint by constraint and this goes activity by activity,
-//! which gives each list the same order.
+//! which gives each list the same order. An activity has one of the tags of a constraint at most (`relations.rt`, `check_tags`).
 
 use crate::Link;
 use precompute_internal::{Internal, Kept, Relation, Stop};
@@ -45,13 +45,14 @@ fn of(internal: &Internal, wanted: Relation) -> Result<Vec<Vec<Link>>, Stop> {
     // For each activity, the places in `internal.time` of its constraints.
     let mut constraints: Vec<Vec<usize>> = empty(n);
     for place in 0..internal.time.len() {
-        if let Kept::Together(relation, acts) = &internal.time[place].kept {
-            if relation.is(wanted) {
-                for &a in acts {
-                    let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };
-                    list.push(place);
+        match &internal.time[place].kept {
+            Kept::Together(relation, acts) if relation.is(wanted) => note(&mut constraints, acts, place)?,
+            Kept::TagsApart(lists) if wanted.is(Relation::Apart) => {
+                for acts in lists {
+                    note(&mut constraints, acts, place)?;
                 }
             }
+            _ => {}
         }
     }
     let mut gather = Gather::new(n);
@@ -60,17 +61,38 @@ fn of(internal: &Internal, wanted: Relation) -> Result<Vec<Vec<Link>>, Stop> {
         let Some(places) = constraints.get(a) else { return Err(Stop::Internal(1202)) };
         for &place in places {
             let Some(used) = internal.time.get(place) else { return Err(Stop::Internal(1203)) };
-            if let Kept::Together(_, acts) = &used.kept {
-                for &b in acts {
-                    if b != a {
-                        gather.add(b, used.weight as i64)?;
+            match &used.kept {
+                Kept::Together(_, acts) => add_others(&mut gather, acts, a, used.weight as i64)?,
+                Kept::TagsApart(lists) => {
+                    for acts in lists {
+                        if !acts.contains(&a) {
+                            add_others(&mut gather, acts, a, used.weight as i64)?;
+                        }
                     }
                 }
+                _ => {}
             }
         }
         out.push(gather.take()?);
     }
     Ok(out)
+}
+
+fn note(constraints: &mut Vec<Vec<usize>>, acts: &Vec<usize>, place: usize) -> Result<(), Stop> {
+    for &a in acts {
+        let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };
+        list.push(place);
+    }
+    Ok(())
+}
+
+fn add_others(gather: &mut Gather, acts: &Vec<usize>, a: usize, weight: i64) -> Result<(), Stop> {
+    for &b in acts {
+        if b != a {
+            gather.add(b, weight)?;
+        }
+    }
+    Ok(())
 }
 
 /// For each activity, the second ones of the constraints that have it first, or with `inverse` the other way round.
@@ -87,7 +109,7 @@ fn following(internal: &Internal, inverse: bool) -> Result<Vec<Vec<Link>>, Stop>
 }
 
 /// Adds a link, or raises its weight if it is there.
-fn strengthen(list: &mut Vec<Link>, other: usize, weight: i64) {
+pub fn strengthen(list: &mut Vec<Link>, other: usize, weight: i64) {
     for link in list.iter_mut() {
         if link.other == other {
             if link.weight < weight {

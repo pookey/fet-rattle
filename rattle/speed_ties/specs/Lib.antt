@@ -1,0 +1,13 @@
+-- That the parts are for the same school, and the bounds of lists. As in `speed_board`, only this much is promised: indexes are in their tables and
+-- nothing overflows. That the choices are the original's isn't said here. Comparing with the original's results tests it.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+pub from Rattle.speed_board.specs use Agree, MasksOf, people
+from Rattle.table.types use lists-Lists as Lists
+from native.List use length
+from std.Path use ◌≡◌
+
+-- For each activity, some of its people.
+abbrev pub PeopleOf : Sizes → Lists → Type 0
+PeopleOf sizes lists = (length lists.ends ≡ sizes.acts) × (lists.items.bound ≤ people sizes)

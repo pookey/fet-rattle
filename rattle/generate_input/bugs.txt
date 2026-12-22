@@ -57,3 +57,8 @@ src/runs.rt | for who in 0..self.sizes.subgroups { | for who in 0..self.sizes.te
 src/ends.rt | let gaps = from.row(near.of.total(), ANY)?; | let gaps = from.row(sizes.acts, ANY)?;
 src/ends.rt | let last = from.row(sizes.acts, ANY)?; | let last = from.row(sizes.slots, ANY)?;
 src/ends.rt | for act in 0..self.sizes.acts { | for act in 0..self.sizes.acts + 1 {
+# 5i
+src/relations.rt | let most = from.row(links.of.total(), ANY)?; | let most = from.row(sizes.acts, ANY)?;
+src/relations.rt | let of = from.lists(sizes.acts, count)?; | let of = from.lists(sizes.acts, count + 1)?;
+src/relations.rt | let circle = from.row(count, 2)?; | let circle = from.row(count, 3)?;
+src/relations.rt | let ends_teachers = from.row(n, ANY)?; | let ends_teachers = from.row(sizes.teachers, ANY)?;

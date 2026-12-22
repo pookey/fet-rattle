@@ -75,7 +75,20 @@ static void trialDump(Generate& gen){
 		 // the end of the students' day, only in version 8.
 		 && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_STARTING_TIMES && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_TIME_SLOTS
 		 && c->type!=CONSTRAINT_MIN_GAPS_BETWEEN_ACTIVITIES
-		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_STUDENTS_DAY)
+		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_STUDENTS_DAY
+		 // Since 5i: tags that must not overlap, which only change the lists of version 5; and the other relations between activities and the
+		 // other ends of a day, only in version 9.
+		 && c->type!=CONSTRAINT_ACTIVITY_TAGS_NOT_OVERLAPPING
+		 && c->type!=CONSTRAINT_MAX_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_MAX_DAYS_BETWEEN_EACH_PAIR_OF_CONSECUTIVE_ACTIVITIES
+		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_HOURLY_SPAN && c->type!=CONSTRAINT_ACTIVITIES_OVERLAP_COMPLETELY_OR_DO_NOT_OVERLAP
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_GROUPED && c->type!=CONSTRAINT_THREE_ACTIVITIES_GROUPED
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_ORDERED && c->type!=CONSTRAINT_TWO_SETS_OF_ACTIVITIES_ORDERED
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_ORDERED_IF_SAME_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_STUDENTS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_TEACHERS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_TEACHERS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_STUDENTS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_TEACHERS_DAY)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
@@ -131,6 +144,17 @@ static void trialDump(Generate& gen){
 	for(int i=0; i<n; i++)
 		if(minGapsBetweenActivitiesListOfActivities[i].count()>0 || activityEndsStudentsDayPercentages[i]>=0)
 			ends=true;
+	// Version 9 is version 8 and then the other relations between activities and the other ends of a day.
+	bool relations=false;
+	for(int i=0; i<n; i++)
+		if(maxDaysListOfActivities[i].count()>0 || maxHourlySpanListOfActivities[i].count()>0 || constrTwoActivitiesGroupedActivities[i].count()>0
+		 || constrThreeActivitiesGroupedActivities[i].count()>0 || constrTwoActivitiesOrderedActivities[i].count()>0
+		 || constrTwoActivitiesOrderedIfSameDayActivities[i].count()>0 || aocodnoListForActivity[i].count()>0 || mdbepocaListForActivity[i].count()>0
+		 || activityBeginsStudentsDayPercentages[i]>=0 || activityBeginsTeachersDayPercentages[i]>=0 || activityEndsTeachersDayPercentages[i]>=0
+		 || activityBeginsOrEndsStudentsDayPercentages[i]>=0 || activityBeginsOrEndsTeachersDayPercentages[i]>=0)
+			relations=true;
+	if(relations)
+		ends=true;
 	if(ends)
 		more=true;
 	// Version 6 is version 5 and then the rooms, if an activity needs one or version 7 follows.
@@ -144,7 +168,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -383,6 +407,77 @@ static void trialDump(Generate& gen){
 		for(int i=0; i<n; i++)
 			std::fprintf(f, "%lld ", trialWeight(activityEndsStudentsDayPercentages[i]));
 		std::fprintf(f, "\n");
+	}
+	if(relations){
+		auto numbers=[f, n](Matrix1D<QList<int>>& lists){
+			for(int i=0; i<n; i++)
+				for(int x : std::as_const(lists[i]))
+					std::fprintf(f, "%d ", x);
+			std::fprintf(f, "\n");
+		};
+		links(maxDaysListOfActivities, maxDaysListOfWeightPercentages);
+		numbers(maxDaysListOfMaxDays);
+		links(maxHourlySpanListOfActivities, maxHourlySpanListOfWeightPercentages);
+		numbers(maxHourlySpanListOfMaxSpan);
+		links(constrTwoActivitiesGroupedActivities, constrTwoActivitiesGroupedPercentages);
+		links(constrTwoActivitiesOrderedActivities, constrTwoActivitiesOrderedPercentages);
+		links(inverseConstrTwoActivitiesOrderedActivities, inverseConstrTwoActivitiesOrderedPercentages);
+		links(constrTwoActivitiesOrderedIfSameDayActivities, constrTwoActivitiesOrderedIfSameDayPercentages);
+		links(inverseConstrTwoActivitiesOrderedIfSameDayActivities, inverseConstrTwoActivitiesOrderedIfSameDayPercentages);
+		// Three activities grouped: the two others of each constraint one after the other, and its weight for both.
+		for(int i=0; i<n; i++){
+			QList<int> both;
+			for(const QPair<int, int>& two : std::as_const(constrThreeActivitiesGroupedActivities[i]))
+				both<<two.first<<two.second;
+			list(both);
+		}
+		for(int i=0; i<n; i++)
+			for(double w : std::as_const(constrThreeActivitiesGroupedPercentages[i]))
+				std::fprintf(f, "%lld %lld ", trialWeight(w), trialWeight(w));
+		std::fprintf(f, "\n");
+		// The sets of activities that overlap completely or not at all, and which of them each activity is in.
+		std::map<const void*, int> place;
+		std::fprintf(f, "%d\n", int(aocodnoList.size()));
+		for(const auto& item : aocodnoList){
+			int k=int(place.size());
+			place[&item]=k;
+			list(item.activitiesList);
+		}
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(const auto* item : std::as_const(aocodnoListForActivity[i]))
+				own.append(place.at(item));
+			list(own);
+		}
+		// The same for the most days between each activity and the next one, with their weights, days, and whether the week is a circle.
+		place.clear();
+		std::fprintf(f, "%d\n", int(mdbepocaList.size()));
+		for(const auto& item : mdbepocaList){
+			int k=int(place.size());
+			place[&item]=k;
+			list(item.activitiesList);
+		}
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(const auto* item : std::as_const(mdbepocaListForActivity[i]))
+				own.append(place.at(item));
+			list(own);
+		}
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%lld ", trialWeight(item.weight));
+		std::fprintf(f, "\n");
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%d ", item.maxDays);
+		std::fprintf(f, "\n");
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%d ", item.circular ? 1 : 0);
+		std::fprintf(f, "\n");
+		for(Matrix1D<double>* w : {&activityBeginsStudentsDayPercentages, &activityBeginsTeachersDayPercentages, &activityEndsTeachersDayPercentages,
+		 &activityBeginsOrEndsStudentsDayPercentages, &activityBeginsOrEndsTeachersDayPercentages}){
+			for(int i=0; i<n; i++)
+				std::fprintf(f, "%lld ", trialWeight((*w)[i]));
+			std::fprintf(f, "\n");
+		}
 	}
 	std::fclose(f);
 }

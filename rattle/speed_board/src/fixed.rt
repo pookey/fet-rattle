@@ -19,6 +19,8 @@ pub struct Fixed {
     pub maybe: Masks,
     /// For each teacher and subgroup and day, the hours that count as a gap if they are between two activities.
     pub idle: Masks,
+    /// For each day, in one row, the hours that aren't a break.
+    pub usable: Masks,
     /// The day and the hour of each slot.
     pub day_of: Row,
     pub hour_of: Row,
@@ -27,6 +29,7 @@ pub struct Fixed {
     ghost for_masks: {
         specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle (specs.people sizes) sizes.days
     },
+    ghost for_days: { specs.MasksOf usable 1 sizes.days },
     ghost for_slots: { sized.RowOf day_of sizes.slots sizes.days × sized.RowOf hour_of sizes.slots sizes.hours },
 }
 
@@ -48,7 +51,7 @@ impl Fixed {
         }
         let never = list_starts(p, ALWAYS, ALWAYS)?;
         let maybe = list_starts(p, 1, ALWAYS - 1)?;
-        Some(Fixed { sizes, people: People::new(p), limited: Limited::new(p), never, maybe, idle: list_idle(p)?, day_of, hour_of })
+        Some(Fixed { sizes, people: People::new(p), limited: Limited::new(p), never, maybe, idle: list_idle(p)?, usable: list_usable(p)?, day_of, hour_of })
     }
 
     /// The hours that an activity takes in its day, if it starts at this slot.
@@ -76,6 +79,21 @@ fn list_starts(p: &Problem, least: usize, most: usize) -> Option<Masks>
         }
     }
     Some(starts)
+}
+
+fn list_usable(p: &Problem) -> Option<Masks>
+    requires { p.now.sizes.hours ≤ 63 }
+    ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks 1 p.now.sizes.days }
+{
+    let mut usable = Masks::new(1, p.sizes.days)?;
+    for day in 0..p.sizes.days {
+        for hour in 0..p.sizes.hours {
+            if p.breaks.get(0, day, hour) == 0 {
+                usable.set(0, day, usable.get(0, day) | hours_from(hour, 1));
+            }
+        }
+    }
+    Some(usable)
 }
 
 fn list_idle(p: &Problem) -> Option<Masks>
