@@ -107,10 +107,20 @@ static void resize(const QString& d, const QString& h, const QString& path){
 	while(r.daysOfTheWeek.count()>days){ r.daysOfTheWeek.removeLast(); r.daysOfTheWeek_longNames.removeLast(); }
 	for(int i=r.daysOfTheWeek.count(); i<days; i++){ r.daysOfTheWeek.append(QString("%1").arg(i+1)); r.daysOfTheWeek_longNames.append(QString("Day %1").arg(i+1)); }
 	r.nDaysPerWeek=days;
+	if(r.mode==MORNINGS_AFTERNOONS){ // DaysForm::numberOfRealDaysChanged, and ok
+		while(r.realDaysOfTheWeek.count()>days/2){ r.realDaysOfTheWeek.removeLast(); r.realDaysOfTheWeek_longNames.removeLast(); }
+		for(int i=r.realDaysOfTheWeek.count(); i<days/2; i++){ r.realDaysOfTheWeek.append(QString("%1").arg(i+1)); r.realDaysOfTheWeek_longNames.append(QString("Real day %1").arg(i+1)); }
+		r.nRealDaysPerWeek=days/2;
+	}
 	repair(r.nHoursPerDay, hours, o);
 	while(r.hoursOfTheDay.count()>hours){ r.hoursOfTheDay.removeLast(); r.hoursOfTheDay_longNames.removeLast(); }
 	for(int i=r.hoursOfTheDay.count(); i<hours; i++){ r.hoursOfTheDay.append(QString("%1").arg(i+1)); r.hoursOfTheDay_longNames.append(QString("Hour %1").arg(i+1)); }
 	r.nHoursPerDay=hours;
+	if(r.mode==MORNINGS_AFTERNOONS){ // HoursForm::numberOfRealHoursChanged, and ok
+		while(r.realHoursOfTheDay.count()>2*hours){ r.realHoursOfTheDay.removeLast(); r.realHoursOfTheDay_longNames.removeLast(); }
+		for(int i=r.realHoursOfTheDay.count(); i<2*hours; i++){ r.realHoursOfTheDay.append(QString("%1").arg(i+1)); r.realHoursOfTheDay_longNames.append(QString("Real hour %1").arg(i+1)); }
+		r.nRealHoursPerDay=2*hours;
+	}
 }
 
 int main(int argc, char** argv){

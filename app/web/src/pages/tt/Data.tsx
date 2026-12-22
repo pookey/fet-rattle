@@ -151,6 +151,8 @@ type Open =
   | { kind: "details"; what: "subject" | "tag" | "teacher" | "students" | "room" | "building"; name: string }
   | { kind: "teacher"; name: string }
   | { kind: "room"; name?: string }
+  | { kind: "virtual"; name: string }
+  | { kind: "real"; name: string }
   | { kind: "building"; name?: string }
   | { kind: "time" }
   | { kind: "number"; name: string }
@@ -315,8 +317,11 @@ function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void;
     gcTime: 0,
   });
   if (!shown) return null;
-  // The mornings-afternoons mode also has real days and hours, which the app can't count yet.
-  const resizable = model.mode !== "Mornings_Afternoons";
+  // In the mornings-afternoons mode, the real days follow the days (half as many) and the real hours the hours (twice as many), named
+  // as FET names new ones (DaysForm::numberOfRealDaysChanged, HoursForm::numberOfRealHoursChanged).
+  const fit = (list: L | null, n: number, long: string): L | null => (list ? [...list.slice(0, n), ...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ name: String(list.length + i + 1), longName: `${long} ${list.length + i + 1}` }))] : null);
+  const changeDays = (l: L) => (setDays(l), setRealDays((r) => fit(r, Math.trunc(l.length / 2), "Real day")));
+  const changeHours = (l: L) => (setHours(l), setRealHours((r) => fit(r, 2 * l.length, "Real hour")));
   const t = counts ? takes.data?.takes : null;
   const removed = t ? t.timeConstraints + t.spaceConstraints : 0;
   const table = (title: string, list: L, set: (l: L) => void, long: string | null) => (
@@ -349,8 +354,8 @@ function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void;
   return (
     <EditDialog open onOpenChange={(v) => !v && onClose()} title="Days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => edit} wide>
       <div className="grid gap-6 md:grid-cols-2">
-        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays, resizable ? "Day" : null)}
-        {table("Hours", hours, setHours, resizable ? "Hour" : null)}
+        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, changeDays, "Day")}
+        {table("Hours", hours, changeHours, "Hour")}
         {realDays && table("Real days", realDays, setRealDays, null)}
         {realHours && table("Real hours", realHours, setRealHours, null)}
       </div>
@@ -364,6 +369,43 @@ function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void;
           {[t.modified && `${t.modified} ${t.modified === 1 ? "constraint" : "constraints"} will be changed to fit`, removed && `${removed} ${removed === 1 ? "constraint" : "constraints"} will be removed`].filter(Boolean).join(", ")}, as FET does. You can restore the old ones from the history.
         </Alert>
       )}
+    </EditDialog>
+  );
+}
+
+/** RoomMakeEditVirtualForm: a virtual room is a list of sets of real rooms; when an activity is in it, FET takes a different real room
+ * from each set. */
+function VirtualDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "virtual" ? open : null;
+  const room = o ? model.rooms.find((r) => r.name === o.name) : undefined;
+  const [sets, setSets] = useState<string[][]>([]);
+  useEffect(() => {
+    if (o) setSets(room?.virtual ? room.sets.map((x) => [...x]) : [[], []]);
+  }, [o?.name]);
+  if (!o || !room) return null;
+  const real = model.rooms.filter((r) => !r.virtual && r.name !== room.name).map((r) => r.name);
+  return (
+    <EditDialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={room.virtual ? `Real rooms of ${room.name}` : `Make ${room.name} virtual`}
+      description="An activity in this room takes one real room from each set, all different: for example one large room, or two small ones together."
+      edit={() => ({ op: "roomVirtual", name: room.name, sets })}
+      wide
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {sets.map((set, i) => (
+          <div key={i} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+            <MultiPick id={`set-${i}`} label={`Set ${i + 1}`} options={real} value={set} onChange={(v) => setSets(sets.map((x, j) => (j === i ? v : x)))} />
+            <button type="button" className="btn-ghost mt-2 text-sm" disabled={sets.length <= 2} onClick={() => setSets(sets.filter((_, j) => j !== i))}>
+              <Minus className="size-4" /> Remove set {i + 1}
+            </button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn-ghost text-sm" onClick={() => setSets([...sets, []])}>
+        <Plus className="size-4" /> Add a set
+      </button>
     </EditDialog>
   );
 }
@@ -497,7 +539,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             title="Rooms"
             rows={m.rooms}
             empty="No rooms yet"
-            note={can ? "making a room virtual comes later" : undefined}
+            note="a virtual room stands for several real rooms used at once"
             actions={addButton("Add", { kind: "room" })}
             rowActions={
               can
@@ -507,6 +549,8 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
                       items={[
                         { label: "Edit", onSelect: () => setOpen({ kind: "room", name: r.name }) },
                         { label: "Details", onSelect: () => setOpen({ kind: "details", what: "room", name: r.name }) },
+                        { label: r.virtual ? "Change its real rooms" : "Make virtual", onSelect: () => setOpen({ kind: "virtual", name: r.name }) },
+                        ...(r.virtual ? [{ label: "Make real", onSelect: () => setOpen({ kind: "real", name: r.name }) }] : []),
                         { label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `room ${r.name}`, edit: { op: "removeRoom", name: r.name } }) },
                       ]}
                     />
@@ -623,6 +667,12 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       <DetailsDialog open={open} onClose={close} model={m} />
       <TeacherDialog open={open} onClose={close} model={m} />
       <RoomDialog open={open} onClose={close} model={m} />
+      <VirtualDialog open={open} onClose={close} model={m} />
+      {open?.kind === "real" && (
+        <EditDialog open onOpenChange={(x) => !x && close()} title={`Make ${open.name} a real room?`} edit={() => ({ op: "roomReal", name: open.name })} submit="Make real">
+          <p className="text-sm">Its sets of real rooms are forgotten, as in FET. You can restore them from the history.</p>
+        </EditDialog>
+      )}
       <BuildingDialog open={open} onClose={close} />
       <TimeDialog open={open} onClose={close} model={m} />
       <NumberDialog open={open} onClose={close} model={m} />

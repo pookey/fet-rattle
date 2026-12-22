@@ -44,7 +44,7 @@ in `tools/schema/dayhour.py` and the oracle's new mode in `tools/schema/referenc
 - `tools/check_shortcuts.sh` passes.
 
 ## Missing
-- Changing the number of days or hours in the mornings-afternoons mode (it also changes the real days and hours).
+- Changing the number of days or hours in the mornings-afternoons mode: done since, in `W3b.md`.
 - Backups go to a folder on the same machine. Copying them elsewhere waits for the hosting decision (W7).
 - The rest of W7: staging and production, monitoring, the source offer, privacy documents, an outside security test.
 

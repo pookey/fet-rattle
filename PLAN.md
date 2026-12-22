@@ -141,7 +141,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
   shows the timetable; the translator passes the three checks of `webapp.md`.
 - W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W7.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and the rest of W7 (parked).
 - W3 done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore; what is not
   yet editable is listed there.
 - Added 2026-12-21 at the user's request: W4p, pupils and their classes, after W4 and before W5 (`webapp.md`, "Pupils and their classes").
@@ -154,7 +154,11 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   read back by FET, a generation's files as one zip, published links, printing.
 - W7a done (`docs/status/W7a.md`): backups with a tested restore, an organisation's download, new empty timetables, and changing
   the number of days and hours as FET does (2,103 of 2,103 changes to the examples give FET's file).
-- Next: W7, hosting. The port's work (7b's verdicts, 5c, phase 4) can go on
+- 2026-12-22, the user's decision: no hosting for now. The app stays on Docker Compose on the user's own machine, and the rest of
+  W7 is parked.
+- W3b done (`docs/status/W3b.md`): split activities, virtual rooms, sets of times, and days and hours in the mornings-afternoons
+  mode, each checked against FET.
+- Next: ease of use, and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

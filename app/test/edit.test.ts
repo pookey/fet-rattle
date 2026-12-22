@@ -37,3 +37,60 @@ describe("names of days and hours", () => {
     expect(preview(m, names(["Mon", "Tue"], ["1", "2", "3"]))).toBeNull();
   });
 });
+
+describe("split activities", () => {
+  const r = readFet(FET);
+  if (!r.ok) throw new Error(r.error);
+  const m = { ...r.model, subjects: [{ name: "Maths", longName: "", code: "", comments: "" }] } as typeof r.model;
+  const data = { teachers: ["T"], subject: "Maths", tags: [], students: [], duration: 1, active: true, comments: "" };
+  const parts = [{ duration: 1, active: true }, { duration: 1, active: true }];
+
+  it("adds the parts as one group with FET's constraint min days between them", () => {
+    const a = applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 1, weight: 95, consecutive: true } });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.activities.map((x) => [x.id, x.groupId, x.totalDuration])).toEqual([[1, 1, 2], [2, 1, 2]]);
+    expect(a.model.timeConstraints[2]).toMatchObject({ type: "MinDaysBetweenActivities", weight: 95, values: { ActivityIds: [1, 2], MinDays: 1, ConsecutiveIfSameDay: true } });
+  });
+
+  it("refuses more min days than the week allows, and a new number of parts, as FET's dialogs can't make them", () => {
+    expect(applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 2, weight: 95, consecutive: true } })).toEqual({ ok: false, refusal: "The min days between the parts can be at most 1" });
+    const a = applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 0, weight: 95, consecutive: true } });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.timeConstraints).toHaveLength(2);
+    const b = applyEdit(a.model, { op: "changeActivity", id: 2, activity: data, parts: [...parts, ...parts] });
+    expect(b.ok).toBe(false);
+  });
+});
+
+describe("virtual rooms", () => {
+  const FET2 = FET.replace("<Teachers_List>", `<Rooms_List>${["R1", "R2", "R3"].map((r) => `<Room><Name>${r}</Name><Building></Building><Capacity>30000</Capacity><Virtual>false</Virtual><Comments></Comments></Room>`).join("")}</Rooms_List><Teachers_List>`);
+  const r = readFet(FET2);
+  if (!r.ok) throw new Error(r.error);
+  const m = r.model;
+
+  it("makes a room virtual and real again, with RoomMakeEditVirtualForm's and RoomsForm's refusals", () => {
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"]] })).toEqual({ ok: false, refusal: "You must input at least two sets of real rooms, otherwise you wouldn't need this virtual room." });
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"], []] })).toEqual({ ok: false, refusal: "The set of real rooms number 2 has no real rooms - incorrect, because each set must be nonvoid." });
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"], ["R1"]] })).toEqual({ ok: false, refusal: "Invalid selected real room." });
+    const a = applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2", "R3"], ["R3"]] });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.rooms[0]).toMatchObject({ virtual: true, sets: [["R2", "R3"], ["R3"]] });
+    expect(applyEdit(a.model, { op: "roomVirtual", name: "R2", sets: [["R3"], ["R3"]] })).toEqual({ ok: false, refusal: "This real room is contained in 1 other virtual rooms, so it cannot be made virtual (because a virtual room can only contain real rooms)." });
+    expect(applyEdit(m, { op: "roomReal", name: "R1" })).toEqual({ ok: false, refusal: "The selected room is already real." });
+    const b = applyEdit(a.model, { op: "roomReal", name: "R1" });
+    if (!b.ok) throw new Error(b.refusal);
+    expect(b.model.rooms[0]).toMatchObject({ virtual: false, sets: [] });
+  });
+});
+
+describe("sets of times in a constraint", () => {
+  const r = readFet(FET);
+  if (!r.ok) throw new Error(r.error);
+  const add = (SlotSets: unknown) => applyEdit(r.model, { op: "addConstraint", space: false, constraint: { type: "TeacherOccupiesMaxSetsOfTimeSlotsFromSelection", weight: 100, active: true, comments: "", values: { Teacher: "T", MaxOccupiedSets: 1, SlotSets } } });
+  it("takes two sets or more, none empty, each time in one set, as FET's table of numbers gives them", () => {
+    expect(add([[{ day: 0, hour: 0 }]])).toEqual({ ok: false, refusal: "Please select at least two sets of time slots." });
+    expect(add([[{ day: 0, hour: 0 }], []])).toMatchObject({ ok: false, refusal: expect.stringMatching(/^Set number 2 of selected time slots is empty/) });
+    expect(add([[{ day: 0, hour: 0 }], [{ day: 0, hour: 0 }]])).toEqual({ ok: false, refusal: "A time slot can be in one set only" });
+    expect(add([[{ day: 0, hour: 0 }, { day: 0, hour: 1 }], [{ day: 1, hour: 1 }]]).ok).toBe(true);
+  });
+});
