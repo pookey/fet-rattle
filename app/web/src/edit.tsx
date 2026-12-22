@@ -180,7 +180,14 @@ export function Pick({ id, label, options, value, onChange, none }: { id: string
 /** AddActivityForm and ModifyActivityForm: an activity, or one split into several lessons a week (FET's "split"), each with its own
  * length. A split one gets FET's constraint that keeps the lessons on different days, with FET's starting values (1 day, 95%,
  * consecutive if on the same day). An existing activity keeps its number of lessons, as in FET. */
-export function ActivityDialog({ open, onOpenChange, model, id }: { open: boolean; onOpenChange: (o: boolean) => void; model: FetModel; id?: number }) {
+export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
+  open: boolean;
+  onOpenChange: (o: boolean) => void;
+  model: FetModel;
+  id?: number;
+  /** For a new activity: a teacher, students set or subject to start with, as activity planning opens FET's AddActivityForm. */
+  preset?: { teacher?: string; students?: string; subject?: string };
+}) {
   const a = id === undefined ? undefined : model.activities.find((x) => x.id === id);
   const group = a ? (a.groupId === 0 ? [a] : model.activities.filter((x) => x.groupId === a.groupId)) : [];
   const [teachers, setTeachers] = useState<string[]>([]);
@@ -194,10 +201,10 @@ export function ActivityDialog({ open, onOpenChange, model, id }: { open: boolea
   const [comments, setComments] = useState("");
   useEffect(() => {
     if (!open) return;
-    setTeachers(a?.teachers ?? []);
-    setSubject(a?.subject ?? model.subjects[0]?.name ?? "");
+    setTeachers(a?.teachers ?? (preset?.teacher ? [preset.teacher] : []));
+    setSubject(a?.subject ?? preset?.subject ?? model.subjects[0]?.name ?? "");
     setTags(a?.tags ?? []);
-    setStudents(a?.students ?? []);
+    setStudents(a?.students ?? (preset?.students ? [preset.students] : []));
     setParts(a ? group.map((x) => ({ duration: x.duration, active: x.active })) : [{ duration: 1, active: true }]);
     setMinDays(1);
     setWeight(95);

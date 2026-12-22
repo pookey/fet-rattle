@@ -8,6 +8,7 @@
 // constraints modified and removed by each
 // fet-readwrite IN_DIR OUT_DIR activities    also OUT/a.activities: for each activity, Activity::getDescription, getDetailedDescription
 // and getDetailedDescriptionWithConstraints (plain text), each followed by a line with a single \x1e
+// fet-readwrite IN_DIR OUT_DIR planning    also OUT/a.planning: the tables of the activity planning dialog (see planning() below)
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -77,6 +78,122 @@ static void activities(const QString& path){
 	QTextStream o(&f);
 	for(Activity* a : std::as_const(r.activitiesList))
 		o<<a->getDescription(r)<<"\n\x1e\n"<<a->getDetailedDescription(r)<<"\x1e\n"<<a->getDetailedDescriptionWithConstraints(r, false, false)<<"\x1e\n";
+}
+
+// The tables of ActivityPlanningForm (interface/activityplanningform.cpp): StartActivityPlanning::startActivityPlanning's lists, then
+// updateTables_Students_Subjects and updateTables_Teachers copied with the table models replaced by text, for each choice of
+// "Active / Inactive / All", "Show teachers" and "Show tags". Each record ends with a line with a single \x1e.
+static void planning(const QString& path){
+	Rules& r=gt.rules;
+	QFile f(path);
+	if(!f.open(QIODeviceBase::WriteOnly)) _exit(9);
+	QTextStream o(&f);
+	QStringList allStudentsNames, allSubjectsNames, allTeachersNames;
+	for(StudentsYear* sty : std::as_const(r.yearsList)){
+		allStudentsNames<<sty->name;
+		for(StudentsGroup* stg : std::as_const(sty->groupsList)){
+			allStudentsNames<<stg->name;
+			for(StudentsSubgroup* sts : std::as_const(stg->subgroupsList)) allStudentsNames<<sts->name;
+		}
+	}
+	QList<int> teachersTargetNumberOfHours;
+	for(Teacher* t : std::as_const(r.teachersList)){ allTeachersNames<<t->name; teachersTargetNumberOfHours<<t->targetNumberOfHours; }
+	for(Subject* s : std::as_const(r.subjectsList)) allSubjectsNames<<s->name;
+	const QString comma=", ";
+	for(int shown=0; shown<3; shown++) for(int showT=0; showT<2; showT++) for(int showTags=0; showTags<2; showTags++){
+		o<<"== "<<shown<<" "<<showT<<" "<<showTags<<"\n\x1e\n";
+		QMultiHash<QString, int> studentsActivities;
+		QHash<QString, int> studentsTotalNumberOfHours, studentsTotalNumberOfHours2, subjectsTotalNumberOfHours, subjectsTotalNumberOfHours4;
+		for(int ai=0; ai<r.activitiesList.size(); ai++){
+			Activity* act=r.activitiesList[ai];
+			if((act->active && shown==0) || (!act->active && shown==1) || shown==2){
+				subjectsTotalNumberOfHours.insert(act->subjectName, subjectsTotalNumberOfHours.value(act->subjectName)+act->duration);
+				for(const QString& st : std::as_const(act->studentsNames)){
+					studentsActivities.insert(st, ai);
+					studentsTotalNumberOfHours.insert(st, studentsTotalNumberOfHours.value(st)+act->duration);
+				}
+				for(const QString& st : std::as_const(act->studentsNames))
+					studentsTotalNumberOfHours2.insert(st, studentsTotalNumberOfHours2.value(st)+act->duration*act->teachersNames.count());
+				subjectsTotalNumberOfHours4.insert(act->subjectName, subjectsTotalNumberOfHours4.value(act->subjectName)+act->duration*act->studentsNames.count()*act->teachersNames.count());
+			}
+		}
+		for(int students=0; students<allStudentsNames.count(); students++){
+			QMultiHash<QString, int> tmpSubjects;
+			for(int aidx : studentsActivities.values(allStudentsNames.at(students))) tmpSubjects.insert(r.activitiesList.at(aidx)->subjectName, aidx);
+			QString label=allStudentsNames.at(students)+"\n"+CustomFETString::number(studentsTotalNumberOfHours.value(allStudentsNames.at(students)));
+			if(studentsTotalNumberOfHours.value(allStudentsNames.at(students))!=studentsTotalNumberOfHours2.value(allStudentsNames.at(students)))
+				label+=" ("+CustomFETString::number(studentsTotalNumberOfHours2.value(allStudentsNames.at(students)))+")";
+			o<<"S "<<label<<"\n\x1e\n";
+			for(int subject=0; subject<allSubjectsNames.count(); subject++){
+				QList<int> tmpActivities=tmpSubjects.values(allSubjectsNames.at(subject));
+				if(tmpActivities.isEmpty()) continue;
+				QMap<LocaleString, int> tmpIdentDuration;
+				for(int tmpAct : std::as_const(tmpActivities)){
+					Activity* act=r.activitiesList[tmpAct];
+					int tmpD=act->duration;
+					QString tmpIdent;
+					if(showT) tmpIdent+=act->teachersNames.join(comma);
+					tmpIdent+=" ";
+					if(showTags) tmpIdent+=act->activityTagsNames.join(comma);
+					tmpD+=tmpIdentDuration.value(tmpIdent);
+					tmpIdentDuration.insert(tmpIdent, tmpD);
+				}
+				QString tmpString;
+				QMap<LocaleString, int>::const_iterator it=tmpIdentDuration.constBegin();
+				while(it!=tmpIdentDuration.constEnd()){
+					tmpString+=CustomFETString::number(it.value())+" "+it.key();
+					it++;
+					if(it!=tmpIdentDuration.constEnd()) tmpString+="\n";
+				}
+				o<<"C "<<students<<" "<<subject<<" "<<tmpString<<"\n\x1e\n";
+			}
+		}
+		for(const QString& subjects : std::as_const(allSubjectsNames)){
+			QString label=subjects+"\n"+CustomFETString::number(subjectsTotalNumberOfHours.value(subjects));
+			if(subjectsTotalNumberOfHours.value(subjects)!=subjectsTotalNumberOfHours4.value(subjects))
+				label+=" ("+CustomFETString::number(subjectsTotalNumberOfHours4.value(subjects))+")";
+			o<<"J "<<label<<"\n\x1e\n";
+		}
+		QMultiHash<QString, int> teachersActivities;
+		QHash<QString, int> teachersTotalNumberOfHours, teachersTotalNumberOfHours2;
+		for(int ai=0; ai<r.activitiesList.size(); ai++){
+			Activity* act=r.activitiesList[ai];
+			if((act->active && shown==0) || (!act->active && shown==1) || shown==2){
+				for(const QString& t : std::as_const(act->teachersNames)){
+					teachersActivities.insert(t, ai);
+					teachersTotalNumberOfHours.insert(t, teachersTotalNumberOfHours.value(t)+act->duration);
+				}
+				for(const QString& t : std::as_const(act->teachersNames))
+					teachersTotalNumberOfHours2.insert(t, teachersTotalNumberOfHours2.value(t)+act->duration*act->studentsNames.count());
+			}
+		}
+		for(int teacher=0; teacher<allTeachersNames.count(); teacher++){
+			const QString& tn=allTeachersNames.at(teacher);
+			int target=teachersTargetNumberOfHours.at(teacher);
+			QString p1, p2;
+			if(target!=0){
+				if(teachersTotalNumberOfHours.value(tn)>target) p1="+"; else if(teachersTotalNumberOfHours.value(tn)==target) p1="=";
+				if(teachersTotalNumberOfHours2.value(tn)>target) p2="+"; else if(teachersTotalNumberOfHours2.value(tn)==target) p2="=";
+			}
+			QString label=tn+"\n"+p1+CustomFETString::number(teachersTotalNumberOfHours.value(tn)-target);
+			if(teachersTotalNumberOfHours.value(tn)!=teachersTotalNumberOfHours2.value(tn))
+				label+=" ("+p2+CustomFETString::number(teachersTotalNumberOfHours2.value(tn)-target)+")";
+			QMap<LocaleString, int> tmpSubjectsNumberOfHours, tmpStudentsNumberOfHours;
+			for(int aidx : teachersActivities.values(tn)){
+				Activity* act=r.activitiesList.at(aidx);
+				QString tmpIdent=act->studentsNames.join(comma)+" ";
+				if(showTags) tmpIdent+=act->activityTagsNames.join(comma);
+				tmpStudentsNumberOfHours.insert(tmpIdent, act->duration+tmpStudentsNumberOfHours.value(tmpIdent));
+				tmpIdent=act->subjectName+" ";
+				if(showTags) tmpIdent+=act->activityTagsNames.join(comma);
+				tmpSubjectsNumberOfHours.insert(tmpIdent, act->duration+tmpSubjectsNumberOfHours.value(tmpIdent));
+			}
+			QString subj, stud;
+			for(auto it=tmpSubjectsNumberOfHours.constBegin(); it!=tmpSubjectsNumberOfHours.constEnd(); it++) subj+=CustomFETString::number(it.value())+" "+it.key()+"\n";
+			for(auto it=tmpStudentsNumberOfHours.constBegin(); it!=tmpStudentsNumberOfHours.constEnd(); it++) stud+=CustomFETString::number(it.value())+" "+it.key()+"\n";
+			o<<"T "<<label<<"\n\x1e\n"<<CustomFETString::number(target)<<"\n\x1e\n"<<subj<<"\x1e\n"<<stud<<"\x1e\n";
+		}
+	}
 }
 
 // The constraints' part of DaysForm::ok (interface/daysform.cpp 376-472) and HoursForm::ok, without the questions.
@@ -153,6 +270,7 @@ int main(int argc, char** argv){
 				ok=gt.rules.write(nullptr, base+".fet");
 				code=ok ? 0 : 3;
 				if(ok && argc>3 && QString(argv[3])=="activities") activities(base+".activities");
+				else if(ok && argc>3 && QString(argv[3])=="planning") planning(base+".planning");
 				else if(ok && argc>3 && QString(argv[3])!="resize") describe(base+".text");
 				if(ok && argc>3 && QString(argv[3])=="all"){
 					if(gt.rules.computeInternalStructure(nullptr)) internal(base+".internal");

@@ -1,6 +1,7 @@
 // Every revision of a timetable: who made it and what changed, compared with the one before; any of them can be restored, as a new
 // revision, so nothing is lost.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import type { Where } from "../../../../src/edit/planning";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, RotateCcw } from "lucide-react";
 import { useState } from "react";
@@ -108,6 +109,24 @@ export function describeEdit(e: Revision["edit"]): string {
       if (w.kind === "filter") return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons an advanced filter picks`;
       if (w.kind === "endOfDay") return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the last lessons of the students' days`;
       return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons${of || " of the whole timetable"}`;
+    }
+    case "planning": {
+      const p = e.plan as { action: string; where?: Where; a?: Where; b?: Where; teacher?: string; other?: string };
+      const w = (x?: Where) => (x ? (x.teacher ?? [x.students, x.subject].filter(Boolean).join(" ")) : "");
+      switch (p.action) {
+        case "delete":
+          return `Activity planning: deleted the activities of ${w(p.where)}`;
+        case "changeTeacher":
+          return `Activity planning: gave the activities of ${w(p.where)} the teacher ${p.teacher}`;
+        case "swapTeachers":
+          return `Activity planning: swapped the teachers of ${w(p.a)} and ${w(p.b)}`;
+        case "swapStudents":
+          return `Activity planning: swapped the students of ${w(p.a)} and ${w(p.b)}`;
+        case "swapTeacher":
+          return `Activity planning: swapped the activities of the teachers ${p.teacher} and ${p.other}`;
+        default:
+          return "Activity planning: deleted all the activities";
+      }
     }
     case "importCsv":
       return `Imported ${IMPORT_LABELS[e.kind as keyof typeof IMPORT_LABELS] ?? "data"} from ${s("file") || "a CSV file"}`;
