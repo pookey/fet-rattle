@@ -64,6 +64,8 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("addRoom"), name: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
   z.object({ op: z.literal("changeRoom"), name: z.string(), newName: z.string(), building: z.string(), capacity: z.number().int().min(1).max(MAX_ROOM_CAPACITY) }),
   z.object({ op: z.literal("removeRoom"), name: z.string() }),
+  z.object({ op: z.literal("roomVirtual"), name: z.string(), sets: z.array(z.array(z.string())) }),
+  z.object({ op: z.literal("roomReal"), name: z.string() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
 export type Edit = z.infer<typeof Edit>;
@@ -184,6 +186,45 @@ function changeSplit(m: FetModel, a: Activity, d: ActivityData, ps: z.infer<type
     fill(x, d);
     Object.assign(x, { duration: given[i].duration, totalDuration: total, active: given[i].active, comments: x === a ? d.comments : comments });
   });
+}
+
+// ---- virtual rooms
+
+const preferredRooms = (m: FetModel) => m.spaceConstraints.filter((c) => c.type === "ActivityPreferredRoom");
+
+/** RoomsForm::makeEditVirtual (roomsform.cpp 537) and RoomMakeEditVirtualForm::ok (roommakeeditvirtualform.cpp 245): a room in some
+ * virtual room's sets, or among the real rooms of an activity preferred room, can't be made virtual; a virtual room needs at least two
+ * sets, none empty, of real rooms other than itself (the form offers only those, and each once in a set). */
+function roomVirtual(m: FetModel, name: string, sets: string[][]) {
+  const r = m.rooms.find((x) => x.name === name);
+  if (!r) refuse("Invalid selected room");
+  if (!r!.virtual) {
+    const n = m.rooms.filter((v) => v !== r && v.virtual && v.sets.some((set) => set.includes(name))).length;
+    if (n) refuse(`This real room is contained in ${n} other virtual rooms, so it cannot be made virtual (because a virtual room can only contain real rooms).`);
+    if (preferredRooms(m).some((c) => ((c.values.RealRooms as string[] | undefined) ?? []).includes(name))) {
+      refuse("This real room is used in at least a constraint of type activity preferred room, in the list of preferred real rooms. It cannot thus be made virtual directly. Firstly you need to edit/remove that/those constraints.");
+    }
+  }
+  if (sets.length < 2) refuse("You must input at least two sets of real rooms, otherwise you wouldn't need this virtual room.");
+  sets.forEach((set, i) => {
+    if (!set.length) refuse(`The set of real rooms number ${i + 1} has no real rooms - incorrect, because each set must be nonvoid.`);
+    for (const x of set) if (x === name || !m.rooms.some((y) => y.name === x && !y.virtual)) refuse("Invalid selected real room.");
+    if (new Set(set).size !== set.length) refuse("Invalid selected real room.");
+  });
+  r!.virtual = true;
+  r!.sets = sets.map((set) => [...set]);
+}
+
+/** RoomsForm::makeReal (roomsform.cpp 472): not while an activity preferred room names it with real rooms; its sets are erased. */
+function roomReal(m: FetModel, name: string) {
+  const r = m.rooms.find((x) => x.name === name);
+  if (!r) refuse("Invalid selected room");
+  if (!r!.virtual) refuse("The selected room is already real.");
+  if (preferredRooms(m).some((c) => c.values.Room === name && ((c.values.RealRooms as string[] | undefined) ?? []).length > 0)) {
+    refuse("This virtual room is used in at least a constraint of type activity preferred room, having specified a nonempty list of preferred real rooms. It cannot thus be made real directly. Firstly you need to edit/remove that/those constraints (converting this virtual room to a real one will be possible if you clear the preferred real rooms list for each such constraint).");
+  }
+  r!.virtual = false;
+  r!.sets = [];
 }
 
 // ---- constraints
@@ -467,6 +508,10 @@ function change(m: FetModel, e: Edit) {
     case "changeRoom":
       if (e.building && !m.buildings.some((x) => x.name === e.building)) refuse("Incorrect building");
       return changeRoom(m, e.name, e.newName, e.building, e.capacity);
+    case "roomVirtual":
+      return roomVirtual(m, e.name, e.sets);
+    case "roomReal":
+      return roomReal(m, e.name);
     case "removeRoom":
       return removeRoom(m, e.name);
     case "timeNames":

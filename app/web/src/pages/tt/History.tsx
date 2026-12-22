@@ -41,6 +41,34 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Changed a ${e.space ? "space" : "time"} constraint`;
     case "removeConstraint":
       return `Removed a ${e.space ? "space" : "time"} constraint`;
+    case "details":
+      return `Changed the details of ${WHAT[s("what")] ?? s("what")} ${s("name")}`;
+    case "tagPrintable":
+      return `Made activity tag ${s("name")} ${e.printable ? "printable" : "not printable"}`;
+    case "teacherTarget":
+      return `Set ${s("name")}'s target to ${s("target")} hours`;
+    case "teacherSubjects":
+      return `Changed the subjects ${s("name")} can teach`;
+    case "studentsNumber":
+      return `Set the number of students of ${s("name")} to ${s("number")}`;
+    case "addBuilding":
+      return `Added building ${s("name")}`;
+    case "renameBuilding":
+      return `Renamed building ${s("name")} to ${s("newName")}`;
+    case "removeBuilding":
+      return `Removed building ${s("name")}`;
+    case "addRoom":
+      return `Added room ${s("name")}`;
+    case "changeRoom":
+      return s("name") === s("newName") ? `Changed room ${s("name")}` : `Changed room ${s("name")}, now ${s("newName")}`;
+    case "removeRoom":
+      return `Removed room ${s("name")}`;
+    case "roomVirtual":
+      return `Set the real rooms of virtual room ${s("name")}`;
+    case "roomReal":
+      return `Made ${s("name")} a real room`;
+    case "timeNames":
+      return "Changed the days and hours";
     case "pupils":
       return `Changed the pupils of ${s("year")} (${s("pupils")} now)`;
     case "keepTimetable":

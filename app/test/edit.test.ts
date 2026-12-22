@@ -61,3 +61,24 @@ describe("split activities", () => {
     expect(b.ok).toBe(false);
   });
 });
+
+describe("virtual rooms", () => {
+  const FET2 = FET.replace("<Teachers_List>", `<Rooms_List>${["R1", "R2", "R3"].map((r) => `<Room><Name>${r}</Name><Building></Building><Capacity>30000</Capacity><Virtual>false</Virtual><Comments></Comments></Room>`).join("")}</Rooms_List><Teachers_List>`);
+  const r = readFet(FET2);
+  if (!r.ok) throw new Error(r.error);
+  const m = r.model;
+
+  it("makes a room virtual and real again, with RoomMakeEditVirtualForm's and RoomsForm's refusals", () => {
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"]] })).toEqual({ ok: false, refusal: "You must input at least two sets of real rooms, otherwise you wouldn't need this virtual room." });
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"], []] })).toEqual({ ok: false, refusal: "The set of real rooms number 2 has no real rooms - incorrect, because each set must be nonvoid." });
+    expect(applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2"], ["R1"]] })).toEqual({ ok: false, refusal: "Invalid selected real room." });
+    const a = applyEdit(m, { op: "roomVirtual", name: "R1", sets: [["R2", "R3"], ["R3"]] });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.rooms[0]).toMatchObject({ virtual: true, sets: [["R2", "R3"], ["R3"]] });
+    expect(applyEdit(a.model, { op: "roomVirtual", name: "R2", sets: [["R3"], ["R3"]] })).toEqual({ ok: false, refusal: "This real room is contained in 1 other virtual rooms, so it cannot be made virtual (because a virtual room can only contain real rooms)." });
+    expect(applyEdit(m, { op: "roomReal", name: "R1" })).toEqual({ ok: false, refusal: "The selected room is already real." });
+    const b = applyEdit(a.model, { op: "roomReal", name: "R1" });
+    if (!b.ok) throw new Error(b.refusal);
+    expect(b.model.rooms[0]).toMatchObject({ virtual: false, sets: [] });
+  });
+});

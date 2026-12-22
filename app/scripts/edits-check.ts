@@ -1,10 +1,11 @@
-// Activities split into several lessons a week, checked against FET: for every FET example and hand-made case, the app adds a
-// split activity (as AddActivityForm does, with its constraint min days between activities) and changes an existing split one
-// (as ModifyActivityForm does). The same changes are made to the XML of FET's own rewrite of the file, by hand, as
+// Edits that W3's check (w3-check.py) doesn't make, checked against FET: for every FET example and hand-made case, the app adds a
+// split activity (as AddActivityForm does, with its constraint min days between activities), changes an existing split one
+// (as ModifyActivityForm does), makes a real room virtual (RoomMakeEditVirtualForm) and a virtual room real (RoomsForm::makeReal),
+// where the file has what each needs. The same changes are made to the XML of FET's own rewrite of the file, by hand, as
 // Rules::addSplitActivityFast and Rules::modifyActivity would leave it; FET reads and writes that XML, and the app's export must be
 // the same byte for byte.
 //
-//   npx tsx scripts/split-check.ts [--image fet-app-readwrite] [--work DIR]
+//   npx tsx scripts/edits-check.ts [--image fet-app-readwrite] [--work DIR]
 //
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { execFile } from "node:child_process";
@@ -25,7 +26,7 @@ const opt = (name: string, def: string) => {
   return i >= 0 ? args[i + 1] : def;
 };
 const IMAGE = opt("--image", "fet-app-readwrite");
-const WORK = path.resolve(opt("--work", path.join(os.tmpdir(), "fet-split-check")));
+const WORK = path.resolve(opt("--work", path.join(os.tmpdir(), "fet-edits-check")));
 
 function walk(dir: string): string[] {
   if (!existsSync(dir)) return [];
@@ -113,6 +114,32 @@ function edits(m: FetModel, xml: string): { edit: Edit; xml: string; what: strin
       out.push({ what: "change", edit: { op: "changeActivity", id: a.id, activity: { teachers, subject: a.subject, tags: a.tags, students: a.students, duration: 1, active: true, comments: a.comments }, parts }, xml: y });
     }
   }
+  // Make a real room virtual, with two sets of two other real rooms; and make the first virtual room real.
+  const sets = (v: string[][]) => `${tag("Virtual", true)}${tag("Number_of_Sets_of_Real_Rooms", v.length)}${v.map((set) => `<Set_of_Real_Rooms>${tag("Number_of_Real_Rooms", set.length)}${set.map((r) => tag("Real_Room", r)).join("")}</Set_of_Real_Rooms>`).join("")}`;
+  const room = (name: string, body: string) => {
+    let n = 0;
+    const y = xml.replace(/<Room>\s*<Name>([^<]*)<\/Name>[\s\S]*?<\/Room>/g, (block, nm) => {
+      if (nm !== x(name)) return block;
+      n++;
+      return block.replace(/<Virtual>[\s\S]*<\/Set_of_Real_Rooms>|<Virtual>\w+<\/Virtual>/, body);
+    });
+    return n === 1 ? y : null;
+  };
+  const real = m.rooms.filter((r) => !r.virtual);
+  const used = new Set([...m.rooms.flatMap((r) => r.sets.flat()), ...m.spaceConstraints.filter((c) => c.type === "ActivityPreferredRoom").flatMap((c) => (c.values.RealRooms as string[] | undefined) ?? [])]);
+  const r = real.find((y) => !used.has(y.name));
+  const others = real.filter((y) => y !== r).map((y) => y.name);
+  if (r && others.length >= 3) {
+    const v = [others.slice(0, 2), others.slice(1, 3)];
+    const y = room(r.name, sets(v));
+    if (y) out.push({ what: "virtual", edit: { op: "roomVirtual", name: r.name, sets: v }, xml: y });
+  }
+  const pref = (name: string) => m.spaceConstraints.some((c) => c.type === "ActivityPreferredRoom" && c.values.Room === name && ((c.values.RealRooms as string[] | undefined) ?? []).length > 0);
+  const vr = m.rooms.find((y) => y.virtual && !pref(y.name));
+  if (vr) {
+    const y = room(vr.name, tag("Virtual", false));
+    if (y) out.push({ what: "real", edit: { op: "roomReal", name: vr.name }, xml: y });
+  }
   return out;
 }
 
@@ -162,12 +189,12 @@ async function main() {
     else same++;
   }
   for (const f of failures.slice(0, 30)) console.log("FAIL " + f);
-  console.log(`${same} of ${made} same as FET (${count.add ?? 0} split activities added, ${count.change ?? 0} changed)`);
+  console.log(`${same} of ${made} same as FET (${count.add ?? 0} split activities added, ${count.change ?? 0} changed; ${count.virtual ?? 0} rooms made virtual, ${count.real ?? 0} made real)`);
   if (failures.length) {
     console.log(`${failures.length} failures`);
     process.exit(1);
   }
-  console.log("Split activity check passed");
+  console.log("Edits check passed");
 }
 
 main();
