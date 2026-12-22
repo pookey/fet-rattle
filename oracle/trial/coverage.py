@@ -3,7 +3,7 @@
 
 EXAMPLES is `upstream/fet-7.14.0/examples`. It prints how many files are complete, and the types that the others need, in an order that
 completes files soonest. With OUT_FOLDER, it copies the complete files there under names 01, 02 and so on. The ported types are
-read from `rattle/precompute_internal/src`. What it leaves out: other reasons to refuse a file, such as an activity with a fixed time.
+read from `rattle/precompute_internal/src`. What it leaves out: other reasons to refuse a file, such as an activity with no allowed time.
 """
 import collections
 import pathlib

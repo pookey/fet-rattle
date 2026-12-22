@@ -10,6 +10,9 @@ import random
 import re
 import sys
 
+# In doubles, the product of 1 - w / 100 for these three depends on their order.
+WEIGHTS = ['0.3', '7.1', '1.7']
+
 
 def names(text, tag):
     part = text[text.index('<%s_List>' % tag):text.index('</%s_List>' % tag)]
@@ -40,9 +43,9 @@ def main():
 
     if len(locked) > 5:
         for k in range(0, len(locked) - 4, max(5, len(locked) // 8)):
-            a, b, c, d, e = locked[k:k + 5]
-            for w in rnd.sample(['33.3', '12.345678', '95', '7.1', '0.3'], 3):
-                apart(a, rnd.choice([b, c, d, e]), w)
+            a, b, c, d = locked[k:k + 4]
+            for other, w in zip((b, c, d), rnd.sample(WEIGHTS, 3)):
+                apart(a, other, w)
     if ties:
         free = [i for i in range(len(ids)) if i not in locked]
         for weight in (100, 85, 60, 90):
