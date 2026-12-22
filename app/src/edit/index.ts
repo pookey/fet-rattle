@@ -13,6 +13,7 @@ import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./stu
 
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
+import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
@@ -77,6 +78,7 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("unlockAll"), time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("lockMany"), lessons: z.array(lesson).max(100000), which, time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("unlockMany"), which, time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("divideYear"), year: z.string(), categories: z.array(z.array(z.string()).max(30000)).max(MAX_CATEGORIES), separator: z.string(), permanent: z.boolean() }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
@@ -555,6 +557,8 @@ function change(m: FetModel, e: Edit) {
       return refuse(move(m, e.id, e.to));
     case "unlockAll":
       return refuse(unlockAll(m, e.time, e.space));
+    case "divideYear":
+      return refuse(divideYear(m, e));
     case "lockMany":
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
@@ -589,7 +593,14 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object } | null {
+  if (edit.op === "divideYear") {
+    const p = plan(model, edit);
+    const copy = structuredClone(model);
+    if (p.ok) divideYear(copy, edit);
+    const counts = { activities: model.activities.length - copy.activities.length, timeConstraints: model.timeConstraints.length - copy.timeConstraints.length, spaceConstraints: model.spaceConstraints.length - copy.spaceConstraints.length };
+    return { ...counts, divide: p.ok ? { ...p, subgroupCount: p.subgroups.length, subgroups: p.subgroups.slice(0, 200) } : p };
+  }
   if (edit.op === "timeNames") {
     // The question of DaysForm::ok: "%1 constraints will be removed. %2 constraints will be modified."
     try {

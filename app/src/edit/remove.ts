@@ -142,7 +142,7 @@ export function renumber(m: FetModel) {
 }
 
 /** Rules::updateActivitiesWhenRemovingStudents (13368): the sets go from the activities, and one that had students and has none left goes. */
-function updateActivities(m: FetModel, removed: Set<string>) {
+export function updateActivitiesWhenRemoving(m: FetModel, removed: Set<string>) {
   const ids = new Set<number>();
   for (const a of m.activities) {
     const had = a.students.length;
@@ -170,7 +170,7 @@ export function removeYear(m: FetModel, year: string): string | null {
     if (!other.has(g)) removed.add(g);
     for (const s of sets.get(g)?.below ?? []) if (!other.has(s)) removed.add(s);
   }
-  updateActivities(m, removed);
+  updateActivitiesWhenRemoving(m, removed);
   m.years = m.years.filter((y) => y !== year);
   renumber(m);
   updateConstraints(m);
@@ -195,7 +195,7 @@ export function removeGroup(m: FetModel, year: string, group: string): string | 
   const removed = new Set<string>();
   if (!other.has(group)) removed.add(group);
   for (const s of sets.get(group)?.below ?? []) if (!other.has(s)) removed.add(s);
-  updateActivities(m, removed);
+  updateActivitiesWhenRemoving(m, removed);
   y.below = y.below.filter((g) => g !== group);
   renumber(m);
   if (removed.size) updateConstraints(m);
@@ -213,7 +213,7 @@ export function removeSubgroup(m: FetModel, year: string, group: string, subgrou
   let elsewhere = false;
   for (const yn of m.years) for (const h of sets.get(yn)!.below) if ((yn !== year || h !== group) && sets.get(h)?.below.includes(subgroup)) elsewhere = true;
   const removed = new Set<string>(elsewhere ? [] : [subgroup]);
-  updateActivities(m, removed);
+  updateActivitiesWhenRemoving(m, removed);
   g.below = g.below.filter((s) => s !== subgroup);
   renumber(m);
   if (removed.size) updateConstraints(m);

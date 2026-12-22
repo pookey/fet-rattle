@@ -22,6 +22,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     items: [
       "Days and hours: rename, add or take away, with constraints repaired as FET repairs them.",
       "Subjects, activity tags, teachers (with their subjects and target hours), years, groups and subgroups, rooms and buildings, virtual rooms.",
+      "Dividing a year into groups and subgroups by categories, such as classes and languages, as FET's \"Divide year\" dialog does.",
       "Activities, including lessons split across the week with a minimum number of days between them.",
       "Every one of FET's time and space constraints, with a sentence explaining each kind.",
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
@@ -87,7 +88,6 @@ const COMING: { title: string; text: string }[] = [];
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
-  { title: "Divide a year into groups", text: "FET's dialog that makes the groups and subgroups of a year from categories. In the app, add them one by one, or import pupils." },
   { title: "Activity planning", text: "FET's grid of students sets by subjects, for adding and changing many activities at once." },
   { title: "More of FET's advanced lock and unlock", text: "Locking or unlocking the last lessons of the students' days, and the lessons an advanced filter picks, such as those of one teacher or class. The app does this for every lesson, or for those of some days or of an activity tag." },
   { title: "Spread activities and remove redundant constraints", text: "FET's tools that rewrite the minimum days between split lessons, and take out constraints that other ones already cover." },
