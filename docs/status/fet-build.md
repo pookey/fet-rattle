@@ -7,6 +7,7 @@ Measurements: `oracle/bench/RESULTS.md`. The speed patches are separate work: `d
 - The app's image runs `patched-clang-pgo-lto`: FET with the speed patches, built with Clang, link-time optimisation and a profile of eight
   example schools. 2.04 times as fast as stock on an Apple M4. `readwrite`, the reference for tests, is still stock.
 - The switch back: `FET_BUILD=clang-pgo-lto` when building builds the unmodified source the same way, 1.27 times as fast.
+  The app's footer says that FET is modified (AGPL section 5), so change it (`Shell.tsx`) if you switch for good.
 
 ## Checked
 - `run check` on all 262 solved golden cases, on arm64 and x86-64, for `clang-pgo-lto` and `patched-clang-pgo-lto`: no differences.
