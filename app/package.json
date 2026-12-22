@@ -71,6 +71,7 @@
     "check:activity-filter": "tsx scripts/activityfilter-check.ts",
     "check:planning": "tsx scripts/planning-check.ts",
     "check:planning-browser": "tsx e2e/planning.ts",
+    "check:multiple-browser": "tsx e2e/multiple.ts",
     "check:csv-browser": "tsx e2e/csv.ts",
     "check:csv-import-browser": "tsx e2e/importcsv.ts",
     "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",

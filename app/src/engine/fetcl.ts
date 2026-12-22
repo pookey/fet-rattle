@@ -13,6 +13,9 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_ENGINE, ENGINES, type EngineId } from "./engines.js";
+import { M1, M2 } from "./mrg.js";
+
+export { M1, M2 };
 
 export type Outcome = "solved" | "impossible" | "timed out" | "interrupted" | "rejected" | "error";
 
@@ -45,9 +48,6 @@ export interface GenerateResult {
   files: string[];
   outDir: string;
 }
-
-const M1 = 4294967087;
-const M2 = 4294944443;
 
 /** Six seed components that fet-cl accepts (MRG32k3a: the first three below m1, the others below m2, none all zero). */
 export function randomSeeds(): number[] {
