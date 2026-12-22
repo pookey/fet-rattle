@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def ported():
     source = ''.join((ROOT / 'rattle/precompute_internal/src' / name).read_text(encoding='utf-8')
-                     for name in ('constraints.rt', 'preferred.rt', 'rooms.rt', 'runs.rt', 'together.rt'))
+                     for name in ('constraints.rt', 'ends.rt', 'preferred.rt', 'rooms.rt', 'runs.rt', 'together.rt'))
     return set(re.findall(r'b"([A-Z][A-Za-z]+)"', source)) | {'BasicCompulsorySpace'}
 
 

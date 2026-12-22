@@ -10,6 +10,7 @@
 pub mod log;
 pub mod students;
 mod constraints;
+mod ends;
 mod ids;
 mod preferred;
 mod rooms;

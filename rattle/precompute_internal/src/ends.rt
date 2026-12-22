@@ -1,0 +1,59 @@
+//! Activities that must be the last of the students' day, and gaps between activities.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintActivityEndsStudentsDay`,
+//! `ConstraintActivitiesEndStudentsDay` and `ConstraintMinGapsBetweenActivities`.
+
+use crate::constraints::{Kept, int, ints, two_or_more};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::rules::{Constraint, Rules};
+use model::text::same;
+use model_schema::kind;
+
+#[derive(Clone, Copy)]
+pub enum About {
+    /// One activity ends the day.
+    One,
+    /// All with a teacher, students, a subject or a tag do.
+    Many,
+    /// Gaps between activities on the same day.
+    Gaps,
+}
+
+/// What a constraint of these three types is about.
+pub fn about(c: &Constraint) -> Option<About> {
+    let Some(k) = kind(c.kind) else { return None };
+    if same(k.name, b"ActivityEndsStudentsDay") {
+        return Some(About::One);
+    }
+    if same(k.name, b"ActivitiesEndStudentsDay") {
+        return Some(About::Many);
+    }
+    if same(k.name, b"MinGapsBetweenActivities") {
+        return Some(About::Gaps);
+    }
+    None
+}
+
+/// The internal structure, or `None` after the original's message.
+pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    match about {
+        About::One => {
+            let Some(a) = internal.active.find(int(c, 0)?) else {
+                let description = model_describe::long(rules, c);
+                log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because it refers to invalid activity id). Please correct it (maybe removing it is a solution):\n", &description));
+                return Ok(None);
+            };
+            let mut acts = Vec::new();
+            acts.push(a);
+            Ok(Some(Kept::EndsDay(acts)))
+        }
+        About::Many => match crate::preferred::with_all(rules, internal, c, log)? {
+            Some(acts) => Ok(Some(Kept::EndsDay(acts))),
+            None => Ok(None),
+        },
+        About::Gaps => match two_or_more(rules, internal, c, ints(c, 0)?, log) {
+            Some(acts) => Ok(Some(Kept::MinGaps(acts, int(c, 1)?))),
+            None => Ok(None),
+        },
+    }
+}

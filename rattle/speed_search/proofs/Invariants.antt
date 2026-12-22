@@ -10,6 +10,9 @@ from Rattle.speed_search.crate.given use
     ties-keep_together-given,
     ties-keep_following-given,
     ties-follows-given,
+    ties-keep_gaps-given,
+    ends-clear_after-given,
+    ends-clear_before-given,
     view-impl-View-look-given,
     rooms-is_free-given,
     rooms-impl-Rank-of-given,
@@ -220,3 +223,18 @@ ties-keep_following = record { loop-place = λ now. now.found.old.bound ≡ now.
 
 abbrev pub ties-follows {𝓁} : ties-follows-given {𝓁, _}
 ties-follows = record { loop-hour = λ now. ⊤; }
+
+abbrev pub ties-keep_gaps {𝓁} : ties-keep_gaps-given {𝓁, _}
+ties-keep_gaps = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ends-clear_after {𝓁} : ends-clear_after-given {𝓁, _}
+ends-clear_after = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-hour = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub ends-clear_before {𝓁} : ends-clear_before-given {𝓁, _}
+ends-clear_before = record {
+  loop-place = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.seen.old.bound ≡ now.args.seen.old.bound);
+  loop-back = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.seen.old.bound ≡ now.args.seen.old.bound);
+}

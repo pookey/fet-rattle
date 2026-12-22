@@ -10,6 +10,7 @@ use model::text::{Text, add};
 use precompute_daily::max_hours::Two;
 use precompute_internal::{Internal, Stop};
 use precompute_pairs::Link;
+use precompute_pairs::ends::Gap;
 use precompute_pairs::links::Links;
 use precompute_rooms::Rooms;
 
@@ -102,9 +103,11 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let more = has_more(d);
+    let ends = has_ends(d);
+    let more = ends || has_more(d);
     let roomy = more || d.rooms.are_used();
     let linked = roomy || has_links(&d.links);
     let mut students_days = linked;
@@ -112,7 +115,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -248,10 +251,49 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         write_links(&mut out, &d.links.after)?;
         write_links(&mut out, &d.links.before)?;
     }
+    if ends {
+        write_gaps(&mut out, &d.act_gaps)?;
+        weights(&mut out, &d.last)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
     Ok(out)
+}
+
+/// Whether something needs version 8.
+fn has_ends(d: &Dense) -> bool {
+    for list in &d.act_gaps {
+        if list.len() > 0 {
+            return true;
+        }
+    }
+    for &weight in &d.last {
+        if weight >= 0 {
+            return true;
+        }
+    }
+    false
+}
+
+/// For each activity the others, then all their weights and then all the least hours between.
+fn write_gaps(out: &mut Out, gaps: &Vec<Vec<Gap>>) -> Result<(), Stop> {
+    let mut links: Vec<Vec<Link>> = Vec::new();
+    for of in gaps {
+        let mut list = Vec::new();
+        for gap in of {
+            list.push(Link { other: gap.other, weight: gap.weight });
+        }
+        links.push(list);
+    }
+    write_links(out, &links)?;
+    for of in gaps {
+        for gap in of {
+            int(out, gap.hours);
+        }
+    }
+    end(out);
+    Ok(())
 }
 
 /// Whether something needs version 7.

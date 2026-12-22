@@ -4,6 +4,7 @@
 Every name is made up. Each case is a base school with one change; the comments say which message it is for.
 """
 import os
+import re
 import sys
 
 DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
@@ -168,6 +169,34 @@ def follow(first, second, w=100):
             '<Active>true</Active><Comments></Comments></ConstraintTwoActivitiesConsecutive>' % (weight(w), first, second))
 
 
+def part_times(number, slots, starts, teacher='', students_='', subject='', duration='', w=100):
+    name, one, day = ('Starting_Times', 'Starting_Time', 'Preferred_Starting_') if starts else ('Time_Slots', 'Time_Slot', 'Preferred_')
+    return ('<ConstraintSubactivitiesPreferred{4}>{0}<Component_Number>{1}</Component_Number>{2}<Number_of_Preferred_{5}>{3}</Number_of_Preferred_{5}>{6}'
+            '<Active>true</Active><Comments></Comments></ConstraintSubactivitiesPreferred{4}>').format(
+                weight(w), number, about(teacher, students_, subject) + '<Duration>%s</Duration>' % duration, len(slots), name.replace('_', ''), name,
+                re.sub(r'(</?)(Day|Hour)>', r'\1%s\2>' % day, times('Preferred_' + one, slots)))
+
+
+def about(teacher='', students_='', subject='', tag=''):
+    return ('<Teacher_Name>%s</Teacher_Name><Students_Name>%s</Students_Name><Subject_Name>%s</Subject_Name><Activity_Tag_Name>%s</Activity_Tag_Name>'
+            % (teacher, students_, subject, tag))
+
+
+def last(i, w=100):
+    return ('<ConstraintActivityEndsStudentsDay>%s<Activity_Id>%d</Activity_Id><Active>true</Active><Comments></Comments>'
+            '</ConstraintActivityEndsStudentsDay>' % (weight(w), i))
+
+
+def all_last(teacher='', students_='', subject='', w=100):
+    return ('<ConstraintActivitiesEndStudentsDay>%s%s<Active>true</Active><Comments></Comments></ConstraintActivitiesEndStudentsDay>'
+            % (weight(w), about(teacher, students_, subject)))
+
+
+def min_gaps(ids, n, w=100):
+    return ('<ConstraintMinGapsBetweenActivities>%s<Number_of_Activities>%d</Number_of_Activities>%s<MinGaps>%d</MinGaps><Active>true</Active>'
+            '<Comments></Comments></ConstraintMinGapsBetweenActivities>' % (weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), n))
+
+
 def preferred_room(kind, about, rooms, w=100):
     """`about` has the fields before the rooms, as in <Subject>S0</Subject>. One room, or the kind with a list."""
     if isinstance(rooms, str):
@@ -313,6 +342,18 @@ def cases():
     c['follow-itself'] = own_school([follow(60, 60), follow(61, 62)])
     c['follow-order'] = own_school([follow(66, 1), follow(62, 64, 80), follow(64, 66, 85), follow(63, 1, 79.9), follow(65, 67),
                                     together('SameStartingTime', [67, 61]), follow(63, 65, 90)])
+
+    c['parts'] = school(acts, [basic_time(), part_times(1, week, True), part_times(2, week[:9], False, w=90), part_times(3, week, True, teacher='T0', w=80),
+                               part_times(1, week[5:], False, students_='C1', duration='2', w=95)])
+    c['parts-useless'] = school(acts, [basic_time(), part_times(4, week, True), part_times(2, week, False, teacher='T1', subject='S0', w=90),
+                                       part_times(0, week, False)])
+    c['parts-inactive'] = school(inactive, [basic_time(), part_times(3, week, True, w=80), part_times(2, week, False), part_times(1, week, True)])
+    c['last'] = school(acts, [basic_time(), last(4), last(1, 90), all_last('T0', w=95), all_last('T2', 'C1', w=70), last(5, 60)])
+    c['last-useless'] = school(acts, [basic_time(), all_last('T1', 'C0'), all_last(subject='S1', w=50), all_last(students_='C1b')])
+    c['last-inactive'] = school(inactive, [basic_time(), last(3), last(2), all_last('T0', w=80)])
+    c['min-gaps'] = school(acts, [basic_time(), min_gaps([1, 2, 4], 2), min_gaps([4, 1], 3, 90), min_gaps([5, 6], 1, 50)])
+    c['min-gaps-duplicate'] = school(acts, [basic_time(), min_gaps([1, 2, 1], 2), min_gaps([4, 4], 1)])
+    c['min-gaps-inactive'] = school(inactive, [basic_time(), min_gaps([3, 1], 2), min_gaps([3, 1, 2], 1, 75)])
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

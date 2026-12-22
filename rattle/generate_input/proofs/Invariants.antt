@@ -6,7 +6,8 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.generate_input.crate.given use
     numbers-impl-Numbers-row-given, numbers-impl-Numbers-limits-given, extra-empty_lists-given, numbers-impl-Numbers-lists-given,
-    fixed-fixed-given, rooms-fixed-given, runs-impl-Runs-are_used-given
+    fixed-fixed-given, rooms-fixed-given, runs-impl-Runs-are_used-given,
+    ends-impl-Ends-are_used-given
 from Rattle.table.specs use ListsOf, RowOf
 from RattleGenerated.Prelude use ⊤
 from native.List use length
@@ -38,3 +39,6 @@ rooms-fixed = record {
 
 abbrev pub runs-impl-Runs-are_used {𝓁} : runs-impl-Runs-are_used-given {𝓁, _}
 runs-impl-Runs-are_used = record { loop-who = λ now. ⊤; loop-who-2 = λ now. ⊤; }
+
+abbrev pub ends-impl-Ends-are_used {𝓁} : ends-impl-Ends-are_used-given {𝓁, _}
+ends-impl-Ends-are_used = record { loop-act = λ now. ⊤; }

@@ -20,6 +20,8 @@ pub struct Work {
     pub slots: Row,
     /// What has to go if the activity gets the slot that is being tried, and the week of a person whose limits are looked at.
     pub week: Week,
+    /// The activities that a draw was made for in this slot.
+    pub seen: Row,
     pub view: View,
     pub bar: Bar,
     /// In FET's own search, a slot with this many conflicts can't be chosen any more.
@@ -28,7 +30,7 @@ pub struct Work {
     pub learns: bool,
     pub fallback: usize,
     tries: usize,
-    ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) },
+    ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) × (seen.bound ≡ sizes.acts) },
     ghost for_parts: { (week.sizes ≡ sizes) × (view.sizes ≡ sizes) × (choice.sizes ≡ sizes) },
 }
 
@@ -40,6 +42,7 @@ impl Work {
             sizes,
             slots: Row::new(sizes.slots, sizes.slots + 1, 0),
             week: Week::new(sizes)?,
+            seen: Row::empty(sizes.acts),
             view: View::new(sizes)?,
             bar: Bar::new(learns),
             enough: usize::MAX,

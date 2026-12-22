@@ -1,5 +1,7 @@
 //! Activities that have to start at the same time, hour or day, and activities that must not overlap, as in `generate_trial::ties`, which
-//! cites the original, and activities that must follow each other.
+//! cites the original, and activities that must follow each other or need hours between.
+
+ghost { use Rattle.generate_input.specs as given };
 
 use crate::swap::claim;
 use generate_input::chance::skip;
@@ -20,6 +22,7 @@ enum Common {
 /// The kinds of tie, in the original's order.
 #[derive(Clone, Copy)]
 pub enum Tie {
+    Gaps,
     Time,
     Hour,
     Day,
@@ -35,6 +38,7 @@ pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act:
 {
     let (ties, runs) = (&p.extra.ties, &p.extra.runs);
     match tie {
+        Tie::Gaps => keep_gaps(p, f, b, rng, act, slot, found),
         Tie::Time => keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found),
         Tie::Hour => keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found),
         Tie::Day => keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found),
@@ -44,6 +48,37 @@ pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act:
                 && keep_following(p, f, b, rng, &runs.before, false, act, slot, found)
         }
     }
+}
+
+/// `generate.cpp`, `randomSwap`, "care about min gaps between activities" (line 11253). Here the original draws only for those too near.
+fn keep_gaps(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, slot: usize, found: &mut Row) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let ends = &p.extra.ends;
+    for place in ends.near.of.start(act)..ends.near.of.end(act) {
+        let other = ends.near.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots && are_near(p, f, act, slot, other, at, ends.gaps.get(place)) {
+            if !skip(ends.near.weight.get(place), rng) && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether two activities at these slots are on the same day with fewer than `gap` hours between them.
+fn are_near(p: &Problem, f: &Fixed, act: usize, slot: usize, other: usize, at: usize, gap: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (other < p.now.sizes.acts) × (at < p.now.sizes.slots) × (gap < given.any) }
+{
+    if f.day_of.get(slot) != f.day_of.get(at) {
+        return false;
+    }
+    let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
+    if second >= first { first + p.duration.get(act) + gap > second } else { second + p.duration.get(other) + gap > first }
 }
 
 /// The original draws for each of the others that has a time, before it looks at that time.

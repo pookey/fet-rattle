@@ -41,8 +41,15 @@ pub struct Limited {
         sized.ListsOf teacher_day_gaps sizes.acts sizes.teachers × sized.ListsOf teacher_runs sizes.acts sizes.teachers
         × sized.ListsOf group_runs sizes.acts sizes.subgroups
     },
-    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 },
+    /// Whether the activity or one that shares a subgroup with it should be the last of the students' day: `NEVER`, `SURE` or `DRAWN`.
+    pub ends: Row,
+    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
 }
+
+/// No activity has to be the last, all that have to be have the weight 100%, or a draw decides for one.
+pub const NEVER: usize = 0;
+const SURE: usize = 1;
+const DRAWN: usize = 2;
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -68,6 +75,7 @@ impl Limited {
         let teacher_day_gaps = list_teachers(p, Kind::DayGaps);
         let teacher_runs = list_teachers(p, Kind::Runs);
         let group_runs = list_groups(p, Kind::Runs);
+        let ends = list_ends(p);
         let mut some = Row::empty(2);
         let mut quiet = Row::empty(2);
         for act in 0..p.sizes.acts {
@@ -75,12 +83,12 @@ impl Limited {
                 || has_one(&teacher_max, act) || has_one(&teacher_min, act) || has_one(&p.extra.days.of, act)
                 || has_one(&p.extra.student_days.of, act) || has_one(&teacher_day_gaps, act) || has_one(&teacher_runs, act)
                 || has_one(&group_runs, act);
-            some.push(if limits || is_tied(p, act) { 1 } else { 0 });
-            quiet.push(if limits || has_one(&teacher_gaps, act) || draws_for_ties(p, act) { 0 } else { 1 });
+            some.push(if limits || is_tied(p, act) || ends.get(act) != NEVER { 1 } else { 0 });
+            quiet.push(if limits || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN { 0 } else { 1 });
         }
         Limited {
             sizes: p.sizes, early, gaps, max_hours, min_hours, teacher_gaps, teacher_max, teacher_min, teacher_day_gaps, teacher_runs, group_runs,
-            some, quiet,
+            some, quiet, ends,
         }
     }
 }
@@ -97,6 +105,7 @@ fn is_tied(p: &Problem, act: usize) -> bool
     let ties = &p.extra.ties;
     has_one(&ties.same_time.of, act) || has_one(&ties.same_hour.of, act) || has_one(&ties.same_day.of, act) || has_one(&ties.apart.of, act)
         || has_one(&p.extra.runs.after.of, act) || has_one(&p.extra.runs.before.of, act)
+        || has_one(&p.extra.ends.near.of, act)
 }
 
 fn draws_for_ties(p: &Problem, act: usize) -> bool
@@ -105,6 +114,43 @@ fn draws_for_ties(p: &Problem, act: usize) -> bool
     let ties = &p.extra.ties;
     draws_for(&ties.same_time, act) || draws_for(&ties.same_hour, act) || draws_for(&ties.same_day, act) || draws_for(&ties.apart, act)
         || draws_for(&p.extra.runs.after, act) || draws_for(&p.extra.runs.before, act)
+        || draws_for(&p.extra.ends.near, act)
+}
+
+fn list_ends(p: &Problem) -> Row
+    ensures { sized.RowOf result p.now.sizes.acts 3 }
+{
+    let mut of_groups = Row::new(p.sizes.subgroups, 3, NEVER);
+    for act in 0..p.sizes.acts {
+        let own = how_last(p, act);
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            let who = p.subgroups_of.get(place);
+            of_groups.set(who, own.max(of_groups.get(who)));
+        }
+    }
+    let mut ends = Row::empty(3);
+    for act in 0..p.sizes.acts {
+        let mut most = how_last(p, act);
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            most = most.max(of_groups.get(p.subgroups_of.get(place)));
+        }
+        ends.push(most);
+    }
+    ends
+}
+
+fn how_last(p: &Problem, act: usize) -> usize
+    requires { act < p.now.sizes.acts }
+    ensures { result < 3 }
+{
+    let weight = p.extra.ends.last.get(act);
+    if weight == 0 {
+        NEVER
+    } else if weight >= ALWAYS {
+        SURE
+    } else {
+        DRAWN
+    }
 }
 
 /// Whether a draw decides if one of the links counts.

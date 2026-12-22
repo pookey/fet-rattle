@@ -85,3 +85,7 @@ RoomsFit sizes count wishes weight rooms home home_weight fixed off =
 -- Max hours continuously: two limits with their weights for each of `count` teachers or subgroups.
 abbrev pub TwoFit : (count : ℕ) → (max1 weight1 max2 weight2 : Row) → Type 0
 TwoFit count max1 weight1 max2 weight2 = RowOf max1 count any × RowOf weight1 count any × RowOf max2 count any × RowOf weight2 count any
+
+-- Gaps between activities, one for each place in `of`, and for each activity the weight of being the last of its students' day.
+abbrev pub EndsFit : Sizes → (of : Lists) → (gaps last : Row) → Type 0
+EndsFit sizes of gaps last = RowOf gaps (length of.items.items) any × RowOf last sizes.acts any
