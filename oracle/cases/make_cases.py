@@ -32,6 +32,7 @@ def lst(tag, items):
 
 def base(time_extra, space_extra, mode="Official"):
     days = DAYS if mode == "Official" else (MA_DAYS if mode == "Mornings_Afternoons" else TERM_DAYS)
+    # Kept at 7.14.0, so that the files stay the ones that the golden results were made from. FET 7.14.1 reads them the same way.
     o = ['<?xml version="1.0" encoding="UTF-8"?>', '<fet version="7.14.0">', "<Mode>%s</Mode>" % mode,
          "<Institution_Name>Example</Institution_Name>", "<Comments></Comments>"]
     if mode == "Terms":

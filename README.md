@@ -1,6 +1,6 @@
 # FET in Rattle
 
-A port of [FET](https://lalescu.ro/liviu/fet/) 7.14.0, the school timetabling program, to
+A port of [FET](https://lalescu.ro/liviu/fet/) 7.14.1, the school timetabling program, to
 [Rattle](https://github.com/anthropics/rattle), a language whose programs carry machine-checked proofs.
 The aim is a web-based timetable designer that can't return an invalid timetable: whatever the search finds has to
 pass a checker that is proved to accept only timetables that meet their specification.
@@ -15,5 +15,5 @@ FET is by Liviu Lalescu, Volker Dirr and contributors. This is an independent de
 It is under the [GNU Affero General Public License, version 3](LICENSE), as FET is.
 
 ## Building
-The sources of FET 7.14.0 go in `upstream/fet-7.14.0` and those of Rattle, at commit `3237c149`, in `upstream/rattle`. Neither is in this repository.
+The sources of FET 7.14.1 go in `upstream/fet-7.14.1` and those of Rattle, at commit `3237c149`, in `upstream/rattle`. Neither is in this repository.
 Proofs need x86-64 Linux. `infra/` has the scripts that build the Rattle compiler on an AWS machine, which costs money while it runs.

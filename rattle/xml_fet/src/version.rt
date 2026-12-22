@@ -99,7 +99,7 @@ pub fn read(r: &mut Reader, version: &[u8]) -> Option<Version> {
     }
     if is_newer(numbers) {
         let message = fill(
-            b"Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.0, file version: %1",
+            b"Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.1, file version: %1",
             &[version],
         );
         r.inform(&message);
@@ -107,9 +107,9 @@ pub fn read(r: &mut Reader, version: &[u8]) -> Option<Version> {
     Some(out)
 }
 
-/// Than 7.14.0.
+/// Than 7.14.1.
 fn is_newer(n: Numbers) -> bool {
-    n.first > 7 || (n.first == 7 && (n.second > 14 || (n.second == 14 && n.third > 0)))
+    n.first > 7 || (n.first == 7 && (n.second > 14 || (n.second == 14 && n.third > 1)))
 }
 
 fn read_edition(r: &mut Reader, rest: &[u8]) -> Version {

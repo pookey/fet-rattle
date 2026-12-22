@@ -9,7 +9,7 @@ export interface Excerpt {
 
 export const EXCERPTS = {
   checks: {
-    patch: "patches/fet-7.14.0/0001-check-only-the-subgroups-and-teachers-that-have-each-constraint.patch",
+    patch: "patches/fet-7.14.1/0001-check-only-the-subgroups-and-teachers-that-have-each-constraint.patch",
     code: ` 		okstudentsintervalmaxdaysperweek=true;
 -		for(int sbg : std::as_const(act->iSubgroupsList)){
 +		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_INTERVAL_MAX_DAYS))){
@@ -19,7 +19,7 @@ export const EXCERPTS = {
 +				subgroupsToCheckLists(ai, SBG_INTERVAL_MAX_DAYS).append(x);`,
   },
   rooms: {
-    patch: "patches/fet-7.14.0/0002-choose-rooms-without-rebuilding-lists.patch",
+    patch: "patches/fet-7.14.1/0002-choose-rooms-without-rebuilding-lists.patch",
     code: `-	QList<QList<int>> conflActivitiesRooms;
 -	QList<int> nConflActivitiesRooms;
 -	QList<int> listedRooms;
@@ -48,7 +48,7 @@ export const EXCERPTS = {
 +	int r=bestRooms.at(t);`,
   },
   days: {
-    patch: "patches/fet-7.14.0/0003-count-hours-and-gaps-only-for-the-days-that-changed.patch",
+    patch: "patches/fet-7.14.1/0003-count-hours-and-gaps-only-for-the-days-that-changed.patch",
     code: `+	//speed patch: called right after getTchTimetable. A day it took nothing out of has the numbers already kept for the teacher.
 +	const bool kept=mustComputeTimetableTeacher[tch];
 +	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
@@ -65,7 +65,7 @@ export const EXCERPTS = {
  }`,
   },
   sorting: {
-    patch: "patches/fet-7.14.0/0004-fewer-allocations-table-lookups-and-sorting-steps.patch",
+    patch: "patches/fet-7.14.1/0004-fewer-allocations-table-lookups-and-sorting-steps.patch",
     code: `-	//O(n*log(n)) stable sorting
 -	currentLevel=level;
 -	std::stable_sort(perm+0, perm+gt.rules.nHoursPerWeek, [this](int i, int j){return compareFunctionGenerate(i, j);});
@@ -91,7 +91,7 @@ export const EXCERPTS = {
 +	}`,
   },
   loops: {
-    patch: "patches/fet-7.14.0/0005-shorter-loops-where-the-time-now-goes.patch",
+    patch: "patches/fet-7.14.1/0005-shorter-loops-where-the-time-now-goes.patch",
     code: `-						int cnt=0;
 -						for(int ai2 : std::as_const(tl)){
 -							if(!isGlobalConfl[ai2] /*&& !tmp_list.contains(ai2)*/){
@@ -114,7 +114,7 @@ export const EXCERPTS = {
 +				ShortList<int> removableActs;`,
   },
   useless: {
-    patch: "patches/fet-7.14.0-search/0001-stop-evaluating-a-slot-that-cannot-be-chosen.patch",
+    patch: "patches/fet-7.14.1-search/0001-stop-evaluating-a-slot-that-cannot-be-chosen.patch",
     code: `+	int leastConflicts=INF; //of the slots evaluated so far
 +	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
 +	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
@@ -134,7 +134,7 @@ export const EXCERPTS = {
 +		}`,
   },
   learn: {
-    patch: "patches/fet-7.14.0-search/0002-learn-which-activities-are-hard-to-place-again.patch",
+    patch: "patches/fet-7.14.1-search/0002-learn-which-activities-are-hard-to-place-again.patch",
     code: `-const int LEVEL_ONLY_BEST_SLOT=5; //from this level on, only the best slot is tried. 7 might also be used? This is a value found practically.
 +const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
 …

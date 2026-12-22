@@ -10,7 +10,7 @@ export const config = {
   db: process.env.FET_DB ?? path.join(appRoot, "data/fet.db"),
   migrations: process.env.FET_MIGRATIONS ?? path.join(appRoot, "drizzle"),
   webRoot: process.env.FET_WEB_ROOT ?? path.join(appRoot, "dist/web"),
-  examples: process.env.FET_EXAMPLES ?? path.resolve(appRoot, "../upstream/fet-7.14.0/examples"),
+  examples: process.env.FET_EXAMPLES ?? path.resolve(appRoot, "../upstream/fet-7.14.1/examples"),
   /** The sign-in for development: anyone who types an email is signed in. Never on in a real deployment. */
   devSignIn: (process.env.FET_DEV_SIGNIN ?? "false") === "true",
   /** Cookies are Secure unless the app is served over plain http on this machine. */

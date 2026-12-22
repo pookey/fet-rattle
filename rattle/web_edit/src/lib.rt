@@ -1,7 +1,7 @@
 //! Edits of the open data, as the web pages ask for them. Each is made on a copy, which is kept only if it passes `CheckedRules::new`,
 //! so the data can always be saved and opened again; a refused edit leaves the data as it was and says why.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: what an edit does comes from `Rules::addTeacher`,
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: what an edit does comes from `Rules::addTeacher`,
 //! `Rules::modifyTeacher` and the like in `rules.cpp`, and from the dialogs of `src/interface`.
 
 #![targets("x86_64-linux")]

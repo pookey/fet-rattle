@@ -137,7 +137,7 @@ fn foot(out: &mut Text, colspan: &[u8], time: &[u8]) {
     add(out, b"        <tr class=\"foot\"><td></td><td colspan=\"");
     add(out, colspan);
     add(out, b"\">");
-    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    let mut generated = text(b"Timetable generated with FET 7.14.1 on ");
     add(&mut generated, time);
     add(out, &protect2(&generated));
     add(out, b"</td></tr>\n");

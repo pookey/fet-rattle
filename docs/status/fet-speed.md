@@ -1,6 +1,7 @@
 # Faster fet-cl by source patches
 
-Stock `fet-cl` 7.14.0 runs about **1.55 times as fast** with the five patches in `patches/fet-7.14.0/`, and makes exactly the same search.
+Stock `fet-cl` 7.14.0 runs about **1.55 times as fast** with the five patches in `patches/fet-7.14.1/`, and makes exactly the same search.
+The figures below are for 7.14.0. The search code is the same in 7.14.1, which the patches are now for: `docs/status/fet-7.14.1.md`.
 That is source changes alone, with stock's compiler options. Nothing uses them yet: `app/Dockerfile` still builds the unmodified program.
 
 ## Speed
@@ -33,7 +34,7 @@ they are impossible.
   (`TCH_MAX_HOURS_ALL_AFTERNOONS`) gives 1 file that differs. Not noting which days changed for students (0003) gives 36.
 
 ## What is not the same
-- The patches leave out some of the `assert`s that stock FET keeps in release builds (`patches/fet-7.14.0/README.md`). If FET had a bug that one of those would
+- The patches leave out some of the `assert`s that stock FET keeps in release builds (`patches/fet-7.14.1/README.md`). If FET had a bug that one of those would
   catch, stock would stop and the patched program would go on.
 - With a time limit, the patched program gets further before it stops, so what it has by then differs. That is the point of it.
 

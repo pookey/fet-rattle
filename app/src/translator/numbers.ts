@@ -1,4 +1,4 @@
-// Numbers as FET 7.14.0 reads and writes them (docs/design/model.md, "Numbers"; tools/schema/model.py).
+// Numbers as FET 7.14.1 reads and writes them (docs/design/model.md, "Numbers"; tools/schema/model.py).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
 const SPACE = /^[ \t\n\r\f\v]+|[ \t\n\r\f\v]+$/g;

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compares the port's reader and writer with what the original FET 7.14.0 did with the same files.
+"""Compares the port's reader and writer with what the original FET 7.14.1 did with the same files.
 
   tools/schema/verify_port.py --pack WORK ARCHIVE     where verify.py ran: packs its files and the original's results
   tools/schema/verify_port.py PROGRAM ARCHIVE FOLDER  on the machine with the port: unpacks them in FOLDER, and runs PROGRAM on each

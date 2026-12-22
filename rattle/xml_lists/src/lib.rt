@@ -1,7 +1,7 @@
 //! Reads all lists of a `.fet` file but those of constraints: the first half of `Rules::read` in `rules.cpp`.
 //! `docs/design/model.md` has the rules of each list, with line numbers.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

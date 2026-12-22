@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Adds a trace of the whole search to a copy of FET's source, for same_search.py. For tests only.
 
-  trace.py SRC        SRC: FET 7.14.0's source, patched or not; its src/engine/generate.cpp is changed in place
+  trace.py SRC        SRC: FET 7.14.1's source, patched or not; its src/engine/generate.cpp is changed in place
 
 At each placement step the trace mixes into one hash the times, rooms and real rooms of all activities, the state of the random
 number generator and the number of randomSwap calls. The program prints it when it ends, or stops early:

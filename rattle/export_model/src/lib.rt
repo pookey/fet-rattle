@@ -1,7 +1,7 @@
 //! What every export needs: the rules as the generator sees them (`Rules::computeInternalStructure` in `rules.cpp`, the parts that the export uses),
 //! where each activity was placed, and who is busy when (`Solution::getTeachersTimetable` and the others, `solution.cpp`).
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

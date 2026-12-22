@@ -12,7 +12,7 @@ const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const act = (id: number, subject: string, group: string) =>
   `<Activity><Teacher>T ${subject}</Teacher><Subject>${subject}</Subject><Students>${group}</Students><Duration>1</Duration><Total_Duration>1</Total_Duration><Id>${id}</Id><Activity_Group_Id>0</Activity_Group_Id><Active>true</Active><Comments></Comments></Activity>`;
 const FILE = `<?xml version="1.0" encoding="UTF-8"?>
-<fet version="7.14.0"><Mode>Official</Mode><Institution_Name>A made-up school</Institution_Name><Comments></Comments>
+<fet version="7.14.1"><Mode>Official</Mode><Institution_Name>A made-up school</Institution_Name><Comments></Comments>
 <Days_List><Number_of_Days>2</Number_of_Days><Day><Name>Monday</Name></Day><Day><Name>Tuesday</Name></Day></Days_List>
 <Hours_List><Number_of_Hours>3</Number_of_Hours><Hour><Name>1</Name></Hour><Hour><Name>2</Name></Hour><Hour><Name>3</Name></Hour></Hours_List>
 <Subjects_List><Subject><Name>English</Name><Comments></Comments></Subject><Subject><Name>Art</Name><Comments></Comments></Subject><Subject><Name>Music</Name><Comments></Comments></Subject></Subjects_List>

@@ -53,7 +53,7 @@ function names(list: NamePair[], n: number, long: string): NamePair[] {
 }
 
 async function main() {
-  const files = [...walk(path.join(ROOT, "upstream/fet-7.14.0/examples")), ...walk(path.join(ROOT, "oracle/cases"))];
+  const files = [...walk(path.join(ROOT, "upstream/fet-7.14.1/examples")), ...walk(path.join(ROOT, "oracle/cases"))];
   rmSync(WORK, { recursive: true, force: true });
   mkdirSync(path.join(WORK, "in"), { recursive: true });
   files.forEach((f, i) => copyFileSync(f, path.join(WORK, "in", `${i}.fet`)));

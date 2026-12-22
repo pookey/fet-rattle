@@ -7,7 +7,7 @@ import { followEdit, setYearPupils, subgroupOf, type PupilsData } from "../src/p
 import type { FetModel } from "../src/translator/model.js";
 
 const FET = `<?xml version="1.0" encoding="UTF-8"?>
-<fet version="7.14.0"><Mode>Official</Mode>
+<fet version="7.14.1"><Mode>Official</Mode>
 <Students_List><Year><Name>Y10</Name><Number_of_Students>0</Number_of_Students>
 <Group><Name>10A</Name><Number_of_Students>0</Number_of_Students></Group>
 <Group><Name>10B</Name><Number_of_Students>0</Number_of_Students></Group>

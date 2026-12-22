@@ -130,13 +130,13 @@ pub fn index(rules: &Rules, page: &Page, css: &[u8], time: &[u8]) -> Text {
     let stem = page.stem;
     let w = &page.html.write;
     let mut t = head(rules, page, css, false, true);
-    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    let mut generated = text(b"Timetable generated with FET 7.14.1 on ");
     add(&mut generated, time);
     add(&mut t, b"    <p>\n");
     if !w.any() {
         add(&mut t, b"      No timetable was written, because from the settings you disabled writing any timetable.\n");
         add(&mut t, b"      The exception is that after each successful (complete) timetable generation the data_and_timetable.fet file will be written.\n");
-        add(&mut t, b"    </p>\n    <p>\n      File generated with FET 7.14.0 on ");
+        add(&mut t, b"    </p>\n    <p>\n      File generated with FET 7.14.1 on ");
         add(&mut t, &protect2(time));
         add(&mut t, b"\n    </p>\n  </body>\n</html>\n");
         return t;

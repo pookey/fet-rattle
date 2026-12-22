@@ -1,6 +1,6 @@
 //! Reads a `.fet` file of any version that the original reads: the frame of `Rules::read` in `rules.cpp`.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

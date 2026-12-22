@@ -12,7 +12,7 @@ const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "http://loc
 const shotsAt = process.argv.indexOf("--shots");
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const EX = path.join(ROOT, "upstream/fet-7.14.0/examples");
+const EX = path.join(ROOT, "upstream/fet-7.14.1/examples");
 const CASES = [
   // Solved by the original with 4 soft constraints not fully met.
   { kind: "solved", file: path.join(EX, "FET-5-official/Denmark/small-school.fet"), name: "small-school" },

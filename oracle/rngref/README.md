@@ -1,7 +1,7 @@
 # MRG32k3a reference values
 
 `vectors.txt` is printed by `driver.cpp`, built by `build_and_run.sh` against the original's own, unmodified
-`timetable_defs.{h,cpp}` (FET 7.14.0) in a container. Plain text, one `name.kind: numbers` line each.
+`timetable_defs.{h,cpp}` (FET 7.14.1) in a container. Plain text, one `name.kind: numbers` line each.
 
 For each seed set `NAME` (six seeds in the order s10 s11 s12 s20 s21 s22):
 - `NAME.seed`: the six seeds.

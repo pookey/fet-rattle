@@ -2,7 +2,7 @@
 //! `writeYearsTimetableTimeHorizontalHtml`, and their `single...Html` functions (8455-11550). The views divided by days
 //! (`--dividetimeaxisbydays`) aren't ported; `export_cli` refuses that option.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -251,7 +251,7 @@ pub fn foot(out: &mut Text, before: &[u8], colspan: Option<usize>, after: &[u8],
         }
         None => add(out, b"<td>"),
     }
-    let mut generated = text(b"Timetable generated with FET 7.14.0 on ");
+    let mut generated = text(b"Timetable generated with FET 7.14.1 on ");
     add(&mut generated, time);
     add(out, &export_html::protect2(&generated));
     add(out, b"</td>");

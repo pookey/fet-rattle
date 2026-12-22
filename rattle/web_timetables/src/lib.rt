@@ -4,7 +4,7 @@
 //! "activity has a preferred starting time" of 100% puts it, and in the room of an active "activity has a preferred room" of 100%; the
 //! first of each, in the order of the file. A file that the original saved as `data_and_timetable.fet` locks every activity in this way.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages are those of
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages are those of
 //! `TimetableExport::writeGenerationResultsCommandLine` (`timetableexport.cpp` 1760), as `export_cli` writes them.
 
 #![targets("x86_64-linux")]

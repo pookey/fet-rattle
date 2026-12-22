@@ -46,7 +46,7 @@ function Intro() {
         December 2026, nobody who knows FET's code well has reviewed them.
       </p>
       <DataTable
-        caption="Three versions of fet-cl 7.14.0"
+        caption="Three versions of fet-cl 7.14.1"
         head={["Version", "What is different", "Timetable for the same seeds", "Speed", "In the app"]}
         rows={[
           ["Original FET", "Nothing", "FET's", "1", IN_THE_APP.newSearch ? "Yes, as a choice" : "Used for tests"],
@@ -54,7 +54,8 @@ function Intro() {
           ["New search", "Two more patches, which change the search", "Different, under the same constraints", "6.7 times Faster FET", IN_THE_APP.newSearch ? "Yes, as a choice" : <Repo path="pull/14">Not yet (pull request 14)</Repo>],
         ]}
       />
-      <p className="muted text-sm">The two speeds come from different machines and different files, so they can't be multiplied. Both are averages, and both vary a lot from file to file.</p>
+      <p className="muted text-sm">The two speeds come from different machines and different files, so they can't be multiplied. Both are averages, and both vary a lot from file to file. We measured them with FET 7.14.0. Its generator (<code>generate.cpp</code> and{" "}
+        <code>generate.h</code>) is the same in 7.14.1.</p>
       <nav aria-label="On this page">
         <h2 className="font-semibold">On this page</h2>
         <ul className="mt-2 space-y-1">
@@ -160,6 +161,7 @@ function SameTimetables() {
             ["Two bugs planted on purpose", "Both noticed"],
           ]}
         />
+        <p>We made these checks with FET 7.14.0. With 7.14.1 we repeated the first two on x86-64, with the same results.</p>
         <p>
           The two examples left out are <code>ACHILES-MANHA</code>, which FET refuses, and <code>EEBLJ-Diurno</code>, where one step didn't finish within 60 seconds. The second <A href="#eeblj">turned out to be impossible</A>.
         </p>
@@ -244,7 +246,7 @@ function ChangedSearch() {
             <strong className="font-semibold">Overlap in the test files:</strong> several of the measured files come from a school that also has a file among the 14 used for tuning.
           </li>
           <li>
-            <strong className="font-semibold">Not tried:</strong> FET 7.14.1, and FET's window with several generations at once.
+            <strong className="font-semibold">Not tried:</strong> FET's window with several generations at once.
           </li>
         </List>
       </Sub>
@@ -273,7 +275,7 @@ function Impossible() {
   return (
     <Section id="impossible" title="Explaining an impossible timetable">
       <p>
-        FET refuses many impossible files with a clear message before its search starts. When a file passes those checks, the search can't tell "impossible" from "not found yet". A constraint solver can, so we wrote FET's constraints a second time as a
+        FET refuses many impossible files with a clear message before its search starts, and 7.14.1 added checks of minimum against maximum hours daily. When a file passes those checks, the search can't tell "impossible" from "not found yet". A constraint solver can, so we wrote FET's constraints a second time as a
         model for <A href="https://developers.google.com/optimization">OR-Tools CP-SAT</A>.
       </p>
       <p>
@@ -323,16 +325,16 @@ function Reproduce() {
         caption="Where to find it"
         head={["What", "Where"]}
         rows={[
-          ["The five speed patches, with notes for each", <Repo path="patches/fet-7.14.0/README.md" />],
+          ["The five speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],
           ["All measurements of builds", <Repo path="oracle/bench/RESULTS.md" />],
-          ["The two search patches", IN_THE_APP.newSearch ? <Repo path="patches/fet-7.14.0-search/README.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
+          ["The two search patches", IN_THE_APP.newSearch ? <Repo path="patches/fet-7.14.1-search/README.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
           ["Measurements of the search", IN_THE_APP.newSearch ? <Repo path="docs/status/fet-search.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
           ["The research on the constraint solver", <Repo path="docs/status/solver-research.md" />],
           ["The solver in the app", IN_THE_APP.impossibleCheck ? <Repo path="docs/status/impossible.md" /> : <Repo path="pull/15">Pull request 15</Repo>],
         ]}
       />
-      <p>With FET's source unpacked in <code>upstream/fet-7.14.0</code>, these build the programs and repeat the checks of the speed patches:</p>
+      <p>With FET's source unpacked in <code>upstream/fet-7.14.1</code>, these build the programs and repeat the checks of the speed patches:</p>
       <pre tabIndex={0} aria-label="Commands" className="card overflow-x-auto p-4 font-mono text-xs leading-5">
         {`oracle/bench/bench.sh build stock patched stock-trace patched-trace
 oracle/bench/bench.sh run time --candidate patched

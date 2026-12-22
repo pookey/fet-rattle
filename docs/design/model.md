@@ -1,9 +1,9 @@
 # Model and `.fet` files
 What the port's `model` and `xml` crates must hold and do, whatever language details they choose. Line numbers are in
-`upstream/fet-7.14.0/src/engine`, in `rules.cpp` unless another file is named. The constraint types are data:
+`upstream/fet-7.14.1/src/engine`, in `rules.cpp` unless another file is named. The constraint types are data:
 `tools/schema/schema.json` and `tools/schema/reading.json`, explained in `tools/schema/README.md`.
 
-Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 **How far this is checked.** `tools/schema/model.py` follows this document and the JSON. On 16,822 files it writes the same bytes, gives the same messages
 with the same line and column, and describes every constraint with the same text as the original (`tools/schema/verify.py`; the numbers are
@@ -77,7 +77,7 @@ a check that follows the children has the position after the parent's end tag. `
 | Under 5 | Information about converting; otherwise like version 5 |
 | 5 | Information, by the suffix: `-ma`, `-morocco`, `-algeria`, `-bp`, `-mathmake`, alone or followed by a digit, `-` or `_` |
 | 6 or later | Nothing |
-| Over 7.14.0 | Also information that the file is newer |
+| Over 7.14.1 | Also information that the file is newer |
 
 The suffix sets the mode before reading: the first three Mornings_Afternoons, `-bp` Block_Planning, `-mathmake` Terms, else Official. A `Mode` element replaces it. The first three also decide which constraint
 elements count as `old` (README). Suffixes count only in version 5.

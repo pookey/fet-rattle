@@ -1,4 +1,4 @@
-// Changing how many days or hours a timetable has, as FET 7.14.0 does it. Derived from FET by Liviu Lalescu, Volker Dirr and
+// Changing how many days or hours a timetable has, as FET 7.14.1 does it. Derived from FET by Liviu Lalescu, Volker Dirr and
 // contributors (AGPL-3.0).
 //
 // DaysForm::ok (interface/daysform.cpp 327) and HoursForm::ok (hoursform.cpp 309) set the new number, then go through the time

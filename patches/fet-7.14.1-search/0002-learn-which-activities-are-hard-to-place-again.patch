@@ -1,6 +1,6 @@
 Learn which activities are hard to place again, and follow one chain of moves
 
-Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 This changes the search. README.md explains it.
 
 --- a/src/engine/generate.cpp
