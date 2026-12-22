@@ -31,6 +31,7 @@ export const api = {
   get: <T>(url: string) => call<T>("GET", url),
   post: <T>(url: string, body?: unknown) => call<T>("POST", url, body ?? {}),
   patch: <T>(url: string, body: unknown) => call<T>("PATCH", url, body),
+  put: <T>(url: string, body: unknown) => call<T>("PUT", url, body),
   del: <T>(url: string) => call<T>("DELETE", url),
   upload: <T>(url: string, file: Blob) => call<T>("POST", url, undefined, file),
 };
@@ -143,4 +144,18 @@ export interface SectionDiff {
   added: string[];
   removed: string[];
   changed: string[];
+}
+
+/** A year's pupils as one revision has them (src/pupils/derive.ts), with names from the database; null for a removed pupil. */
+export interface PupilRow {
+  id: string;
+  name: string | null;
+  code: string;
+  classes: string[];
+  subgroup: string;
+}
+
+export interface PupilsResponse {
+  revision: number;
+  years: { year: string; subgroups: string[]; pupils: PupilRow[] }[];
 }

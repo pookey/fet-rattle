@@ -3,11 +3,11 @@ import { clsx } from "clsx";
 import { CalendarX2, Search } from "lucide-react";
 import { useMemo, useState, type CSSProperties } from "react";
 import { Link, useSearchParams } from "react-router";
-import { api, type FetModel, type Job, type Placement } from "../../api";
+import { api, type FetModel, type Job, type Placement, type PupilsResponse } from "../../api";
 import { EmptyState, Spinner } from "../../components/ui";
 import { activityLine, hueOf, useModel, useModelAt, useTimetableIds } from "../../useTimetable";
 
-type View = "teachers" | "students" | "rooms";
+type View = "teachers" | "students" | "rooms" | "pupils";
 
 /**
  * The timetable a .fet file carries itself: FET's "data and timetable" files lock each activity with a preferred starting time
@@ -72,15 +72,24 @@ export function GridPage() {
 
   const m = model.data?.model;
   // Open on the first view that has anyone in it: a block-planning file, for one, may have no teachers.
-  const sizes: Record<View, number> = { teachers: m?.teachers.length ?? 0, students: m?.studentsSets.length ?? 0, rooms: m?.rooms.length ?? 0 };
-  const view = (params.get("view") as View) ?? (["teachers", "students", "rooms"] as View[]).find((v) => sizes[v] > 0) ?? "teachers";
-  const names = useMemo(() => {
+  // Pupils, when the revision has any (src/pupils/derive.ts): each one's week is their subgroup's.
+  const rev = model.data?.revision;
+  const pupils = useQuery({ queryKey: ["pupils", org, tt, rev], queryFn: () => api.get<PupilsResponse>(`/orgs/${org}/timetables/${tt}/pupils?rev=${rev}`), enabled: rev !== undefined });
+  const pupilRows = useMemo(() => (pupils.data?.years ?? []).flatMap((y) => y.pupils), [pupils.data]);
+  const sizes: Record<View, number> = { teachers: m?.teachers.length ?? 0, students: m?.studentsSets.length ?? 0, rooms: m?.rooms.length ?? 0, pupils: pupilRows.length };
+  const views = (["teachers", "students", "rooms", "pupils"] as View[]).filter((v) => v !== "pupils" || sizes.pupils > 0);
+  const view = (params.get("view") as View) ?? views.find((v) => sizes[v] > 0) ?? "teachers";
+  /** What the list offers: a key for the address, and the name shown. */
+  const names = useMemo((): { key: string; label: string }[] => {
     if (!m) return [];
-    if (view === "teachers") return m.teachers.map((t) => t.name);
-    if (view === "rooms") return m.rooms.map((r) => r.name);
-    return m.studentsSets.map((s) => s.name);
-  }, [m, view]);
-  const chosen = params.get("of") ?? names[0];
+    const plain = (l: string[]) => l.map((n) => ({ key: n, label: n }));
+    if (view === "teachers") return plain(m.teachers.map((t) => t.name));
+    if (view === "rooms") return plain(m.rooms.map((r) => r.name));
+    if (view === "pupils") return pupilRows.map((p) => ({ key: p.id, label: p.name ?? "A removed pupil" })).sort((a, b) => a.label.localeCompare(b.label));
+    return plain(m.studentsSets.map((s) => s.name));
+  }, [m, view, pupilRows]);
+  const chosen = names.find((n) => n.key === params.get("of")) ?? names[0];
+  const pupil = view === "pupils" && chosen ? pupilRows.find((p) => p.id === chosen.key) : undefined;
 
   if (head.isLoading || model.isLoading || jobs.isLoading || (jobId && job.isLoading)) {
     return (
@@ -107,12 +116,12 @@ export function GridPage() {
     if (k === "view") p.delete("of");
     setParams(p, { replace: true });
   };
-  const filtered = names.filter((n) => n.toLowerCase().includes(q.toLowerCase()));
+  const filtered = names.filter((n) => n.label.toLowerCase().includes(q.toLowerCase()));
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-3">
         <div className="inline-flex rounded-lg border border-slate-200 bg-white p-0.5 shadow-sm dark:border-slate-700 dark:bg-slate-900" role="tablist">
-          {(["teachers", "students", "rooms"] as View[]).map((v) => (
+          {views.map((v) => (
             <button key={v} role="tab" aria-selected={view === v} onClick={() => set("view", v)} className={clsx("rounded-md px-3 py-1.5 text-sm font-medium capitalize", view === v ? "bg-accent-600 text-white" : "text-slate-600 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-slate-800")}>
               {v}
             </button>
@@ -133,20 +142,24 @@ export function GridPage() {
         <div className="card flex max-h-[70vh] flex-col">
           <div className="relative border-b border-slate-200 p-2 dark:border-slate-800">
             <Search className="pointer-events-none absolute top-4.5 left-4.5 size-4 text-slate-400" />
-            <input className="input pl-8" placeholder={`Find ${view === "students" ? "a students set" : view.slice(0, -1)}`} value={q} onChange={(e) => setQ(e.target.value)} />
+            <input className="input pl-8" placeholder={`Find ${view === "students" ? "a students set" : view.slice(0, -1)}`} aria-label={`Find ${view === "students" ? "a students set" : view.slice(0, -1)}`} value={q} onChange={(e) => setQ(e.target.value)} />
           </div>
           <ul className="flex-1 overflow-y-auto p-1">
             {filtered.map((n) => (
-              <li key={n}>
-                <button onClick={() => set("of", n)} className={clsx("w-full truncate rounded-md px-2.5 py-1.5 text-left text-sm", n === chosen ? "bg-accent-50 font-medium text-accent-700 dark:bg-accent-500/15 dark:text-accent-100" : "hover:bg-slate-100 dark:hover:bg-slate-800")}>
-                  {n}
+              <li key={n.key}>
+                <button onClick={() => set("of", n.key)} className={clsx("w-full truncate rounded-md px-2.5 py-1.5 text-left text-sm", n.key === chosen?.key ? "bg-accent-50 font-medium text-accent-700 dark:bg-accent-500/15 dark:text-accent-100" : "hover:bg-slate-100 dark:hover:bg-slate-800")}>
+                  {n.label}
                 </button>
               </li>
             ))}
           </ul>
         </div>
         {chosen ? (
-          <WeekGrid model={m} placements={placements} view={view} of={chosen} />
+          pupil ? (
+            <WeekGrid model={m} placements={placements} view="students" of={pupil.subgroup} title={chosen.label} note={`${pupil.classes.join(", ")}. In FET, the subgroup ${pupil.subgroup}.`} />
+          ) : (
+            <WeekGrid model={m} placements={placements} view={view} of={chosen.key} />
+          )
         ) : (
           <div className="card">
             <EmptyState icon={<CalendarX2 className="size-6" />} title={`This timetable has no ${view === "students" ? "students sets" : view}`}>
@@ -159,7 +172,7 @@ export function GridPage() {
   );
 }
 
-function WeekGrid({ model, placements, view, of }: { model: FetModel; placements: Placement[]; view: View; of: string }) {
+function WeekGrid({ model, placements, view, of, title, note }: { model: FetModel; placements: Placement[]; view: View; of: string; title?: string; note?: string }) {
   const acts = useMemo(() => new Map(model.activities.map((a) => [a.id, a])), [model]);
   const studentsOf = useMemo(() => (view === "students" ? related(model, of) : null), [model, view, of]);
   const cells = new Map<string, { id: number; span: number }[]>();
@@ -187,10 +200,13 @@ function WeekGrid({ model, placements, view, of }: { model: FetModel; placements
   return (
     <div className="card overflow-hidden">
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
-        <h2 className="font-semibold">{of}</h2>
+        <div>
+          <h2 className="font-semibold">{title ?? of}</h2>
+          {note && <p className="muted text-xs">{note}</p>}
+        </div>
         {unplaced.length > 0 && <span className="badge bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100">{unplaced.length} not placed</span>}
       </div>
-      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Week of ${of}`}>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Week of ${title ?? of}`}>
         <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: `max(40rem, ${5 + model.days.length * 7}rem)` }}>
           <thead>
             <tr>

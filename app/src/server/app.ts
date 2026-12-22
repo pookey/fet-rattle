@@ -233,8 +233,35 @@ export function makeApp(data: Data) {
     const s = scope(c, "edit");
     const { number } = z.object({ number: z.number().int().min(1) }).parse(await c.req.json());
     const old = data.getRevision(s, c.req.param("tt"), number);
-    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number } }));
+    const revision = data.addRevision(s, c.req.param("tt"), () => ({ model: old.model, edit: { op: "restore", number }, pupils: old.pupils }));
     return c.json({ revision }, 201);
+  });
+
+  // ---- pupils (src/pupils/derive.ts): names from the database, classes and subgroups from the revision
+
+  api.get("/orgs/:org/timetables/:tt/pupils", (c) => {
+    const s = scope(c, "view");
+    const r = data.getRevision(s, c.req.param("tt"), revParam(c));
+    const names = new Map(data.listPupils(s, r.timetable.id).map((p) => [p.id, p]));
+    const years = Object.entries(r.pupils).map(([year, yp]) => ({
+      year,
+      subgroups: yp.subgroups,
+      pupils: yp.pupils.map((p) => ({ ...p, name: names.get(p.id)?.name ?? null, code: names.get(p.id)?.code ?? "" })),
+    }));
+    return c.json({ revision: r.number, years });
+  });
+
+  api.put("/orgs/:org/timetables/:tt/pupils/:year", async (c) => {
+    const s = scope(c, "edit");
+    const pupil = z.object({ id: z.string().optional(), name: z.string().trim().min(1, "Every pupil needs a name").max(200), code: z.string().trim().max(100).default(""), classes: z.array(z.string().trim().min(1).max(200)).max(100) });
+    const body = z.object({ pupils: z.array(pupil).max(5000) }).parse(await c.req.json());
+    const revision = data.setYearPupils(s, c.req.param("tt"), c.req.param("year"), body.pupils);
+    return c.json({ revision }, 201);
+  });
+
+  api.delete("/orgs/:org/timetables/:tt/pupils/:pupil", (c) => {
+    data.removePupil(scope(c, "edit"), c.req.param("tt"), c.req.param("pupil"));
+    return c.json({ ok: true });
   });
 
   // ---- generation

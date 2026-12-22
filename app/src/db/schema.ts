@@ -72,12 +72,31 @@ export const revisions = sqliteTable(
     model: text("model", { mode: "json" }).notNull(),
     /** The edit that made it, as JSON; for revision 1, how it was imported. */
     edit: text("edit", { mode: "json" }).notNull(),
+    /** Each year's pupils by id, their classes and subgroups (src/pupils/derive.ts, PupilsData); null when there are none.
+     * Names are not here, but in `pupils`, so that removing a pupil removes their name from every revision. */
+    pupils: text("pupils", { mode: "json" }),
   },
   (t) => [primaryKey({ columns: [t.timetableId, t.number] })],
 );
 
 export const JOB_STATES = ["queued", "running", "finished", "failed", "stopped"] as const;
 export type JobState = (typeof JOB_STATES)[number];
+
+/** Pupils' names, for one timetable. Children's personal data: scoped to the organisation, never written into a .fet file, and
+ * deleted outright when a pupil is removed (docs/design/webapp.md, "Pupils and their classes"). */
+export const pupils = sqliteTable(
+  "pupils",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    timetableId: text("timetable_id").notNull().references(() => timetables.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    /** The school's own reference for the pupil, if any. */
+    code: text("code").notNull().default(""),
+    createdAt: created(),
+  },
+  (t) => [index("pupils_timetable").on(t.timetableId)],
+);
 
 export const jobs = sqliteTable(
   "jobs",

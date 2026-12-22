@@ -56,6 +56,8 @@
     "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",
     "check:w4": "tsx scripts/w4-check.ts",
     "check:w4-browser": "tsx e2e/w4.ts",
+    "check:w4p": "tsx scripts/w4p-check.ts",
+    "check:w4p-browser": "tsx e2e/w4p.ts",
     "db:generate": "drizzle-kit generate"
   }
 }
