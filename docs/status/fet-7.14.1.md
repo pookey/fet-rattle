@@ -23,14 +23,15 @@ FET 7.14.1 came out on 2026-12-22. Everything here now uses it, except the Rattl
 |---|---|
 | `bench.sh run record --old 7.14.0 --new 7.14.1 --write` | 16,427 output files of the 264 solved or refused cases: the same but for the version number |
 | `bench.sh same --seconds 1`: the search with the speed patches against stock's, step by step | 265 the same, 0 different, 2 left out as before |
-| `bench.sh run check --candidate patched-clang-pgo-lto --timelimit 900`: the app's default engine | CHECK_RESULT |
+| `bench.sh run check --candidate patched-clang-pgo-lto --timelimit 900`: the app's default engine | 262 of 262 solved golden cases the same |
 | `bench.sh search check --builds search --set tuning` | 14 solved, 0 wrong |
 | `check:w1 --skip-resolve`: reading and writing | 324 files byte for byte as FET 7.14.1 writes them, 114,038 descriptions equal |
 | `tools/schema/verify.py` | 16,824 of 17,152 the same; on 256 the original aborts, 72 differ (below) |
 | Three made-up files with min above max hours daily (students, teacher, activity tag) | refused by 7.14.1; two with the new message, the students' one first with an older one |
-| `npm test`, `npm run typecheck` | NPM_RESULT |
+| `npm test`, `npm run typecheck` | 140 passed; clean |
 APP_RESULT
-RATTLE_RESULT
+| `bazel build` of `xml_fet`, `xml_write`, `export_text`, `export_html`, `export_html_tables`, `export_html_stats`, `export_cli` | proved and built |
+| `oracle/export/compare.py` on the 168 golden cases solved in under a second | 9,744 of 9,744 files as FET 7.14.1 writes them |
 
 The 72: damaged files with an hour that doesn't exist. This run used the app's `readwrite` image, a release build, where FET reads past the end of a list. The image of
 `tools/schema/reference` stops there instead, and 256 + 72 are the 328 it stopped on in `docs/status/1a.md`. The code concerned did not change.
