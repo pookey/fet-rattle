@@ -12,6 +12,9 @@ import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
+import { linesOf } from "../edit/importcsv-format.js";
+import { filterProblem, hasRegexp } from "../edit/activityfilter.js";
+import { pickSafely } from "../edit/filter-safely.js";
 import { compareModels } from "../edit/compare.js";
 import DEFAULTS from "../edit/defaults.json" with { type: "json" };
 import { readFet } from "../translator/read.js";
@@ -432,10 +435,19 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/edits", async (c) => {
     const s = scope(c, "edit");
     const body = z.object({ base: z.number().int().min(1).optional(), edit: Edit }).parse(await c.req.json());
-    const revision = data.addRevision(s, c.req.param("tt"), (model) => {
+    // A filter with a regular expression is run first where it can be stopped, on the head revision; if another edit lands
+    // meanwhile, this one is refused rather than run on a model the filter didn't see.
+    const at = await pickFirst(data.getRevision(s, c.req.param("tt")), body.edit);
+    if (typeof at === "string") throw new HttpError(422, at);
+    const revision = data.addRevision(s, c.req.param("tt"), (model, number) => {
+      if (at !== null && number !== at) throw new HttpError(409, "The timetable changed while the filter ran. Please try again.");
       const r = applyEdit(model, body.edit);
       if (!r.ok) throw new HttpError(422, r.refusal);
-      return { model: r.model, edit: body.edit };
+      // The ids the filter picked aren't kept with the history: the filter is.
+      if ((body.edit.op === "lockMany" || body.edit.op === "unlockMany") && body.edit.which.kind === "filter") delete body.edit.which.filter.picked;
+      // A CSV file's text isn't kept with the history: what it changed is in the revision itself.
+      const kept = body.edit.op === "importCsv" ? { ...body.edit, text: undefined, lines: linesOf(body.edit.text).length } : body.edit;
+      return { model: r.model, edit: kept };
     });
     return c.json({ revision }, 201);
   });
@@ -444,6 +456,8 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/edits/preview", async (c) => {
     const body = z.object({ edit: Edit }).parse(await c.req.json());
     const r = data.getRevision(scope(c, "edit"), c.req.param("tt"));
+    const at = await pickFirst(r, body.edit);
+    if (typeof at === "string") return c.json({ takes: { activities: 0, timeConstraints: 0, spaceConstraints: 0, picked: { refused: at } } });
     const takes = preview(r.model, body.edit);
     // The spreading's new constraints, as FET describes them in its last confirmation.
     const sp = takes?.spread as { ok: boolean; added?: Parameters<typeof shortDescription>[1][] } | undefined;
@@ -710,4 +724,20 @@ function plainLabel(name: string, label: string) {
   if (!label.includes("{")) return label;
   const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
+}
+
+/**
+ * For a lock or unlock by an advanced filter with a regular expression, the activities it picks, worked out in a worker thread
+ * that is stopped if it runs too long (src/edit/filter-safely.ts), and kept on the edit for lock.ts. Returns the revision it was
+ * worked out on, null when there was nothing to work out, or why the filter can't be run.
+ */
+async function pickFirst(head: { number: number; model: FetModel }, edit: Edit): Promise<number | null | string> {
+  if ((edit.op !== "lockMany" && edit.op !== "unlockMany") || edit.which.kind !== "filter") return null;
+  const f = edit.which.filter;
+  delete f.picked;
+  if (filterProblem(f) || !hasRegexp(f)) return null;
+  const picked = await pickSafely(head.model, f);
+  if (typeof picked === "string") return picked;
+  f.picked = picked;
+  return head.number;
 }

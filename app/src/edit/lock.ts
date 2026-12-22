@@ -2,7 +2,8 @@
 // the timetable views. Moving is the app's own (FET's views can't move a lesson): the lesson is locked at the new time, and the next
 // generation fits the rest around it.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import type { Constraint, FetModel } from "../translator/model.js";
+import type { Activity, Constraint, FetModel } from "../translator/model.js";
+import { type ActivityFilter, filtered } from "./activityfilter.js";
 
 /** Where a generated timetable put one activity. */
 export interface Lesson {
@@ -136,7 +137,7 @@ export function unlockAll(m: FetModel, time: boolean, space: boolean): string | 
  * Which lessons an advanced lock or unlock takes: those on some days, those with an activity tag, or those that end a students' day
  * ("endOfDay", which needs the timetable to unlock too). "all" only locks.
  */
-export type Which = { kind: "all" } | { kind: "days"; days: number[] } | { kind: "tag"; tag: string } | { kind: "endOfDay" };
+export type Which = { kind: "all" } | { kind: "days"; days: number[] } | { kind: "tag"; tag: string } | { kind: "endOfDay" } | { kind: "filter"; filter: ActivityFilter };
 
 /**
  * The students' smallest sets, as Rules::computeInternalStructure (rules.cpp) makes them: each subgroup once, an "automatic
@@ -222,11 +223,18 @@ export function lockMany(m: FetModel, lessons: Lesson[], which: Which, time: boo
     const byId = new Map(m.activities.map((a) => [a.id, a]));
     order = endOfDay(m, lessons).map((id) => byId.get(id)!);
   }
+  const placed = (a: Activity) => {
+    const l = at.get(a.id);
+    return !!l && l.day >= 0 && l.hour >= 0 && l.day < m.days.length && l.hour < m.hours.length;
+  };
+  // LockAdvancedDialog: the filter goes through FET's internal activities (the active ones) that the timetable placed.
+  const picked = which.kind === "filter" ? new Set(filtered(m, which.filter, m.activities.filter((a) => a.active && placed(a)))) : null;
   for (const a of order) {
     if (!a.active) continue;
     const l = at.get(a.id);
-    if (!l || l.day < 0 || l.hour < 0 || l.day >= m.days.length || l.hour >= m.hours.length) continue;
+    if (!l || !placed(a)) continue;
     if (days && !days.has(l.day)) continue;
+    if (picked && !picked.has(a.id)) continue;
     if (which.kind === "tag" && !a.tags.includes(which.tag)) continue;
     if (time) {
       const there = m.timeConstraints.some(
@@ -265,13 +273,15 @@ export function unlockMany(m: FetModel, which: Which, time: boolean, space: bool
   if (which.kind === "endOfDay") return unlockEndOfDay(m, endOfDay(m, lessons), time, space);
   const days = which.kind === "days" ? new Set(which.days) : null;
   const virtual = new Set(m.rooms.filter((r) => r.virtual).map((r) => r.name));
-  const tagged = new Set(m.activities.filter((a) => which.kind === "tag" && a.tags.includes(which.tag)).map((a) => a.id));
+  // UnlockAdvancedDialog: the filter goes through every activity, active or not.
+  const tagged = new Set(which.kind === "filter" ? filtered(m, which.filter) : m.activities.filter((a) => which.kind === "tag" && a.tags.includes(which.tag)).map((a) => a.id));
   const picks = (c: Constraint) =>
     c.type === "ActivityPreferredStartingTime" && c.weight === 100 && (c.values.Day as number) >= 0 && (c.values.Hour as number) >= 0 &&
     (days ? days.has(c.values.Day as number) : tagged.has(c.values.ActivityId as number));
   const acts = new Set<number>();
   if (time || space) for (const c of m.timeConstraints) if (picks(c)) acts.add(c.values.ActivityId as number);
   const before = m.timeConstraints.length + m.spaceConstraints.length;
+  if (which.kind === "filter") return unlockFiltered(m, picks, acts, virtual, time, space);
   if (time) m.timeConstraints = m.timeConstraints.filter((c) => !(picks(c) && !c.values.PermanentlyLocked));
   if (space)
     m.spaceConstraints = m.spaceConstraints.filter(
@@ -280,6 +290,24 @@ export function unlockMany(m: FetModel, which: Which, time: boolean, space: bool
           (!virtual.has(c.values.Room as string) || ((c.values.RealRooms as string[]) ?? []).length > 0)),
     );
   return m.timeConstraints.length + m.spaceConstraints.length < before ? null : which.kind === "days" ? "No lessons on these days are locked" : "No lessons with this activity tag are locked";
+}
+
+/**
+ * AdvancedLockUnlockForm::unlockAdvancedFilterWithoutTimetable (advancedlockunlockform.cpp 4150): as for an activity tag, with
+ * FET's closing message when nothing was taken out.
+ */
+function unlockFiltered(m: FetModel, picks: (c: Constraint) => boolean, acts: Set<number>, virtual: Set<string>, time: boolean, space: boolean): string | null {
+  const room = (c: Constraint) =>
+    c.type === "ActivityPreferredRoom" && c.weight === 100 && acts.has(c.values.ActivityId as number) && (!virtual.has(c.values.Room as string) || ((c.values.RealRooms as string[]) ?? []).length > 0);
+  const count = (list: Constraint[], f: (c: Constraint) => boolean, permanent: boolean) => list.filter((c) => f(c) && !!c.values.PermanentlyLocked === permanent).length;
+  const removedTime = time ? count(m.timeConstraints, picks, false) : 0;
+  const notTime = time ? count(m.timeConstraints, picks, true) : 0;
+  const removedSpace = space ? count(m.spaceConstraints, room, false) : 0;
+  const notSpace = space ? count(m.spaceConstraints, room, true) : 0;
+  if (time) m.timeConstraints = m.timeConstraints.filter((c) => !(picks(c) && !c.values.PermanentlyLocked));
+  if (space) m.spaceConstraints = m.spaceConstraints.filter((c) => !(room(c) && !c.values.PermanentlyLocked));
+  if (removedTime > 0 || removedSpace > 0) return null;
+  return `There were removed ${removedTime} locking time constraints and ${removedSpace} locking space constraints. There were not removed ${notTime} locking time constraints and ${notSpace} locking space constraints, because these activities were permanently locked`;
 }
 
 /**

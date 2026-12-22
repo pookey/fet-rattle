@@ -198,6 +198,43 @@ try {
   await week().locator("[aria-label='Locked']").first().waitFor({ state: "detached" });
   step(`locked the last lessons of the students' days (${ends.filter(Boolean).length} of ${ends.length} lessons shown), then unlocked them`);
 
+  // FET's advanced filter: lock only the activity of the first lesson shown, by a regular expression on its description; then
+  // unlock it the same way. Axe in light and dark with the list of what the filter picks.
+  const one = await idOf(week().locator(".lesson").first());
+  d = await lockDialog();
+  await d.getByText("Lessons an advanced filter picks").click();
+  await d.getByRole("combobox", { name: "Row 1: how" }).selectOption("regexp");
+  await d.getByRole("textbox", { name: "Row 1: text" }).fill(`^ *${one} - `);
+  await d.getByText(/^1 activity picked/).waitFor();
+  await d.getByText(/This adds 1 time and \d+ space locks/).waitFor();
+  await axe(page, "lock dialog, advanced filter");
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.waitForTimeout(500); // the colours fade over
+  await axe(page, "lock dialog, advanced filter, dark");
+  await shot("5-filter-dark");
+  await page.emulateMedia({ colorScheme: "light" });
+  await shot("5-filter");
+  await d.getByRole("button", { name: "Lock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  await lessonById(one).getByLabel("Locked").waitFor();
+  const filterLocked = (await lockedNow()).filter(Boolean).length;
+  if (filterLocked !== (await lessonById(one).count())) problems.push(`the filter for activity ${one} locked ${filterLocked} lessons shown`);
+  await page.getByRole("link", { name: "History" }).first().click();
+  await page.getByText("Locked the times and rooms of the lessons an advanced filter picks").first().waitFor();
+  await page.getByRole("link", { name: "Timetable", exact: true }).click();
+  await week().locator(".lesson").first().waitFor();
+  d = await lockDialog();
+  await d.getByRole("radio", { name: "Unlock" }).click();
+  await d.getByText("Lessons an advanced filter picks").click();
+  await d.getByRole("combobox", { name: "Row 1: what it searches" }).selectOption("detailed");
+  await d.getByRole("combobox", { name: "Row 1: how" }).selectOption("regexp");
+  await d.getByRole("textbox", { name: "Row 1: text" }).fill(`\\nId=${one}\\n`);
+  await d.getByText(/This takes out 1 time and \d+ space locks/).waitFor();
+  await d.getByRole("button", { name: "Unlock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  await lessonById(one).getByLabel("Locked").waitFor({ state: "detached" });
+  step(`locked activity ${one} alone with FET's advanced filter (a regular expression on its description), then unlocked it by its detailed description`);
+
   // A copy for next year.
   await page.getByRole("button", { name: `Actions for ${EXAMPLE}` }).first().click();
   await page.getByRole("menuitem", { name: "Make a copy" }).click();

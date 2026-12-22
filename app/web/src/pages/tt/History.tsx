@@ -7,6 +7,7 @@ import { useState } from "react";
 import { api, type Revision, type SectionDiff } from "../../api";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useCanEdit } from "../../edit";
+import { IMPORT_LABELS } from "../../../../src/edit/importcsv-format";
 import { useTimetableIds, useTimetableInfo } from "../../useTimetable";
 
 const WHAT: Record<string, string> = { subject: "subject", tag: "activity tag", teacher: "teacher", students: "year" };
@@ -104,9 +105,12 @@ export function describeEdit(e: Revision["edit"]): string {
       const w = e.which as { kind: string; days?: number[]; tag?: string };
       const what = e.time && e.space ? "times and rooms" : e.time ? "times" : "rooms";
       const of = w.kind === "days" ? ` on ${w.days?.length === 1 ? "one day" : `${w.days?.length} days`}` : w.kind === "tag" ? ` with the tag ${w.tag}` : "";
+      if (w.kind === "filter") return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons an advanced filter picks`;
       if (w.kind === "endOfDay") return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the last lessons of the students' days`;
       return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons${of || " of the whole timetable"}`;
     }
+    case "importCsv":
+      return `Imported ${IMPORT_LABELS[e.kind as keyof typeof IMPORT_LABELS] ?? "data"} from ${s("file") || "a CSV file"}`;
     case "unlockAll":
       return `Unlocked every lesson's ${e.time && e.space ? "time and room" : e.time ? "time" : "room"}`;
     default:

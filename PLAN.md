@@ -173,6 +173,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U8 (`docs/status/U8.md`): generation order page, FET's group activities in the initial order.
 - U9 (`docs/status/U9.md`): lock or unlock the last lessons of the students' days, FET's advanced lock.
 - U10 (`docs/status/U10.md`): download FET's CSV files for spreadsheets (data and timetable).
+- U11 (`docs/status/U11.md`): import FET's CSV files (all seven of File > Import), with FET's warnings before anything changes.
+- U12 (`docs/status/U12.md`): FET's advanced filter for locking and unlocking, with the three activity descriptions it searches.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

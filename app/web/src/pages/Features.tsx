@@ -14,6 +14,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Start a new empty timetable, or try one of FET's examples.",
       "Download a .fet file at any time, which FET opens as it is.",
       "Download FET's CSV files for spreadsheets: the data, and a generated timetable, with FET's choice of separator and quotes.",
+      "Import FET's CSV files: activity tags, rooms and buildings, subjects, teachers, years and groups, activities and teachers' not available times, with FET's checks and warnings shown before anything changes.",
       "All four of FET's modes: official, mornings and afternoons, block planning, and terms.",
     ],
   },
@@ -68,7 +69,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     title: "Adjusting",
     items: [
       "Drag a lesson to another time; it stays there the next time you generate. Times it can't go to are greyed out while you drag.",
-      "Lock or unlock a lesson's time and room, as in FET's timetable views, or many at once: every lesson, the lessons of some days, those with an activity tag, or the last lessons of the students' days.",
+      "Lock or unlock a lesson's time and room, as in FET's timetable views, or many at once: every lesson, the lessons of some days, those with an activity tag, the last lessons of the students' days, or those FET's advanced filter picks by their descriptions.",
       "Make a copy of a timetable for next year, or to try ideas out.",
     ],
   },
@@ -92,8 +93,6 @@ const COMING: { title: string; text: string }[] = [];
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
   { title: "Activity planning", text: "FET's grid of students sets by subjects, for adding and changing many activities at once." },
-  { title: "FET's advanced filter for locking", text: "Locking or unlocking the lessons an advanced filter picks, such as those of one teacher or class. The app does this for every lesson, for those of some days or of an activity tag, and for the last lessons of the students' days." },
-  { title: "Import CSV", text: "FET's menus for reading activity tags, rooms, subjects, teachers, students, activities and teachers' unavailable times from CSV files. The app imports only pupils from CSV, though it exports all of FET's CSV files." },
   { title: "Some questions FET asks", text: "Setting a teacher's mornings-and-afternoons behaviour after adding them, and FET's second question when adding a split activity." },
   { title: "Settings of FET's own files", text: "How much FET's HTML timetables show. The files use FET's default settings." },
   { title: "Languages", text: "The app is in English only. FET is translated into many languages." },
