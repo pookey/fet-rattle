@@ -29,7 +29,9 @@ FET 7.14.1 came out on 2026-12-22. Everything here now uses it, except the Rattl
 | `tools/schema/verify.py` | 16,824 of 17,152 the same; on 256 the original aborts, 72 differ (below) |
 | Three made-up files with min above max hours daily (students, teacher, activity tag) | refused by 7.14.1; two with the new message, the students' one first with an older one |
 | `npm test`, `npm run typecheck` | 140 passed; clean |
-APP_RESULT
+| `e2e/w4.ts` and `e2e/public.ts` in the built image | passed: all three engines generate, Original FET and Faster FET alike; About page without accessibility faults |
+| `check:w4 --ids 'cases__*'`: the 57 hand-made golden cases through the app | 56 solved and 1 refused, as recorded |
+| The teacher file above, through the app | the Generate page shows FET's new message |
 | `bazel build` of `xml_fet`, `xml_write`, `export_text`, `export_html`, `export_html_tables`, `export_html_stats`, `export_cli` | proved and built |
 | `oracle/export/compare.py` on the 168 golden cases solved in under a second | 9,744 of 9,744 files as FET 7.14.1 writes them |
 
@@ -45,3 +47,6 @@ until then the port searches, or says "not supported yet", where 7.14.1 refuses.
 2. Run `tools/schema/extract.py`, `dayhour.py`, `rattle_tables.py` and the two table scripts in `rattle/web_*/tools`, and look at what changed.
 3. Build `stock` and run `bench.sh run record` without `--write`. If more than the version number differs, the search changed: make the golden results again (`docs/status/1b.md`).
 4. Run the checks above, and update the About page (`docs/status/about-page.md`).
+
+## Not run
+The re-solve half of `check:w1`, `check:w4` on FET's own examples, the timings, and anything on arm64. The app's Dockerfile builds there as before, but this was not tried.
