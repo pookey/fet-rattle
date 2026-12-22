@@ -17,6 +17,7 @@ import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
+import { describeActivity, FILTER_HOW, FILTER_ON, filtered, filterProblem } from "./activityfilter.js";
 import { FIELDS, importCsv, MAX_CSV, type ImportResult } from "./importcsv.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
@@ -48,6 +49,14 @@ const which = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("days"), days: z.array(z.number().int().min(0)).min(1, "Please select at least one day!") }),
   z.object({ kind: z.literal("tag"), tag: z.string() }),
   z.object({ kind: z.literal("endOfDay") }),
+  z.object({
+    kind: z.literal("filter"),
+    filter: z.object({
+      all: z.boolean(),
+      caseSensitive: z.boolean(),
+      rows: z.array(z.object({ on: z.enum(FILTER_ON), how: z.enum(FILTER_HOW), text: z.string().max(1000) })).max(50),
+    }),
+  }),
 ]);
 const nameP = z.object({ name: z.string(), longName: z.string() });
 
@@ -603,9 +612,11 @@ function change(m: FetModel, e: Edit) {
     case "initialOrder":
       return refuse(changeOrder(m, e.change));
     case "lockMany":
+      if (e.which.kind === "filter") refuse(filterProblem(e.which.filter));
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
     case "unlockMany":
+      if (e.which.kind === "filter") refuse(filterProblem(e.which.filter));
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(unlockMany(m, e.which, e.time, e.space, e.lessons ?? []));
     case "importCsv": {
@@ -643,7 +654,30 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string } } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object } | null {
+  if ((edit.op === "lockMany" || edit.op === "unlockMany") && edit.which.kind === "filter") {
+    // The list FET's dialog shows, with its numbers: "No: active / all" and "Dur: active / all".
+    const problem = filterProblem(edit.which.filter);
+    if (problem) return { activities: 0, timeConstraints: 0, spaceConstraints: 0, picked: { refused: problem } };
+    const at = new Set(edit.op === "lockMany" ? edit.lessons.filter((l) => l.day < model.days.length && l.hour < model.hours.length).map((l) => l.id) : []);
+    const among = edit.op === "lockMany" ? model.activities.filter((a) => a.active && at.has(a.id)) : model.activities;
+    const ids = new Set(filtered(model, edit.which.filter, among));
+    const acts = among.filter((a) => ids.has(a.id));
+    const active = acts.filter((a) => a.active);
+    const sum = (l: typeof acts) => l.reduce((n, a) => n + a.duration, 0);
+    const copy = structuredClone(model);
+    try {
+      change(copy, edit);
+    } catch {
+      /* nothing to lock or unlock: the counts say so */
+    }
+    return {
+      activities: 0,
+      timeConstraints: Math.abs(copy.timeConstraints.length - model.timeConstraints.length),
+      spaceConstraints: Math.abs(copy.spaceConstraints.length - model.spaceConstraints.length),
+      picked: { number: [active.length, acts.length], duration: [sum(active), sum(acts)], list: acts.slice(0, 500).map((a) => ({ id: a.id, text: describeActivity(a), active: a.active })) },
+    };
+  }
   if (edit.op === "importCsv") {
     // What FET shows before adding (its warnings) and after (its notes), from a run on a copy.
     const r = importCsv(structuredClone(model), edit);
