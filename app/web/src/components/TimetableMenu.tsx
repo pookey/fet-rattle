@@ -1,9 +1,10 @@
-// A timetable's menu: rename, download, delete. Used on the list's cards and in a timetable's header.
+// A timetable's menu: rename, copy, download, delete. Used on the list's cards and in a timetable's header.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
+import { useNavigate } from "react-router";
 import { api } from "../api";
 import { useMe } from "../App";
 import { Alert, Modal, Spinner } from "./ui";
@@ -15,6 +16,18 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
   const role = useMe().data?.orgs.find((o) => o.id === org)?.role;
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [copying, setCopying] = useState(false);
+  const [copyName, setCopyName] = useState("");
+  const [unlock, setUnlock] = useState(true);
+  const navigate = useNavigate();
+  const copy = useMutation({
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${id}/copy`, { name: copyName, unlock }),
+    onSuccess: (r) => {
+      setCopying(false);
+      qc.invalidateQueries({ queryKey: ["timetables", org] });
+      navigate(`/o/${org}/t/${r.id}`);
+    },
+  });
   const [newName, setNewName] = useState(name);
   const refresh = () => {
     qc.invalidateQueries({ queryKey: ["timetables", org] });
@@ -43,6 +56,11 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
             {role !== "viewer" && (
               <Menu.Item className={item} onSelect={() => (setNewName(name), rename.reset(), setRenaming(true))}>
                 <Pencil className="size-4" /> Rename
+              </Menu.Item>
+            )}
+            {role !== "viewer" && (
+              <Menu.Item className={item} onSelect={() => (setCopyName(`${name} (copy)`), setUnlock(true), copy.reset(), setCopying(true))}>
+                <Copy className="size-4" /> Make a copy
               </Menu.Item>
             )}
             <Menu.Item className={item} onSelect={() => (window.location.href = `/api/v1/orgs/${org}/timetables/${id}/fet`)}>
@@ -81,6 +99,40 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
             </button>
             <button className="btn-primary" disabled={!newName.trim() || rename.isPending}>
               {rename.isPending && <Spinner className="size-4 text-white" />} Save
+            </button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal open={copying} onOpenChange={setCopying} title={`Copy “${name}”`} description="A new timetable with the same days, teachers, students, rooms, activities and constraints. Useful for next year, or to try ideas out without changing this one.">
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (copyName.trim()) copy.mutate();
+          }}
+          className="space-y-4"
+        >
+          <div>
+            <label className="label" htmlFor={`copy-${id}`}>
+              Name of the copy
+            </label>
+            <input id={`copy-${id}`} className="input" value={copyName} onChange={(e) => setCopyName(e.target.value)} maxLength={200} autoFocus />
+          </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={unlock} onChange={(e) => setUnlock(e.target.checked)} />
+            <span>
+              Unlock every lesson, so the next generation starts afresh
+              <span className="block text-xs text-slate-600 dark:text-slate-300">Lessons locked permanently stay locked, as in FET.</span>
+            </span>
+          </label>
+          <p className="text-xs text-slate-600 dark:text-slate-300">Pupils aren't copied: each timetable keeps its own list.</p>
+          {copy.error && <Alert tone="error">{(copy.error as Error).message}</Alert>}
+          <div className="flex justify-end gap-2">
+            <button type="button" className="btn-secondary" onClick={() => setCopying(false)}>
+              Cancel
+            </button>
+            <button className="btn-primary" disabled={!copyName.trim() || copy.isPending}>
+              {copy.isPending && <Spinner className="size-4 text-white" />} Make the copy
             </button>
           </div>
         </form>

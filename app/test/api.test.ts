@@ -50,6 +50,29 @@ describe("API", () => {
     expect((await up.json()).error).toContain("Id is incorrect");
   });
 
+  it("copies a timetable's latest revision, unlocked if asked, only within its organisation", async () => {
+    const a = await signIn("copy-a@example.org");
+    const b = await signIn("copy-b@example.org");
+    const headers = (who: { cookie: string }) => ({ Cookie: who.cookie, Origin: ORIGIN, Host: "localhost", "Content-Type": "application/json" });
+    const up = await app.request(`/api/v1/orgs/${a.org}/timetables?name=made-up.fet`, { method: "POST", headers: { ...headers(a), "Content-Type": "application/octet-stream" }, body: FET });
+    const { id } = await up.json();
+    await app.request(`/api/v1/orgs/${a.org}/timetables/${id}/edits`, { method: "POST", headers: headers(a), body: JSON.stringify({ edit: { op: "move", id: 1, to: { day: 0, hour: 0 } } }) });
+    const copy = (who: typeof a, org: string, body: object) => app.request(`/api/v1/orgs/${org}/timetables/${id}/copy`, { method: "POST", headers: headers(who), body: JSON.stringify(body) });
+    expect((await copy(b, a.org, { name: "Theirs" })).status).toBe(404);
+    expect((await copy(b, b.org, { name: "Theirs" })).status).toBe(404);
+    expect((await copy(a, a.org, { name: " " })).status).toBe(400);
+    const fetOf = async (t: string) => (await app.request(`/api/v1/orgs/${a.org}/timetables/${t}/fet`, { headers: { Cookie: a.cookie } })).text();
+    const kept = await (await copy(a, a.org, { name: "Next year", unlock: false })).json();
+    expect(await fetOf(kept.id)).toContain("ConstraintActivityPreferredStartingTime");
+    const fresh = await copy(a, a.org, { name: "Next year", unlock: true });
+    expect(fresh.status).toBe(201);
+    const t = (await fresh.json()).id;
+    expect(await fetOf(t)).not.toContain("ConstraintActivityPreferredStartingTime");
+    expect(await fetOf(t)).toContain("<Name>Maths</Name>");
+    const info = await (await app.request(`/api/v1/orgs/${a.org}/timetables/${t}`, { headers: { Cookie: a.cookie } })).json();
+    expect([info.name, info.headRevision]).toEqual(["Next year", 1]);
+  });
+
   it("makes edits as new revisions, refuses what FET refuses, restores, and keeps organisations apart", async () => {
     const a = await signIn("e@example.org");
     const b = await signIn("f@example.org");

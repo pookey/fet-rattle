@@ -1,13 +1,16 @@
 import { useQuery } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CalendarX2, Printer, Search } from "lucide-react";
+import { CalendarX2, LockOpen, Printer, Search } from "lucide-react";
 import { Publish } from "./Publish";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { api, type FetModel, type Job, type Placement, type PupilsResponse } from "../../api";
 import { EmptyState, Spinner } from "../../components/ui";
 import { useModel, useModelAt, useTimetableIds } from "../../useTimetable";
-import { WeekGrid, type View } from "../../components/WeekGrid";
+import { WeekGrid, type View, type WeekActions } from "../../components/WeekGrid";
+import { EditDialog, useCanEdit, useEdit } from "../../edit";
+import { LessonDialog } from "./Lesson";
+import { blockedAt } from "./blocked";
 
 
 /**
@@ -37,6 +40,22 @@ export function placementsOfFile(model: FetModel): Placement[] {
   return time.size ? out : [];
 }
 
+/** The time and room locks of each activity, as FET's views count them (lock.ts): weight 100%, active; a time with a day and hour. */
+export function locksOf(model: FetModel) {
+  const out = new Map<number, { times: { day: number; hour: number }[]; room: boolean }>();
+  const of = (id: number) => out.get(id) ?? (out.set(id, { times: [], room: false }), out.get(id)!);
+  for (const c of model.timeConstraints) {
+    if (c.type !== "ActivityPreferredStartingTime" || c.weight !== 100 || !c.active) continue;
+    const day = c.values.Day as number;
+    const hour = c.values.Hour as number;
+    if (day >= 0 && hour >= 0) of(c.values.ActivityId as number).times.push({ day, hour });
+  }
+  for (const c of model.spaceConstraints) {
+    if (c.type === "ActivityPreferredRoom" && c.weight === 100 && c.active) of(c.values.ActivityId as number).room = true;
+  }
+  return out;
+}
+
 export function GridPage() {
   const { org, tt } = useTimetableIds();
   const [params, setParams] = useSearchParams();
@@ -50,8 +69,43 @@ export function GridPage() {
   // A generation's placements go with the revision it ran on, which may be older than the latest.
   const atJob = useModelAt(jobId ? job.data?.revision : undefined);
   const model = jobId ? atJob : head;
-  const placements = source === "file" ? fromFile : (job.data?.result?.placements ?? []);
+  const generated = source === "file" ? fromFile : (job.data?.result?.placements ?? []);
   const [q, setQ] = useState("");
+  const canEdit = useCanEdit();
+  const send = useEdit();
+  const [opened, setOpened] = useState<number | null>(null);
+  const [unlocking, setUnlocking] = useState(false);
+  // Locks are the latest revision's. A lesson locked at one other time than the timetable gave it has been moved there, and is
+  // shown where it was moved to until the next generation.
+  const locks = useMemo(() => (head.data ? locksOf(head.data.model) : new Map()), [head.data]);
+  const { placements, moved } = useMemo(() => {
+    const moved = new Set<number>();
+    const placements = generated.map((p) => {
+      const t = locks.get(p.activityId)?.times;
+      if (t?.length !== 1 || (t[0].day === p.day && t[0].hour === p.hour)) return p;
+      moved.add(p.activityId);
+      return { ...p, day: t[0].day, hour: t[0].hour };
+    });
+    return { placements, moved };
+  }, [generated, locks]);
+  const actions: WeekActions | undefined = canEdit && head.data
+    ? {
+        locked: new Map([...locks].map(([id, l]) => [id, { time: l.times.length > 0, room: l.room }])),
+        moved,
+        open: setOpened,
+        blocked: (id, day, hour) => {
+          const a = head.data!.model.activities.find((x) => x.id === id);
+          if (!a) return "This activity has been removed since the timetable was generated";
+          if (hour + a.duration > head.data!.model.hours.length) return `This lesson lasts ${a.duration} hours, so it can't start there`;
+          return blockedAt(head.data!.model, id, day, hour);
+        },
+        move: (id, day, hour) => {
+          const now = placements.find((p) => p.activityId === id);
+          if (now?.day === day && now.hour === hour) return;
+          send.mutate({ op: "move", id, to: { day, hour } });
+        },
+      }
+    : undefined;
 
   const m = model.data?.model;
   // Open on the first view that has anyone in it: a block-planning file, for one, may have no teachers.
@@ -121,11 +175,44 @@ export function GridPage() {
           </select>
         )}
         <div className="flex-1" />
+        {actions && locks.size > 0 && (
+          <button type="button" className="btn-secondary" onClick={() => setUnlocking(true)}>
+            <LockOpen className="size-4" /> Unlock all
+          </button>
+        )}
         <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view })}`} relative="path">
           <Printer className="size-4" /> Print all
         </Link>
       </div>
       {jobId && <Publish jobId={jobId} />}
+      {moved.size > 0 && (
+        <div className="card flex flex-wrap items-center gap-3 border-accent-300 px-4 py-3 text-sm">
+          <span className="flex-1">
+            {moved.size === 1 ? "You moved 1 lesson and locked it there." : `You moved ${moved.size} lessons and locked them there.`} Generate again to fit the rest of the
+            timetable around {moved.size === 1 ? "it" : "them"}.
+          </span>
+          <Link className="btn-primary" to="../generate" relative="path">
+            Generate again
+          </Link>
+        </div>
+      )}
+      {send.error && <p role="alert" className="text-sm text-rose-700 dark:text-rose-300">{(send.error as Error).message}</p>}
+      <EditDialog open={unlocking} onOpenChange={setUnlocking} title="Unlock every lesson?" description="Every locked time and room is taken out, except those locked permanently, so the next generation places each lesson afresh. You can undo this from the history." submit="Unlock all" edit={() => ({ op: "unlockAll", time: true, space: true })}>
+        <span />
+      </EditDialog>
+      {opened !== null && actions && head.data && (
+        <LessonDialog
+          open
+          onOpenChange={(o) => !o && setOpened(null)}
+          model={m}
+          head={head.data.model}
+          placement={placements.find((p) => p.activityId === opened)!}
+          generated={generated.find((p) => p.activityId === opened)!}
+          moved={moved.has(opened)}
+          locks={locks.get(opened)}
+          blocked={actions!.blocked}
+        />
+      )}
       <div className="grid gap-4 lg:grid-cols-[14rem_minmax(0,1fr)]">
         <div className="card flex max-h-[70vh] flex-col">
           <div className="relative border-b border-slate-200 p-2 dark:border-slate-800">
@@ -144,9 +231,9 @@ export function GridPage() {
         </div>
         {chosen ? (
           pupil ? (
-            <WeekGrid model={m} placements={placements} view="students" of={pupil.subgroup} title={chosen.label} note={`${pupil.classes.join(", ")}. In FET, the subgroup ${pupil.subgroup}.`} />
+            <WeekGrid model={m} placements={placements} view="students" of={pupil.subgroup} title={chosen.label} note={`${pupil.classes.join(", ")}. In FET, the subgroup ${pupil.subgroup}.`} actions={actions} />
           ) : (
-            <WeekGrid model={m} placements={placements} view={view} of={chosen.key} />
+            <WeekGrid model={m} placements={placements} view={view} of={chosen.key} actions={actions} />
           )
         ) : (
           <div className="card">
