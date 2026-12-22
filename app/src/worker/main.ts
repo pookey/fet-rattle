@@ -1,7 +1,7 @@
 // The worker: takes generation jobs from the queue in the database, runs the engine on each, and stores what it wrote.
 // It needs no network: it reaches the database through the shared volume.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
@@ -11,11 +11,12 @@ import { jobFiles, jobs, revisions, timetables } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
-import { goesOn, seriesSeeds, type Series } from "../engine/series.js";
+import { goesOn, seriesOrder, seriesSeeds, type Series } from "../engine/series.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "../server/config.js";
+import { enoughDisk, freeBytes, LOW_DISK, LOW_DISK_FILES, needed, pack } from "../server/disk.js";
 
 /** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
  * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
@@ -63,6 +64,31 @@ export function nextInSeries(tx: Pick<Db, "insert" | "select">, job: Pick<typeof
     .values({ id, orgId: job.orgId, timetableId: job.timetableId, revision: job.revision, settings: { ...rest, series: next }, seeds: seriesSeeds(series.seeds, next.number, series.count), createdBy: job.createdBy })
     .run();
   return id;
+}
+
+/** In a series, FET's full files are kept for the best `keep` timetables so far (src/engine/series.ts, seriesOrder) and for a
+ * published one; the others keep only the files the app needs (src/server/disk.ts, needed), so that a long series doesn't fill
+ * the disk. Their timetables can still be opened and kept, and generating one again with its seeds gives back all its files.
+ * Marks each one trimmed (result.trimmed). Returns how many were trimmed now. */
+export function trimSeries(tx: Pick<Db, "select" | "delete" | "update">, seriesId: string, keep: number): number {
+  const list = tx
+    .select({ id: jobs.id, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress, settings: jobs.settings, timetableId: jobs.timetableId, trimmed: sql<number | null>`json_extract(${jobs.result}, '$.trimmed')`, softTotal: sql<string | null>`json_extract(${jobs.result}, '$.softConflicts.total')` })
+    .from(jobs)
+    .where(sql`json_extract(${jobs.settings}, '$.series.id') = ${seriesId}`)
+    .all()
+    .filter((j) => j.state !== "queued" && j.state !== "running");
+  if (!list.length) return 0;
+  const published = new Set(tx.select({ id: timetables.publishedJobId }).from(timetables).where(eq(timetables.id, list[0].timetableId)).all().map((t) => t.id));
+  const ordered = seriesOrder(list.map((j) => ({ ...j, number: (j.settings as Settings).series!.number, placed: (j.progress as { placed?: number } | null)?.placed ?? 0 })));
+  let n = 0;
+  for (const j of ordered.slice(Math.max(0, keep))) {
+    if (j.trimmed || published.has(j.id)) continue;
+    const drop = tx.select({ path: jobFiles.path }).from(jobFiles).where(eq(jobFiles.jobId, j.id)).all().map((f) => f.path).filter((f) => !needed(f));
+    if (drop.length) tx.delete(jobFiles).where(and(eq(jobFiles.jobId, j.id), inArray(jobFiles.path, drop))).run();
+    tx.update(jobs).set({ result: sql`json_set(coalesce(${jobs.result}, '{}'), '$.trimmed', json('true'))` }).where(eq(jobs.id, j.id)).run();
+    n++;
+  }
+  return n;
 }
 
 function claim(db: Db) {
@@ -153,7 +179,14 @@ export async function endCheck(check: Check, outcome: Outcome, stopRequested: ()
   return outcome === "solved" || outcome === "rejected" || outcome === "error" ? null : check.finding();
 }
 
+/** Ends a job before it starts when the disk is short of space (src/server/disk.ts), which also ends its series. */
+function refuseLowDisk(db: Db, job: { id: string }) {
+  db.update(jobs).set({ state: "failed", outcome: "error", error: LOW_DISK, finishedAt: new Date() }).where(eq(jobs.id, job.id)).run();
+  console.log(`job ${job.id}: the disk is short of space; not started`);
+}
+
 async function runJob(db: Db, job: typeof jobs.$inferSelect) {
+  if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) return refuseLowDisk(db, job);
   const rev = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, job.timetableId), eq(revisions.number, job.revision))).get();
   if (!rev) throw new Error("the revision of this job is gone");
   const model = rev.model as FetModel;
@@ -206,11 +239,16 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       error = "The result files could not be read back: " + (e as Error).message;
     }
     const placed = (result as any)?.placements?.filter((p: any) => p.day !== null).length;
+    // FET's files, compressed. If keeping them all would leave less than the minimum free, only those the app needs are kept.
+    const packed = res.files.map((f) => {
+      const data = readFileSync(path.join(res.outDir, f));
+      return { path: f, size: data.length, data: pack(data) };
+    });
+    const bytes = packed.reduce((t, f) => t + f.data.length, 0);
+    const short = config.minFreeBytes > 0 && freeBytes(path.dirname(config.db)) - bytes < config.minFreeBytes;
+    if (short && result) result = { ...result, trimmed: true, trimmedForSpace: LOW_DISK_FILES };
     db.transaction((tx) => {
-      for (const f of res.files) {
-        const data = readFileSync(path.join(res.outDir, f));
-        tx.insert(jobFiles).values({ jobId: job.id, path: f, size: data.length, data }).run();
-      }
+      for (const f of packed) if (!short || needed(f.path)) tx.insert(jobFiles).values({ jobId: job.id, ...f }).run();
       const state = res.outcome === "interrupted" ? "stopped" : res.outcome === "rejected" || res.outcome === "error" || error ? "failed" : "finished";
       tx.update(jobs)
         .set({
@@ -226,6 +264,8 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
         .run();
       // A person's stop ends the whole series, as in FET, even when this timetable was complete before the stop came.
       if (!byPerson()) nextInSeries(tx, job, state);
+      const series = (job.settings as Settings).series;
+      if (series) trimSeries(tx, series.id, config.seriesKeepFiles);
     }, IMMEDIATE);
     console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
   } finally {
