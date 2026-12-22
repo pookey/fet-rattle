@@ -1,6 +1,6 @@
 # Faster builds of stock fet-cl
 
-Measurements: `oracle/bench/RESULTS.md`. The speed patches are separate work: `docs/status/fet-speed.md`.
+Measurements: `oracle/bench/RESULTS.md`. The speed patches are separate work: `docs/status/fet-speed.md`. Patches that change the search: `docs/status/fet-search.md`.
 
 ## What works
 - `oracle/bench/bench.sh build VARIANT...`, `run time`, `run check`: build, time and check any `fet-cl` against stock (`bench.py --help`).

@@ -1,0 +1,155 @@
+Learn which activities are hard to place again, and follow one chain of moves
+
+Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+This changes the search. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -128,7 +128,11 @@
+ 
+ const int MAX_LEVEL=14;
+ 
+-const int LEVEL_ONLY_BEST_SLOT=5; //from this level on, only the best slot is tried. 7 might also be used? This is a value found practically.
++const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
++
++//search patch: displacing an activity costs 1, plus this much times how often it lately could not be placed again
++const double FAILURE_COST=20.0;
++const double FAILURE_RATE_CHANGE=0.02; //how much one more success or failure changes that rate
+ 
+ const int LEVEL_STOP_CONFLICTS_CALCULATION=MAX_LEVEL;
+ 
+@@ -8854,7 +8858,12 @@
+ 		myMutex.unlock();
+ 	}
+ 	
+-	limitcallsrandomswap=2*gt.rules.nInternalActivities; //Value found practically
++	limitcallsrandomswap=std::max(1, int(0.7*gt.rules.nInternalActivities)); //search patch: FET has 2*
++	
++	failureRate.resize(gt.rules.nInternalActivities);
++	for(int i=0; i<gt.rules.nInternalActivities; i++)
++		failureRate[i]=0.0;
++	slotCostL.resize(MAX_LEVEL, gt.rules.nHoursPerWeek);
+ 	
+ 	level_limit=14;
+ 	
+@@ -10040,6 +10049,11 @@
+ #define roomSlots		roomSlotsLevel
+ 
+ 
++inline double Generate::displacementCost(int ai)
++{
++	return 1.0+FAILURE_COST*failureRate[ai];
++}
++
+ void Generate::randomSwap(int ai, int level){
+ 	if(level==0){
+ 		conflActivitiesTimeSlot.clear();
+@@ -10056,9 +10070,9 @@
+ 	ncallsrandomswap++;
+ 	
+ 	//search patch: when a slot can no longer be chosen, stop evaluating it. The conflicting activities of a slot are only ever added to.
+-	int leastConflicts=INF; //of the slots evaluated so far
++	double leastCost=INF; //of the slots evaluated so far
+ 	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
+-	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
++	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the least cost is tried, and the first of equals
+ 	
+ 	//speed patch: find the rows of this level once
+ 	int* const selectedRoomLevel=selectedRoomL[level];
+@@ -10110,10 +10124,16 @@
+ 		nConflActivities[newtime]=0;
+ 		conflActivities[newtime].clear();
+ 		
++		int nCounted=0; //how many of the slot's conflicting activities are in costSoFar
++		double costSoFar=0.0;
+ 		auto slotIsUseless=[&]()->bool{
+ 			if(onlyFreeSlot)
+ 				return nConflActivities[newtime]>0;
+-			return onlyBestSlot && nConflActivities[newtime]>=leastConflicts;
++			if(!onlyBestSlot)
++				return false;
++			for(; nCounted<nConflActivities[newtime]; nCounted++)
++				costSoFar+=displacementCost(conflActivities[newtime].at(nCounted));
++			return costSoFar>=leastCost;
+ 		};
+ 
+ 		int d=newtime%gt.rules.nDaysPerWeek;
+@@ -40409,7 +40429,11 @@
+ 		
+ 		assert(nConflActivities[newtime]==conflActivities[newtime].count());
+ 		
+-		leastConflicts=std::min(leastConflicts, nConflActivities[newtime]);
++		double cost=0.0;
++		for(int a : std::as_const(conflActivities[newtime]))
++			cost+=displacementCost(a);
++		slotCostL[level][newtime]=cost;
++		leastCost=std::min(leastCost, cost);
+ 	}
+ 	
+ 	//stable sorting
+@@ -40426,28 +40450,21 @@
+ 		for(int i=0; i<nImpossible; i++)
+ 			perm[nPossible+i]=impossibleSlots[i];
+ 		
+-		currentLevel=level;
++		//search patch: the cheapest slot first, not the one with the fewest conflicting activities
++		const double* const slotCost=slotCostL[level];
+ 		if(nPossible<=32){
+ 			for(int i=1; i<nPossible; i++){
+ 				int t=perm[i];
+ 				int j=i;
+-				for(; j>0 && nConflActivities[perm[j-1]]>nConflActivities[t]; j--)
++				for(; j>0 && slotCost[perm[j-1]]>slotCost[t]; j--)
+ 					perm[j]=perm[j-1];
+ 				perm[j]=t;
+ 			}
+ 		}
+ 		else{
+-			std::stable_sort(perm+0, perm+nPossible, [this](int i, int j){return compareFunctionGenerate(i, j);});
++			std::stable_sort(perm+0, perm+nPossible, [slotCost](int i, int j){return slotCost[i]<slotCost[j];});
+ 		}
+ 	}
+-	
+-	for(int i=1; i<gt.rules.nHoursPerWeek; i++){
+-		assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
+-
+-		/*assert( (nConflActivities[perm[i-1]]<nConflActivities[perm[i]])
+-		 || ( (nConflActivities[perm[i-1]]==nConflActivities[perm[i]]) &&
+-		 (nMinDaysBroken[perm[i-1]]<=nMinDaysBroken[perm[i]]) ) );*/
+-	}
+ 
+ 	if(level==0 && (nConflActivities[perm[0]]==MAX_ACTIVITIES)){
+ 		//to check if the generation was stopped
+@@ -40623,6 +40640,10 @@
+ 				break;
+ 			}
+ 		
++			//search patch: first the activity that is the hardest to place again, so that a dead end shows early
++			if(conflActivities[newtime].count()>1)
++				std::stable_sort(conflActivities[newtime].begin(), conflActivities[newtime].end(), [this](int a, int b){return failureRate[a]>failureRate[b];});
++			
+ 			bool ok=true;
+ 			for(int a : std::as_const(conflActivities[newtime])){
+ 				if(swappedActivities[a]){
+@@ -40680,6 +40701,8 @@
+ 			
+ 			for(int a : std::as_const(conflActivities[newtime])){
+ 				randomSwap(a, level+1);
++				if(foundGoodSwap || ncallsrandomswap<limitcallsrandomswap) //running out of calls says nothing about the activity
++					failureRate[a]+=FAILURE_RATE_CHANGE*((foundGoodSwap ? 0.0 : 1.0)-failureRate[a]);
+ 				if(!foundGoodSwap){
+ 					ok=false;
+ 					break;
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -121,6 +121,10 @@
+ 	Matrix2D<int> permL;
+ 	Matrix2D<QList<int>> conflActivitiesL;
+ 	Matrix2D<int> nConflActivitiesL;
++	//search patch
++	Matrix1D<double> failureRate; //for each activity, how often it lately could not be placed again after it was displaced, from 0 to 1
++	Matrix2D<double> slotCostL; //the sum of displacementCost() over the slot's conflicting activities
++	inline double displacementCost(int ai);
+ 	Matrix2D<int> roomSlotsL;
+ 	Matrix2D<QList<int>> realRoomsListL;
+ 	//
