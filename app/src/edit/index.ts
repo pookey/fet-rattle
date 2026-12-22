@@ -17,6 +17,7 @@ import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
+import { FIELDS, importCsv, MAX_CSV, type ImportResult } from "./importcsv.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
@@ -104,6 +105,17 @@ export const Edit = z.discriminatedUnion("op", [
     ]),
   }),
   z.object({ op: z.literal("divideYear"), year: z.string(), categories: z.array(z.array(z.string()).max(30000)).max(MAX_CATEGORIES), separator: z.string(), permanent: z.boolean() }),
+  z.object({
+    op: z.literal("importCsv"),
+    kind: z.enum(["activityTags", "rooms", "subjects", "teachers", "students", "activities", "teacherNotAvailable"]),
+    /** The file's name, for the history. */
+    file: z.string().max(255),
+    text: z.string().max(MAX_CSV),
+    separator: z.string().max(1),
+    quote: z.string().max(1),
+    head: z.boolean(),
+    fields: z.partialRecord(z.enum(FIELDS), z.union([z.object({ column: z.number().int().min(0).max(10000) }), z.object({ value: z.string().max(1000) }), z.literal("skip")])),
+  }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
@@ -596,6 +608,13 @@ function change(m: FetModel, e: Edit) {
     case "unlockMany":
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(unlockMany(m, e.which, e.time, e.space, e.lessons ?? []));
+    case "importCsv": {
+      const r = importCsv(m, e);
+      if (typeof r === "string") return refuse(r);
+      // FET keeps no undo point when nothing was added.
+      if (Object.values(r.added).every((n) => n === 0)) refuse(["Nothing was imported.", ...r.notes].join("\n"));
+      return;
+    }
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");
@@ -624,7 +643,12 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[] } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string } } | null {
+  if (edit.op === "importCsv") {
+    // What FET shows before adding (its warnings) and after (its notes), from a run on a copy.
+    const r = importCsv(structuredClone(model), edit);
+    return { activities: 0, timeConstraints: 0, spaceConstraints: 0, imported: typeof r === "string" ? { refused: r } : r };
+  }
   if (edit.op === "spread") {
     const p = planSpread(model, edit);
     return { activities: 0, timeConstraints: 0, spaceConstraints: 0, spread: p.ok ? { ...p, removed: p.removed } : p };
