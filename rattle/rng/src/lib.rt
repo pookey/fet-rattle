@@ -1,6 +1,6 @@
 //! The random number generator MRG32k3a, with the same results as in FET.
 //!
-//! Derived from FET 7.14.0 (`src/engine/timetable_defs.cpp`) by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 (`src/engine/timetable_defs.cpp`) by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 //! `specs/Lib.antt` has the recurrences from L'Ecuyer's paper, and the contracts below say that the code follows them.
 
 #![targets("x86_64-linux")]

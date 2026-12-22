@@ -1,4 +1,4 @@
-// The engines a user can choose from. All three are FET 7.14.0's command-line program, and check every rule with FET's own code.
+// The engines a user can choose from. All three are FET 7.14.1's command-line program, and check every rule with FET's own code.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
 export const ENGINE_IDS = ["faster", "original", "search"] as const;
@@ -17,11 +17,11 @@ export interface Engine {
 }
 
 export const ENGINES: readonly Engine[] = [
-  // patches/fet-7.14.0; measured in oracle/bench/RESULTS.md
+  // patches/fet-7.14.1; measured in oracle/bench/RESULTS.md
   { id: "faster", name: "Faster FET", about: "Finds the same timetables as the original, about twice as fast.", suffix: "" },
   // FET's source as published, with its own build options
   { id: "original", name: "Original FET", about: "The unmodified program from FET's authors. The slowest, useful for comparing.", suffix: "-original" },
-  // patches/fet-7.14.0-search; measured in docs/status/fet-search.md
+  // patches/fet-7.14.1-search; measured in docs/status/fet-search.md
   {
     id: "search",
     name: "New search",

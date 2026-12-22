@@ -303,7 +303,7 @@ def main():
     a = p.parse_args()
     work = pathlib.Path(a.work)
     shutil.rmtree(work, ignore_errors=True)
-    examples = sorted((ROOT / "upstream" / "fet-7.14.0" / "examples").rglob("*.fet"))[:: a.every]
+    examples = sorted((ROOT / "upstream" / "fet-7.14.1" / "examples").rglob("*.fet"))[:: a.every]
     first, second = work / "first", work / "second"
     (first / "in").mkdir(parents=True)
     (second / "in").mkdir(parents=True)
@@ -316,7 +316,7 @@ def main():
               "removed_constraints": 0, "more_edits": 0, "problems": 0}
     made = []
     for i, f in enumerate(examples):
-        rel = f.relative_to(ROOT / "upstream" / "fet-7.14.0" / "examples")
+        rel = f.relative_to(ROOT / "upstream" / "fet-7.14.1" / "examples")
         ok = (first / "out" / ("%d.status" % i)).read_text().strip() == "exit 0"
         status, body = api.call("POST", "/orgs/%s/timetables?name=%s" % (api.org, urllib.parse.quote(f.name)), data=f.read_bytes())
         if not ok:

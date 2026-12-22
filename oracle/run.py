@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the original FET 7.14.0 command-line program (image fet-oracle:7.14.0) over the example files.
+"""Runs the original FET 7.14.1 command-line program (image fet-oracle:7.14.1) over the example files.
 
 Standard library only. Each run gets its own folder under oracle/work/<id>/<tag>/ with the input copy
 in `in/`, the original's output in `out/` (and `out-current/`, `out-highest/` which the original writes
@@ -17,10 +17,10 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import normalize  # noqa: E402
 
-EXAMPLES = os.path.join(ROOT, "upstream", "fet-7.14.0", "examples")
+EXAMPLES = os.path.join(ROOT, "upstream", "fet-7.14.1", "examples")
 WORK = os.path.join(HERE, "work")
 GOLDEN = os.path.join(HERE, "golden")
-IMAGE = "fet-oracle:7.14.0"
+IMAGE = "fet-oracle:7.14.1"
 # Six seed components: s10 s11 s12 (each < 4294967087) and s20 s21 s22 (each < 4294944443).
 SEEDSETS = {
     "A": [1234567, 2345678, 3456789, 4567890, 5678901, 6789012],
@@ -208,7 +208,7 @@ def cmd_manifest(a):
     for c in cases:
         counts[c["outcome"]] = counts.get(c["outcome"], 0) + 1
     man = {
-        "original": "FET 7.14.0 command-line (image %s), run by oracle/run.py" % IMAGE,
+        "original": "FET 7.14.1 command-line (image %s), run by oracle/run.py" % IMAGE,
         "seedset": a.seedset, "seeds": SEEDSETS[a.seedset],
         "normalised_text": normalize.describe(),
         "summary": counts, "cases": cases,

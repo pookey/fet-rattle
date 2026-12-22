@@ -37,7 +37,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=4)
     ap.add_argument("--files", type=int, default=8, help="spoiled files of each kind")
     a = ap.parse_args()
-    examples = I.ROOT + "/upstream/fet-7.14.0/examples/"
+    examples = I.ROOT + "/upstream/fet-7.14.1/examples/"
     cases = [c for c in json.load(open(I.ROOT + "/oracle/golden/manifest.json"))["cases"] if c["outcome"] == "solved" and not c["id"].startswith("cases__")]
     wrong = 0
     with tempfile.TemporaryDirectory(prefix="check-why-") as d, ThreadPoolExecutor(a.jobs) as pool:

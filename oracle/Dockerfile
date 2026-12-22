@@ -1,4 +1,4 @@
-# Unmodified FET 7.14.0 command-line build: the reference the Rattle port is compared with.
+# Unmodified FET 7.14.1 command-line build: the reference the Rattle port is compared with.
 FROM alpine:edge AS build
 RUN apk add --no-cache build-base cmake samurai qt6-qtbase-dev
 COPY . /fet

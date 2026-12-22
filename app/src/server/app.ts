@@ -316,7 +316,7 @@ export function makeApp(data: Data) {
     }
     const x = (v: string) => v.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
     const xml =
-      `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0"><Mode>Official</Mode><Institution_Name>${x(body.institution || "Default institution")}</Institution_Name><Comments></Comments>` +
+      `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1"><Mode>Official</Mode><Institution_Name>${x(body.institution || "Default institution")}</Institution_Name><Comments></Comments>` +
       `<Days_List><Number_of_Days>${body.days.length}</Number_of_Days>${body.days.map((d) => `<Day><Name>${x(d)}</Name></Day>`).join("")}</Days_List>` +
       `<Hours_List><Number_of_Hours>${body.hours.length}</Number_of_Hours>${body.hours.map((h) => `<Hour><Name>${x(h)}</Name></Hour>`).join("")}</Hours_List>` +
       `<Time_Constraints_List><ConstraintBasicCompulsoryTime><Weight_Percentage>100</Weight_Percentage><Active>true</Active><Comments></Comments></ConstraintBasicCompulsoryTime></Time_Constraints_List>` +
@@ -596,7 +596,7 @@ export function makeApp(data: Data) {
     }
     tree["README.txt"] = enc.encode(
       `Everything ${org.name} holds in Timetabler, exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC.\n\n` +
-        `Each folder is one timetable: its newest data as a FET file (opens in FET 7.14.0), its history, its generations with\n` +
+        `Each folder is one timetable: its newest data as a FET file (opens in FET 7.14.1), its history, its generations with\n` +
         `their seeds, and its pupils as a CSV file the Pupils page can read back. members.csv lists the organisation's people.\n` +
         `Timetabler is free software derived from FET by Liviu Lalescu, Volker Dirr and contributors (GNU AGPL v3).\n`,
     );

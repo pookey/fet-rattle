@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Runs the original (fet-oracle:7.14.0) with export options other than the defaults, for the comparison of oracle/export/compare.py.
+"""Runs the original (fet-oracle:7.14.1) with export options other than the defaults, for the comparison of oracle/export/compare.py.
 
   oracle/export/options.py run FOLDER [SET...]    on the Mac: each option set on each case below, into FOLDER/<set>__<case>/
   oracle/export/options.py random FOLDER FETS      each .fet in FETS (as tools/schema/random_rules.py makes them, in WORK/in) with the
@@ -23,7 +23,7 @@ import tarfile
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
-EXAMPLES = ROOT / "upstream" / "fet-7.14.0" / "examples"
+EXAMPLES = ROOT / "upstream" / "fet-7.14.1" / "examples"
 SEEDS = [1234567, 2345678, 3456789, 4567890, 5678901, 6789012]
 
 # Quick cases of different kinds: a small school, mornings and afternoons, terms, breaks and not available times, virtual rooms, exams.
@@ -109,7 +109,7 @@ def run_one(folder, set_name, rel, source=None):
         shutil.copyfile(EXAMPLES / rel, run / "in" / name)
     options = SETS.get(set_name, [])
     (run / "options.txt").write_text("".join(o + "\n" for o in options))
-    cmd = ["docker", "run", "--rm", "--network", "none", "--cpus", "2", "-v", "%s:/w" % run, "fet-oracle:7.14.0",
+    cmd = ["docker", "run", "--rm", "--network", "none", "--cpus", "2", "-v", "%s:/w" % run, "fet-oracle:7.14.1",
            "--inputfile=/w/in/" + name, "--outputdir=/w/out", "--timelimitseconds=60", "--exportcsv=true"]
     cmd += ["--randomseed%s=%d" % (k, v) for k, v in zip(["s10", "s11", "s12", "s20", "s21", "s22"], SEEDS)]
     cmd += options

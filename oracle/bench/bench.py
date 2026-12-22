@@ -5,6 +5,7 @@ Normally run through bench.sh, which supplies Qt:
 
   bench.sh run time  --candidate NAME [NAME ...] [--set quick|long|CASE-ID ...] [--seeds 2] [--repeats 3] [--cpus 0]
   bench.sh run check --candidate NAME [NAME ...] [--cpus 0,1,2,3] [--shard 1/2]
+  bench.sh run record --old 7.14.0 --new 7.14.1 [--cpus 0,1,2,3] [--write]
 
 NAME is a folder in oracle/work/bench/bin/ holding `fet-cl` (build.sh puts it there) and, optionally, `env` with
 lines KEY=VALUE set for the run, such as LD_PRELOAD for another allocator. NAME=PATH gives any other fet-cl binary.
@@ -20,10 +21,15 @@ time   For each case, seed and repeat, runs stock and every candidate one after 
        To see the noise, give stock a second time: --candidate again=oracle/work/bench/bin/stock/fet-cl
 check  Runs every solved golden case (examples and oracle/cases) once with seed set A and compares every output file
        with the golden hashes. It measures nothing, so it may use all CPUs.
+record For a new release of FET that searches as the old one did. Runs every solved or refused golden case with the new
+       stock build, and compares each output file with the golden hash after putting the old version number back. If only
+       that number differs in all of them, --write updates oracle/golden: the hashes and the kept files. Cases that the
+       original didn't solve in time stopped on the clock and can't be repeated, so they keep their old hashes, marked
+       "recorded_with"; they get --probe seconds here, to see that the new release still starts on them.
 
 Exit code: 0 all results the same, 1 some differ, 2 usage or missing files.
 """
-import argparse, concurrent.futures, json, math, os, platform, queue, random, shutil, statistics, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, gzip, json, math, os, platform, queue, random, shutil, statistics, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ORACLE = os.path.dirname(HERE)
@@ -82,8 +88,8 @@ class Build:
                     self.env[k] = v
 
 
-def run_once(build, rel, seeds, cpu, limit):
-    """One run of fet-cl in a temporary folder, held to one CPU."""
+def run_once(build, rel, seeds, cpu, limit, read=None):
+    """One run of fet-cl in a temporary folder, held to one CPU. read(folder), if given, is added to the result as "read"."""
     d = tempfile.mkdtemp(prefix="fetbench-")
     try:
         os.mkdir(os.path.join(d, "in"))
@@ -102,7 +108,8 @@ def run_once(build, rel, seeds, cpu, limit):
         text = open(os.path.join(d, "stdout.txt"), "rb").read().decode("utf-8", "replace")
         outcome, _ = oracle_run.classify(p.returncode, text, False)
         hashes = {k: v["sha256"] for k, v in oracle_run.hash_tree(d).items()}
-        return {"outcome": outcome, "cpu": ru.ru_utime + ru.ru_stime, "wall": wall, "rss_kb": ru.ru_maxrss, "hashes": hashes}
+        return {"outcome": outcome, "cpu": ru.ru_utime + ru.ru_stime, "wall": wall, "rss_kb": ru.ru_maxrss, "hashes": hashes,
+                "read": read(d) if read else None}
     finally:
         shutil.rmtree(d, ignore_errors=True)
 
@@ -234,6 +241,62 @@ def cmd_check(a, golden):
     return report(bad)
 
 
+def cmd_record(a, golden):
+    build = Build("stock")
+    old, new = a.old.encode(), a.new.encode()
+    kept = os.path.join(ORACLE, "golden", "cases")
+    bad, files = [], 0
+
+    def read(d):
+        """Of every output file: its size and hash, its hash with the old version number, and its text if golden/cases keeps it."""
+        out = {}
+        for rel, now in oracle_run.hash_tree(d).items():
+            with open(os.path.join(d, rel), "rb") as fh:
+                data = oracle_run.normalize.normalize(rel, fh.read())
+            out[rel] = {**now, "as_old": oracle_run.sha256(data.replace(new, old)), "data": data}
+        return out
+
+    def unit(c):
+        limit = a.probe if c["outcome"] == "timed out" else a.timelimit
+        return lambda cpu: (c, run_once(build, c["file"], oracle_run.SEEDSETS["A"], cpu, limit, read))
+
+    kept_files = {}
+    for c, r in on_cpus(a.cpus, [unit(c) for c in sorted(golden.values(), key=lambda c: -c["wall_seconds"])]):
+        if c["outcome"] == "timed out":
+            if r["outcome"] not in ("timed out", "solved"):
+                bad.append("%s: was timed out, now %s" % (c["id"], r["outcome"]))
+            c.setdefault("recorded_with", a.old)
+            continue
+        if r["outcome"] != c["outcome"]:
+            bad.append("%s: was %s, now %s" % (c["id"], c["outcome"], r["outcome"]))
+            continue
+        diff = differences({k: v["as_old"] for k, v in r["read"].items()}, {k: v["sha256"] for k, v in c["outputs"].items()})
+        if diff:
+            bad.append("%s: %d files, %s" % (c["id"], len(diff), diff[0]))
+            continue
+        files += len(r["read"])
+        c["outputs"] = {k: {"sha256": v["sha256"], "bytes": v["bytes"]} for k, v in r["read"].items()}
+        folder = os.path.join(kept, c["id"])
+        for name in os.listdir(folder) if os.path.isdir(folder) else []:
+            kept_files[os.path.join(folder, name)] = next(v["data"] for k, v in r["read"].items() if k.replace("/", "__") + ".gz" == name)
+    print("%d output files the same but for the version number; %d cases with a problem" % (files, len(bad)))
+    if a.write and not bad:
+        for path, data in kept_files.items():
+            with open(path, "rb") as fh:
+                if gzip.decompress(fh.read()) == data:
+                    continue
+            with gzip.GzipFile(path, "wb", mtime=0) as g:
+                g.write(data)
+        with open(MANIFEST) as fh:
+            manifest = json.load(fh)
+        manifest["cases"] = [golden[c["id"]] for c in manifest["cases"]]
+        manifest["original"] = manifest["original"].replace(a.old, a.new)
+        with open(MANIFEST, "w") as fh:
+            json.dump(manifest, fh, indent=1, sort_keys=True)
+        print("wrote oracle/golden")
+    return report(bad)
+
+
 def report(bad):
     for b in sorted(set(bad)):
         print("DIFFERENT", b)
@@ -261,6 +324,13 @@ def main():
     t.add_argument("--json", help="also write every measurement to this file")
     c = sub.add_parser("check")
     c.add_argument("--shard", default="1/1", help="run only part N of M, as N/M")
+    r = sub.add_parser("record")
+    r.add_argument("--old", required=True, help="the version that the golden results have now")
+    r.add_argument("--new", required=True, help="the version of the stock build")
+    r.add_argument("--probe", type=int, default=5)
+    r.add_argument("--write", action="store_true")
+    r.add_argument("--timelimit", type=int, default=900)
+    r.add_argument("--cpus", type=lambda s: [int(x) for x in s.split(",")], default=[0])
     for p in (t, c):
         p.add_argument("--candidate", nargs="+", required=p is c, default=[])
         p.add_argument("--timelimit", type=int, default=600)
@@ -268,7 +338,7 @@ def main():
                        help="CPUs to use, one run at a time on each; for timing, leave the others idle")
     a = ap.parse_args()
     golden = {c["id"]: c for c in json.load(open(MANIFEST))["cases"]}
-    return {"time": cmd_time, "check": cmd_check}[a.cmd](a, golden)
+    return {"time": cmd_time, "check": cmd_check, "record": cmd_record}[a.cmd](a, golden)
 
 
 if __name__ == "__main__":

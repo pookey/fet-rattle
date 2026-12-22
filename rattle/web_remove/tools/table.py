@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes web_remove/src/table.rt from the original's `Rules::updateConstraintsAfterRemoval` (rules.cpp 13402) and the constraint table.
 
-    python3 -B rattle/web_remove/tools/table.py upstream/fet-7.14.0/src/engine/rules.cpp rattle/model_schema/src rattle/web_remove/src/table.rt
+    python3 -B rattle/web_remove/tools/table.py upstream/fet-7.14.1/src/engine/rules.cpp rattle/model_schema/src rattle/web_remove/src/table.rt
 
 Each case of the original's switch says when a constraint goes: a name or id that no longer exists (or, if it may be empty, one that is
 given and no longer exists), or a list that, once what no longer exists is taken out of it, has fewer than some number left. The
@@ -117,7 +117,7 @@ def main(rules_cpp, schema_dir, out):
          "//! an empty one is let be), the lists from which what no longer exists is taken, with how many must be left, and whether the",
          "//! constraint goes only when all its lists are too short. A type that isn't here is left as it is, as in the original.",
          "//!",
-         "//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.",
+         "//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.",
          "",
          "#[derive(Drop)]",
          "pub struct Rule {",

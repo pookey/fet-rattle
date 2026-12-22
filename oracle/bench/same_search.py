@@ -33,7 +33,7 @@ def run(build, file, seed, cpu, limit, **stop):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("files", nargs="*", type=pathlib.Path, default=[ROOT / "upstream" / "fet-7.14.0" / "examples"])
+    ap.add_argument("files", nargs="*", type=pathlib.Path, default=[ROOT / "upstream" / "fet-7.14.1" / "examples"])
     ap.add_argument("--seconds", type=float, default=1.5)
     ap.add_argument("--seed", type=int, default=1234567)
     ap.add_argument("--limit", type=float, default=60)

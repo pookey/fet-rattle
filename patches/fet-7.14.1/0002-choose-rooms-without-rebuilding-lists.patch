@@ -1,6 +1,6 @@
 Choose rooms without rebuilding lists
 
-Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 The program makes the same search as without it. README.md explains it.
 
 diff --git a/src/engine/generate.cpp b/src/engine/generate.cpp

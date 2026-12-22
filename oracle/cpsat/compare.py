@@ -98,7 +98,7 @@ def main():
     with open(a.out, "a") as out:
         for seed in a.seeds:
             for c in cases:
-                path = ROOT + "/upstream/fet-7.14.0/examples/" + c["file"]
+                path = ROOT + "/upstream/fet-7.14.1/examples/" + c["file"]
                 try:
                     S.Builder(Problem(path), soft=False)
                 except Unsupported:

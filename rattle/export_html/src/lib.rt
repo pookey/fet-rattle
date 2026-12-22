@@ -2,7 +2,7 @@
 //! in `timetable_defs.cpp`), the names of things as they are printed (`getSubjectString` and the others, 18813-19295), the ids of
 //! students sets, subjects and the rest (`computeHashForIDsTimetable`, 6483), the stylesheet and the index.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

@@ -1,6 +1,6 @@
 # A smarter search for fet-cl
 
-The two patches in `patches/fet-7.14.0-search/` find a timetable about **6.7 times as fast** as the engine the app runs today, and solve
+The two patches in `patches/fet-7.14.1-search/` find a timetable about **6.7 times as fast** as the engine the app runs today, and solve
 many examples that it doesn't solve in the same time. In the app they are the engine "New search", which the user can choose; the default stays the one with the same results as stock (`app/README.md`, "Engines"). They give other timetables than stock FET for the same seeds.
 
 ## How FET searches, and what was wasted

@@ -1,4 +1,4 @@
-# Speed patches for FET 7.14.0
+# Speed patches for FET 7.14.1
 
 Five patches that make FET's generator faster and leave its search exactly the same: for the same seeds it makes the same choices, draws the
 same random numbers and gives the same timetable. How that was checked, and the measured speed: `docs/status/fet-speed.md`.
@@ -6,7 +6,7 @@ same random numbers and gives the same timetable. How that was checked, and the 
 They are derived from FET by Liviu Lalescu, Volker Dirr and contributors, and are AGPL-3.0 like FET. The result is not the official FET.
 They touch only `generate.cpp` and `generate.h` in `src/engine/`, and add `generate_checks.h` there. Each needs the ones before it.
 
-    cd fet-7.14.0 && for p in PATH/TO/patches/fet-7.14.0/*.patch; do patch -p1 -F0 < "$p"; done
+    cd fet-7.14.1 && for p in PATH/TO/patches/fet-7.14.1/*.patch; do patch -p1 -F0 < "$p"; done
 
 | Patch | What was slow | What it does |
 |---|---|---|

@@ -1,6 +1,6 @@
 //! The HTML of the web pages. Every text that comes from the data goes through `protect2`.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages stand in for the desktop dialogs of
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the pages stand in for the desktop dialogs of
 //! `src/interface`, and their labels are the original's.
 
 #![targets("x86_64-linux")]
@@ -62,7 +62,7 @@ pub fn page(frame: &Frame, title: &[u8], body: &[u8]) -> Text {
         add(&mut out, b"</p>\n");
     }
     add(&mut out, body);
-    add(&mut out, b"</main>\n<footer>A port of FET 7.14.0 (Liviu Lalescu, Volker Dirr and contributors), AGPL-3.0. A prototype: not for real data.</footer>\n</body>\n</html>\n");
+    add(&mut out, b"</main>\n<footer>A port of FET 7.14.1 (Liviu Lalescu, Volker Dirr and contributors), AGPL-3.0. A prototype: not for real data.</footer>\n</body>\n</html>\n");
     out
 }
 

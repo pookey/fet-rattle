@@ -1,10 +1,10 @@
 # Working on this project
-Read `PLAN.md` first. This is a port of FET 7.14.0 (C++/Qt) to Rattle, written to use Rattle's contracts and proofs.
+Read `PLAN.md` first. This is a port of FET 7.14.1 (C++/Qt) to Rattle, written to use Rattle's contracts and proofs.
 
 ## Where things are
 - `rattle/` the port, a Bazel module. `app/` the web app in TypeScript: interface, API, worker and translator (`docs/design/webapp.md`). `oracle/` the original program and recorded results. `docs/status/` one status file per work item.
-- `upstream/fet-7.14.0` original source (read-only). `upstream/rattle` Rattle's source and docs (read-only).
-- Original program: `docker run --rm --network none --cpus 2 -v DIR:/w fet-oracle:7.14.0 --inputfile=/w/x.fet --outputdir=/w/out ...`
+- `upstream/fet-7.14.1` original source (read-only). `upstream/rattle` Rattle's source and docs (read-only).
+- Original program: `docker run --rm --network none --cpus 2 -v DIR:/w fet-oracle:7.14.1 --inputfile=/w/x.fet --outputdir=/w/out ...`
 
 ## Rattle
 Before writing any, read `upstream/rattle/skills/rattle/SKILL.md`, `upstream/rattle/skills/antt/SKILL.md` and `upstream/rattle/rattle/docs/GUIDE.md`;

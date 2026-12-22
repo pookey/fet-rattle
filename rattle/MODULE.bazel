@@ -1,4 +1,4 @@
-"""FET in Rattle: a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0."""
+"""FET in Rattle: a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0."""
 
 bazel_dep(name = "rattle")
 local_path_override(

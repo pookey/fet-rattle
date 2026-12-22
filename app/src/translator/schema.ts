@@ -1,4 +1,4 @@
-// The constraint table of FET 7.14.0, generated from its C++ source into tools/schema/ (see its README.md).
+// The constraint table of FET 7.14.1, generated from its C++ source into tools/schema/ (see its README.md).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import schemaJson from "../../../tools/schema/schema.json" with { type: "json" };
 import readingJson from "../../../tools/schema/reading.json" with { type: "json" };

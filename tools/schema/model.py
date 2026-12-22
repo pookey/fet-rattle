@@ -1,7 +1,7 @@
-"""The .fet reader and writer of FET 7.14.0 as a small Python model, driven by schema.json and reading.json. It exists to check
+"""The .fet reader and writer of FET 7.14.1 as a small Python model, driven by schema.json and reading.json. It exists to check
 those files and docs/design/model.md against the original (see verify.py); it is not part of the port.
 
-Derived from FET (Free Timetabling Software) 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, licensed AGPL-3.0:
+Derived from FET (Free Timetabling Software) 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, licensed AGPL-3.0:
 Rules::read, the constraint readers and Rules::write (src/engine/rules.cpp), and the description functions."""
 import json
 import pathlib
@@ -212,8 +212,8 @@ class Reader:
             else:
                 s += "FET-5 version. After opening, please check your constraints."
             self.tell(I, s + " If this is not true, please report the bug.\n\nIt is advisable to keep a backup copy of your old file.")
-        if n > (7, 14, 0):
-            self.tell(I, "Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.0, file version: %s" % v)
+        if n > (7, 14, 1):
+            self.tell(I, "Opening a file generated with a newer version than your current FET software ... file will be opened but it is recommended to update your FET software to the latest version\n\nYour FET version: 7.14.1, file version: %s" % v)
 
     kind = ""
 
@@ -1133,7 +1133,7 @@ class Rules:
         self.years, self.time, self.space, self.options = [], [], [], []
 
     def write(self):
-        out = ['\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n']
+        out = ['\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n']
 
         def line(depth, tag, value):
             value = "true" if value is True else "false" if value is False else protect(str(value))

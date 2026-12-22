@@ -1,7 +1,7 @@
 //! What the web server reads from outside and writes back: requests, forms, file names and responses.
 //! Input from the network is checked here and nowhere else.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 (FET has no web server; this one stands in
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 (FET has no web server; this one stands in
 //! for its desktop screens).
 
 #![targets("x86_64-linux")]

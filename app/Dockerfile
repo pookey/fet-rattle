@@ -1,11 +1,11 @@
 # syntax=docker/dockerfile:1
-# The FET web app: the API, the worker and the FET 7.14.0 command-line engine (fet-cl), in one image. The engine is there three
+# The FET web app: the API, the worker and the FET 7.14.1 command-line engine (fet-cl), in one image. The engine is there three
 # times, for the user to choose from (app/src/engine/engines.ts): as published, with speed patches, and with another search.
 # Build from the repository's root folder:  docker build -f app/Dockerfile .   (compose.yaml does this for you)
 # Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
-ARG FET_VERSION=7.14.0
-ARG FET_SHA256=989557008fd32aa5b441d073274f701c15931aa876f104cfcd93acbe8b5f0f85
+ARG FET_VERSION=7.14.1
+ARG FET_SHA256=ba975310693007d1b3f5d4e8a559c0c7938193509cdbe13acc04fd416f1053b7
 
 # ---- FET's source, checked against its known hash
 FROM ubuntu:26.04 AS fet-source
@@ -27,16 +27,16 @@ RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Relea
  && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
 
 # ---- the two faster engines, built with Clang guided by a profile of real runs. They train here, so the profile suits this
-# processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.0: the same results as the original, about twice
-# as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.0-search: other results, faster still
+# processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.1: the same results as the original, about twice
+# as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.1-search: other results, faster still
 # (docs/status/fet-search.md).
 FROM ubuntu:26.04 AS engine-fast
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*
 COPY oracle/bench/build.sh /src/oracle/bench/
-COPY --from=fet-source /fet /src/upstream/fet-7.14.0
-COPY patches/fet-7.14.0 /src/patches/fet-7.14.0
+COPY --from=fet-source /fet /src/upstream/fet-7.14.1
+COPY patches/fet-7.14.1 /src/patches/fet-7.14.1
 RUN sh /src/oracle/bench/build.sh patched-clang-pgo-lto && cp /src/oracle/work/bench/bin/patched-clang-pgo-lto/fet-cl /fet-cl && rm -rf /tmp/*
-COPY patches/fet-7.14.0-search /src/patches/fet-7.14.0-search
+COPY patches/fet-7.14.1-search /src/patches/fet-7.14.1-search
 RUN sh /src/oracle/bench/build.sh search-clang-pgo-lto && cp /src/oracle/work/bench/bin/search-clang-pgo-lto/fet-cl /fet-cl-search && rm -rf /tmp/*
 
 # ---- for tests only: the original engine with a small main() that reads and writes .fet files (tools/schema/reference)

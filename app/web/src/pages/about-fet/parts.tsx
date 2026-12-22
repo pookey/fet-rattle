@@ -55,7 +55,7 @@ export function Diff({ of, title }: { of: Excerpt; title: string }) {
   return (
     <figure className="card overflow-hidden">
       <figcaption className="border-b border-slate-200 px-4 py-2 text-sm dark:border-slate-800">
-        {title} <span className="muted">Excerpt from</span> <Repo path={!IN_THE_APP.newSearch && of.patch.startsWith("patches/fet-7.14.0-search/") ? "pull/14" : of.patch}>patch {/(\d{4})-/.exec(of.patch)![1]}</Repo>
+        {title} <span className="muted">Excerpt from</span> <Repo path={!IN_THE_APP.newSearch && of.patch.startsWith("patches/fet-7.14.1-search/") ? "pull/14" : of.patch}>patch {/(\d{4})-/.exec(of.patch)![1]}</Repo>
       </figcaption>
       <pre tabIndex={0} aria-label={`Code: ${title}`} className="overflow-x-auto py-2 font-mono text-xs leading-5 [tab-size:2]">
         <code className="block w-max min-w-full">
@@ -237,7 +237,7 @@ export function LevelsDiagram() {
     <figure className="card p-4 sm:p-5">
       <figcaption className="font-medium">What randomSwap does with an activity's slots, at each level</figcaption>
       <div className="mt-4 grid gap-6 sm:grid-cols-2">
-        {side("FET 7.14.0", "stock")}
+        {side("FET 7.14.1", "stock")}
         {side("With both search patches", "changed")}
       </div>
       <ul className="mt-4 flex flex-wrap gap-x-5 gap-y-1 text-sm">

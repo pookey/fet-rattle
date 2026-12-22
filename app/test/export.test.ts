@@ -13,7 +13,7 @@ import { readFet } from "../src/translator/read.js";
 config.devSignIn = true;
 const data = makeData(openDb(":memory:", path.resolve(import.meta.dirname, "../drizzle")));
 const app = makeApp(data);
-const FET = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0"><Mode>Official</Mode><Students_List><Year><Name>Y7</Name><Number_of_Students>0</Number_of_Students><Group><Name>Y7 A</Name><Number_of_Students>0</Number_of_Students></Group><Group><Name>Y7 "Art", B</Name><Number_of_Students>0</Number_of_Students></Group></Year></Students_List><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List></fet>`;
+const FET = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1"><Mode>Official</Mode><Students_List><Year><Name>Y7</Name><Number_of_Students>0</Number_of_Students><Group><Name>Y7 A</Name><Number_of_Students>0</Number_of_Students></Group><Group><Name>Y7 "Art", B</Name><Number_of_Students>0</Number_of_Students></Group></Year></Students_List><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List></fet>`;
 const call = (cookie: string, method: string, url: string, body?: unknown, type = "application/json") =>
   app.request("/api/v1" + url, { method, headers: { Cookie: cookie, Origin: "http://localhost", Host: "localhost", "Content-Type": type }, body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body) });
 
