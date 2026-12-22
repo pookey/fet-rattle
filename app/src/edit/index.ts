@@ -46,6 +46,7 @@ const which = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }),
   z.object({ kind: z.literal("days"), days: z.array(z.number().int().min(0)).min(1, "Please select at least one day!") }),
   z.object({ kind: z.literal("tag"), tag: z.string() }),
+  z.object({ kind: z.literal("endOfDay") }),
 ]);
 const nameP = z.object({ name: z.string(), longName: z.string() });
 
@@ -79,7 +80,7 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("lock"), lesson, time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("unlockAll"), time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("lockMany"), lessons: z.array(lesson).max(100000), which, time: z.boolean(), space: z.boolean() }),
-  z.object({ op: z.literal("unlockMany"), which, time: z.boolean(), space: z.boolean() }),
+  z.object({ op: z.literal("unlockMany"), which, time: z.boolean(), space: z.boolean(), lessons: z.array(lesson).max(100000).optional() }),
   z.object({
     op: z.literal("spread"),
     consecutive: z.boolean(),
@@ -594,7 +595,7 @@ function change(m: FetModel, e: Edit) {
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
     case "unlockMany":
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
-      return refuse(unlockMany(m, e.which, e.time, e.space));
+      return refuse(unlockMany(m, e.which, e.time, e.space, e.lessons ?? []));
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");

@@ -1,13 +1,13 @@
 // Locking or unlocking many lessons at once: all, those on some days, or those with an activity tag. FET's Timetable > Advanced
-// lock/unlock menu (src/edit/lock.ts lockMany and unlockMany). The lessons whose students' day ends (FET's "lock/unlock the end
-// of the students' day") and the advanced filter are not offered yet.
+// lock/unlock menu (src/edit/lock.ts lockMany and unlockMany), with the lessons that end each students' day. FET's advanced filter
+// is not offered yet.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import type { FetModel, Placement } from "../../api";
 import { EditDialog } from "../../edit";
 
-type Which = "all" | "days" | "tag";
+type Which = "all" | "days" | "tag" | "endOfDay";
 
 export function LockManyDialog({ open, onOpenChange, model, placements, anyLocked }: { open: boolean; onOpenChange: (o: boolean) => void; model: FetModel; placements: Placement[]; anyLocked: boolean }) {
   const [unlock, setUnlock] = useState(false);
@@ -47,9 +47,9 @@ export function LockManyDialog({ open, onOpenChange, model, placements, anyLocke
         if (!time && !space) return "Choose times, rooms or both";
         if (which === "days" && !days.length) return "Please select at least one day!";
         if (which === "tag" && !tag) return "This timetable has no activity tags";
-        const w = which === "all" ? { kind: "all" as const } : which === "days" ? { kind: "days" as const, days } : { kind: "tag" as const, tag };
-        if (unlock) return which === "all" ? { op: "unlockAll", time, space } : { op: "unlockMany", which: w, time, space };
+        const w = which === "all" ? { kind: "all" as const } : which === "days" ? { kind: "days" as const, days } : which === "tag" ? { kind: "tag" as const, tag } : { kind: "endOfDay" as const };
         const lessons = placements.filter((p) => p.day !== null && p.hour !== null).map((p) => ({ id: p.activityId, day: p.day!, hour: p.hour!, room: p.room, realRooms: p.realRooms }));
+        if (unlock) return which === "all" ? { op: "unlockAll", time, space } : which === "endOfDay" ? { op: "unlockMany", which: w, time, space, lessons } : { op: "unlockMany", which: w, time, space };
         return { op: "lockMany", lessons, which: w, time, space };
       }}
     >
@@ -74,6 +74,7 @@ export function LockManyDialog({ open, onOpenChange, model, placements, anyLocke
             ))}
           </div>
         )}
+        {choice("endOfDay", "Last lessons of the students' days", unlock ? "For each class and day, the last lesson this timetable placed, if it is locked." : "For each class and day, the last lesson this timetable placed.")}
         {model.activityTags.length > 0 && choice("tag", "Lessons with an activity tag", unlock ? "Locked lessons whose activity has the tag." : "Lessons this timetable placed whose activity has the tag.")}
         {which === "tag" && (
           <div className="pl-8">

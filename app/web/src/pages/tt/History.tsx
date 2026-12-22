@@ -104,6 +104,7 @@ export function describeEdit(e: Revision["edit"]): string {
       const w = e.which as { kind: string; days?: number[]; tag?: string };
       const what = e.time && e.space ? "times and rooms" : e.time ? "times" : "rooms";
       const of = w.kind === "days" ? ` on ${w.days?.length === 1 ? "one day" : `${w.days?.length} days`}` : w.kind === "tag" ? ` with the tag ${w.tag}` : "";
+      if (w.kind === "endOfDay") return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the last lessons of the students' days`;
       return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons${of || " of the whole timetable"}`;
     }
     case "unlockAll":

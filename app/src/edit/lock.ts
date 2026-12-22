@@ -132,8 +132,67 @@ export function unlockAll(m: FetModel, time: boolean, space: boolean): string | 
   return m.timeConstraints.length + m.spaceConstraints.length < before ? null : "No lessons are locked";
 }
 
-/** Which lessons an advanced lock or unlock takes: those on some days, or those with an activity tag. "all" only locks. */
-export type Which = { kind: "all" } | { kind: "days"; days: number[] } | { kind: "tag"; tag: string };
+/**
+ * Which lessons an advanced lock or unlock takes: those on some days, those with an activity tag, or those that end a students' day
+ * ("endOfDay", which needs the timetable to unlock too). "all" only locks.
+ */
+export type Which = { kind: "all" } | { kind: "days"; days: number[] } | { kind: "tag"; tag: string } | { kind: "endOfDay" };
+
+/**
+ * The students' smallest sets, as Rules::computeInternalStructure (rules.cpp) makes them: each subgroup once, an "automatic
+ * subgroup" for a group without subgroups and an automatic group and subgroup for a year without groups. Returns, for a students
+ * set's name, the keys of its smallest sets: a subgroup's own name, or the name of the empty group or year it stands for, marked.
+ */
+function smallestSets(m: FetModel): (name: string) => string[] {
+  const byName = new Map(m.studentsSets.map((s) => [s.name, s]));
+  const memo = new Map<string, string[]>();
+  const of = (name: string): string[] => {
+    const known = memo.get(name);
+    if (known) return known;
+    const s = byName.get(name);
+    let out: string[] = [];
+    if (!s) out = [];
+    else if (s.level === 2 || s.below.length === 0) out = [s.level === 2 ? name : `${name}\u0000automatic`];
+    else {
+      const seen = new Set<string>();
+      for (const b of s.below) for (const k of of(b)) seen.add(k);
+      out = [...seen];
+    }
+    memo.set(name, out);
+    return out;
+  };
+  return of;
+}
+
+/**
+ * The activities that end some students' day: AdvancedLockUnlockForm::lockEndStudentsDay and unlockEndStudentsDay
+ * (advancedlockunlockform.cpp 694, 1003) take, for each of the students' smallest sets and each day, the activity in its last
+ * busy hour (students_timetable_weekly, which each placed active activity fills for each hour it lasts), each activity once, sorted
+ * by id (Solution::getSubgroupsTimetable, solution.cpp, fills the table). A lesson whose activity is gone or inactive is passed
+ * over, as in lockMany. Two lessons in a set's last hour are a clash, which FET asserts can't happen; here the one later in the
+ * activities list counts.
+ */
+export function endOfDay(m: FetModel, lessons: Lesson[]): number[] {
+  const at = new Map<number, Lesson>();
+  for (const l of lessons) if (!at.has(l.id)) at.set(l.id, l);
+  const setsOf = smallestSets(m);
+  const last = new Map<string, { hour: number; id: number }>();
+  for (const a of m.activities) {
+    const l = at.get(a.id);
+    if (!a.active || !l || l.day < 0 || l.hour < 0 || l.day >= m.days.length || l.hour >= m.hours.length) continue;
+    const end = Math.min(l.hour + a.duration, m.hours.length) - 1;
+    const keys = new Set<string>();
+    for (const s of a.students) for (const k of setsOf(s)) keys.add(k);
+    for (const k of keys) {
+      const key = `${k}\u0000${l.day}`;
+      const was = last.get(key);
+      if (!was || end >= was.hour) last.set(key, { hour: end, id: a.id });
+    }
+  }
+  const ids = new Set<number>();
+  for (const v of last.values()) ids.add(v.id);
+  return [...ids].sort((x, y) => x - y);
+}
 
 const sameRoomLock = (c: Constraint, id: number, room: string, real: string[]) =>
   c.type === "ActivityPreferredRoom" && c.values.ActivityId === id && c.values.Room === room && sameSet((c.values.RealRooms as string[]) ?? [], real) && c.weight === 100 && c.active;
@@ -145,7 +204,8 @@ const sameRoomLock = (c: Constraint, id: number, room: string, real: string[]) =
  * Each is added unless the same lock is there already (operator== of the two constraints: day, hour or room and real rooms as a
  * set, activity, weight and active; not "permanently locked"). New locks go at the end of their lists, times first in FET's order of
  * adding. A lesson whose activity is gone or inactive since the timetable was generated is passed over, as FET's timetable always
- * matches its data. Returns FET's closing message when nothing was added, as FET then adds no undo point.
+ * matches its data. For "endOfDay" (lockEndStudentsDay, advancedlockunlockform.cpp 694) the activities are those of endOfDay, in
+ * the order of their ids. Returns FET's closing message when nothing was added, as FET then adds no undo point.
  */
 export function lockMany(m: FetModel, lessons: Lesson[], which: Which, time: boolean, space: boolean): string | null {
   const at = new Map<number, Lesson>();
@@ -157,7 +217,12 @@ export function lockMany(m: FetModel, lessons: Lesson[], which: Which, time: boo
   let notSpace = 0;
   const newTimes: Constraint[] = [];
   const newRooms: Constraint[] = [];
-  for (const a of m.activities) {
+  let order = m.activities;
+  if (which.kind === "endOfDay") {
+    const byId = new Map(m.activities.map((a) => [a.id, a]));
+    order = endOfDay(m, lessons).map((id) => byId.get(id)!);
+  }
+  for (const a of order) {
     if (!a.active) continue;
     const l = at.get(a.id);
     if (!l || l.day < 0 || l.hour < 0 || l.day >= m.days.length || l.hour >= m.hours.length) continue;
@@ -195,8 +260,9 @@ export function lockMany(m: FetModel, lessons: Lesson[], which: Which, time: boo
  * the tag), active or not, permanent or not. Their such starting times go, and their 100% rooms (of a virtual room, only those
  * naming real rooms), except the permanently locked ones. So the room of an activity whose time is locked permanently can go.
  */
-export function unlockMany(m: FetModel, which: Which, time: boolean, space: boolean): string | null {
+export function unlockMany(m: FetModel, which: Which, time: boolean, space: boolean, lessons: Lesson[] = []): string | null {
   if (which.kind === "all") return unlockAll(m, time, space);
+  if (which.kind === "endOfDay") return unlockEndOfDay(m, endOfDay(m, lessons), time, space);
   const days = which.kind === "days" ? new Set(which.days) : null;
   const virtual = new Set(m.rooms.filter((r) => r.virtual).map((r) => r.name));
   const tagged = new Set(m.activities.filter((a) => which.kind === "tag" && a.tags.includes(which.tag)).map((a) => a.id));
@@ -214,4 +280,38 @@ export function unlockMany(m: FetModel, which: Which, time: boolean, space: bool
           (!virtual.has(c.values.Room as string) || ((c.values.RealRooms as string[]) ?? []).length > 0)),
     );
   return m.timeConstraints.length + m.spaceConstraints.length < before ? null : which.kind === "days" ? "No lessons on these days are locked" : "No lessons with this activity tag are locked";
+}
+
+/**
+ * AdvancedLockUnlockForm::unlockEndStudentsDay (advancedlockunlockform.cpp 1003): of the activities that end a students' day, every
+ * 100% starting time with a day and an hour and every 100% room (of a virtual room, only those naming real rooms), active or not,
+ * goes, except the permanently locked ones. Returns FET's closing message when nothing was taken out, as FET then adds no undo point.
+ */
+function unlockEndOfDay(m: FetModel, ids: number[], time: boolean, space: boolean): string | null {
+  const picked = new Set(ids);
+  const virtual = new Set(m.rooms.filter((r) => r.virtual).map((r) => r.name));
+  const timeLockAny = (c: Constraint) =>
+    time && c.type === "ActivityPreferredStartingTime" && picked.has(c.values.ActivityId as number) && c.weight === 100 && (c.values.Day as number) >= 0 && (c.values.Hour as number) >= 0;
+  const roomLockAny = (c: Constraint) =>
+    space && c.type === "ActivityPreferredRoom" && picked.has(c.values.ActivityId as number) && c.weight === 100 && (!virtual.has(c.values.Room as string) || ((c.values.RealRooms as string[]) ?? []).length > 0);
+  let removedTime = 0;
+  let removedSpace = 0;
+  let notTime = 0;
+  let notSpace = 0;
+  const keepTime: Constraint[] = [];
+  for (const c of m.timeConstraints) {
+    if (timeLockAny(c) && c.values.PermanentlyLocked) notTime++;
+    if (timeLockAny(c) && !c.values.PermanentlyLocked) removedTime++;
+    else keepTime.push(c);
+  }
+  const keepSpace: Constraint[] = [];
+  for (const c of m.spaceConstraints) {
+    if (roomLockAny(c) && c.values.PermanentlyLocked) notSpace++;
+    if (roomLockAny(c) && !c.values.PermanentlyLocked) removedSpace++;
+    else keepSpace.push(c);
+  }
+  m.timeConstraints = keepTime;
+  m.spaceConstraints = keepSpace;
+  if (removedTime > 0 || removedSpace > 0) return null;
+  return `There were removed ${removedTime} locking time constraints and ${removedSpace} locking space constraints. There were not removed ${notTime} locking time constraints and ${notSpace} locking space constraints, because these activities were permanently locked`;
 }
