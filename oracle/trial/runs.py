@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Adds max gaps per day, max hours continuously and activities that must follow each other to made-up schools:  runs.py IN.fet OUT.fet SEED [KIND]
 
-KIND is `gaps`, `hours`, `follow` or `breaks` for only one of them, and without it all but the breaks are added. Everything is chosen by chance from SEED: who has a limit, its weight, and pairs of
+KIND is `gaps`, `hours`, `follow`, `breaks` or `weeks` for only some of them, and without it the first three are added. `weeks` only loosens the
+max gaps per week that a school has, so that the limits per day and per week both matter. Everything is chosen by chance from SEED: who has a
+limit, its weight, and pairs of
 activities, some of which share a class or a teacher, are in two constraints, or make a chain. Some weights and limits make the original warn
 that an activity is longer than a limit and go on. Many of these schools have no timetable, which tests the search as well.
 """
@@ -89,8 +91,13 @@ def breaks():
         + ''.join('<Break_Time><Day>%s</Day><Hour>%s</Hour></Break_Time>' % t for t in times))
 
 
+def weeks():
+    global text
+    text = re.sub(r'(GapsPerWeek>(?:(?!</Constraint).)*?<Max_Gaps>)\d+', lambda m: m.group(1) + str(rnd.randint(2, 6)), text, flags=re.S)
+
+
 for kind in kinds:
-    {'breaks': breaks, 'gaps': gaps, 'hours': continuously, 'follow': follow}[kind]()
+    {'weeks': weeks, 'breaks': breaks, 'gaps': gaps, 'hours': continuously, 'follow': follow}[kind]()
 rnd.shuffle(out)
 assert text.count('</Time_Constraints_List>') == 1
 open(sys.argv[2], 'w', encoding='utf-8').write(text.replace('</Time_Constraints_List>', ''.join(out) + '</Time_Constraints_List>'))

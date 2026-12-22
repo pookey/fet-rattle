@@ -138,7 +138,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
 - 5c, the generator: six constraint families (`docs/status/5c.md`), taken up again on 2026-12-22 with activities that start together or
   must not overlap (`docs/status/5d.md`) and activities with a fixed time (`docs/status/5e.md`). Since then on the faster core of `docs/status/rattle-speed.md`, with rooms and FET 7.14.1's new check
-  (`docs/status/5f.md`): it takes 62 of FET's 267 examples and does the same as the original on each.
+  (`docs/status/5f.md`), then teachers' max gaps per day, max hours continuously and consecutive activities (`docs/status/5g.md`): it takes 76 of
+  FET's 267 examples and does the same as the original on each.
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
