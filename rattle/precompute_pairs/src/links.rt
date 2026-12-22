@@ -91,7 +91,7 @@ impl Gather {
             *place = self.links.len();
             return Ok(());
         }
-        let Some(link) = self.links.get_mut((*place).saturating_sub(1)) else { return Err(Stop::Internal(1205)) };
+        let Some(link) = self.links.get_mut(*place - 1) else { return Err(Stop::Internal(1205)) };
         if link.weight < weight {
             link.weight = weight;
         }
