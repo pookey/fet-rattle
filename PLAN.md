@@ -168,6 +168,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U4 (`docs/status/U4.md`): Statistics, as FET's.
 - U5 (`docs/status/U5.md`): lock or unlock many lessons at once (all, by day, by activity tag), as FET's Advanced lock/unlock.
 - U6 (`docs/status/U6.md`): divide a year into groups and subgroups by categories, as FET's Divide year dialog.
+- U7 (`docs/status/U7.md`): spread split lessons over the week and remove redundant min days constraints, as FET's two tools.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

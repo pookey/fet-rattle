@@ -81,6 +81,10 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
+    case "spread":
+      return `Spread the split lessons over the week (all parts on different days at ${s("weight")}%${e.two ? `, 2 parts 2 days apart at ${s("weight2")}%` : ""}${e.three ? `, 3 parts not on 3 days in a row at ${s("weight3")}%` : ""})`;
+    case "removeRedundant":
+      return "Removed the redundant min days constraints, by making their weight 0%";
     case "divideYear": {
       const n = (e.categories as string[][] | undefined)?.length ?? 0;
       return n ? `Divided year ${s("year")} into groups by ${n === 1 ? "one category" : `${n} categories`}` : `Took the groups out of year ${s("year")}`;

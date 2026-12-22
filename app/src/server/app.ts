@@ -401,7 +401,14 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/edits/preview", async (c) => {
     const body = z.object({ edit: Edit }).parse(await c.req.json());
     const r = data.getRevision(scope(c, "edit"), c.req.param("tt"));
-    return c.json({ revision: r.number, takes: preview(r.model, body.edit) });
+    const takes = preview(r.model, body.edit);
+    // The spreading's new constraints, as FET describes them in its last confirmation.
+    const sp = takes?.spread as { ok: boolean; added?: Parameters<typeof shortDescription>[1][] } | undefined;
+    if (sp?.ok) {
+      const ctx = contextOf(r.model);
+      Object.assign(sp, { addedText: sp.added!.map((x) => shortDescription(ctx, x)) });
+    }
+    return c.json({ revision: r.number, takes });
   });
 
   api.get("/orgs/:org/timetables/:tt/revisions", (c) => c.json(data.listRevisions(scope(c, "view"), c.req.param("tt"))));

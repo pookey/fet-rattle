@@ -14,6 +14,7 @@ import { addGroup, addSubgroup, addYear, INCORRECT_NAME, renameSet } from "./stu
 import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
 import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
+import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
@@ -78,6 +79,17 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("unlockAll"), time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("lockMany"), lessons: z.array(lesson).max(100000), which, time: z.boolean(), space: z.boolean() }),
   z.object({ op: z.literal("unlockMany"), which, time: z.boolean(), space: z.boolean() }),
+  z.object({
+    op: z.literal("spread"),
+    consecutive: z.boolean(),
+    weight: z.number(),
+    two: z.boolean(),
+    weight2: z.number(),
+    three: z.boolean(),
+    weight3: z.number(),
+    isolated: z.union([z.literal(1), z.literal(2), z.literal(3)]),
+  }),
+  z.object({ op: z.literal("removeRedundant") }),
   z.object({ op: z.literal("divideYear"), year: z.string(), categories: z.array(z.array(z.string()).max(30000)).max(MAX_CATEGORIES), separator: z.string(), permanent: z.boolean() }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
@@ -249,8 +261,8 @@ function roomReal(m: FetModel, name: string) {
 const DUPLICATES: Record<string, { any?: boolean; fields?: number[]; set?: number; weight?: boolean; active?: boolean }> = {
   ActivityPreferredStartingTime: { fields: [0, 1, 2], weight: true, active: true },
   ActivityPreferredDay: { fields: [0, 1], weight: true, active: true },
-  MinDaysBetweenActivities: { fields: [1, 2], weight: true },
-  MinHalfDaysBetweenActivities: { fields: [1, 2], weight: true },
+  MinDaysBetweenActivities: { fields: [0, 1, 2], weight: true },
+  MinHalfDaysBetweenActivities: { fields: [0, 1, 2], weight: true },
   StudentsSetNotAvailableTimes: { fields: [0] },
   TeacherNotAvailableTimes: { fields: [0] },
   BreakTimes: { any: true },
@@ -559,6 +571,10 @@ function change(m: FetModel, e: Edit) {
       return refuse(unlockAll(m, e.time, e.space));
     case "divideYear":
       return refuse(divideYear(m, e));
+    case "spread":
+      return refuse(spread(m, e));
+    case "removeRedundant":
+      return refuse(removeRedundant(m));
     case "lockMany":
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
@@ -593,7 +609,12 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[] } | null {
+  if (edit.op === "spread") {
+    const p = planSpread(model, edit);
+    return { activities: 0, timeConstraints: 0, spaceConstraints: 0, spread: p.ok ? { ...p, removed: p.removed } : p };
+  }
+  if (edit.op === "removeRedundant") return { activities: 0, timeConstraints: 0, spaceConstraints: 0, redundant: planRedundant(model) };
   if (edit.op === "divideYear") {
     const p = plan(model, edit);
     const copy = structuredClone(model);

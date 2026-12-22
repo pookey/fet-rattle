@@ -64,6 +64,7 @@
     "check:edits": "tsx scripts/edits-check.ts",
     "check:divide": "tsx scripts/divide-check.ts",
     "check:divide-browser": "tsx e2e/divide.ts",
+    "check:spread-browser": "tsx e2e/spread.ts",
     "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",
     "check:w4": "tsx scripts/w4-check.ts",
     "check:w4-browser": "tsx e2e/w4.ts",
