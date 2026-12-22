@@ -1,7 +1,7 @@
 //! What the server answers to each request, without its input and output: `web_server` reads the request and the files, and sends
 //! what this gives. One file is open at a time; an edit is kept only if the data can still be saved (`web_edit::apply`).
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

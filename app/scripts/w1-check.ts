@@ -10,7 +10,7 @@
 //   npx tsx scripts/w1-check.ts [--skip-resolve] [--ids GLOB] [--workers 2] [--image fet-app-readwrite] [--work DIR]
 //                               [--timelimit SECONDS] [--reuse]
 //
-// Needs FET's source in upstream/fet-7.14.0 (for its examples) and the image of app/Dockerfile's `readwrite` target:
+// Needs FET's source in upstream/fet-7.14.1 (for its examples) and the image of app/Dockerfile's `readwrite` target:
 //   docker build -f app/Dockerfile --target readwrite -t fet-app-readwrite .
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { execFile } from "node:child_process";
@@ -27,7 +27,7 @@ import { normalize } from "./normalize.js";
 
 const run = promisify(execFile);
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const EXAMPLES = path.join(ROOT, "upstream/fet-7.14.0/examples");
+const EXAMPLES = path.join(ROOT, "upstream/fet-7.14.1/examples");
 const CASES = path.join(ROOT, "oracle/cases");
 const SEEDS = [1234567, 2345678, 3456789, 4567890, 5678901, 6789012];
 
@@ -62,7 +62,7 @@ function walk(dir: string): string[] {
 
 /** The same files and ids as oracle/run.py. */
 function exampleFiles(): { rel: string; abs: string; id: string }[] {
-  if (!existsSync(EXAMPLES)) throw new Error(`FET's examples are not in ${EXAMPLES}: unpack fet-7.14.0.tar.xz into upstream/`);
+  if (!existsSync(EXAMPLES)) throw new Error(`FET's examples are not in ${EXAMPLES}: unpack fet-7.14.1.tar.xz into upstream/`);
   const rels = walk(EXAMPLES).map((p) => path.relative(EXAMPLES, p));
   if (existsSync(CASES)) rels.push(...readdirSync(CASES).filter((f) => f.endsWith(".fet")).map((f) => "cases/" + f));
   rels.sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));

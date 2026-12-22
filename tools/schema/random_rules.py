@@ -3,7 +3,7 @@
 
   tools/schema/random_rules.py WORK COUNT [SEED] [--percent]
 
-Makes COUNT .fet files in WORK/in, as the original writes them, and has the original (the docker image fet-readwrite:7.14.0,
+Makes COUNT .fet files in WORK/in, as the original writes them, and has the original (the docker image fet-readwrite:7.14.1,
 tools/schema/reference/build.sh) read and write each into WORK/out. Then `verify_port.py --pack WORK ARCHIVE` packs them for the
 port. Each file is checked as it is made, with model.py: it must read with no message and write back the same bytes; a part that
 doesn't is made again or left out, and the number of those is printed. So the files are ones that `Writable` should accept, and for
@@ -25,7 +25,7 @@ import sys
 sys.dont_write_bytecode = True
 import model
 
-IMAGE = "fet-readwrite:7.14.0"
+IMAGE = "fet-readwrite:7.14.1"
 MODES = ("Official", "Mornings_Afternoons", "Block_Planning", "Terms")
 BEHAVIOURS = ("Unrestricted", "Exclusive", "One day exception", "Two days exception", "Three days exception", "Four days exception", "Five days exception")
 LETTERS = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"

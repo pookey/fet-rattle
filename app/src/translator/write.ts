@@ -1,4 +1,4 @@
-// Writes a .fet file as FET 7.14.0's Rules::write does, byte for byte (src/engine/rules.cpp; tools/schema/model.py, Rules.write).
+// Writes a .fet file as FET 7.14.1's Rules::write does, byte for byte (src/engine/rules.cpp; tools/schema/model.py, Rules.write).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import type { FetModel, FieldValue, NamePair, Slot, StudentsSet } from "./model.js";
 import { fetWeight } from "./numbers.js";
@@ -9,7 +9,7 @@ function protect(s: string): string {
 }
 
 export function writeFet(m: FetModel): string {
-  const out: string[] = ['\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n'];
+  const out: string[] = ['\ufeff<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n'];
   const pad = (depth: number) => "  ".repeat(depth);
   const line = (depth: number, tag: string, value: string | number | boolean) => {
     const v = value === true ? "true" : value === false ? "false" : protect(String(value));

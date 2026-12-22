@@ -25,12 +25,12 @@ const shot = async (name: string) => shots && (await page.screenshot({ path: `${
 const week = () => page.getByRole("region", { name: /^Week of/ });
 const idOf = async (l: ReturnType<Page["locator"]>) => Number(/Activity (\d+)/.exec((await l.getAttribute("title")) ?? "")?.[1]);
 const lessonById = (id: number) => week().locator(`.lesson[title^="Activity ${id}."]`);
-/** Where a lesson is shown: its day and hour, by the cell it's in (row 0 has no cells covered from above, so a cell's place there is its day). */
+/** Where a lesson is shown: its hour (the row of the cell it's in) and day. */
 const placeOf = (id: number) =>
   lessonById(id).evaluate((el) => {
     const td = el.closest("td")!;
     const tr = td.parentElement as HTMLTableRowElement;
-    return { row: [...tr.parentElement!.children].indexOf(tr), cell: [...tr.children].indexOf(td) - 1 };
+    return { row: [...tr.parentElement!.children].indexOf(tr), cell: Number(td.dataset.day) };
   });
 const generate = async () => {
   await page.getByRole("link", { name: "Generate" }).first().click();
@@ -62,28 +62,28 @@ try {
   await generate();
   step("imported an example and generated it");
 
-  // Drag the teacher's first lesson; while it's dragged, the times it can't start at say why. Drop it on the first free cell of the
-  // first hour that it can start at.
+  // Drag the teacher's first lesson; while it's dragged, the times it can't start at say why. Drop it on the first free time
+  // that it can start at.
   const first = week().locator(".lesson").first();
   const id = await idOf(first);
   const box = (await first.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await page.mouse.down();
   await page.mouse.move(box.x + box.width / 2 + 20, box.y + box.height / 2 + 20, { steps: 5 });
-  const row0 = week().locator("tbody tr").first().locator("td");
   const blocked = await week().locator("tbody td[title]").evaluateAll((tds) => tds.map((td) => td.getAttribute("title")).filter((t) => t && !/activities at the same time/.test(t)));
-  const free = row0.and(page.locator("td:not(:has(.lesson)):not([title])")).first();
-  const to = await free.evaluate((td) => [...td.parentElement!.children].indexOf(td) - 1);
+  // The first free time it can start at, by hour then day.
+  const free = week().locator("tbody td[data-day]:not(:has(.lesson)):not([title])").first();
+  const { to, toHour } = await free.evaluate((td) => ({ to: Number((td as HTMLElement).dataset.day), toHour: [...td.parentElement!.parentElement!.children].indexOf(td.parentElement!) }));
   const target = (await free.boundingBox())!;
   await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 10 });
   await page.mouse.up();
   await page.getByText("You moved 1 lesson and locked it there.").waitFor();
   await lessonById(id).getByLabel("Moved").waitFor();
   const at = await placeOf(id);
-  if (at.row !== 0 || at.cell !== to) problems.push(`the dragged lesson shows at ${JSON.stringify(at)}, not hour 0 of day ${to}`);
+  if (at.row !== toHour || at.cell !== to) problems.push(`the dragged lesson shows at ${JSON.stringify(at)}, not hour ${toHour} of day ${to}`);
   await axe(page, "grid with a moved lesson");
   await shot("1-dragged");
-  step(`dragged activity ${id} to the first hour of day ${to + 1} (${blocked.length} times marked as not possible while dragging${blocked.length ? `, such as "${blocked[0]}"` : ""}); it shows there, marked as moved, and the page says to generate again`);
+  step(`dragged activity ${id} to hour ${toHour + 1} of day ${to + 1} (${blocked.length} times marked as not possible while dragging${blocked.length ? `, such as "${blocked[0]}"` : ""}); it shows there, marked as moved, and the page says to generate again`);
 
   await lessonById(id).click();
   await page.getByRole("dialog").waitFor();
@@ -139,12 +139,42 @@ try {
   // The move's lock stays; unlock everything.
   await page.getByRole("link", { name: "Timetable", exact: true }).click();
   await lessonById(id).getByLabel("Locked").waitFor();
-  await page.getByRole("button", { name: "Unlock all" }).click();
-  await axe(page, "unlock all dialog");
-  await page.getByRole("dialog").getByRole("button", { name: "Unlock all" }).click();
-  await page.getByRole("dialog").waitFor({ state: "detached" });
+  const lockDialog = async () => {
+    await page.getByRole("button", { name: "Lock or unlock" }).click();
+    return page.getByRole("dialog");
+  };
+  let d = await lockDialog();
+  await d.getByRole("radio", { name: "Unlock" }).click();
+  await axe(page, "lock or unlock dialog");
+  await d.getByRole("button", { name: "Unlock lessons" }).click();
+  await d.waitFor({ state: "detached" });
   await lessonById(id).getByLabel("Locked").waitFor({ state: "detached" });
   step("unlocked every lesson");
+
+  // Lock the first day's lessons only (FET's "Lock all activities of the selected days").
+  d = await lockDialog();
+  await d.getByText("Lessons on some days").click();
+  await d.locator('input[type="checkbox"]').first().check();
+  await shot("3b-lock-days");
+  await d.getByRole("button", { name: "Lock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  await page.getByRole("link", { name: "History" }).first().click();
+  await page.getByText("Locked the times and rooms of the lessons on one day").first().waitFor();
+  await page.getByRole("link", { name: "Timetable", exact: true }).click();
+  await week().locator(".lesson").first().waitFor();
+  const byDay = await week().locator("td[data-day]").evaluateAll((tds) =>
+    tds.map((td) => ({ day: Number((td as HTMLElement).dataset.day), locked: [...td.querySelectorAll(".lesson")].map((l) => !!l.querySelector("[aria-label='Locked']")) })),
+  );
+  const onDay1 = byDay.filter((c) => c.day === 0).flatMap((c) => c.locked);
+  const later = byDay.filter((c) => c.day > 0).flatMap((c) => c.locked);
+  if (!onDay1.length) problems.push("the teacher shown has no lessons on the first day, so locking by day wasn't checked");
+  if (!onDay1.every(Boolean)) problems.push(`after locking the first day, not every lesson on it is locked: ${JSON.stringify(onDay1)}`);
+  if (later.some(Boolean)) problems.push("after locking the first day, a lesson on another day is locked");
+  d = await lockDialog();
+  await d.getByRole("radio", { name: "Unlock" }).click();
+  await d.getByRole("button", { name: "Unlock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  step(`locked the lessons of the first day only (${onDay1.length} lessons on it locked, none of ${later.length} on other days), then unlocked them`);
 
   // A copy for next year.
   await page.getByRole("button", { name: `Actions for ${EXAMPLE}` }).first().click();

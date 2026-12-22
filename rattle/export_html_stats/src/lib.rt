@@ -1,7 +1,7 @@
 //! Teachers' free periods (`singleTeachersFreePeriodsTimetableDaysHorizontalHtml`, 17856, and the vertical one) and the statistics of
 //! teachers and students (`singleTeachersStatisticsHtml`, 18185, `singleStudentsStatisticsHtml`, 18387), in HTML.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

@@ -1,7 +1,7 @@
 //! Reads the two lists of constraints: the second half of `Rules::read` in `rules.cpp`, and its `read..` functions.
 //! Nearly all of them are rows of `xml_table`, which `program` follows. `special` has the other seven.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

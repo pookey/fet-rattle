@@ -76,7 +76,7 @@ function school(): string {
     act(`Head of ${y}`, "Assembly", y, 1);
   }
   return `<?xml version="1.0" encoding="UTF-8"?>
-<fet version="7.14.0">
+<fet version="7.14.1">
 <Mode>Official</Mode>
 <Institution_Name>A made-up school</Institution_Name>
 <Comments></Comments>

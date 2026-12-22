@@ -1,0 +1,372 @@
+//! Where every activity is, and the timetables that follow from it, which each move changes.
+
+ghost { use Rattle.table.specs as sized };
+ghost { use Rattle.generate_input.specs as given };
+
+use crate::fixed::Fixed;
+use crate::learn::Rates;
+use crate::masks::{Masks, cost};
+use generate_input::{Problem, Sizes, Stop};
+use table::{ANY, Row, Table2};
+
+#[derive(Drop)]
+pub struct Board {
+    pub sizes: Sizes,
+    pub times: Row,
+    /// The room of each activity, or `ANY - 1` for none.
+    pub rooms: Row,
+    /// 1 for an activity that this round has moved, which can't be moved again.
+    pub moved: Row,
+    /// How often an activity was removed from a slot lately: `triedRemovals`.
+    pub tried: Table2,
+    /// The place of each activity in the order.
+    pub ranks: Row,
+    /// The activity of each person, for each slot.
+    pub cells: Table2,
+    /// The activity in each room, for each slot.
+    room_cells: Table2,
+    room_count: usize,
+    /// For each person and day, the hours with an activity, and with one that can't be moved.
+    pub busy: Masks,
+    pub stuck: Masks,
+    /// The hours and gaps of each teacher's day, and their sum in the week.
+    pub costs: Table2,
+    pub week: Row,
+    pub rates: Rates,
+    undo_acts: Row,
+    undo_times: Row,
+    undo_rooms: Row,
+    /// The most calls of `random_swap` in a round: `limitcallsrandomswap`.
+    pub limit: usize,
+    pub calls: usize,
+    pub all_calls: usize,
+    pub all_moves: usize,
+    ghost for_acts: {
+        sized.RowOf times sizes.acts (sizes.slots + 1) × sized.RowOf rooms sizes.acts given.any × sized.RowOf moved sizes.acts 2
+        × sized.Table2Of tried sizes.acts sizes.slots given.any × sized.RowOf ranks sizes.acts (sizes.acts + 1)
+        × (length rates.items ≡ sizes.acts)
+    },
+    ghost for_cells: {
+        sized.Table2Of cells sizes.slots (specs.people sizes) (sizes.acts + 1) × sized.Table2Of room_cells sizes.slots room_count (sizes.acts + 1)
+        × specs.MasksOf busy (specs.people sizes) sizes.days × specs.MasksOf stuck (specs.people sizes) sizes.days
+    },
+    ghost for_teachers: { sized.Table2Of costs sizes.teachers sizes.days given.any × sized.RowOf week sizes.teachers given.any },
+    ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) × (undo_rooms.bound ≡ given.any) },
+}
+
+/// For an activity without a room.
+pub const NO_ROOM: usize = ANY - 1;
+
+impl Board {
+    pub fn new(sizes: Sizes, limit: usize, rooms: usize) -> Option<Board>
+        ensures { (b : types.board-Board) → result ≡ Some b → b.sizes ≡ sizes }
+    {
+        let people = sizes.teachers + sizes.subgroups;
+        Some(Board {
+            sizes,
+            times: Row::new(sizes.acts, sizes.slots + 1, sizes.slots),
+            rooms: Row::new(sizes.acts, ANY, NO_ROOM),
+            moved: Row::new(sizes.acts, 2, 0),
+            tried: Table2::new(sizes.acts, sizes.slots, ANY, 0)?,
+            ranks: Row::new(sizes.acts, sizes.acts + 1, 0),
+            cells: Table2::new(sizes.slots, people, sizes.acts + 1, sizes.acts)?,
+            room_cells: Table2::new(sizes.slots, rooms, sizes.acts + 1, sizes.acts)?,
+            room_count: rooms,
+            busy: Masks::new(people, sizes.days)?,
+            stuck: Masks::new(people, sizes.days)?,
+            costs: Table2::new(sizes.teachers, sizes.days, ANY, 0)?,
+            week: Row::new(sizes.teachers, ANY, 0),
+            rates: Rates::new(sizes.acts),
+            undo_acts: Row::empty(sizes.acts),
+            undo_times: Row::empty(sizes.slots + 1),
+            undo_rooms: Row::empty(ANY),
+            limit,
+            calls: 0,
+            all_calls: 0,
+            all_moves: 0,
+        })
+    }
+
+    /// The slot of an activity that is expected to have one.
+    pub fn slot_of(&self, act: usize) -> Result<usize, Stop>
+        requires { act < self.now.sizes.acts }
+        ensures { (slot : ℕ) → result ≡ Ok slot → slot < self.now.sizes.slots }
+    {
+        let slot = self.times.get(act);
+        if slot < self.sizes.slots { Ok(slot) } else { Err(Stop::Internal(1)) }
+    }
+
+    /// What is in a room, or the number of activities.
+    #[inline(always)]
+    pub fn in_room(&self, slot: usize, room: usize) -> Result<usize, Stop>
+        ensures { (act : ℕ) → result ≡ Ok act → act ≤ self.now.sizes.acts }
+    {
+        if slot < self.sizes.slots && room < self.room_count { Ok(self.room_cells.get(slot, room)) } else { Err(Stop::Internal(20)) }
+    }
+
+    /// What a person has in an hour of a day, or the number of activities.
+    #[inline(always)]
+    pub fn at(&self, f: &Fixed, who: usize, day: usize, hour: usize) -> Result<usize, Stop>
+        requires { (f.now.sizes ≡ self.now.sizes) × (who < specs.people self.now.sizes) × (day < self.now.sizes.days) × (hour < 64) }
+        ensures { (act : ℕ) → result ≡ Ok act → act ≤ self.now.sizes.acts }
+    {
+        let slot = day + hour * self.sizes.days;
+        if slot < self.sizes.slots { Ok(self.cells.get(slot, who)) } else { Err(Stop::Internal(21)) }
+    }
+
+    /// Writes an activity into the timetables of all its people and its room, or takes it out of them.
+    fn write(&mut self, p: &Problem, f: &Fixed, act: usize, slot: usize, there: bool) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let value = if there { act } else { p.sizes.acts };
+        let room = self.rooms.get(act);
+        let mut at = slot;
+        for k in 0..p.duration.get(act) {
+            if at >= p.sizes.slots {
+                return Err(Stop::Internal(2));
+            }
+            for place in f.people.all.start(act)..f.people.all.end(act) {
+                self.set_cell(at, f.people.all.get(place), value);
+            }
+            if room < self.room_count {
+                self.set_room_cell(at, room, value);
+            }
+            at += p.sizes.days;
+        }
+        let day = f.day_of.get(slot);
+        let bits = f.bits(p, act, slot);
+        let taken = if there { bits } else { 0 };
+        let stuck = if there && self.moved.get(act) == 1 { bits } else { 0 };
+        for place in f.people.all.start(act)..f.people.all.end(act) {
+            let who = f.people.all.get(place);
+            self.write_hours(who, day, bits, taken, stuck);
+            if who < p.sizes.teachers {
+                self.recount(f, who, day)?;
+            }
+        }
+        Ok(())
+    }
+
+    #[inline(always)]
+    fn set_cell(&mut self, slot: usize, who: usize, value: usize)
+        requires { (slot < self.old.sizes.slots) × (who < specs.people self.old.sizes) × (value ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.cells.set(slot, who, value);
+    }
+
+    fn set_room_cell(&mut self, slot: usize, room: usize, value: usize)
+        requires { (slot < self.old.sizes.slots) × (room < self.old.room_count) × (value ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.room_cells.set(slot, room, value);
+    }
+
+    /// Changes the hours `bits` of a person's day.
+    #[inline(always)]
+    fn write_hours(&mut self, who: usize, day: usize, bits: u64, taken: u64, stuck: u64)
+        requires { (who < specs.people self.old.sizes) × (day < self.old.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.busy.set(who, day, self.busy.get(who, day) & !bits | taken);
+        self.stuck.set(who, day, self.stuck.get(who, day) & !bits | stuck);
+    }
+
+    /// Counts the hours and gaps of a teacher's day again, and corrects the week.
+    #[inline(always)]
+    fn recount(&mut self, f: &Fixed, who: usize, day: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ f.now.sizes) × (who < f.now.sizes.teachers) × (day < f.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let new = cost(self.busy.get(who, day), f.idle.get(who, day));
+        let week = self.week.get(who).wrapping_sub(self.costs.get(who, day)).wrapping_add(new);
+        if week >= ANY {
+            return Err(Stop::Internal(22));
+        }
+        self.costs.set(who, day, new);
+        self.week.set(who, week);
+        Ok(())
+    }
+
+    /// Says whether an activity can still be moved: 1 if it can't.
+    pub fn set_moved(&mut self, p: &Problem, f: &Fixed, act: usize, value: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (value < 2) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.moved.get(act) == value {
+            return;
+        }
+        self.mark(act, value);
+        let slot = self.times.get(act);
+        if slot < p.sizes.slots {
+            let day = f.day_of.get(slot);
+            let bits = f.bits(p, act, slot);
+            let stuck = if value == 1 { bits } else { 0 };
+            for place in f.people.all.start(act)..f.people.all.end(act) {
+                self.write_stuck(f.people.all.get(place), day, bits, stuck);
+            }
+        }
+    }
+
+    fn mark(&mut self, act: usize, value: usize)
+        requires { (act < self.old.sizes.acts) × (value < 2) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.moved.set(act, value);
+    }
+
+    fn write_stuck(&mut self, who: usize, day: usize, bits: u64, stuck: u64)
+        requires { (who < specs.people self.old.sizes) × (day < self.old.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.stuck.set(who, day, self.stuck.get(who, day) & !bits | stuck);
+    }
+
+    /// Moves an activity to another slot and room, or to none.
+    pub fn shift(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
+        requires { room < given.any }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let from = self.times.get(act);
+        if from == to && self.rooms.get(act) == room {
+            return Ok(());
+        }
+        if from < p.sizes.slots {
+            self.write(p, f, act, from, false)?;
+        }
+        self.set_place(act, to, room);
+        if to < p.sizes.slots {
+            self.write(p, f, act, to, true)?;
+        }
+        Ok(())
+    }
+
+    fn set_place(&mut self, act: usize, slot: usize, room: usize)
+        requires { (act < self.old.sizes.acts) × (slot ≤ self.old.sizes.slots) × (room < given.any) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.times.set(act, slot);
+        self.rooms.set(act, room);
+    }
+
+    pub fn start_round(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.undo_acts.truncate(0);
+        self.undo_times.truncate(0);
+        self.undo_rooms.truncate(0);
+        self.calls = 0;
+    }
+
+    pub fn undo_len(&self) -> usize {
+        self.undo_acts.len()
+    }
+
+    /// The same as `shift`, and it can be undone.
+    pub fn place(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
+        requires { room < given.any }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.remember(act);
+        self.shift(p, f, act, to, room)
+    }
+
+    fn remember(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.undo_acts.push(act);
+        self.undo_times.push(self.times.get(act));
+        self.undo_rooms.push(self.rooms.get(act));
+        self.all_moves = self.all_moves.saturating_add(1);
+    }
+
+    /// Undoes the moves until this many are left. All but `act` can be moved again.
+    pub fn undo_to(&mut self, p: &Problem, f: &Fixed, left: usize, act: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for n in left..self.undo_acts.len() {
+            let (last, slot, room) = self.last_move()?;
+            if last != act {
+                self.set_moved(p, f, last, 0);
+            }
+            self.shift(p, f, last, slot, room)?;
+        }
+        Ok(())
+    }
+
+    fn last_move(&mut self) -> Result<(usize, usize, usize), Stop>
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures small {
+            (last : ℕ × ℕ × ℕ) → result ≡ Ok last → (last.0 < self.old.sizes.acts) × (last.1 ≤ self.old.sizes.slots) × (last.2 < given.any)
+        }
+    {
+        self.all_moves = self.all_moves.saturating_add(1);
+        let (Some(act), Some(slot), Some(room)) = (self.undo_acts.pop(), self.undo_times.pop(), self.undo_rooms.pop()) else {
+            return Err(Stop::Internal(3));
+        };
+        Ok((act, slot, room))
+    }
+
+    /// Takes an activity out of the timetable.
+    pub fn clear(&mut self, p: &Problem, f: &Fixed, act: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.shift(p, f, act, p.sizes.slots, NO_ROOM)
+    }
+
+    /// The same, and it can be undone.
+    pub fn take_out(&mut self, p: &Problem, f: &Fixed, act: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.place(p, f, act, p.sizes.slots, NO_ROOM)
+    }
+
+    pub fn count_call(&mut self) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.calls >= self.limit {
+            return false;
+        }
+        self.calls += 1;
+        self.all_calls = self.all_calls.saturating_add(1);
+        true
+    }
+
+    /// Counts a removal of the activity from the slot, or forgets one.
+    pub fn count_removal(&mut self, act: usize, slot: usize, more: bool) -> Result<(), Stop>
+        requires { (act < self.old.sizes.acts) × (slot < self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let count = self.tried.get(act, slot);
+        if more && count + 1 < ANY {
+            self.tried.set(act, slot, count + 1);
+            return Ok(());
+        }
+        if !more && count > 0 {
+            self.tried.set(act, slot, count - 1);
+            return Ok(());
+        }
+        Err(Stop::Internal(6))
+    }
+
+    pub fn set_rank(&mut self, act: usize, rank: usize)
+        requires { (act < self.old.sizes.acts) × (rank ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.ranks.set(act, rank);
+    }
+
+    pub fn learn(&mut self, act: usize, failed: bool)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.rates.learn(act, failed);
+    }
+}

@@ -15,7 +15,7 @@ config.liveIntervalMs = 20;
 const data = makeData(openDb(":memory:", path.resolve(import.meta.dirname, "../drizzle")));
 const app = makeApp(data);
 const ORIGIN = "http://localhost";
-const FET = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0"><Mode>Official</Mode><Students_List><Year><Name>Y7</Name><Number_of_Students>0</Number_of_Students><Group><Name>Y7 A</Name><Number_of_Students>0</Number_of_Students></Group></Year></Students_List><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List><Activities_List><Activity><Subject>Maths</Subject><Duration>1</Duration><Total_Duration>1</Total_Duration><Id>1</Id><Activity_Group_Id>0</Activity_Group_Id><Active>true</Active></Activity></Activities_List></fet>`;
+const FET = `<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1"><Mode>Official</Mode><Students_List><Year><Name>Y7</Name><Number_of_Students>0</Number_of_Students><Group><Name>Y7 A</Name><Number_of_Students>0</Number_of_Students></Group></Year></Students_List><Subjects_List><Subject><Name>Maths</Name></Subject></Subjects_List><Activities_List><Activity><Subject>Maths</Subject><Duration>1</Duration><Total_Duration>1</Total_Duration><Id>1</Id><Activity_Group_Id>0</Activity_Group_Id><Active>true</Active></Activity></Activities_List></fet>`;
 
 type Caller = "owner" | "editor" | "viewer" | "outsider" | "nobody";
 const CALLERS: Caller[] = ["owner", "editor", "viewer", "outsider", "nobody"];

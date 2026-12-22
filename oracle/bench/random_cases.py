@@ -14,7 +14,7 @@ sys.dont_write_bytecode = True
 import model  # noqa: E402
 import random_rules  # noqa: E402
 
-EXAMPLES = ROOT / "upstream" / "fet-7.14.0" / "examples"
+EXAMPLES = ROOT / "upstream" / "fet-7.14.1" / "examples"
 SIZES = range(20_000, 700_000)
 CONSTRAINTS = [t for t in model.TYPES.values() if re.match("Students|Teacher|Room|Building|Activit", t["name"])]
 any_value = random_rules.value

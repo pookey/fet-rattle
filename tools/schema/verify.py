@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Checks schema.json, reading.json and the rules in docs/design/model.md against the original FET 7.14.0.
+"""Checks schema.json, reading.json and the rules in docs/design/model.md against the original FET 7.14.1.
 
   tools/schema/verify.py WORK [EXAMPLES]
   tools/schema/verify.py WORK --again     compare with what the original wrote the last time
 
 It makes .fet files in WORK (about 17,000: every constraint element with every form of its fields, then each with damaged
 fields, and a small timetable damaged in every place), adds the .fet files below EXAMPLES, and has the original read and
-write them all, with the docker image fet-readwrite:7.14.0 (tools/schema/reference/build.sh). Then it reads and writes them with
+write them all, with the docker image fet-readwrite:7.14.1 (tools/schema/reference/build.sh). Then it reads and writes them with
 model.py and compares the written file, the messages with their line and column, and the descriptions of the constraints, and that
 reading and writing that file again gives the same. Files
 that the original aborts on are counted apart: there is nothing to compare. "ok once" is a file that the original writes but
@@ -22,7 +22,7 @@ import sys
 sys.dont_write_bytecode = True
 import model
 
-IMAGE = "fet-readwrite:7.14.0"
+IMAGE = "fet-readwrite:7.14.1"
 
 
 def el(tag, *inside):
@@ -187,7 +187,7 @@ def make(folder):
         wrap = "Time_Constraints_List" if part == "time" else "Space_Constraints_List"
         for row in rows:
             tag, reader = row["tag"], row["reader"]
-            versions = {"new": [("7.14.0", "Mornings_Afternoons"), ("5.40.0", None)], "old": [("5.40.0-ma", None)]}.get(row["when"], [("7.14.0", "Mornings_Afternoons"), ("7.14.0", "Official"), ("5.40.0-ma", None), ("4.2.1", None)])
+            versions = {"new": [("7.14.1", "Mornings_Afternoons"), ("5.40.0", None)], "old": [("5.40.0-ma", None)]}.get(row["when"], [("7.14.1", "Mornings_Afternoons"), ("7.14.1", "Official"), ("5.40.0-ma", None), ("4.2.1", None)])
             p = model.READING["readers"].get(reader) if reader else None
             for k, (version, mode) in enumerate(versions):
                 m, body = Make(), ""
@@ -207,8 +207,8 @@ def make(folder):
                     for bad in damage(text):
                         save("bad-%s-%d" % (reader, k), base(version, mode, el(wrap, el(tag, *(parts[:i] + [bad] + parts[i + 1:])))))
                         k += 1
-    small = base("7.14.0", small=True)
-    for k, v in enumerate(("", "x", "1.2", "3.0.0", "4.99.9", "5.0.0", "5.1.0-ma", "5.1.0-ma2", "5.1.0-max", "5.1.0-morocco", "5.1.0-morocco_x", "5.1.0-algeria-1", "5.1.0-bp", "5.1.0-mathmake", "5.1.0-mathmake9", "6.0.0", "6.0.0-ma", "7.14.0", "7.14.1", "8.0.0", "7.13.99", "99999999999.0.0", "7.14.0 ")):
+    small = base("7.14.1", small=True)
+    for k, v in enumerate(("", "x", "1.2", "3.0.0", "4.99.9", "5.0.0", "5.1.0-ma", "5.1.0-ma2", "5.1.0-max", "5.1.0-morocco", "5.1.0-morocco_x", "5.1.0-algeria-1", "5.1.0-bp", "5.1.0-mathmake", "5.1.0-mathmake9", "6.0.0", "6.0.0-ma", "7.14.0", "7.14.1", "7.14.2", "8.0.0", "7.13.99", "99999999999.0.0", "7.14.1 ")):
         for mode in ("", "x"):
             s = base(v, small=True)
             save("version-%d%s" % (k, mode), s if mode else re.sub("<Mode>.*?</Mode>|<Real_Days_List>.*?</Real_Days_List>|<Mornings_Afternoons_Behavior>.*?</Mornings_Afternoons_Behavior>", "", s, flags=re.S))
@@ -237,9 +237,9 @@ def make(folder):
         save("exceptions-%d" % k, base(v, "Official", small=True).replace("</Teachers_List>\n", "</Teachers_List>\n" + days))
     numbers = ["0.0078125", "12.3456785", "97.123456789", "1e1", "1E+1", ".5", "5.", "+5", "-0.0", "-0.0000001", "100.0000001", "100.00001", "1,5", "1,000", "1,000.5", "12,34", "0x10", "inf", "nan", " 50 ", "", "abc",
                "0.0000005", "0.0000015", "33.3333335", "1e400", "1e-400", "99.9999995", "--5", "5 0", "1_0", "1e", "infinity", "50%", "0.1234565", "64.0000005", "\t7\n", "0,050", ",5", "1,000,000", "1e1.5", "."]
-    save("numbers", base("7.14.0", constraints=el("Time_Constraints_List", *[el("ConstraintTeachersMaxGapsPerWeek", el("Weight_Percentage", x), el("Max_Gaps", x), el("Comments", x)) for x in numbers])))
+    save("numbers", base("7.14.1", constraints=el("Time_Constraints_List", *[el("ConstraintTeachersMaxGapsPerWeek", el("Weight_Percentage", x), el("Max_Gaps", x), el("Comments", x)) for x in numbers])))
     ints = ["5", "05", " 5 ", "+5", "-5", "5.0", "", "abc", "2147483647", "2147483648", "-2147483648", "-2147483649", "1e1", "0x5", "1 2", "+ 5", "1,000", "+-5", "\t5\n", "-0"]
-    save("ints", base("7.14.0", "Official").replace("<Teachers_List>", "<Teachers_List>" + "".join(el("Teacher", el("Name", "n%d" % i), el("Target_Number_of_Hours", x)) for i, x in enumerate(ints))))
+    save("ints", base("7.14.1", "Official").replace("<Teachers_List>", "<Teachers_List>" + "".join(el("Teacher", el("Name", "n%d" % i), el("Target_Number_of_Hours", x)) for i, x in enumerate(ints))))
     return n
 
 

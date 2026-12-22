@@ -81,6 +81,13 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
+    case "lockMany":
+    case "unlockMany": {
+      const w = e.which as { kind: string; days?: number[]; tag?: string };
+      const what = e.time && e.space ? "times and rooms" : e.time ? "times" : "rooms";
+      const of = w.kind === "days" ? ` on ${w.days?.length === 1 ? "one day" : `${w.days?.length} days`}` : w.kind === "tag" ? ` with the tag ${w.tag}` : "";
+      return `${e.op === "lockMany" ? "Locked" : "Unlocked"} the ${what} of the lessons${of || " of the whole timetable"}`;
+    }
     case "unlockAll":
       return `Unlocked every lesson's ${e.time && e.space ? "time and room" : e.time ? "time" : "room"}`;
     default:

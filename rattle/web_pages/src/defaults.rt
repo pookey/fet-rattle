@@ -2,7 +2,7 @@
 //! `addormodifyspaceconstraint.cpp` 221): do not edit. The value that the dialog's spin box or check box starts with, for each mode
 //! (other modes, then mornings and afternoons); `None` where the dialog sets none.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 use model_schema::{Limit, Start};
 

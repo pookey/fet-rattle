@@ -1,7 +1,7 @@
 """Reads a .fet file into the plain form that solve.py works on. Research prototype, not part of the app or the port.
 
 Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: the meaning of every constraint follows
-src/engine/{rules,generate_pre,timeconstraint,spaceconstraint}.cpp of FET 7.14.0.
+src/engine/{rules,generate_pre,timeconstraint,spaceconstraint}.cpp of FET 7.14.1.
 Any file version is read, through tools/schema/model.py. A constraint that solve.py doesn't know raises Unsupported: none is skipped.
 """
 import os
@@ -18,7 +18,7 @@ class Unsupported(Exception):
 
 
 def canonical(path):
-    """The file as FET 7.14.0 writes it, as an XML tree."""
+    """The file as FET 7.14.1 writes it, as an XML tree."""
     with open(path, "rb") as fh:
         rules = model.Reader(fh.read()).read()
     if rules is None:

@@ -13,7 +13,7 @@ ROOT = os.path.dirname(HERE)
 sys.path.insert(0, HERE)
 import run as runmod  # noqa: E402
 
-SRC = os.path.join(ROOT, "upstream", "fet-7.14.0", "src", "engine")
+SRC = os.path.join(ROOT, "upstream", "fet-7.14.1", "src", "engine")
 KEEP = [  # files kept in full (relative to the run folder), compressed
     "out/timetables/{stem}/{stem}_activities.xml",
     "out/timetables/{stem}/{stem}_soft_conflicts.txt",

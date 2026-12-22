@@ -1,12 +1,12 @@
 #!/bin/sh
-# Builds fet-cl 7.14.0 with the options of one variant, from its unmodified source except for "patched", "search" and the "-trace" variants.
+# Builds fet-cl 7.14.1 with the options of one variant, from its unmodified source except for "patched", "search" and the "-trace" variants.
 # Runs inside the fet-bench image:
 #   oracle/bench/bench.sh build VARIANT...        (variants: see the case below)
 # Result: oracle/work/bench/bin/VARIANT/fet-cl
 set -eu
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 OUT="$ROOT/oracle/work/bench"
-SRC="$ROOT/upstream/fet-7.14.0"
+SRC="$ROOT/upstream/fet-7.14.1"
 JOBS=${JOBS:-4}
 
 build() { # name, compiler, compile options, link options
@@ -28,10 +28,10 @@ copied_source() { # a copy of FET's source to change
   SRC=/tmp/source
 }
 speed_patches() { # applies the speed patches to the copy
-  for p in "$ROOT"/patches/fet-7.14.0/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+  for p in "$ROOT"/patches/fet-7.14.1/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
 }
-search_patches() { # changes the search itself, on top of the speed patches: patches/fet-7.14.0-search
-  for p in "$ROOT"/patches/fet-7.14.0-search/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+search_patches() { # changes the search itself, on top of the speed patches: patches/fet-7.14.1-search
+  for p in "$ROOT"/patches/fet-7.14.1-search/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
 }
 trace() { python3 -I "$ROOT/oracle/bench/trace.py" "$SRC"; }
 gcc() { build "$1" g++ "$2" "${3:-}" gcc-ar gcc-ranlib; }

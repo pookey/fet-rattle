@@ -3,7 +3,7 @@
 //! (7200, 7424, 7865), and `writeActivitiesStudents` (7258) and the others for several activities.
 //! Which slots are not available, or breaks, comes from the active constraints, as `computeNotAvailableTimes` in `generate_pre.cpp` (16320).
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]

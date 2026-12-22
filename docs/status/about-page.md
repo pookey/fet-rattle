@@ -4,7 +4,7 @@
 downsides. Anyone can read it without signing in.
 
 - `app/web/src/pages/About.tsx` has the text. `about-fet/parts.tsx` has the chart and diagrams. `about-fet/excerpts.ts` has the code, copied from the patches.
-- **`about-fet/status.ts` says which parts are in the app.** Change `newSearch` when `patches/fet-7.14.0-search` is merged, and `impossibleCheck`
+- **`about-fet/status.ts` says which parts are in the app.** Change `newSearch` when `patches/fet-7.14.1-search` is merged, and `impossibleCheck`
   when `docs/status/impossible.md` is. The page's words and links follow.
 - The figures come from `oracle/bench/RESULTS.md` and `docs/status/` (`fet-speed`, `fet-build`, `fet-search`, `solver-research`, `impossible`).
   Nothing checks them automatically, so change the page when those change.

@@ -7,7 +7,7 @@ import { EXCERPTS, type Excerpt } from "../web/src/pages/about-fet/excerpts.js";
 import { IN_THE_APP } from "../web/src/pages/about-fet/status.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
-const SEARCH = "patches/fet-7.14.0-search/";
+const SEARCH = "patches/fet-7.14.1-search/";
 
 describe("the About page's code", () => {
   it("says that the new search is in the app only if its patches are here", () => {
