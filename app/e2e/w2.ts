@@ -100,7 +100,7 @@ async function run(scheme: "light" | "dark") {
       await settle(page);
       await axe(page, `${scheme} ${ex.mode} ${label}`);
       if (path.startsWith("view")) {
-        lessons += await page.locator("table td div.rounded-md").count();
+        lessons += await page.locator("table td .lesson").count();
         if ("noTimetable" in ex && !(await page.getByText("No timetable to show yet").count())) problems.push(`${scheme} ${ex.mode}: a file with no timetable doesn't say so`);
       }
       if (ex === EXAMPLES[0] || path === "view?view=students") await shot(`3-${ex.name}-${(path || "overview").replace(/[/?=]/g, "-")}`);

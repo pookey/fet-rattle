@@ -51,8 +51,8 @@ try {
   step(`${files} result files stored`);
 
   await page.click("a:has-text('Open the timetable')");
-  await page.locator("table td div.rounded-md").first().waitFor();
-  const cells = await page.locator("table td div.rounded-md").count();
+  await page.locator("table td .lesson").first().waitFor();
+  const cells = await page.locator("table td .lesson").count();
   step(`the timetable grid shows ${cells} lessons for the first teacher`);
   await shot("w0-3-grid");
   if (errors.length) throw new Error("errors in the page: " + errors.join("; "));

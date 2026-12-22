@@ -331,6 +331,22 @@ export function makeApp(data: Data) {
     return importModel(c, readFileSync(path.join(config.examples, ex.path)), ex.name + ".fet", "FET example: " + ex.path, { kind: "example", path: ex.path });
   });
 
+  /** A copy of a timetable's latest revision as a new timetable, such as next year's, with its lessons unlocked if asked (FET's
+   * "Unlock all activities without a generated timetable", src/edit/lock.ts). Pupils are not copied: their names belong to one
+   * timetable (docs/design/webapp.md, "Pupils and their classes"). */
+  api.post("/orgs/:org/timetables/:tt/copy", async (c) => {
+    const s = scope(c, "edit");
+    const body = z.object({ name: z.string().trim().min(1, "Give the copy a name").max(200), unlock: z.boolean().default(false) }).parse(await c.req.json());
+    const r = data.getRevision(s, c.req.param("tt"));
+    let model = r.model;
+    if (body.unlock) {
+      const a = applyEdit(model, { op: "unlockAll", time: true, space: true });
+      if (a.ok) model = a.model;
+    }
+    const id = data.createTimetable(s, body.name, r.timetable.source, model, { kind: "copy", name: r.timetable.name, revision: r.number, unlocked: body.unlock });
+    return c.json({ id }, 201);
+  });
+
   api.get("/orgs/:org/timetables/:tt", (c) => {
     const s = scope(c, "view");
     const r = data.getRevision(s, c.req.param("tt"));

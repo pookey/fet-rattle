@@ -74,7 +74,7 @@ COPY oracle/cpsat/problem.py oracle/cpsat/solve.py oracle/cpsat/explain.py oracl
 RUN python3 -m compileall -q /opt/fet/check/tools /opt/fet/check/oracle && /opt/fet/check/venv/bin/python /opt/fet/check/oracle/cpsat/why.py --help >/dev/null
 
 FROM ubuntu:26.04 AS app
-RUN apt-get update && apt-get install -y --no-install-recommends nodejs python3 libqt6core6t64 tini && rm -rf /var/lib/apt/lists/* \
+RUN apt-get update && apt-get install -y --no-install-recommends nodejs python3 libqt6core6t64 tini ca-certificates && rm -rf /var/lib/apt/lists/* \
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
 COPY --from=engine-fast /fet-cl /usr/local/bin/fet-cl
 COPY --from=fet-source /fet/examples /opt/fet/examples
