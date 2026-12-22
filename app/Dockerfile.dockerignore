@@ -5,6 +5,9 @@
 !tools/schema/reading.json
 !tools/schema/reference/driver.cpp
 !oracle/bench/build.sh
+!tools/schema/model.py
+!oracle/cpsat/*.py
+!oracle/cpsat/requirements.txt
 !patches/
 app/node_modules
 app/dist

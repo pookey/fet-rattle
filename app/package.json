@@ -59,6 +59,7 @@
     "check:w2": "tsx e2e/w2.ts",
     "check:w3": "tsx e2e/w3.ts",
     "check:u2": "tsx e2e/u2.ts",
+    "check:public": "tsx e2e/public.ts",
     "check:dayhour": "tsx scripts/dayhour-check.ts",
     "check:edits": "tsx scripts/edits-check.ts",
     "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",
@@ -69,6 +70,7 @@
     "check:w5-browser": "npm run build && tsx e2e/w5.ts",
     "check:w6": "tsx scripts/w6-check.ts",
     "check:w6-browser": "tsx e2e/w6.ts",
+    "check:possible-browser": "tsx e2e/possible.ts",
     "db:generate": "drizzle-kit generate"
   }
 }

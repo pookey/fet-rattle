@@ -8,6 +8,7 @@ import { api, type Job, type TimetableInfo } from "../../api";
 import { useConfig } from "../../App";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
+import { Clash, CheckNote } from "./Finding";
 import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
 const LIMITS = [
@@ -219,6 +220,8 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             <div className="h-full rounded-full bg-accent-600 transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>
           <p className="muted mt-2 text-xs">FET goes back and forth as it searches, so this number can fall as well as rise. Stopping keeps the best timetable found so far.</p>
+          {p?.finding && <Clash job={j} finding={p.finding} running />}
+          {p?.proved && <p className="mt-3 text-sm">This timetable looks impossible. Working out which rules clash…</p>}
         </div>
       )}
       {!running && j.state !== "queued" && (
@@ -228,15 +231,19 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
               {j.result?.softConflicts ? `${j.result.softConflicts.broken} soft constraints are not fully met (total ${j.result.softConflicts.total}).` : null}
             </Alert>
           )}
+          {j.result?.finding && <Clash job={j} finding={j.result.finding} />}
           {(j.outcome === "timed out" || j.outcome === "interrupted") && (
             <Alert tone="warning" title={`${placed.toLocaleString()} of ${p?.total.toLocaleString() ?? "?"} activities were placed`}>
-              The best timetable found so far is kept. Try a longer time limit, or look at the constraints of the activities FET couldn't place.
+              {j.result?.finding?.outcome === "impossible"
+                ? "The best timetable found so far is kept. A longer time limit won't help until the rules above are changed."
+                : "The best timetable found so far is kept. Try a longer time limit, or look at the constraints of the activities FET couldn't place."}
             </Alert>
           )}
           {j.outcome === "impossible" && <Alert tone="error" title="FET found that this timetable is impossible">The activity it couldn't place is below. Its constraints, or those of the activities placed before it, can't all hold at once.</Alert>}
           {j.state === "failed" && !j.result?.errors?.length && <Alert tone="error" title="The engine refused this timetable">{j.error}</Alert>}
           {j.state === "failed" && !!j.result?.errors?.length && <p className="text-sm font-medium">FET refused to start, because the data can't work as it is:</p>}
           <Messages job={j} />
+          {j.result?.finding && <CheckNote finding={j.result.finding} />}
           <Difficult job={j} />
           <SoftConflicts job={j} />
           <div className="flex flex-wrap gap-2">

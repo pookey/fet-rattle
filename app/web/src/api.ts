@@ -1,9 +1,9 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
 import type { EngineId } from "../../src/engine/engines";
 import type { Activity, FetModel, Summary } from "../../src/translator/model";
-import type { Placement, SoftConflicts } from "../../src/translator/results";
+import type { Finding, Placement, SoftConflicts } from "../../src/translator/results";
 
-export type { Activity, FetModel, Placement, Summary };
+export type { Activity, FetModel, Finding, Placement, Summary };
 
 export class ApiError extends Error {
   constructor(public status: number, message: string, public body: any) {
@@ -100,6 +100,8 @@ export interface JobResult {
   difficult?: { suspect: number | null; chain: number[] } | null;
   errors?: string[];
   warnings?: string[];
+  /** What the check beside FET found; none if FET made a timetable or refused the data. */
+  finding?: Finding;
 }
 
 export interface Job {
@@ -107,7 +109,7 @@ export interface Job {
   revision: number;
   state: JobState;
   outcome: string | null;
-  progress: { placed: number; total: number; at: number } | null;
+  progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding } | null;
   settings: { timeLimitSeconds: number; engine?: EngineId };
   seeds?: number[];
   log?: string;

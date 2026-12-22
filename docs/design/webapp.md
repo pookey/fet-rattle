@@ -66,6 +66,7 @@ the stock program and a Rattle binary are interchangeable.
 |---|---|---|---|
 | Read and check a `.fet` file | The app's translator, which gives FET's result and messages (W1). `fet-cl` can't do it: it refuses a time limit of 0 seconds | `xml_fet` / `model_cli`: same bytes and messages on 16,822 files | Yes (phase 3) |
 | Prepare: impossible-data checks before generating | `fet-cl`'s precompute messages | `precompute` | Partly (5b) |
+| Explain why a timetable is impossible, beside generating | `oracle/cpsat/why.py`, a constraint solver (`docs/status/impossible.md`). FET itself never proves this | None yet: a small proved checker of the reason would fit | No |
 | Generate | `fet-cl --inputfile --outputdir --timelimitseconds --randomseed...`, reading `*_data_and_timetable.fet` and `*_activities.xml`, or `out-highest/` on a timeout | `generate` | No (5c paused) |
 | Certify: every hard constraint holds | Nothing in stock FET; the app trusts its result | `valid::certify` | Pilot only (phase 4) |
 | Export HTML, CSV, XML | `fet-cl`'s own output files | `export_cli`: same 58 kinds of file | Yes (phase 6) |

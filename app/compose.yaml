@@ -46,6 +46,9 @@ services:
         condition: service_started
     # The engine needs no network: the worker reaches the database through the shared volume.
     network_mode: none
+    # The check for impossible timetables, which runs beside FET, ends when it uses more than this. Empty FET_CHECK turns it off.
+    environment:
+      FET_CHECK_MEMORY_MB: ${FET_CHECK_MEMORY_MB:-450}
     volumes:
       - data:/data
     tmpfs:
