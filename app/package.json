@@ -51,7 +51,7 @@
     "dev:api": "FET_DEV_SIGNIN=true tsx watch src/server/main.ts",
     "dev:worker": "tsx src/worker/main.ts",
     "dev:web": "vite",
-    "build": "vite build && esbuild src/server/main.ts src/worker/main.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist --entry-names=[dir]/[name] --outbase=src",
+    "build": "vite build && esbuild src/server/main.ts src/worker/main.ts src/db/restore-cli.ts --bundle --platform=node --format=esm --target=node22 --packages=external --outdir=dist --entry-names=[dir]/[name] --outbase=src",
     "typecheck": "tsc -p . && tsc -p web",
     "test": "vitest run",
     "check:w1": "tsx scripts/w1-check.ts",

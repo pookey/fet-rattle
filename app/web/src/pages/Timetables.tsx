@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { BookOpen, CalendarDays, FileUp, Search, Sparkles } from "lucide-react";
+import { BookOpen, CalendarDays, FileUp, Plus, Search, Sparkles } from "lucide-react";
+import { NewTimetable } from "../components/NewTimetable";
 import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, type ExampleFile, type Message, type TimetableListItem } from "../api";
@@ -16,6 +17,7 @@ export function Timetables() {
   const navigate = useNavigate();
   const fileInput = useRef<HTMLInputElement>(null);
   const [examplesOpen, setExamplesOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
   const [error, setError] = useState<{ text: string; messages?: Message[] } | null>(null);
   const me = useMe();
   const canEdit = me.data?.orgs.find((o) => o.id === org)?.role !== "viewer";
@@ -38,11 +40,14 @@ export function Timetables() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Timetables</h1>
-          <p className="muted mt-1 text-sm">{canEdit ? "Import a FET file, or start from one of FET's examples." : "You can look at these timetables. Ask an owner if you need to change them."}</p>
+          <p className="muted mt-1 text-sm">{canEdit ? "Start a new timetable, import a FET file, or try one of FET's examples." : "You can look at these timetables. Ask an owner if you need to change them."}</p>
         </div>
         <div className={canEdit ? "flex gap-2" : "hidden"}>
           <button className="btn-secondary" onClick={() => setExamplesOpen(true)}>
             <Sparkles className="size-4" /> Try an example
+          </button>
+          <button className="btn-secondary" onClick={() => setNewOpen(true)}>
+            <Plus className="size-4" /> New timetable
           </button>
           <button className="btn-primary" onClick={() => fileInput.current?.click()} disabled={upload.isPending}>
             {upload.isPending ? <Spinner className="size-4 text-white" /> : <FileUp className="size-4" />} Import .fet file
@@ -125,6 +130,7 @@ export function Timetables() {
           </>
         )}
       </div>
+      <NewTimetable org={org!} open={newOpen} onOpenChange={setNewOpen} onDone={(r) => (setNewOpen(false), done({ id: r.id, messages: [] }))} />
       <ExamplesDialog open={examplesOpen} onOpenChange={setExamplesOpen} org={org!} onDone={done} onError={fail} />
     </div>
   );
@@ -230,7 +236,7 @@ function DropZone({ onFile, busy, onExamples, compact }: { onFile: (f: File) => 
         <button type="button" className="font-medium text-accent-700 underline-offset-2 hover:underline dark:text-accent-100" onClick={onExamples}>
           Try one of FET's examples
         </button>
-        .
+        , or start a new timetable above.
       </p>
       <input
         ref={input}

@@ -77,6 +77,7 @@ const ROWS: Row[] = [
   { method: "DELETE", route: "/orgs/:org/members/:person", need: "manage", also: ["editor"], url: (i) => `/orgs/${i.org}/members/${i.editorId}` },
   { method: "GET", route: "/orgs/:org/timetables", need: "view", url: (i) => `/orgs/${i.org}/timetables` },
   { method: "POST", route: "/orgs/:org/timetables", need: "edit", url: (i) => `/orgs/${i.org}/timetables?name=other.fet`, body: () => FET, type: "application/octet-stream" },
+  { method: "POST", route: "/orgs/:org/timetables/new", need: "edit", url: (i) => `/orgs/${i.org}/timetables/new`, body: () => ({ name: "New", days: ["Mon"], hours: ["1"] }) },
   { method: "POST", route: "/orgs/:org/timetables/from-example", need: "edit", url: (i) => `/orgs/${i.org}/timetables/from-example`, body: () => ({ path: "no/such/example.fet" }) },
   { method: "GET", route: "/orgs/:org/timetables/:tt", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}` },
   { method: "PATCH", route: "/orgs/:org/timetables/:tt", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}`, body: () => ({ name: "Renamed" }) },
@@ -102,6 +103,7 @@ const ROWS: Row[] = [
   { method: "GET", route: "/orgs/:org/timetables/:tt/events", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/events` },
   { method: "POST", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish`, body: (i) => ({ job: i.job }) },
   { method: "DELETE", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish` },
+  { method: "GET", route: "/orgs/:org/export", need: "manage", url: (i) => `/orgs/${i.org}/export` },
   { method: "GET", route: "/p/:link", need: "anyone", url: () => "/p/no-such-link-at-all" },
 ];
 
