@@ -32,6 +32,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
       "A guide that shows a new timetable what to add, in order.",
       "Statistics, as FET's: lessons and hours per teacher (against their target), per class and per subject.",
+      "FET's activity planning: a table of classes by subjects and one of teachers, from which activities are added, given a new teacher, swapped or deleted.",
     ],
   },
   {
@@ -92,7 +93,6 @@ const COMING: { title: string; text: string }[] = [];
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
-  { title: "Activity planning", text: "FET's grid of students sets by subjects, for adding and changing many activities at once." },
   { title: "Some questions FET asks", text: "Setting a teacher's mornings-and-afternoons behaviour after adding them, and FET's second question when adding a split activity." },
   { title: "Settings of FET's own files", text: "How much FET's HTML timetables show. The files use FET's default settings." },
   { title: "Languages", text: "The app is in English only. FET is translated into many languages." },

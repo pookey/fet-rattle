@@ -17,6 +17,7 @@ import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
+import { type PlanAsk, planAsk, planChange, SHOWN } from "./planning.js";
 import { describeActivity, FILTER_HOW, FILTER_ON, filtered, filterProblem } from "./activityfilter.js";
 import { FIELDS, importCsv, MAX_CSV, type ImportResult } from "./importcsv.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
@@ -61,6 +62,18 @@ const which = z.discriminatedUnion("kind", [
   }),
 ]);
 const nameP = z.object({ name: z.string(), longName: z.string() });
+const shown = z.enum(SHOWN);
+const where = z.object({ students: z.string().optional(), subject: z.string().optional(), teacher: z.string().optional() });
+const related = z.object({ teachers: z.boolean(), students: z.boolean(), subjects: z.boolean() });
+/** Activity planning's actions (src/edit/planning.ts). */
+const planAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("delete"), shown, where, related }),
+  z.object({ action: z.literal("changeTeacher"), shown, where, teacher: z.string(), related }),
+  z.object({ action: z.literal("swapTeachers"), shown, a: where, b: where, clearEmpty: z.boolean() }),
+  z.object({ action: z.literal("swapStudents"), shown, a: where, b: where, clearEmpty: z.boolean() }),
+  z.object({ action: z.literal("swapTeacher"), shown, teacher: z.string(), other: z.string(), related }),
+  z.object({ action: z.literal("deleteAll") }),
+]);
 
 export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("general"), institution: z.string(), comments: z.string() }),
@@ -104,6 +117,7 @@ export const Edit = z.discriminatedUnion("op", [
     isolated: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   }),
   z.object({ op: z.literal("removeRedundant") }),
+  z.object({ op: z.literal("planning"), plan: planAction }),
   z.object({
     op: z.literal("initialOrder"),
     change: z.discriminatedUnion("action", [
@@ -621,6 +635,11 @@ function change(m: FetModel, e: Edit) {
       if (e.which.kind === "filter") refuse(filterProblem(e.which.filter));
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(unlockMany(m, e.which, e.time, e.space, e.lessons ?? []));
+    case "planning": {
+      const r = planChange(m, e.plan);
+      if (typeof r === "string") return refuse(r);
+      return;
+    }
     case "importCsv": {
       const r = importCsv(m, e);
       if (typeof r === "string") return refuse(r);
@@ -656,7 +675,7 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object; planning?: PlanAsk } | null {
   if ((edit.op === "lockMany" || edit.op === "unlockMany") && edit.which.kind === "filter") {
     // The list FET's dialog shows, with its numbers: "No: active / all" and "Dur: active / all".
     const problem = filterProblem(edit.which.filter);
@@ -678,6 +697,18 @@ export function preview(model: FetModel, edit: Edit): { activities: number; time
       timeConstraints: Math.abs(copy.timeConstraints.length - model.timeConstraints.length),
       spaceConstraints: Math.abs(copy.spaceConstraints.length - model.spaceConstraints.length),
       picked: { number: [active.length, acts.length], duration: [sum(active), sum(acts)], list: acts.slice(0, 500).map((a) => ({ id: a.id, text: describeActivity(a), active: a.active })) },
+    };
+  }
+  if (edit.op === "planning") {
+    // What FET would ask, and, with the answers given, how many activities and constraints go.
+    const copy = structuredClone(model);
+    planChange(copy, edit.plan);
+    const gone = (x: unknown[], y: unknown[]) => x.length - y.length;
+    return {
+      activities: gone(model.activities, copy.activities),
+      timeConstraints: gone(model.timeConstraints, copy.timeConstraints),
+      spaceConstraints: gone(model.spaceConstraints, copy.spaceConstraints),
+      planning: planAsk(model, edit.plan),
     };
   }
   if (edit.op === "importCsv") {
