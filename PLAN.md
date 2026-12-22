@@ -171,6 +171,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U7 (`docs/status/U7.md`): spread split lessons over the week and remove redundant min days constraints, as FET's two tools.
 - U8 (`docs/status/U8.md`): generation order page, FET's group activities in the initial order.
 - U9 (`docs/status/U9.md`): lock or unlock the last lessons of the students' days, FET's advanced lock.
+- U10 (`docs/status/U10.md`): download FET's CSV files for spreadsheets (data and timetable).
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

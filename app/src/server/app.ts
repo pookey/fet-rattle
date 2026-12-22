@@ -16,6 +16,8 @@ import { compareModels } from "../edit/compare.js";
 import DEFAULTS from "../edit/defaults.json" with { type: "json" };
 import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
+import { exportCsv } from "../translator/csv.js";
+import type { Placement } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "./config.js";
 import { arrive, hereNow } from "./live.js";
@@ -383,6 +385,47 @@ export function makeApp(data: Data) {
     const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
     const fileName = (r.timetable.name.replace(/[^A-Za-z0-9 _-]+/g, "").trim() || "timetable") + ".fet";
     return c.body(writeFet(r.model), 200, { "Content-Type": "application/xml; charset=utf-8", "Content-Disposition": `attachment; filename="${fileName}"` });
+  });
+
+  /** FET's CSV export (src/translator/csv.ts) as a zip: the data of the latest revision, or with `job` (an id, or "latest" for the
+   * newest generation that made a timetable) that generation's revision and its timetable too. FET's three choices are `sep`,
+   * `quote` and `head`. */
+  api.get("/orgs/:org/timetables/:tt/csv", (c) => {
+    const s = scope(c, "view");
+    const tt = c.req.param("tt");
+    const q = z
+      .object({
+        sep: z.enum(["comma", "semicolon", "verticalbar"]).default("comma"),
+        quote: z.enum(["double", "single", "none"]).default("double"),
+        head: z.enum(["1", "0"]).default("1"),
+        job: z.string().max(100).optional(),
+      })
+      .parse(c.req.query());
+    let jobId = q.job;
+    if (jobId === "latest") {
+      jobId = data.listJobs(s, tt).find((j) => (data.getJob(s, j.id).result as { placements?: unknown[] } | null)?.placements?.length)?.id;
+      if (!jobId) throw new HttpError(422, "This timetable hasn't been generated yet");
+    }
+    let placements: Placement[] | null = null;
+    let rev: number | undefined;
+    if (jobId) {
+      const j = data.getJob(s, jobId);
+      if (j.timetableId !== tt) throw new HttpError(404, "No such job");
+      placements = (j.result as { placements?: Placement[] } | null)?.placements ?? null;
+      if (!placements?.length) throw new HttpError(422, "That generation has no timetable");
+      rev = j.revision;
+    }
+    const r = data.getRevision(s, tt, rev);
+    const files = exportCsv(r.model, placements, {
+      fieldSeparator: ({ comma: ",", semicolon: ";", verticalbar: "|" } as const)[q.sep],
+      textQuote: ({ double: '"', single: "'", none: "" } as const)[q.quote],
+      head: q.head === "1",
+    });
+    const base = r.timetable.name.replace(/[^A-Za-z0-9 _-]+/g, "").trim().replaceAll(" ", "_") || "timetable";
+    const enc = new TextEncoder();
+    const tree: Record<string, Uint8Array> = {};
+    for (const [name, text] of Object.entries(files)) if (name !== "timetable.csv" || placements) tree[`${base}_${name}`] = enc.encode(text);
+    return c.body(zipSync(tree, { level: 6 }), 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${base}-csv.zip"` });
   });
 
   // ---- editing (docs/design/webapp.md, "Editing together")
