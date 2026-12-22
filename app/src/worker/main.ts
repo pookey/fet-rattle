@@ -20,6 +20,30 @@ import { config } from "../server/config.js";
 const IMMEDIATE = { behavior: "immediate" } as const;
 const WORKER = `${os.hostname()}-${process.pid}`;
 const BASE = "timetable";
+/** How many times a job interrupted by a worker stopping (a restart of the app, or a crash) starts again by itself, from the
+ * beginning, with the same seeds. A job that keeps stopping its worker doesn't loop for ever. */
+export const MAX_RESTARTS = 2;
+/** Set when the worker is told to stop (an update of the app): the running job's engine is stopped at once and the job is put
+ * back in the queue, instead of running on until it is killed. */
+let shuttingDown = false;
+
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number };
+
+export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
+export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
+
+/** Puts an interrupted job back at the front of the queue to start again, or, after MAX_RESTARTS, says it can't be. Returns
+ * whether it was put back. */
+export function requeue(db: Pick<Db, "update">, job: { id: string; settings: unknown }): boolean {
+  const settings = job.settings as Settings;
+  const restarts = settings.restarts ?? 0;
+  if (restarts >= MAX_RESTARTS) return false;
+  db.update(jobs)
+    .set({ state: "queued", startedAt: null, worker: null, progress: null, settings: { ...settings, restarts: restarts + 1 } })
+    .where(and(eq(jobs.id, job.id), eq(jobs.state, "running")))
+    .run();
+  return true;
+}
 
 function claim(db: Db) {
   return db.transaction((tx) => {
@@ -30,18 +54,21 @@ function claim(db: Db) {
   }, IMMEDIATE);
 }
 
-/** A running job's progress is written every second. One silent for two minutes lost its worker: it can't be resumed,
- * so it is marked as failed, with the reason. */
-function recover(db: Db) {
-  const stale = Date.now() - 120_000;
-  for (const j of db.select({ id: jobs.id, progress: jobs.progress, startedAt: jobs.startedAt }).from(jobs).where(eq(jobs.state, "running")).all()) {
+/** A running job's progress is written every second. One silent for two minutes lost its worker (killed, or the machine
+ * stopped): it starts again from the beginning (requeue), or after MAX_RESTARTS is marked as failed with the outcome "lost". */
+export function recover(db: Db, now = Date.now()) {
+  const stale = now - 120_000;
+  for (const j of db.select({ id: jobs.id, progress: jobs.progress, startedAt: jobs.startedAt, settings: jobs.settings }).from(jobs).where(eq(jobs.state, "running")).all()) {
     const at = (j.progress as { at?: number } | null)?.at ?? j.startedAt?.getTime() ?? 0;
-    if (at < stale) {
-      db.update(jobs)
-        .set({ state: "failed", error: "The worker stopped while this job was running. Start it again.", finishedAt: new Date() })
-        .where(and(eq(jobs.id, j.id), eq(jobs.state, "running")))
-        .run();
+    if (at >= stale) continue;
+    if (requeue(db, j)) {
+      console.log(`job ${j.id}: its worker stopped; queued to start again`);
+      continue;
     }
+    db.update(jobs)
+      .set({ state: "failed", outcome: "lost", error: LOST, finishedAt: new Date() })
+      .where(and(eq(jobs.id, j.id), eq(jobs.state, "running")))
+      .run();
   }
 }
 
@@ -113,7 +140,8 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   const total = model.activities.filter((a) => a.active).length;
   const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
   let check: Check | null = null;
-  const stopRequested = () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true; // gone: its timetable was deleted
+  const byPerson = () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true; // gone: its timetable was deleted
+  const stopRequested = () => shuttingDown || byPerson();
   let placedSoFar = 0;
   const report = () => {
     const finding = check?.finding();
@@ -122,7 +150,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   };
   try {
     db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
-    const settings = job.settings as { timeLimitSeconds: number; fileName?: string; engine?: EngineId };
+    const settings = job.settings as Settings;
     const fet = writeFet(model);
     check = startCheck({ fet, model, workDir, timeLimitSeconds: settings.timeLimitSeconds });
     const res = await generate({
@@ -138,6 +166,13 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       },
       shouldStop: stopRequested,
     });
+    // Stopped because the worker is stopping, not by a person: start again with the next worker, while restarts remain. After
+    // them, it is kept as stopped, with the best timetable found, as when a person stops it.
+    const cut = shuttingDown && res.outcome === "interrupted" && !byPerson();
+    if (cut && requeue(db, job)) {
+      console.log(`job ${job.id}: the worker is stopping; queued to start again`);
+      return;
+    }
     const finding = await endCheck(check, res.outcome, stopRequested, report);
     if (res.outcome === "solved" && check.finding()?.outcome === "impossible") {
       // Both can't be right, and FET has the timetable to show for it.
@@ -163,7 +198,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
           outcome: res.outcome,
           log: res.stdout.slice(0, 200_000),
           result,
-          error: error ?? (state === "failed" ? failure(res.stdout, result as { errors?: string[] } | null) : null),
+          error: error ?? (state === "failed" ? failure(res.stdout, result as { errors?: string[] } | null) : cut ? INTERRUPTED : null),
           finishedAt: new Date(),
           progress: { placed: placed ?? 0, total, at: Date.now() },
         })
@@ -182,10 +217,10 @@ async function main() {
   recover(db);
   let lastRecover = Date.now();
   console.log(`worker ${WORKER} ready`);
-  let stopping = false;
-  process.on("SIGTERM", () => (stopping = true));
-  process.on("SIGINT", () => (stopping = true));
-  while (!stopping) {
+  const stop = () => (shuttingDown = true);
+  process.on("SIGTERM", stop);
+  process.on("SIGINT", stop);
+  while (!shuttingDown) {
     if (Date.now() - lastRecover > 60_000) {
       recover(db);
       lastRecover = Date.now();

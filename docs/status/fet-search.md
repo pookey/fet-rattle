@@ -67,3 +67,9 @@ and 4 at once 1/2.8, for 1.2 and 1.4 times the CPU time. It needs idle CPUs and 
 - Only `fet-cl` was tried, not FET's window with its several generations at once. The new state is in the `Generate` object, one per generation.
 - Restarting a run that is stuck wasn't tried. The spread of times suggests a gain on the hardest files.
 - FET 7.14.1 came out on 2026-12-22. The patches haven't been tried on it.
+
+## In the app (cloud container, 2026-12-22)
+The app offers this as "New search", beside "Original FET" and "Faster FET" (the default). Checked in the built image with the worker
+held to 1 CPU and 900 MB: `npx tsx e2e/w4.ts` generates with each engine. For the same seeds Original FET and Faster FET gave the same
+timetable and New search another one. FET's largest example file (5,433 activities) with a 30-second limit ended as "timed out" with its best timetable kept;
+the worker reached at least 790 of its 900 MB there, counting the files in `/tmp` and the check for impossible timetables.

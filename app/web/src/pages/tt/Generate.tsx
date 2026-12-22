@@ -28,6 +28,7 @@ export function OutcomeBadge({ job }: { job: Pick<Job, "state" | "outcome"> }) {
     interrupted: ["Stopped", "bg-slate-100 text-slate-700 dark:bg-slate-800 dark:text-slate-200", CircleStop],
     rejected: ["Refused", "bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-100", CircleAlert],
     error: ["Failed", "bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-100", CircleAlert],
+    lost: ["Interrupted", "bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100", CircleStop],
     failed: ["Failed", "bg-rose-100 text-rose-800 dark:bg-rose-900/60 dark:text-rose-100", CircleAlert],
   };
   const key = job.state === "queued" || job.state === "running" ? job.state : (job.outcome ?? job.state);
@@ -208,6 +209,11 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
           </button>
         )}
       </div>
+      {(running || j.state === "queued") && !!j.settings.restarts && (
+        <p className="mt-3 text-sm text-slate-600 dark:text-slate-300">
+          The app restarted while this was generating, so it started again from the beginning{j.settings.restarts > 1 ? ` (${j.settings.restarts} times)` : ""}.
+        </p>
+      )}
       {(running || j.state === "queued") && (
         <div className="mt-5">
           <div className="flex justify-between text-sm">
@@ -236,11 +242,15 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             <Alert tone="warning" title={`${placed.toLocaleString()} of ${p?.total.toLocaleString() ?? "?"} activities were placed`}>
               {j.result?.finding?.outcome === "impossible"
                 ? "The best timetable found so far is kept. A longer time limit won't help until the rules above are changed."
-                : "The best timetable found so far is kept. Try a longer time limit, or look at the constraints of the activities FET couldn't place."}
+                : `${j.error ?? "The best timetable found so far is kept."} Try a longer time limit, or look at the constraints of the activities FET couldn't place.`}
             </Alert>
           )}
           {j.outcome === "impossible" && <Alert tone="error" title="FET found that this timetable is impossible">The activity it couldn't place is below. Its constraints, or those of the activities placed before it, can't all hold at once.</Alert>}
-          {j.state === "failed" && !j.result?.errors?.length && <Alert tone="error" title="The engine refused this timetable">{j.error}</Alert>}
+          {j.state === "failed" && !j.result?.errors?.length && (
+            <Alert tone={j.outcome === "lost" ? "warning" : "error"} title={j.outcome === "lost" ? "The generation was interrupted" : j.outcome === "rejected" ? "The engine refused this timetable" : "The generation failed"}>
+              {j.error}
+            </Alert>
+          )}
           {j.state === "failed" && !!j.result?.errors?.length && <p className="text-sm font-medium">FET refused to start, because the data can't work as it is:</p>}
           <Messages job={j} />
           {j.result?.finding && <CheckNote finding={j.result.finding} />}

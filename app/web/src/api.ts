@@ -110,7 +110,8 @@ export interface Job {
   state: JobState;
   outcome: string | null;
   progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding } | null;
-  settings: { timeLimitSeconds: number; engine?: EngineId };
+  /** restarts: how many times it started over after its worker stopped (src/worker/main.ts, requeue). */
+  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number };
   seeds?: number[];
   log?: string;
   error?: string | null;
