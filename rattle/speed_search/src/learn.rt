@@ -1,0 +1,105 @@
+//! The smarter search of `patches/fet-7.14.0-search`: it learns which activities are hard to place again, and gives up on a slot as soon as it
+//! can't be chosen. Its floats are the same as the C++ ones, bit for bit, so that both make the same choices.
+
+use std::num::MaybeNan;
+use table::Row;
+
+/// `LEVEL_ONLY_BEST_SLOT`: from this level on, only the best slot is tried.
+pub const BEST_ONLY_FROM: usize = 1;
+
+/// How often each activity lately couldn't be placed again after it had to go: `failureRate`, from 0 to 1.
+#[derive(Drop)]
+pub struct Rates {
+    items: Vec<MaybeNan<f64>>,
+}
+
+impl Rates {
+    pub fn new(acts: usize) -> Rates {
+        let mut items = Vec::with_capacity(acts);
+        for i in 0..acts {
+            items.push(MaybeNan::new(0.0));
+        }
+        Rates { items }
+    }
+
+    #[inline(always)]
+    pub fn get(&self, act: usize) -> MaybeNan<f64> {
+        self.items[act]
+    }
+
+    /// `displacementCost`
+    #[inline(always)]
+    pub fn cost(&self, act: usize) -> MaybeNan<f64> {
+        self.items[act] * 20.0 + 1.0
+    }
+
+    pub fn learn(&mut self, act: usize, failed: bool) {
+        let old = self.items[act];
+        let goal: MaybeNan<f64> = if failed { MaybeNan::new(1.0) } else { MaybeNan::new(0.0) };
+        self.items[act] = old + (goal - old) * 0.02;
+    }
+
+    /// The highest rate first, and equal ones in the same order.
+    pub fn sort(&self, acts: &mut Row, start: usize, end: usize) {
+        for i in start + 1..end {
+            let act = acts.get(i);
+            let mut at = i;
+            while at > start && self.get(acts.get(at - 1)) < self.get(act) {
+                acts.set(at, acts.get(at - 1));
+                at -= 1;
+            }
+            acts.set(at, act);
+        }
+    }
+}
+
+/// What tells that a slot can't be chosen any more: `slotIsUseless`.
+#[derive(Drop)]
+pub struct Bar {
+    on: bool,
+    only_free: bool,
+    only_best: bool,
+    least: MaybeNan<f64>,
+    counted: usize,
+    so_far: MaybeNan<f64>,
+}
+
+impl Bar {
+    pub fn new(on: bool) -> Bar {
+        Bar { on, only_free: false, only_best: false, least: MaybeNan::new(0.0), counted: 0, so_far: MaybeNan::new(0.0) }
+    }
+
+    /// Before the slots of a level. `last` says that nothing can be moved from here.
+    pub fn start_level(&mut self, level: usize, last: bool) {
+        self.only_free = self.on && level > 0 && last;
+        self.only_best = self.on && level >= BEST_ONLY_FROM;
+        self.least = MaybeNan::new(2000000000.0);
+    }
+
+    #[inline(always)]
+    pub fn start_slot(&mut self) {
+        self.counted = 0;
+        self.so_far = MaybeNan::new(0.0);
+    }
+
+    #[inline(always)]
+    pub fn is_useless(&mut self, rates: &Rates, found: &Row) -> bool {
+        if self.only_free {
+            return found.len() > 0;
+        }
+        if !self.only_best {
+            return false;
+        }
+        for i in self.counted..found.len() {
+            self.so_far = self.so_far + rates.cost(found.get(i));
+        }
+        self.counted = found.len();
+        self.so_far >= self.least
+    }
+
+    pub fn finish_slot(&mut self, cost: MaybeNan<f64>) {
+        if cost < self.least {
+            self.least = cost;
+        }
+    }
+}

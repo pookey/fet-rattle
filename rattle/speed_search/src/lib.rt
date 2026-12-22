@@ -1,0 +1,26 @@
+//! The search of `generate_trial` with another data layout, to find out how fast it can be: `docs/status/rattle-speed.md`.
+//!
+//! It makes exactly the same search, call for call, for dumps of version 2 (basic clashes, times not available, minimum days between
+//! activities and teachers' gaps). What is different:
+//! - A teacher's day is one word with a bit for each hour, so hours and gaps are counted without a loop, and trying a slot writes nothing.
+//! - The timetables are kept up to date by the moves alone, and not made again in each round.
+//! - The conflicts of all slots of a level are in one row.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0. `generate_trial` cites the original.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod board;
+mod gaps;
+mod learn;
+mod masks;
+mod people;
+mod rooms;
+mod run;
+mod swap;
+mod view;
+mod work;
+
+pub use rooms::Rooms;
+pub use run::{Failure, Finished, Search, generate};

@@ -1,0 +1,256 @@
+//! `randomSwap`, as in `generate_trial::swap`, `clashes` and `days`.
+
+use crate::board::Board;
+use crate::gaps::limit_gaps;
+use crate::learn;
+use crate::rooms::{Rooms, choose_room, is_less};
+use crate::work::{Level, Work};
+use generate_input::chance::{choose, skip};
+use generate_input::{LEVELS, Problem, Stop};
+use rng::Rng;
+use table::Row;
+
+/// From this level on, only the best slot is tried.
+const BEST_ONLY_FROM: usize = 5;
+
+pub fn random_swap(p: &Problem, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], act: usize) -> Result<bool, Stop> {
+    let level = LEVELS.saturating_sub(levels.len());
+    if levels.len() == 0 || !b.count_call() {
+        return Ok(false);
+    }
+    let (mine, deeper) = levels.split_at_mut(1);
+    let mine = &mut mine[0];
+    let last = deeper.len() == 0 || b.calls >= b.limit;
+    work.bar.start_level(level, last);
+    if let Some(slot) = find_slots(p, rooms, b, work, rng, mine, level, act)? {
+        b.place(p, act, slot, work.room);
+        return Ok(true);
+    }
+    if level == 0 {
+        work.fallback = find_fallback(p, b, work, rng, mine)?;
+    }
+    for i in 0..mine.order.len() {
+        if deeper.len() == 0 || b.calls >= b.limit {
+            return Ok(false);
+        }
+        if make_room(p, rooms, b, work, rng, deeper, mine, act, mine.order.get(i))? {
+            return Ok(true);
+        }
+        if level >= BEST_ONLY_FROM || work.learns && level >= learn::BEST_ONLY_FROM {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+fn find_slots(p: &Problem, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize) -> Result<Option<usize>, Stop> {
+    loop {
+        let free = try_slots(p, rooms, b, work, rng, mine, level, act)?;
+        if free.is_some() || level > 0 || mine.order.len() > 0 {
+            return Ok(free);
+        }
+        if work.tries == 0 {
+            return Err(Stop::NoTime(act));
+        }
+        work.tries -= 1;
+    }
+}
+
+fn try_slots(p: &Problem, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize) -> Result<Option<usize>, Stop> {
+    work.shuffle(rng);
+    work.view.look(p, rooms, b, act);
+    work.enough = usize::MAX;
+    mine.clear();
+    for i in 0..p.sizes.slots {
+        let slot = work.slots.get(i);
+        if is_possible(p, rooms, b, work, rng, level, act, slot)? {
+            if work.found.len() == 0 {
+                return Ok(Some(slot));
+            }
+            mine.rooms.set(slot, work.room);
+            if work.learns {
+                let cost = mine.keep_cheap(&b.rates, &work.found, slot);
+                work.bar.finish_slot(cost);
+            } else {
+                if work.found.len() < work.enough {
+                    mine.keep(&work.found, slot);
+                    if level >= BEST_ONLY_FROM {
+                        work.enough = work.found.len();
+                    }
+                }
+            }
+        }
+    }
+    if !work.learns {
+        mine.sort();
+    }
+    Ok(None)
+}
+
+fn is_possible(p: &Problem, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, level: usize, act: usize, slot: usize) -> Result<bool, Stop> {
+    work.found.truncate(0);
+    let (day, first) = (b.day_of.get(slot), b.hour_of.get(slot));
+    if work.view.is_never(day, first) || work.view.is_maybe(day, first) && !skip(p.not_allowed.get(act, slot), rng) {
+        return Ok(false);
+    }
+    let span = p.duration.get(act);
+    if first + span > p.sizes.hours {
+        return Ok(false);
+    }
+    let bits = b.bits(p, act, slot);
+    if work.view.is_stuck(day, bits) {
+        return Ok(false);
+    }
+    work.bar.start_slot();
+    if work.view.is_taken(day, bits) {
+        find_clashes(p, b, act, slot, span, &mut work.found);
+        if work.bar.is_useless(&b.rates, &work.found) || work.found.len() >= work.enough && work.view.is_quiet(day, false) {
+            return Ok(false);
+        }
+    }
+    if work.view.is_near(day) {
+        if !keep_apart(p, b, rng, act, day, first, &mut work.found) || work.bar.is_useless(&b.rates, &work.found) {
+            return Ok(false);
+        }
+        if work.found.len() >= work.enough && work.view.is_quiet(day, true) {
+            return Ok(false);
+        }
+    }
+    if !limit_gaps(p, b, work, rng, level, act, day, bits)? || work.bar.is_useless(&b.rates, &work.found) {
+        return Ok(false);
+    }
+    choose_room(p, rooms, b, work, rng, level, act, slot)
+}
+
+#[inline(always)]
+fn claim(b: &Board, act: usize, found: &mut Row) -> bool {
+    if b.moved.get(act) == 1 {
+        return false;
+    }
+    found.insert(act);
+    true
+}
+
+/// The activities that the people of `act` have in these hours, which can all be moved.
+fn find_clashes(p: &Problem, b: &Board, act: usize, slot: usize, span: usize, found: &mut Row) {
+    let days = p.sizes.days;
+    for k in 0..span {
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            add_clash(p, b, slot + k * days, p.teachers_of.get(place), found);
+        }
+    }
+    for k in 0..span {
+        for place in b.people.subgroups.start(act)..b.people.subgroups.end(act) {
+            add_clash(p, b, slot + k * days, b.people.subgroups.get(place), found);
+        }
+    }
+}
+
+#[inline(always)]
+fn add_clash(p: &Problem, b: &Board, slot: usize, who: usize, found: &mut Row) {
+    let other = b.cells.get(slot, who);
+    if other != p.sizes.acts {
+        found.insert(other);
+    }
+}
+
+fn keep_apart(p: &Problem, b: &Board, rng: &mut Rng, act: usize, day: usize, first: usize, found: &mut Row) -> bool {
+    for place in p.pairs.start(act)..p.pairs.end(act) {
+        let slot = b.times.get(p.pairs.get(place));
+        if slot < p.sizes.slots {
+            let other_day = b.day_of.get(slot);
+            let apart = if day < other_day { other_day - day } else { day - other_day };
+            if p.pair_days.get(place) > apart && !check_pair(p, b, rng, act, day, first, place, slot, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn check_pair(p: &Problem, b: &Board, rng: &mut Rng, act: usize, day: usize, first: usize, place: usize, slot: usize, found: &mut Row) -> bool {
+    let other = p.pairs.get(place);
+    let (other_day, other_first) = (b.day_of.get(slot), b.hour_of.get(slot));
+    let ignored = skip(p.pair_weight.get(place), rng);
+    if p.pair_joined.get(place) == 1 {
+        let follows = first + p.duration.get(act) == other_first || other_first + p.duration.get(other) == first;
+        return ignored && (day != other_day || follows) || claim(b, other, found);
+    }
+    if !ignored {
+        return claim(b, other, found);
+    }
+    day != other_day || clear_day(p, b, act, other, p.pair_group.get(place), day, found)
+}
+
+fn clear_day(p: &Problem, b: &Board, act: usize, other: usize, group: usize, day: usize, found: &mut Row) -> bool {
+    for place in p.groups.start(group)..p.groups.end(group) {
+        let third = p.groups.get(place);
+        let slot = b.times.get(third);
+        if third != act && third != other && slot < p.sizes.slots && b.day_of.get(slot) == day && !claim(b, third, found) {
+            return false;
+        }
+    }
+    true
+}
+
+fn find_fallback(p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, mine: &Level) -> Result<usize, Stop> {
+    let mut best = (usize::MAX, usize::MAX, usize::MAX, usize::MAX);
+    work.ties.truncate(0);
+    for i in 0..mine.order.len() {
+        let cost = cost_of(p, b, mine, mine.order.get(i))?;
+        if is_less(cost, best) {
+            best = cost;
+            work.ties.truncate(0);
+        }
+        if !is_less(best, cost) {
+            work.ties.push(i);
+        }
+    }
+    let tie = choose(rng, work.ties.len())?;
+    Ok(mine.order.get(work.ties.get(tie)))
+}
+
+fn cost_of(p: &Problem, b: &Board, mine: &Level, slot: usize) -> Result<(usize, usize, usize, usize), Stop> {
+    let mut least = usize::MAX;
+    let mut sum: usize = 0;
+    let mut rank = p.sizes.acts;
+    for i in mine.starts.get(slot)..mine.ends.get(slot) {
+        let act = mine.conflicts.get(i);
+        let removed = b.tried.get(act, b.slot_of(act)?);
+        sum = sum.saturating_add(removed);
+        if removed < least {
+            least = removed;
+        }
+        if b.ranks.get(act) < rank {
+            rank = b.ranks.get(act);
+        }
+    }
+    Ok((least, sum, mine.count(slot), rank))
+}
+
+fn make_room(p: &Problem, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], mine: &mut Level, act: usize, slot: usize) -> Result<bool, Stop> {
+    let before = b.undo_len();
+    let (start, end) = (mine.starts.get(slot), mine.ends.get(slot));
+    if work.learns {
+        b.rates.sort(&mut mine.conflicts, start, end);
+    }
+    for i in start..end {
+        b.take_out(p, mine.conflicts.get(i));
+    }
+    b.place(p, act, slot, mine.rooms.get(slot));
+    for i in start..end {
+        b.set_moved(p, mine.conflicts.get(i), 1);
+    }
+    for i in start..end {
+        let one = mine.conflicts.get(i);
+        let placed = random_swap(p, rooms, b, work, rng, levels, one)?;
+        if work.learns && (placed || b.calls < b.limit) {
+            b.rates.learn(one, !placed);
+        }
+        if !placed {
+            b.undo_to(p, before, act)?;
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

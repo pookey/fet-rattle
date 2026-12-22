@@ -1,0 +1,72 @@
+//! Runs the trial on a file that the patched original wrote:  program FILE ROUNDS TRIES original|learning [ROOMS]
+//!
+//! It prints what the original writes to its result file, and on the other output the time that `generate` took.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use generate_input::{Numbers, Problem, Stop};
+use rng::Rng;
+use speed_search::{Failure, Finished, Rooms, Search, generate};
+use std::env;
+use std::fs;
+use std::time::Instant;
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let path = arguments.next().unwrap();
+    let rounds: usize = arguments.next().unwrap().parse().unwrap();
+    let tries: usize = arguments.next().unwrap().parse().unwrap();
+    let search = if arguments.next().unwrap() == "learning" { Search::Learning } else { Search::Original };
+    let mut numbers = Numbers::new(fs::read(&path).unwrap());
+    let Ok(problem) = Problem::read(&mut numbers) else {
+        println!("unreadable");
+        return;
+    };
+    let named = arguments.next();
+    let rooms = match &named {
+        Some(path) => {
+            let Ok(rooms) = Rooms::read(&mut Numbers::new(fs::read(path).unwrap()), problem.sizes) else {
+                println!("unreadable rooms");
+                return;
+            };
+            rooms
+        }
+        None => Rooms::none(problem.sizes).unwrap(),
+    };
+    let Ok(mut random) = Rng::new(problem.seeds) else {
+        println!("bad seeds");
+        return;
+    };
+    let start = Instant::now();
+    let result = generate(&problem, &rooms, &mut random, rounds, tries, search);
+    let time = start.elapsed();
+    print(&result);
+    let state = random.state();
+    println!("{} {} {} {} {} {}", state.s10, state.s11, state.s12, state.s20, state.s21, state.s22);
+    if let Ok(finished) = result {
+        for slot in &finished.slots {
+            print!("{} ", slot);
+        }
+        println!("");
+        if named.is_some() {
+            for room in &finished.rooms {
+                if *room < rooms.count { print!("{} ", room) } else { print!("-1 ") }
+            }
+            println!("");
+        }
+    }
+    eprintln!("{}", time.as_nanos());
+}
+
+#[unconfined]
+fn print(result: &Result<Finished, Failure>) {
+    match result {
+        Ok(finished) => println!("placed\n{} {} {}", finished.rounds, finished.calls, finished.moves),
+        Err(Failure::NotSupported) => println!("not supported yet: a constraint of versions 3 and 4 of the input"),
+        Err(Failure::Stopped(Stop::NoTime(act))) => println!("no time for activity {}", act),
+        Err(Failure::Stopped(Stop::TooLong)) => println!("too long"),
+        Err(Failure::Stopped(Stop::TooLarge)) => println!("too large"),
+        Err(Failure::Stopped(Stop::Internal(test))) => println!("internal error {}", test),
+    }
+}

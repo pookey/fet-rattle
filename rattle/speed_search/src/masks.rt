@@ -1,0 +1,51 @@
+//! Hours of a day as the bits of a word.
+
+/// The most hours that a day can have here.
+pub const MOST_HOURS: usize = 63;
+
+#[derive(Drop)]
+pub struct Masks {
+    width: usize,
+    items: Vec<u64>,
+}
+
+impl Masks {
+    pub fn new(rows: usize, width: usize) -> Option<Masks> {
+        let count = rows.checked_mul(width)?;
+        let mut items = Vec::with_capacity(count);
+        for i in 0..count {
+            items.push(0);
+        }
+        Some(Masks { width, items })
+    }
+
+    #[inline(always)]
+    pub fn get(&self, row: usize, column: usize) -> u64 {
+        self.items[row * self.width + column]
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, row: usize, column: usize, mask: u64) {
+        let width = self.width;
+        self.items[row * width + column] = mask;
+    }
+}
+
+/// The bits of `span` hours from `first`.
+#[inline(always)]
+pub fn hours_from(first: usize, span: usize) -> u64 {
+    (1u64 << span).wrapping_sub(1) << first
+}
+
+/// The hours in `busy`, and the hours of `open` between them that aren't in it: hours and gaps together.
+#[inline(always)]
+pub fn cost(busy: u64, open: u64) -> usize {
+    if busy == 0 {
+        return 0;
+    }
+    let top = 63 - busy.leading_zeros();
+    let low = busy & busy.wrapping_neg();
+    let up_to_top = (2u64 << top).wrapping_sub(1);
+    let between = up_to_top & !low.wrapping_sub(1);
+    ((busy | open) & between).count_ones() as usize
+}

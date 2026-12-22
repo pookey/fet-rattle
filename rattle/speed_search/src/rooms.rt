@@ -1,0 +1,199 @@
+//! The choice of a room: `getRoom`, `getPreferredRoom`, `getHomeRoom` and `chooseRoom`, for rooms that always hold (weight 100%).
+
+use crate::board::Board;
+use crate::work::Work;
+use generate_input::chance::{choose, skip};
+use generate_input::{Numbers, Problem, ReadError, Sizes, Stop};
+use rng::Rng;
+use table::{ANY, Lists, Row, Table2};
+
+/// What `generate` is given about rooms: the file that `oracle/bench/rattle/rooms.py` makes the original write.
+#[derive(Drop)]
+pub struct Rooms {
+    pub count: usize,
+    /// 1 for an activity with preferred rooms, which are put in a random order, and 0 for one with home rooms.
+    shuffled: Row,
+    /// The rooms that each activity can have. An activity without any doesn't need one.
+    allowed: Lists,
+    /// For each slot and room, the weight of the room not being available.
+    off: Table2,
+}
+
+impl Rooms {
+    pub fn none(sizes: Sizes) -> Option<Rooms> {
+        let mut allowed = Lists::new(1);
+        for act in 0..sizes.acts {
+            allowed.close();
+        }
+        Some(Rooms { count: 0, shuffled: Row::new(sizes.acts, 2, 0), allowed, off: Table2::new(sizes.slots, 0, ANY, 0)? })
+    }
+
+    /// Whether the activity needs a room.
+    pub fn has_some(&self, act: usize) -> bool {
+        self.allowed.start(act) < self.allowed.end(act)
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Rooms, ReadError> {
+        let count = from.below(1000000)?;
+        let mut shuffled = Row::empty(2);
+        let mut allowed = Lists::new(count);
+        for act in 0..sizes.acts {
+            let first = from.below(2)?;
+            shuffled.push(first);
+            let length = from.next()?;
+            for k in 0..length {
+                let room = from.below(count)?;
+                allowed.push(room);
+            }
+            allowed.close();
+        }
+        let Some(mut off) = Table2::new(sizes.slots, count, ANY, 0) else {
+            return Err(ReadError::OtherFormat);
+        };
+        for room in 0..count {
+            for slot in 0..sizes.slots {
+                let weight = from.below(ANY)?;
+                off.set(slot, room, weight);
+            }
+        }
+        if from.is_at_end() { Ok(Rooms { count, shuffled, allowed, off }) } else { Err(ReadError::OtherFormat) }
+    }
+}
+
+/// The rooms with the best rank so far, and what has to go for each of them.
+#[derive(Drop)]
+pub struct Choice {
+    order: Row,
+    found: Row,
+    best: Row,
+    conflicts: Row,
+    /// The rank at level 0: `optMinWrong`, `optNWrong`, `optConflActivities` and `optMinIndexAct`.
+    rank: (usize, usize, usize, usize),
+}
+
+impl Choice {
+    pub fn new(sizes: Sizes, rooms: usize) -> Choice {
+        Choice {
+            order: Row::empty(rooms + 1),
+            found: Row::empty(sizes.acts),
+            best: Row::empty(rooms + 1),
+            conflicts: Row::empty(sizes.acts),
+            rank: (0, 0, 0, 0),
+        }
+    }
+}
+
+/// Chooses the room for `act` in this slot, puts it in `work.room` and adds what has to go to `work.found`. False if no room is possible.
+pub fn choose_room(p: &Problem, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, level: usize, act: usize, slot: usize) -> Result<bool, Stop> {
+    work.room = rooms.count;
+    let (start, end) = (rooms.allowed.start(act), rooms.allowed.end(act));
+    if start == end {
+        return Ok(true);
+    }
+    let choice = &mut work.choice;
+    list_rooms(rooms, choice, rng, start, end, rooms.shuffled.get(act) == 1);
+    choice.best.truncate(0);
+    choice.conflicts.truncate(0);
+    choice.rank = (usize::MAX, usize::MAX, usize::MAX, usize::MAX);
+    let span = p.duration.get(act);
+    for i in 0..choice.order.len() {
+        let room = choice.order.get(i);
+        if is_open(rooms, rng, p.sizes.days, slot, span, room) && find_occupants(p, b, &work.found, &mut choice.found, slot, span, room) {
+            let rank = if level > 0 { (0, 0, choice.found.len(), 0) } else { rank(p, b, &choice.found)? };
+            compare(choice, rank, room);
+        }
+    }
+    if choice.best.len() == 0 {
+        return Ok(false);
+    }
+    let pick = choose(rng, choice.best.len())?;
+    work.room = choice.best.get(pick);
+    let count = choice.rank.2;
+    for i in pick * count..pick * count + count {
+        work.found.push(choice.conflicts.get(i));
+    }
+    Ok(true)
+}
+
+fn list_rooms(rooms: &Rooms, choice: &mut Choice, rng: &mut Rng, start: usize, end: usize, shuffled: bool) {
+    choice.order.truncate(0);
+    for place in start..end {
+        choice.order.push(rooms.allowed.get(place));
+    }
+    if shuffled {
+        let count = choice.order.len();
+        for i in 0..count {
+            let more = rng.below((count - i) as u32) as usize;
+            choice.order.swap(i, i + more);
+        }
+    }
+}
+
+fn is_open(rooms: &Rooms, rng: &mut Rng, days: usize, slot: usize, span: usize, room: usize) -> bool {
+    for k in 0..span {
+        if !skip(rooms.off.get(slot + k * days, room), rng) {
+            return false;
+        }
+    }
+    true
+}
+
+/// What is in the room and doesn't have to go anyway. False if some of it can't move.
+fn find_occupants(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot: usize, span: usize, room: usize) -> bool {
+    found.truncate(0);
+    for k in 0..span {
+        let other = b.room_cells.get(slot + k * p.sizes.days, room);
+        if other != p.sizes.acts && !gone.contains(other) {
+            if b.moved.get(other) == 1 {
+                return false;
+            }
+            found.insert(other);
+        }
+    }
+    true
+}
+
+fn rank(p: &Problem, b: &Board, found: &Row) -> Result<(usize, usize, usize, usize), Stop> {
+    if found.len() == 0 {
+        return Ok((0, 0, 0, 0));
+    }
+    let mut least = usize::MAX;
+    let mut sum: usize = 0;
+    let mut first = p.sizes.acts;
+    for i in 0..found.len() {
+        let act = found.get(i);
+        let removed = b.tried.get(act, b.slot_of(act)?);
+        sum = sum.saturating_add(removed);
+        least = usize::min(least, removed);
+        first = usize::min(first, b.ranks.get(act));
+    }
+    Ok((least, sum, found.len(), first))
+}
+
+/// Keeps the room if it is as good as the best ones, and drops those if it is better.
+fn compare(choice: &mut Choice, rank: (usize, usize, usize, usize), room: usize) {
+    if is_less(rank, choice.rank) {
+        choice.rank = rank;
+        choice.best.truncate(0);
+        choice.conflicts.truncate(0);
+    } else if is_less(choice.rank, rank) {
+        return;
+    }
+    choice.best.push(room);
+    for i in 0..choice.found.len() {
+        choice.conflicts.push(choice.found.get(i));
+    }
+}
+
+pub fn is_less(a: (usize, usize, usize, usize), b: (usize, usize, usize, usize)) -> bool {
+    if a.0 != b.0 {
+        return a.0 < b.0;
+    }
+    if a.1 != b.1 {
+        return a.1 < b.1;
+    }
+    if a.2 != b.2 {
+        return a.2 < b.2;
+    }
+    a.3 < b.3
+}
