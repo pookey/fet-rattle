@@ -12,6 +12,7 @@ import { Alert, Spinner } from "../../components/ui";
 import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
 import { DivideYearDialog } from "./DivideYear";
 import { RedundantDialog, SpreadDialog } from "./SpreadTools";
+import { GenerationOrder } from "./GenerationOrder";
 
 interface Column<T> {
   label: string;
@@ -634,6 +635,9 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       );
       break;
     }
+    case "generation-order":
+      body = <GenerationOrder model={m} />;
+      break;
     case "time-constraints":
     case "space-constraints": {
       const space = section === "space-constraints";

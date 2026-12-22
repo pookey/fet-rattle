@@ -176,6 +176,28 @@ try {
   await d.waitFor({ state: "detached" });
   step(`locked the lessons of the first day only (${onDay1.length} lessons on it locked, none of ${later.length} on other days), then unlocked them`);
 
+  // Lock the last lessons of the students' days (FET's "Lock all activities which end each students set's day"), then unlock them.
+  const lockedNow = async () => (await week().locator(".lesson").evaluateAll((ls) => ls.map((l) => !!l.querySelector("[aria-label='Locked']")))) as boolean[];
+  d = await lockDialog();
+  await d.getByText("Last lessons of the students' days").click();
+  await axe(page, "lock dialog, end of the students' days");
+  await d.getByRole("button", { name: "Lock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  await week().locator("[aria-label='Locked']").first().waitFor();
+  const ends = await lockedNow();
+  if (ends.every(Boolean)) problems.push("locking the ends of the students' days locked every lesson shown");
+  await page.getByRole("link", { name: "History" }).first().click();
+  await page.getByText("Locked the times and rooms of the last lessons of the students' days").first().waitFor();
+  await page.getByRole("link", { name: "Timetable", exact: true }).click();
+  await week().locator(".lesson").first().waitFor();
+  d = await lockDialog();
+  await d.getByRole("radio", { name: "Unlock" }).click();
+  await d.getByText("Last lessons of the students' days").click();
+  await d.getByRole("button", { name: "Unlock lessons" }).click();
+  await d.waitFor({ state: "detached" });
+  await week().locator("[aria-label='Locked']").first().waitFor({ state: "detached" });
+  step(`locked the last lessons of the students' days (${ends.filter(Boolean).length} of ${ends.length} lessons shown), then unlocked them`);
+
   // A copy for next year.
   await page.getByRole("button", { name: `Actions for ${EXAMPLE}` }).first().click();
   await page.getByRole("menuitem", { name: "Make a copy" }).click();

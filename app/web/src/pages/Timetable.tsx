@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BarChart3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, Play, Shapes, Tags, UserRound, Users } from "lucide-react";
+import { BarChart3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, Shapes, Tags, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
@@ -33,6 +33,7 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "data/activities", label: "Activities", icon: <Shapes className="size-4" /> },
   { to: "data/time-constraints", label: "Time constraints", icon: <CalendarClock className="size-4" />, section: "Constraints" },
   { to: "data/space-constraints", label: "Space constraints", icon: <ListChecks className="size-4" /> },
+  { to: "data/generation-order", label: "Generation order", icon: <ListOrdered className="size-4" /> },
 ];
 
 export function TimetablePage() {
