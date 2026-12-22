@@ -127,7 +127,7 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                       }
                     : {};
                   return (
-                    <td key={di} rowSpan={span} {...drop} className={clsx("h-14 border-b border-l border-slate-100 p-1 align-top dark:border-slate-800", clash && "bg-rose-50 outline-2 -outline-offset-2 outline-rose-500 dark:bg-rose-950/40", over === k && "bg-accent-50 outline-2 -outline-offset-2 outline-accent-500 dark:bg-accent-500/15", why && "bg-slate-100 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(148_163_184/0.25)_6px_8px)] dark:bg-slate-800/60")} title={why ?? (clash ? `${list.length} activities at the same time` : undefined)}>
+                    <td key={di} data-day={di} rowSpan={span} {...drop} className={clsx("h-14 border-b border-l border-slate-100 p-1 align-top dark:border-slate-800", clash && "bg-rose-50 outline-2 -outline-offset-2 outline-rose-500 dark:bg-rose-950/40", over === k && "bg-accent-50 outline-2 -outline-offset-2 outline-accent-500 dark:bg-accent-500/15", why && "bg-slate-100 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(148_163_184/0.25)_6px_8px)] dark:bg-slate-800/60")} title={why ?? (clash ? `${list.length} activities at the same time` : undefined)}>
                       <div className="flex h-full flex-col gap-1">
                         {list.map(({ id }) => {
                           const a = acts.get(id)!;

@@ -131,3 +131,87 @@ export function unlockAll(m: FetModel, time: boolean, space: boolean): string | 
   m.spaceConstraints = m.spaceConstraints.filter((c) => !goes(c));
   return m.timeConstraints.length + m.spaceConstraints.length < before ? null : "No lessons are locked";
 }
+
+/** Which lessons an advanced lock or unlock takes: those on some days, or those with an activity tag. "all" only locks. */
+export type Which = { kind: "all" } | { kind: "days"; days: number[] } | { kind: "tag"; tag: string };
+
+const sameRoomLock = (c: Constraint, id: number, room: string, real: string[]) =>
+  c.type === "ActivityPreferredRoom" && c.values.ActivityId === id && c.values.Room === room && sameSet((c.values.RealRooms as string[]) ?? [], real) && c.weight === 100 && c.active;
+
+/**
+ * AdvancedLockUnlockForm::lockAll, lockDays and lockActivityTag (advancedlockunlockform.cpp 1264, 125, 2343): for each active
+ * activity in the order of the activities list (FET's internal activities) that the timetable placed and that is picked, a 100%
+ * starting time where it is and a 100% room where it is (not for a lesson without a room; real rooms only of a virtual room).
+ * Each is added unless the same lock is there already (operator== of the two constraints: day, hour or room and real rooms as a
+ * set, activity, weight and active; not "permanently locked"). New locks go at the end of their lists, times first in FET's order of
+ * adding. A lesson whose activity is gone or inactive since the timetable was generated is passed over, as FET's timetable always
+ * matches its data. Returns FET's closing message when nothing was added, as FET then adds no undo point.
+ */
+export function lockMany(m: FetModel, lessons: Lesson[], which: Which, time: boolean, space: boolean): string | null {
+  const at = new Map<number, Lesson>();
+  for (const l of lessons) if (!at.has(l.id)) at.set(l.id, l);
+  const days = which.kind === "days" ? new Set(which.days) : null;
+  let addedTime = 0;
+  let addedSpace = 0;
+  let notTime = 0;
+  let notSpace = 0;
+  const newTimes: Constraint[] = [];
+  const newRooms: Constraint[] = [];
+  for (const a of m.activities) {
+    if (!a.active) continue;
+    const l = at.get(a.id);
+    if (!l || l.day < 0 || l.hour < 0 || l.day >= m.days.length || l.hour >= m.hours.length) continue;
+    if (days && !days.has(l.day)) continue;
+    if (which.kind === "tag" && !a.tags.includes(which.tag)) continue;
+    if (time) {
+      const there = m.timeConstraints.some(
+        (c) => c.type === "ActivityPreferredStartingTime" && c.values.ActivityId === a.id && c.values.Day === l.day && c.values.Hour === l.hour && c.weight === 100 && c.active,
+      );
+      if (there) notTime++;
+      else {
+        newTimes.push(timeLockOf(a.id, l.day, l.hour));
+        addedTime++;
+      }
+    }
+    const room = m.rooms.find((r) => r.name === l.room);
+    if (space && room) {
+      const real = room.virtual ? l.realRooms : [];
+      if (m.spaceConstraints.some((c) => sameRoomLock(c, a.id, l.room, real))) notSpace++;
+      else {
+        newRooms.push({ type: "ActivityPreferredRoom", weight: 100, active: true, comments: "", values: { ActivityId: a.id, Room: l.room, RealRooms: real, PermanentlyLocked: false } });
+        addedSpace++;
+      }
+    }
+  }
+  m.timeConstraints.push(...newTimes);
+  m.spaceConstraints.push(...newRooms);
+  if (addedTime > 0 || addedSpace > 0) return null;
+  return `There were added ${addedTime} locking time constraints and ${addedSpace} locking space constraints. There were not added ${notTime} locking time constraints and ${notSpace} locking space constraints, because these activities were already locked`;
+}
+
+/**
+ * AdvancedLockUnlockForm::unlockDaysWithoutTimetable and unlockActivityTagWithoutTimetable (advancedlockunlockform.cpp 2043, 2910):
+ * the picked activities are those with a 100% starting time that has a day and an hour (on one of the days, or of an activity with
+ * the tag), active or not, permanent or not. Their such starting times go, and their 100% rooms (of a virtual room, only those
+ * naming real rooms), except the permanently locked ones. So the room of an activity whose time is locked permanently can go.
+ */
+export function unlockMany(m: FetModel, which: Which, time: boolean, space: boolean): string | null {
+  if (which.kind === "all") return unlockAll(m, time, space);
+  const days = which.kind === "days" ? new Set(which.days) : null;
+  const virtual = new Set(m.rooms.filter((r) => r.virtual).map((r) => r.name));
+  const tagged = new Set(m.activities.filter((a) => which.kind === "tag" && a.tags.includes(which.tag)).map((a) => a.id));
+  const picks = (c: Constraint) =>
+    c.type === "ActivityPreferredStartingTime" && c.weight === 100 && (c.values.Day as number) >= 0 && (c.values.Hour as number) >= 0 &&
+    (days ? days.has(c.values.Day as number) : tagged.has(c.values.ActivityId as number));
+  const acts = new Set<number>();
+  if (time || space) for (const c of m.timeConstraints) if (picks(c)) acts.add(c.values.ActivityId as number);
+  const before = m.timeConstraints.length + m.spaceConstraints.length;
+  if (time) m.timeConstraints = m.timeConstraints.filter((c) => !(picks(c) && !c.values.PermanentlyLocked));
+  if (space)
+    m.spaceConstraints = m.spaceConstraints.filter(
+      (c) =>
+        !(c.type === "ActivityPreferredRoom" && c.weight === 100 && acts.has(c.values.ActivityId as number) && !c.values.PermanentlyLocked &&
+          (!virtual.has(c.values.Room as string) || ((c.values.RealRooms as string[]) ?? []).length > 0)),
+    );
+  return m.timeConstraints.length + m.spaceConstraints.length < before ? null : which.kind === "days" ? "No lessons on these days are locked" : "No lessons with this activity tag are locked";
+}
