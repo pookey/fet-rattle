@@ -1,14 +1,15 @@
 import { clsx } from "clsx";
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { MoreHorizontal, Plus, Search } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
+import { Minus, MoreHorizontal, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
-import { type ConstraintTypeInfo, type FetModel } from "../../api";
+import { api, type ConstraintTypeInfo, type FetModel } from "../../api";
 import { ActivityDialog, ConstraintDialog, EditDialog, MultiPick, Pick, RemoveDialog, TextField, useCanEdit, useEdit, useSchema, type Edit } from "../../edit";
 import { MAX_ROOM_CAPACITY } from "../../../../src/edit/behaviours";
 import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
-import { hueOf, useModel, type ModelResponse } from "../../useTimetable";
+import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
 
 interface Column<T> {
   label: string;
@@ -17,6 +18,13 @@ interface Column<T> {
   text?: (row: T) => string;
   className?: string;
 }
+
+/** What an empty list is for, to say on it. */
+const EMPTY: Partial<Record<string, string>> = {
+  subject: "Add each subject taught, such as Maths or Art.",
+  teacher: "Add each teacher; their lessons are added as activities.",
+  tag: "Activity tags are optional labels for activities, such as Lab or Double, that some constraints use.",
+};
 
 function DataTable<T>({ rows, columns, empty, title, note, actions, rowActions }: { rows: T[]; columns: Column<T>[]; empty: string; title: string; note?: ReactNode; actions?: ReactNode; rowActions?: (row: T) => ReactNode }) {
   const [q, setQ] = useState("");
@@ -150,6 +158,8 @@ type Open =
   | { kind: "details"; what: "subject" | "tag" | "teacher" | "students" | "room" | "building"; name: string }
   | { kind: "teacher"; name: string }
   | { kind: "room"; name?: string }
+  | { kind: "virtual"; name: string }
+  | { kind: "real"; name: string }
   | { kind: "building"; name?: string }
   | { kind: "time" }
   | { kind: "number"; name: string }
@@ -291,40 +301,118 @@ function BuildingDialog({ open, onClose }: { open: Open; onClose: () => void }) 
   );
 }
 
-/** The names of the days and hours (DaysForm, HoursForm); how many there are can't be changed yet. */
+/** The days and hours (DaysForm, HoursForm): their names, and how many there are. A new number repairs or removes the
+ * constraints that no longer fit, as FET does; the dialog says how many first, as FET asks. */
 function TimeDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
   const shown = open?.kind === "time";
+  const { org, tt } = useTimetableIds();
   type L = { name: string; longName: string }[];
   const [days, setDays] = useState<L>([]);
   const [hours, setHours] = useState<L>([]);
   const [realDays, setRealDays] = useState<L | null>(null);
   const [realHours, setRealHours] = useState<L | null>(null);
+  const [moved, setMoved] = useState(false);
   useEffect(() => {
-    if (shown) (setDays(model.days.map((x) => ({ ...x }))), setHours(model.hours.map((x) => ({ ...x }))), setRealDays(model.realDays?.map((x) => ({ ...x })) ?? null), setRealHours(model.realHours?.map((x) => ({ ...x })) ?? null));
+    if (shown) (setDays(model.days.map((x) => ({ ...x }))), setHours(model.hours.map((x) => ({ ...x }))), setRealDays(model.realDays?.map((x) => ({ ...x })) ?? null), setRealHours(model.realHours?.map((x) => ({ ...x })) ?? null), setMoved(false));
   }, [shown]);
+  const edit: Edit = { op: "timeNames", days, hours, realDays, realHours };
+  const counts = days.length !== model.days.length || hours.length !== model.hours.length;
+  const takes = useQuery({
+    queryKey: ["preview", org, tt, JSON.stringify(edit)],
+    queryFn: () => api.post<{ takes: { timeConstraints: number; spaceConstraints: number; modified?: number } | null }>(`/orgs/${org}/timetables/${tt}/edits/preview`, { edit }),
+    enabled: shown && counts,
+    gcTime: 0,
+  });
   if (!shown) return null;
-  const table = (title: string, list: L, set: (l: L) => void) => (
+  // In the mornings-afternoons mode, the real days follow the days (half as many) and the real hours the hours (twice as many), named
+  // as FET names new ones (DaysForm::numberOfRealDaysChanged, HoursForm::numberOfRealHoursChanged).
+  const fit = (list: L | null, n: number, long: string): L | null => (list ? [...list.slice(0, n), ...Array.from({ length: Math.max(0, n - list.length) }, (_, i) => ({ name: String(list.length + i + 1), longName: `${long} ${list.length + i + 1}` }))] : null);
+  const changeDays = (l: L) => (setDays(l), setRealDays((r) => fit(r, Math.trunc(l.length / 2), "Real day")));
+  const changeHours = (l: L) => (setHours(l), setRealHours((r) => fit(r, 2 * l.length, "Real hour")));
+  const t = counts ? takes.data?.takes : null;
+  const removed = t ? t.timeConstraints + t.spaceConstraints : 0;
+  const table = (title: string, list: L, set: (l: L) => void, long: string | null) => (
     <fieldset>
-      <legend className="label">{title}</legend>
+      <legend className="label">
+        {title} <span className="muted font-normal">({list.length})</span>
+      </legend>
       <div className="space-y-1.5">
         {list.map((x, i) => (
-          <div key={i} className="grid grid-cols-[2rem_1fr_1fr] items-center gap-2">
+          <div key={i} className={`grid ${long ? "grid-cols-[2rem_1fr_1fr_2rem]" : "grid-cols-[2rem_1fr_1fr]"} items-center gap-2`}>
             <span className="muted text-right text-xs tabular-nums">{i + 1}</span>
             <input className="input py-1.5" aria-label={`${title}: name ${i + 1}`} value={x.name} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, name: e.target.value } : y)))} />
             <input className="input py-1.5" aria-label={`${title}: long name ${i + 1}`} placeholder="Long name" value={x.longName} onChange={(e) => set(list.map((y, j) => (j === i ? { ...y, longName: e.target.value } : y)))} />
+            {long && (
+              <button type="button" className="btn-ghost px-1.5 py-1" aria-label={`Remove ${x.name || `${long.toLowerCase()} ${i + 1}`}`} disabled={list.length < 2} onClick={() => (set(list.filter((_, j) => j !== i)), i < list.length - 1 && setMoved(true))}>
+                <Minus className="size-4" />
+              </button>
+            )}
           </div>
         ))}
       </div>
+      {long && (
+        // DaysForm::insertDay names a new day by its number, with the long name "Day N" (hours: "Hour N").
+        <button type="button" className="btn-ghost mt-2 text-sm" onClick={() => set([...list, { name: String(list.length + 1), longName: `${long} ${list.length + 1}` }])}>
+          <Plus className="size-4" /> Add {long.toLowerCase()}
+        </button>
+      )}
     </fieldset>
   );
   return (
-    <EditDialog open onOpenChange={(v) => !v && onClose()} title="Names of days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => ({ op: "timeNames", days, hours, realDays, realHours })} wide>
+    <EditDialog open onOpenChange={(v) => !v && onClose()} title="Days and hours" description="Constraints keep days and hours by their place, so they follow a new name." edit={() => edit} wide>
       <div className="grid gap-6 md:grid-cols-2">
-        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, setDays)}
-        {table("Hours", hours, setHours)}
-        {realDays && table("Real days", realDays, setRealDays)}
-        {realHours && table("Real hours", realHours, setRealHours)}
+        {table(model.mode === "Mornings_Afternoons" ? "Half days" : "Days", days, changeDays, "Day")}
+        {table("Hours", hours, changeHours, "Hour")}
+        {realDays && table("Real days", realDays, setRealDays, null)}
+        {realHours && table("Real hours", realHours, setRealHours, null)}
       </div>
+      {moved && (
+        <Alert tone="warning" title="Later ones move up">
+          Constraints name days and hours by their place, as in FET, so what was set for the next one now applies to the one that took its place.
+        </Alert>
+      )}
+      {counts && t && (
+        <Alert tone="warning" title="Some constraints no longer fit">
+          {[t.modified && `${t.modified} ${t.modified === 1 ? "constraint" : "constraints"} will be changed to fit`, removed && `${removed} ${removed === 1 ? "constraint" : "constraints"} will be removed`].filter(Boolean).join(", ")}, as FET does. You can restore the old ones from the history.
+        </Alert>
+      )}
+    </EditDialog>
+  );
+}
+
+/** RoomMakeEditVirtualForm: a virtual room is a list of sets of real rooms; when an activity is in it, FET takes a different real room
+ * from each set. */
+function VirtualDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
+  const o = open?.kind === "virtual" ? open : null;
+  const room = o ? model.rooms.find((r) => r.name === o.name) : undefined;
+  const [sets, setSets] = useState<string[][]>([]);
+  useEffect(() => {
+    if (o) setSets(room?.virtual ? room.sets.map((x) => [...x]) : [[], []]);
+  }, [o?.name]);
+  if (!o || !room) return null;
+  const real = model.rooms.filter((r) => !r.virtual && r.name !== room.name).map((r) => r.name);
+  return (
+    <EditDialog
+      open
+      onOpenChange={(v) => !v && onClose()}
+      title={room.virtual ? `Real rooms of ${room.name}` : `Make ${room.name} virtual`}
+      description="An activity in this room takes one real room from each set, all different: for example one large room, or two small ones together."
+      edit={() => ({ op: "roomVirtual", name: room.name, sets })}
+      wide
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        {sets.map((set, i) => (
+          <div key={i} className="rounded-lg border border-zinc-200 p-3 dark:border-zinc-700">
+            <MultiPick id={`set-${i}`} label={`Set ${i + 1}`} options={real} value={set} onChange={(v) => setSets(sets.map((x, j) => (j === i ? v : x)))} />
+            <button type="button" className="btn-ghost mt-2 text-sm" disabled={sets.length <= 2} onClick={() => setSets(sets.filter((_, j) => j !== i))}>
+              <Minus className="size-4" /> Remove set {i + 1}
+            </button>
+          </div>
+        ))}
+      </div>
+      <button type="button" className="btn-ghost text-sm" onClick={() => setSets([...sets, []])}>
+        <Plus className="size-4" /> Add a set
+      </button>
     </EditDialog>
   );
 }
@@ -379,14 +467,14 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           />
         )
       : undefined,
-    empty: `No ${plural} yet`,
+    empty: `No ${plural} yet. ${EMPTY[what] ?? ""}`.trim(),
   });
   let body: ReactNode = null;
   switch (section) {
     case "time":
       body = (
         <div className="grid gap-6 md:grid-cols-2">
-          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} actions={can ? <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "time" })}>Edit names</button> : null} />
+          <DataTable title="Days" rows={m.days} empty="No days" columns={[...basics, long]} note={m.mode === "Mornings_Afternoons" ? "each day is half a day" : undefined} actions={can ? <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "time" })}>Change days and hours</button> : null} />
           <DataTable title="Hours" rows={m.hours} empty="No hours" columns={[...basics, long]} />
         </div>
       );
@@ -457,8 +545,8 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           <DataTable
             title="Rooms"
             rows={m.rooms}
-            empty="No rooms yet"
-            note={can ? "making a room virtual comes later" : undefined}
+            empty="No rooms yet. Rooms are optional: without them, lessons get a time but no room."
+            note="a virtual room stands for several real rooms used at once"
             actions={addButton("Add", { kind: "room" })}
             rowActions={
               can
@@ -468,6 +556,8 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
                       items={[
                         { label: "Edit", onSelect: () => setOpen({ kind: "room", name: r.name }) },
                         { label: "Details", onSelect: () => setOpen({ kind: "details", what: "room", name: r.name }) },
+                        { label: r.virtual ? "Change its real rooms" : "Make virtual", onSelect: () => setOpen({ kind: "virtual", name: r.name }) },
+                        ...(r.virtual ? [{ label: "Make real", onSelect: () => setOpen({ kind: "real", name: r.name }) }] : []),
                         { label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `room ${r.name}`, edit: { op: "removeRoom", name: r.name } }) },
                       ]}
                     />
@@ -500,12 +590,16 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
         </div>
       );
       break;
-    case "activities":
+    case "activities": {
+      // The lessons of a split activity: which one this is, of how many (they share the first one's id as their group).
+      const groups = new Map<number, number[]>();
+      for (const a of m.activities) if (a.groupId !== 0) groups.set(a.groupId, [...(groups.get(a.groupId) ?? []), a.id]);
+      const lesson = (r: { id: number; groupId: number }) => (r.groupId === 0 ? "" : `${groups.get(r.groupId)!.indexOf(r.id) + 1} of ${groups.get(r.groupId)!.length}`);
       body = (
         <DataTable
           title="Activities"
           rows={m.activities}
-          empty="No activities yet"
+          empty="No activities yet. An activity is a subject taught to some students by some teachers, as one or more lessons a week. Add subjects, teachers and students first."
           actions={addButton("Add", { kind: "activity" })}
           rowActions={
             can
@@ -513,7 +607,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
                   <RowMenu
                     label={`activity ${r.id}`}
                     items={[
-                      ...(r.groupId === 0 ? [{ label: "Edit", onSelect: () => setOpen({ kind: "activity", id: r.id }) }] : []),
+                      { label: r.groupId === 0 ? "Edit" : "Edit all its lessons", onSelect: () => setOpen({ kind: "activity", id: r.id }) },
                       { label: r.groupId === 0 ? "Remove" : "Remove with its other parts", danger: true, onSelect: () => setOpen({ kind: "remove", label: `activity ${r.id}`, edit: { op: "removeActivity", id: r.id } }) },
                     ]}
                   />
@@ -526,12 +620,14 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             { label: "Teachers", value: (r) => r.teachers.join(", ") },
             { label: "Students", value: (r) => r.students.join(", ") },
             { label: "Tags", value: (r) => <Chips items={r.tags} />, text: (r) => r.tags.join(" ") },
-            { label: "Duration", value: (r) => (r.duration === r.totalDuration ? r.duration : `${r.duration} of ${r.totalDuration}`), text: () => "" },
+            { label: "Lesson", value: (r) => (r.groupId === 0 ? <span className="muted">single</span> : lesson(r)), text: (r) => lesson(r) },
+            { label: "Hours", value: (r) => (r.duration === r.totalDuration ? r.duration : `${r.duration} of ${r.totalDuration}`), text: () => "" },
             { label: "Active", value: (r) => <Bool v={r.active} />, text: (r) => (r.active ? "" : "inactive") },
           ]}
         />
       );
       break;
+    }
     case "time-constraints":
     case "space-constraints": {
       const space = section === "space-constraints";
@@ -584,6 +680,12 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       <DetailsDialog open={open} onClose={close} model={m} />
       <TeacherDialog open={open} onClose={close} model={m} />
       <RoomDialog open={open} onClose={close} model={m} />
+      <VirtualDialog open={open} onClose={close} model={m} />
+      {open?.kind === "real" && (
+        <EditDialog open onOpenChange={(x) => !x && close()} title={`Make ${open.name} a real room?`} edit={() => ({ op: "roomReal", name: open.name })} submit="Make real">
+          <p className="text-sm">Its sets of real rooms are forgotten, as in FET. You can restore them from the history.</p>
+        </EditDialog>
+      )}
       <BuildingDialog open={open} onClose={close} />
       <TimeDialog open={open} onClose={close} model={m} />
       <NumberDialog open={open} onClose={close} model={m} />

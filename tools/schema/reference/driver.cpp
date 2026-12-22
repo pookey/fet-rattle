@@ -3,6 +3,9 @@
 // usage: fet-readwrite IN_DIR OUT_DIR [text|all]    for IN/a.fet: OUT/a.fet, OUT/a.status, OUT/a/warnings.txt, OUT/a/errors.txt;
 // with text or all, OUT/a.text (the descriptions of the constraints); with all, also OUT/a.internal (the result of
 // Rules::computeInternalStructure, whose messages are added to OUT/a/warnings.txt)
+// fet-readwrite IN_DIR OUT_DIR resize DAYS HOURS    (each N, +N or -N) changes the number of days and then of hours before writing, as DaysForm::ok
+// and HoursForm::ok do (new ones named as the forms name them, the last ones taken away); OUT/a.resize has the counts of the
+// constraints modified and removed by each
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
@@ -10,6 +13,7 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #include <algorithm>
+#include <cassert>
 #include <iostream>
 #include "timetable_defs.h"
 #include "timetable.h"
@@ -63,6 +67,62 @@ static void describe(const QString& path){
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList)) o<<c->getDescription(r)<<"\n"<<c->getDetailedDescription(r)<<"\n";
 }
 
+// The constraints' part of DaysForm::ok (interface/daysform.cpp 376-472) and HoursForm::ok, without the questions.
+static void repair(int& n, int value, QTextStream& o){
+	Rules& r=gt.rules;
+	int old=n;
+	n=value;
+	int mod=0, rem=0;
+	QList<TimeConstraint*> tr;
+	for(TimeConstraint* tc : std::as_const(r.timeConstraintsList))
+		if(tc->hasWrongDayOrHour(r)){
+			if(tc->canRepairWrongDayOrHour(r)){ int t=tc->repairWrongDayOrHour(r); assert(t); mod++; }
+			else{ tr.append(tc); rem++; }
+		}
+	for(TimeConstraint* tc : std::as_const(tr)){ bool t=r.removeTimeConstraint(tc); assert(t); }
+	QList<SpaceConstraint*> sr;
+	for(SpaceConstraint* sc : std::as_const(r.spaceConstraintsList))
+		if(sc->hasWrongDayOrHour(r)){
+			if(sc->canRepairWrongDayOrHour(r)){ int t=sc->repairWrongDayOrHour(r); assert(t); mod++; }
+			else{ sr.append(sc); rem++; }
+		}
+	for(SpaceConstraint* sc : std::as_const(sr)){ bool t=r.removeSpaceConstraint(sc); assert(t); }
+	n=old;
+	o<<mod<<" "<<rem<<"\n";
+}
+
+// "+N" or "-N" changes the number by N (to 1 at least); "N" sets it.
+static int number(const QString& a, int now){
+	int v=(a.startsWith("+") || a.startsWith("-")) ? now+a.toInt() : a.toInt();
+	return v<1 ? 1 : v;
+}
+
+static void resize(const QString& d, const QString& h, const QString& path){
+	Rules& r=gt.rules;
+	int days=number(d, r.nDaysPerWeek), hours=number(h, r.nHoursPerDay);
+	QFile f(path);
+	if(!f.open(QIODeviceBase::WriteOnly)) _exit(9);
+	QTextStream o(&f);
+	repair(r.nDaysPerWeek, days, o);
+	while(r.daysOfTheWeek.count()>days){ r.daysOfTheWeek.removeLast(); r.daysOfTheWeek_longNames.removeLast(); }
+	for(int i=r.daysOfTheWeek.count(); i<days; i++){ r.daysOfTheWeek.append(QString("%1").arg(i+1)); r.daysOfTheWeek_longNames.append(QString("Day %1").arg(i+1)); }
+	r.nDaysPerWeek=days;
+	if(r.mode==MORNINGS_AFTERNOONS){ // DaysForm::numberOfRealDaysChanged, and ok
+		while(r.realDaysOfTheWeek.count()>days/2){ r.realDaysOfTheWeek.removeLast(); r.realDaysOfTheWeek_longNames.removeLast(); }
+		for(int i=r.realDaysOfTheWeek.count(); i<days/2; i++){ r.realDaysOfTheWeek.append(QString("%1").arg(i+1)); r.realDaysOfTheWeek_longNames.append(QString("Real day %1").arg(i+1)); }
+		r.nRealDaysPerWeek=days/2;
+	}
+	repair(r.nHoursPerDay, hours, o);
+	while(r.hoursOfTheDay.count()>hours){ r.hoursOfTheDay.removeLast(); r.hoursOfTheDay_longNames.removeLast(); }
+	for(int i=r.hoursOfTheDay.count(); i<hours; i++){ r.hoursOfTheDay.append(QString("%1").arg(i+1)); r.hoursOfTheDay_longNames.append(QString("Hour %1").arg(i+1)); }
+	r.nHoursPerDay=hours;
+	if(r.mode==MORNINGS_AFTERNOONS){ // HoursForm::numberOfRealHoursChanged, and ok
+		while(r.realHoursOfTheDay.count()>2*hours){ r.realHoursOfTheDay.removeLast(); r.realHoursOfTheDay_longNames.removeLast(); }
+		for(int i=r.realHoursOfTheDay.count(); i<2*hours; i++){ r.realHoursOfTheDay.append(QString("%1").arg(i+1)); r.realHoursOfTheDay_longNames.append(QString("Real hour %1").arg(i+1)); }
+		r.nRealHoursPerDay=2*hours;
+	}
+}
+
 int main(int argc, char** argv){
 	QCoreApplication app(argc, argv);
 	if(argc<3) return 2;
@@ -76,10 +136,11 @@ int main(int argc, char** argv){
 			logsDir=base+"/";
 			bool ok=gt.rules.read(nullptr, in.absoluteFilePath(name), true, base);
 			int code=1;
+			if(ok && argc>5 && QString(argv[3])=="resize") resize(QString(argv[4]), QString(argv[5]), base+".resize");
 			if(ok){
 				ok=gt.rules.write(nullptr, base+".fet");
 				code=ok ? 0 : 3;
-				if(ok && argc>3) describe(base+".text");
+				if(ok && argc>3 && QString(argv[3])!="resize") describe(base+".text");
 				if(ok && argc>3 && QString(argv[3])=="all"){
 					if(gt.rules.computeInternalStructure(nullptr)) internal(base+".internal");
 				}

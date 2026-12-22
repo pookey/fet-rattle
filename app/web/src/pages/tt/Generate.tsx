@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CheckCircle2, CircleAlert, CircleStop, Clock3, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { api, type Job, type TimetableInfo } from "../../api";
@@ -67,8 +67,15 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
         <div className="card p-5">
           <h2 className="font-semibold">Generate a timetable</h2>
           <p className="muted mt-1 text-sm">
-            FET places all {info.summary.activities.toLocaleString()} activities so that every rule holds, trying for the longest time you allow. Hard timetables need longer.
+            {info.summary.activities > 0
+              ? `FET places all ${info.summary.activities.toLocaleString()} activities so that every rule holds, trying for the longest time you allow. Hard timetables need longer.`
+              : "There is nothing to place yet. Add the activities first: each subject with its teachers and students, and how many lessons a week."}
           </p>
+          {info.summary.activities === 0 && (
+            <Link className="btn-secondary mt-3" to="../data/activities">
+              Add activities
+            </Link>
+          )}
           <fieldset className="mt-4" disabled={!canEdit}>
             <legend className="label">Time limit</legend>
             <div className="flex flex-wrap gap-2">
@@ -80,7 +87,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
             </div>
           </fieldset>
           <div className="mt-5 flex items-center gap-3">
-            <button className="btn-primary" disabled={!canEdit || start.isPending || !!active} onClick={() => start.mutate()}>
+            <button className="btn-primary" disabled={!canEdit || start.isPending || !!active || info.summary.activities === 0} onClick={() => start.mutate()}>
               {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} Start generating
             </button>
             {active && <span className="muted text-sm">A generation is already running.</span>}
@@ -211,6 +218,11 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
                 <FileText className="size-4" /> FET's {f.path.match(/_(teachers|years|rooms)_days_horizontal/)?.[1]} page
               </a>
             ))}
+            {!!files.data?.length && (
+              <a className="btn-secondary" href={`/api/v1/orgs/${org}/jobs/${j.id}/zip`}>
+                <Download className="size-4" /> All FET's files (.zip)
+              </a>
+            )}
           </div>
           <JobActions job={j} canEdit={canEdit} />
           {!!files.data?.length && (

@@ -97,6 +97,17 @@ the stock program and a Rattle binary are interchangeable.
 - Sessions in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, and an `Origin` check on every change, as 7b does.
 - Invitations: an owner adds an email with a role, and the person gets the membership when they sign in with that verified email.
 
+How it is built (W5, `app/src/server/signin.ts`, `data.ts`):
+- OpenID Connect through `openid-client` 6: authorization code with PKCE (S256), `state` and `nonce`. The state is kept in the
+  database for 10 minutes and must also match a short-lived cookie, so a sign-in finishes only in the browser that started it.
+  The email must be verified (`email_verified`), except for a provider marked `trustEmail` (Microsoft, whose addresses the
+  school's administrator sets). Providers are set in `FET_OIDC`; the app has no client secrets of its own.
+- Email codes: six digits, kept only as a hash, 10 minutes, 5 tries, at most 5 codes an hour for an address. Sent by SMTP
+  (`FET_SMTP_URL`), or written to files (`FET_MAIL_DIR`) for trying it out.
+- Signing in never makes an organisation. Someone with no invitation sees "You're not in an organisation yet". Organisations are
+  made by a platform administrator (`FET_ADMIN_EMAILS`), who becomes the first owner and hands over by inviting the school's owner.
+- The development sign-in (`FET_DEV_SIGNIN`, on in the local Compose file) still makes a person their own organisation.
+
 ## Roles
 | Action | Owner | Editor | Viewer | Published link |
 |---|---|---|---|---|
@@ -108,6 +119,10 @@ the stock program and a Rattle binary are interchangeable.
 | Add or remove members, change roles, rename or delete the organisation | yes | no | no | no |
 
 - An organisation always keeps at least one owner.
+- Anyone may leave an organisation (except its last owner). Only owners see who is invited.
+- Deleting an organisation needs its name typed, and deletes its timetables, revisions, runs and pupils.
+- `app/test/authz.test.ts` tries every API route as owner, editor, viewer, someone of another organisation, and no one, and fails
+  when a route is added without a row in it.
 - A platform administrator can see that organisations exist and how much they use, and can suspend one, but can't open their timetables.
 
 ## Editing together
@@ -115,7 +130,21 @@ the stock program and a Rattle binary are interchangeable.
   the newest revision and checks the result as FET's reader would, so what is kept can always be exported and opened by FET.
   Most edits made at the same time both go through; one that no longer applies is refused with a clear message.
 - The app follows each open timetable over server-sent events: new revisions, who made them, who else is looking, and job progress.
+  Built in W6 (`app/src/server/live.ts`, `GET .../events`): the API checks the database once a second for each open page, since
+  the worker is a separate process, and keeps who is here in memory. That is right for one API process. With more than one, who
+  is here moves to the database (W7). Access is checked again every time, so someone removed stops receiving at once.
+- Edits made at the same time each become their own revision (ten people, 200 edits, none lost: `app/scripts/w6-check.ts`). An
+  edit to something another person removed meanwhile is refused with FET's reason.
 - History: open any revision, compare two (which entities and constraints differ), restore one as a new revision.
+
+## Publishing, downloads and printing (W6)
+- An owner publishes one generation of a timetable: `/p/LINK`, a 24-character random link that needs no sign-in. Publishing
+  again makes a new link and the old one stops working, and so does unpublishing. A suspended organisation's links show nothing.
+- A link shows the week by teacher, students set or room, and works on a phone. It carries the names of days, hours, teachers,
+  students sets, rooms and subjects, and the active activities (`publicModel` in `app/src/server/app.ts`), but no constraints,
+  comments, or pupils.
+- Downloads: the `.fet` of any revision, and all of a generation's files (FET's HTML, CSV and XML) as one zip.
+- Printing: every week of one kind, one to a page, always light (in the app and on a published link).
 
 ## Pupils and their classes (W4p)
 FET has no record of individual pupils. Its students are years, which hold groups, which hold subgroups, each with a number of

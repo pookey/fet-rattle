@@ -19,6 +19,8 @@ export const orgs = sqliteTable("orgs", {
   id: text("id").primaryKey(),
   name: text("name").notNull(),
   createdAt: created(),
+  /** Set by a platform administrator: its people can't open anything until it is lifted. */
+  suspendedAt: integer("suspended_at", { mode: "timestamp_ms" }),
 });
 
 export const ROLES = ["owner", "editor", "viewer"] as const;
@@ -43,6 +45,40 @@ export const sessions = sqliteTable("sessions", {
   expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
 });
 
+/** An owner's invitation: whoever signs in with this email, verified by the sign-in, becomes a member with this role. */
+export const invitations = sqliteTable(
+  "invitations",
+  {
+    id: text("id").primaryKey(),
+    orgId: text("org_id").notNull().references(() => orgs.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role", { enum: ROLES }).notNull(),
+    invitedBy: text("invited_by").references(() => people.id, { onDelete: "set null" }),
+    createdAt: created(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("invitations_email").on(t.email), index("invitations_org").on(t.orgId)],
+);
+
+/** One-time sign-in codes sent by email. Only a hash of the code is kept. */
+export const signInCodes = sqliteTable("sign_in_codes", {
+  id: text("id").primaryKey(),
+  email: text("email").notNull(),
+  codeHash: text("code_hash").notNull(),
+  attempts: integer("attempts").notNull().default(0),
+  createdAt: created(),
+  expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+});
+
+/** A sign-in with an OpenID Connect provider in progress: what the callback must match (state, PKCE verifier, nonce). */
+export const oidcStates = sqliteTable("oidc_states", {
+  state: text("state").primaryKey(),
+  provider: text("provider").notNull(),
+  codeVerifier: text("code_verifier").notNull(),
+  nonce: text("nonce").notNull(),
+  createdAt: created(),
+});
+
 export const timetables = sqliteTable(
   "timetables",
   {
@@ -57,6 +93,10 @@ export const timetables = sqliteTable(
     createdBy: text("created_by").references(() => people.id, { onDelete: "set null" }),
     createdAt: created(),
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }).notNull().default(now()),
+    /** Published: the generation shown at /p/LINK to anyone with the link. A new link each time, so unpublishing revokes it. */
+    publishedJobId: text("published_job_id"),
+    publishedLink: text("published_link").unique(),
+    publishedAt: integer("published_at", { mode: "timestamp_ms" }),
   },
   (t) => [index("timetables_org").on(t.orgId)],
 );

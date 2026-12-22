@@ -1,0 +1,277 @@
+{"id": "FET-5-official__Algeria__Algerian-college__Find-the-gaps", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.03}
+{"id": "FET-5-official__Algeria__Algerian-college__Find-the-gaps", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.4}
+{"id": "FET-5-official__Algeria__Algerian-college__Find-the-gaps", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.15, "left": 14}
+{"id": "FET-5-official__Algeria__Faculte-SNV-BBA__SNV-BBA-2019-2020-S1-VF", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.05}
+{"id": "FET-5-official__Algeria__Faculte-SNV-BBA__SNV-BBA-2019-2020-S1-VF", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.65}
+{"id": "FET-5-official__Algeria__Faculte-SNV-BBA__SNV-BBA-2019-2020-S1-VF", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.22, "left": 598}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2007__shc_6_gaps_per_teacher", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.03}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2007__shc_6_gaps_per_teacher", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 12.2, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2007__shc_6_gaps_per_teacher", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 4.58, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2007__shc_6_gaps_per_teacher", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 4.71, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2007__shc_6_gaps_per_teacher", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 15.43, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2008__shc-prelim-08", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 1.57, "valid": true, "soft": 341.12}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2008__shc-prelim-08", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 1.31, "soft": 92.92}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2008__shc-prelim-08", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 2.47, "soft": 104.78}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2008__shc-prelim-08", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 2.99, "valid": true, "soft": 104.78}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2008__shc-prelim-08", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 2.37, "valid": true, "soft": 316.45}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.04}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 10.74, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 15.02, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "fet", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 13.37, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "fet", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 36.78, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 40.21, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "hybrid", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 13.56, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "hybrid", "seed": 3, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.21, "left": 9}
+{"id": "FET-5-official__Belize__Sacred-Heart-College__shc-2013__shc-2013-more-difficult", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 30.75, "soft": 0.0}
+{"id": "FET-5-official__Brazil__2__EEBLJ-Diurno", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "impossible", "seconds": 0.63}
+{"id": "FET-5-official__Brazil__2__EEBLJ-Diurno", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.89}
+{"id": "FET-5-official__Brazil__2__EEBLJ-Diurno", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.23, "left": 11}
+{"id": "FET-5-official__Brazil__2__EEBLJ-Diurno", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "impossible", "by": "cpsat", "seconds": 0.96}
+{"id": "FET-5-official__Egypt__Dakahlia__institution-2012-2013", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.11}
+{"id": "FET-5-official__Egypt__Dakahlia__institution-2012-2013", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 16.61, "soft": 0.93}
+{"id": "FET-5-official__Egypt__Dakahlia__institution-2012-2013", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 11.46, "soft": 6.65}
+{"id": "FET-5-official__Egypt__Dakahlia__institution-2012-2013", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 13.27, "valid": true, "soft": 6.65}
+{"id": "FET-5-official__Egypt__Dakahlia__institution-2012-2013", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 10.41, "soft": 6.65}
+{"id": "FET-5-official__Germany__secondary-school-1__constraints-min-days-100-few-0__German-100_and_0", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.09}
+{"id": "FET-5-official__Germany__secondary-school-1__constraints-min-days-100-few-0__German-100_and_0", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 12.5, "soft": 0.0}
+{"id": "FET-5-official__Germany__secondary-school-1__constraints-min-days-100-few-0__German-100_and_0", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 13.02, "soft": 0.0}
+{"id": "FET-5-official__Germany__secondary-school-1__constraints-min-days-100-few-0__German-100_and_0", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 13.75, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Germany__secondary-school-1__constraints-min-days-100-few-0__German-100_and_0", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 13.63, "soft": 0.0}
+{"id": "FET-5-official__Germany__secondary-school-1__older__secondary_school", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.03}
+{"id": "FET-5-official__Germany__secondary-school-1__older__secondary_school", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 12.6, "soft": 8.55}
+{"id": "FET-5-official__Germany__secondary-school-1__older__secondary_school", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 3.67, "soft": 10.45}
+{"id": "FET-5-official__Germany__secondary-school-1__older__secondary_school", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 6.1, "valid": true, "soft": 10.45}
+{"id": "FET-5-official__Germany__secondary-school-1__older__secondary_school", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.15, "soft": 13.3}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-1__German-test-virtual-rooms-1", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 50.59}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-1__German-test-virtual-rooms-1", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.92}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-1__German-test-virtual-rooms-1", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.22, "left": 630}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-2__German-test-virtual-rooms-2", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.04}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-2__German-test-virtual-rooms-2", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 59.68}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-2__German-test-virtual-rooms-2", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 37.94, "soft": 11.4}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-2__German-test-virtual-rooms-2", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 40.09, "valid": true, "soft": 11.4}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-2__German-test-virtual-rooms-2", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 34.07, "soft": 11.4}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-3__German-test-virtual-rooms-3", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.05}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-3__German-test-virtual-rooms-3", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 15.56, "soft": 8.55}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-3__German-test-virtual-rooms-3", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 14.83, "soft": 17.1}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-3__German-test-virtual-rooms-3", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 15.53, "valid": true, "soft": 17.1}
+{"id": "FET-5-official__Germany__secondary-school-1__test-virtual-rooms-3__German-test-virtual-rooms-3", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 12.72, "soft": 17.1}
+{"id": "FET-5-official__Germany__secondary-school-1__using_subactivities_constraints__German_subact_constr", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.02}
+{"id": "FET-5-official__Germany__secondary-school-1__using_subactivities_constraints__German_subact_constr", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 11.24, "soft": 20.9}
+{"id": "FET-5-official__Germany__secondary-school-1__using_subactivities_constraints__German_subact_constr", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 8.39, "soft": 12.35}
+{"id": "FET-5-official__Germany__secondary-school-1__using_subactivities_constraints__German_subact_constr", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 11.25, "valid": true, "soft": 12.35}
+{"id": "FET-5-official__Germany__secondary-school-1__using_subactivities_constraints__German_subact_constr", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.36, "soft": 12.35}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.26}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 43.73, "soft": 1.8}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 42.16, "soft": 0.9}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 56.59, "valid": true, "soft": 1.8}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 43.56, "soft": 1.8}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-5-gaps-per-teacher", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.17}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-5-gaps-per-teacher", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 62.06}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-5-gaps-per-teacher", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 63.01}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-5-gaps-per-teacher", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.16, "left": 432}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-5-gaps-per-teacher", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 62.38}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-more-difficult", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.06}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-more-difficult", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 61.55}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-more-difficult", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 61.51}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-more-difficult", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.27, "left": 500}
+{"id": "FET-5-official__Germany__secondary-school-2__GYR-more-difficult", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 61.02}
+{"id": "FET-5-official__Greece__Gymnasio__Gymnasio", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.03}
+{"id": "FET-5-official__Greece__Gymnasio__Gymnasio", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 17.22, "soft": 6.08}
+{"id": "FET-5-official__Greece__Gymnasio__Gymnasio", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 11.76, "soft": 7.08}
+{"id": "FET-5-official__Greece__Gymnasio__Gymnasio", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 12.04, "valid": true, "soft": 7.08}
+{"id": "FET-5-official__Greece__Gymnasio__Gymnasio", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 17.44, "soft": 9.68}
+{"id": "FET-5-official__Greece__Little-Music-School__MSA", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.01}
+{"id": "FET-5-official__Greece__Little-Music-School__MSA", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 26.24, "soft": 0.0}
+{"id": "FET-5-official__Greece__Little-Music-School__MSA", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 40.29, "soft": 0.0}
+{"id": "FET-5-official__Greece__Little-Music-School__MSA", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 42.15, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Greece__Little-Music-School__MSA", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 36.62, "soft": 0.0}
+{"id": "FET-5-official__Greece__Pireus-difficult__8th-highschool", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.01}
+{"id": "FET-5-official__Greece__Pireus-difficult__8th-highschool", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.14}
+{"id": "FET-5-official__Greece__Pireus-difficult__8th-highschool", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 47.68, "soft": 20.95}
+{"id": "FET-5-official__Greece__Pireus-difficult__8th-highschool", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 49.79, "valid": true, "soft": 20.94}
+{"id": "FET-5-official__Greece__Pireus-difficult__8th-highschool", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 39.14, "soft": 20.95}
+{"id": "FET-5-official__Hong-Kong__secondary-school-1__Yew-Chung-Intl-School__2008-09-difficult", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 1.25, "valid": true, "soft": 153.01}
+{"id": "FET-5-official__Hong-Kong__secondary-school-1__Yew-Chung-Intl-School__2008-09-difficult", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.55}
+{"id": "FET-5-official__Hong-Kong__secondary-school-1__Yew-Chung-Intl-School__2008-09-difficult", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 17.04, "soft": 21.34}
+{"id": "FET-5-official__Hong-Kong__secondary-school-1__Yew-Chung-Intl-School__2008-09-difficult", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 18.09, "valid": true, "soft": 19.84}
+{"id": "FET-5-official__Hong-Kong__secondary-school-1__Yew-Chung-Intl-School__2008-09-difficult", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 1.82, "valid": true, "soft": 153.01}
+{"id": "FET-5-official__Hong-Kong__secondary-school-2__FET-2020-07-30-SAMPLE_HK_6_period", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.04}
+{"id": "FET-5-official__Hong-Kong__secondary-school-2__FET-2020-07-30-SAMPLE_HK_6_period", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 34.83, "soft": 11.4}
+{"id": "FET-5-official__Hong-Kong__secondary-school-2__FET-2020-07-30-SAMPLE_HK_6_period", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 23.12, "soft": 11.4}
+{"id": "FET-5-official__Hong-Kong__secondary-school-2__FET-2020-07-30-SAMPLE_HK_6_period", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 19.96, "valid": true, "soft": 11.4}
+{"id": "FET-5-official__Hong-Kong__secondary-school-2__FET-2020-07-30-SAMPLE_HK_6_period", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 15.79, "soft": 11.4}
+{"id": "FET-5-official__Hungary__Bethlen__2007-2008-difficult__Bethlen_2007_2008", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.21}
+{"id": "FET-5-official__Hungary__Bethlen__2007-2008-difficult__Bethlen_2007_2008", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 61.45}
+{"id": "FET-5-official__Hungary__Bethlen__2007-2008-difficult__Bethlen_2007_2008", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.28, "left": 222}
+{"id": "FET-5-official__Hungary__Bethlen__2008-2009__1-older__Bethlen-2008-2009-old", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.05}
+{"id": "FET-5-official__Hungary__Bethlen__2008-2009__1-older__Bethlen-2008-2009-old", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 6.98, "soft": 12.35}
+{"id": "FET-5-official__Hungary__Bethlen__2008-2009__1-older__Bethlen-2008-2009-old", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 8.75, "soft": 6.1}
+{"id": "FET-5-official__Hungary__Bethlen__2008-2009__1-older__Bethlen-2008-2009-old", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 9.17, "valid": true, "soft": 5.15}
+{"id": "FET-5-official__Hungary__Bethlen__2008-2009__1-older__Bethlen-2008-2009-old", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 7.39, "soft": 12.2}
+{"id": "FET-5-official__Hungary__Varosmajori_Gimnazium_Budapest__vmg-20180901b-2", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 3.86, "valid": true, "soft": 80.75}
+{"id": "FET-5-official__Hungary__Varosmajori_Gimnazium_Budapest__vmg-20180901b-2", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 22.44, "soft": 11.4}
+{"id": "FET-5-official__Hungary__Varosmajori_Gimnazium_Budapest__vmg-20180901b-2", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 5.49, "soft": 12.35}
+{"id": "FET-5-official__Hungary__Varosmajori_Gimnazium_Budapest__vmg-20180901b-2", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.07, "valid": true, "soft": 12.35}
+{"id": "FET-5-official__Hungary__Varosmajori_Gimnazium_Budapest__vmg-20180901b-2", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 5.23, "soft": 12.35}
+{"id": "FET-5-official__India__New-Delhi__Eng_College", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 5.32, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__India__New-Delhi__Eng_College", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.02}
+{"id": "FET-5-official__India__New-Delhi__Eng_College", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 14.23, "soft": 0.0}
+{"id": "FET-5-official__India__New-Delhi__Eng_College", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 14.71, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__India__New-Delhi__Eng_College", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 11.11, "soft": 0.0}
+{"id": "FET-5-official__Italy__2007__difficult__highschool-Ancona", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 3.13, "valid": true, "soft": 111.99}
+{"id": "FET-5-official__Italy__2007__difficult__highschool-Ancona", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 3.77, "soft": 41.85}
+{"id": "FET-5-official__Italy__2007__difficult__highschool-Ancona", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 15.73, "soft": 44.5}
+{"id": "FET-5-official__Italy__2007__difficult__highschool-Ancona", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 20.15, "valid": true, "soft": 37.3}
+{"id": "FET-5-official__Italy__2007__difficult__highschool-Ancona", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 15.58, "soft": 37.3}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.01}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 13.66, "soft": 36.9}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 42.81, "soft": 33.5}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "fet", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 8.54, "soft": 43.15}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "fet", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 13.87, "soft": 34.9}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "repair", "seconds": 27.4, "valid": true, "soft": 34.8}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "hybrid", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.1, "valid": true, "soft": 43.15}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "hybrid", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 20.45, "valid": true, "soft": 39.75}
+{"id": "FET-5-official__Italy__2010__Liceo-2010", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 31.0, "soft": 34.4}
+{"id": "FET-5-official__Italy__2010__base2010-23", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.02}
+{"id": "FET-5-official__Italy__2010__base2010-23", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 16.41, "soft": 8.79}
+{"id": "FET-5-official__Italy__2010__base2010-23", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 8.19, "soft": 15.52}
+{"id": "FET-5-official__Italy__2010__base2010-23", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 9.09, "valid": true, "soft": 15.52}
+{"id": "FET-5-official__Italy__2010__base2010-23", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 9.55, "soft": 13.62}
+{"id": "FET-5-official__Malta__Klikk-SLP__Klikks-SLP", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.05}
+{"id": "FET-5-official__Malta__Klikk-SLP__Klikks-SLP", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 63.26}
+{"id": "FET-5-official__Malta__Klikk-SLP__Klikks-SLP", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.32, "left": 1191}
+{"id": "FET-5-official__Morocco__Goulmima__Lycee-Goulmima", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.05}
+{"id": "FET-5-official__Morocco__Goulmima__Lycee-Goulmima", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.64}
+{"id": "FET-5-official__Morocco__Goulmima__Lycee-Goulmima", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.23, "left": 10}
+{"id": "FET-5-official__Morocco__Hadkourt__old-without-max-7-hours__lycee-Farabi-old", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 19.42, "valid": true, "soft": 80.3}
+{"id": "FET-5-official__Morocco__Hadkourt__old-without-max-7-hours__lycee-Farabi-old", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 8.04, "soft": 34.71}
+{"id": "FET-5-official__Morocco__Hadkourt__old-without-max-7-hours__lycee-Farabi-old", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 3.53, "soft": 35.84}
+{"id": "FET-5-official__Morocco__Hadkourt__old-without-max-7-hours__lycee-Farabi-old", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 3.78, "valid": true, "soft": 35.84}
+{"id": "FET-5-official__Morocco__Hadkourt__old-without-max-7-hours__lycee-Farabi-old", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 2.32, "soft": 35.84}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__JMSS", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.01}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__JMSS", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 12.95, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__JMSS", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 23.32, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__JMSS", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 21.69, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__JMSS", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 18.1, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__may-take-hours__CONCORDIA", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 5.87, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__may-take-hours__CONCORDIA", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 59.93}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__may-take-hours__CONCORDIA", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 1.06, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__may-take-hours__CONCORDIA", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 1.86, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-2__may-take-hours__CONCORDIA", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 1.36, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__ConColY13T1a", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 13.03, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__ConColY13T1a", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.48}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__ConColY13T1a", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 18.46, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__ConColY13T1a", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 17.11, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__ConColY13T1a", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 13.93, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__StPaulsColY13T1a", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.03}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__StPaulsColY13T1a", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 16.19, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__StPaulsColY13T1a", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 11.76, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__StPaulsColY13T1a", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 12.59, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-3__StPaulsColY13T1a", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 24.34, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-4__ConcordiaY15T1a", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.02}
+{"id": "FET-5-official__Namibia__by-Bobby__set-4__ConcordiaY15T1a", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 3.27, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-4__ConcordiaY15T1a", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 5.79, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-4__ConcordiaY15T1a", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 6.06, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Namibia__by-Bobby__set-4__ConcordiaY15T1a", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 6.68, "soft": 0.0}
+{"id": "FET-5-official__Romania__Constantin-Brancusi-School-Medgidia__2019-2020__Orar_4_6", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.02}
+{"id": "FET-5-official__Romania__Constantin-Brancusi-School-Medgidia__2019-2020__Orar_4_6", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.05}
+{"id": "FET-5-official__Romania__Constantin-Brancusi-School-Medgidia__2019-2020__Orar_4_6", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.17, "left": 3}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2007-2008-sem-2__Econ-Timisoara", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 43.13}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2007-2008-sem-2__Econ-Timisoara", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 62.36}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2007-2008-sem-2__Econ-Timisoara", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.29, "left": 2390}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2008-2009-sem-1__Econ-Tim-ver8", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.71}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2008-2009-sem-1__Econ-Tim-ver8", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.15}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2008-2009-sem-1__Econ-Tim-ver8", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.35, "left": 1021}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2009-2010-sem-1__Econ-v0.8", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.76}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2009-2010-sem-1__Econ-v0.8", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 61.12}
+{"id": "FET-5-official__Romania__Faculty-Econ-Timisoara-difficult__2009-2010-sem-1__Econ-v0.8", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.19, "left": 889}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.01}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 42.36, "soft": 27.55}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 22.23, "soft": 28.5}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "fet", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 22.3, "soft": 27.55}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "fet", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 17.68, "soft": 25.65}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 51.63, "valid": true, "soft": 26.6}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "hybrid", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 23.91, "valid": true, "soft": 30.4}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "hybrid", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 18.22, "valid": true, "soft": 25.65}
+{"id": "FET-5-official__Romania__Oradea__FS-2008-2009-difficult", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 44.27, "soft": 26.6}
+{"id": "FET-5-official__Russia__Russian-Medical-College__timetable-ru", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.03}
+{"id": "FET-5-official__Russia__Russian-Medical-College__timetable-ru", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.79}
+{"id": "FET-5-official__Russia__Russian-Medical-College__timetable-ru", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.2, "left": 24}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_1", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 0.58, "valid": true, "soft": 115.9}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_1", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 4.17, "soft": 55.1}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_1", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 2.92, "soft": 56.05}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_1", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 2.62, "valid": true, "soft": 56.05}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_1", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 1.16, "valid": true, "soft": 115.9}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 4.69, "valid": true, "soft": 121.6}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 35.34, "soft": 36.1}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 30.45, "soft": 38.95}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "fet", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 13.27, "soft": 39.9}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "fet", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 20.96, "soft": 43.7}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 42.58, "valid": true, "soft": 34.2}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "hybrid", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 17.1, "valid": true, "soft": 39.9}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "hybrid", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 35.66, "valid": true, "soft": 35.15}
+{"id": "FET-5-official__Saudi-Arabia__Arabic_Saudi_3", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 8.2, "valid": true, "soft": 114.0}
+{"id": "FET-5-official__South-Africa__Western-Cape__Robertson__MHS_Covid_Final", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 2.91, "valid": true, "soft": 47.5}
+{"id": "FET-5-official__South-Africa__Western-Cape__Robertson__MHS_Covid_Final", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.68}
+{"id": "FET-5-official__South-Africa__Western-Cape__Robertson__MHS_Covid_Final", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 35.43, "soft": 5.7}
+{"id": "FET-5-official__South-Africa__Western-Cape__Robertson__MHS_Covid_Final", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 35.21, "valid": true, "soft": 5.7}
+{"id": "FET-5-official__South-Africa__Western-Cape__Robertson__MHS_Covid_Final", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 3.53, "valid": true, "soft": 47.5}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 1.89, "valid": true, "soft": 391.4}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "cpsat", "seed": 2, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 7.47, "valid": true, "soft": 456.0}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "cpsat", "seed": 3, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 6.57, "valid": true, "soft": 452.2}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 59.65}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 57.82, "soft": 136.8}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "fet", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 26.38, "soft": 152.95}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "fet", "seed": 3, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 44.42, "soft": 144.4}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.07, "left": 5}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "hybrid", "seed": 2, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 24.6, "valid": true, "soft": 152.95}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "hybrid", "seed": 3, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.12, "left": 5}
+{"id": "FET-5-official__South-Africa__difficult__Collegiate_Junior_School2", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 2.78, "valid": true, "soft": 391.4}
+{"id": "FET-5-official__South-Africa__difficult__Insight_Learning_Centre2", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 14.37, "valid": true, "soft": 48.49}
+{"id": "FET-5-official__South-Africa__difficult__Insight_Learning_Centre2", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 9.24, "soft": 39.9}
+{"id": "FET-5-official__South-Africa__difficult__Insight_Learning_Centre2", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 21.2, "soft": 42.75}
+{"id": "FET-5-official__South-Africa__difficult__Insight_Learning_Centre2", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 28.77, "valid": true, "soft": 39.9}
+{"id": "FET-5-official__South-Africa__difficult__Insight_Learning_Centre2", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 7.04, "valid": true, "soft": 47.54}
+{"id": "FET-5-official__Spain__4-secondary-and-vocational-school__SPAIN_20-21", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.04}
+{"id": "FET-5-official__Spain__4-secondary-and-vocational-school__SPAIN_20-21", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 61.01}
+{"id": "FET-5-official__Spain__4-secondary-and-vocational-school__SPAIN_20-21", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.29, "left": 1467}
+{"id": "FET-5-official__Syria__Hama__2019__High-school", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.02}
+{"id": "FET-5-official__Syria__Hama__2019__High-school", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 39.11, "soft": 0.0}
+{"id": "FET-5-official__Syria__Hama__2019__High-school", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 46.52, "soft": 0.0}
+{"id": "FET-5-official__Syria__Hama__2019__High-school", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 46.05, "valid": true, "soft": 0.0}
+{"id": "FET-5-official__Syria__Hama__2019__High-school", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 36.38, "soft": 0.0}
+{"id": "FET-5-official__Vietnam__1-Le-Qui-Don_Lam-Ha__Khoi-sang", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.01}
+{"id": "FET-5-official__Vietnam__1-Le-Qui-Don_Lam-Ha__Khoi-sang", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.28}
+{"id": "FET-5-official__Vietnam__1-Le-Qui-Don_Lam-Ha__Khoi-sang", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.2, "left": 3}
+{"id": "FET-5-terms__1__terms-example-3", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 6.69, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-3", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 8.08, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-3", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 11.81, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-3", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 11.31, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-3", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 3.58, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-5", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "solved", "seconds": 3.02, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-5", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 18.35, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-5", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 6.99, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-5", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.22, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-5", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 5.79, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-6", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 6.51, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-6", "method": "cpsat", "seed": 2, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 6.16, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-6", "method": "cpsat", "seed": 3, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 6.48, "valid": true, "soft": 0.0}
+{"id": "FET-5-terms__1__terms-example-6", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.7}
+{"id": "FET-5-terms__1__terms-example-6", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.11, "left": 76}
+{"id": "FET-5-terms__1__terms-example-6", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 7.8, "valid": true, "soft": 0.0}
+{"id": "official__by-Volker-Dirr__German_subact_constr", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.11}
+{"id": "official__by-Volker-Dirr__German_subact_constr", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "solved", "seconds": 11.3, "soft": 20.9}
+{"id": "official__by-Volker-Dirr__German_subact_constr", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 12.17, "soft": 12.35}
+{"id": "official__by-Volker-Dirr__German_subact_constr", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 11.66, "valid": true, "soft": 15.2}
+{"id": "official__by-Volker-Dirr__German_subact_constr", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 8.85, "soft": 15.2}
+{"id": "official__by-activityum__GSSS-FET-v0.1", "method": "cpsat", "seed": 1, "limit": 20.0, "workers": 4, "outcome": "unknown", "seconds": 20.06}
+{"id": "official__by-activityum__GSSS-FET-v0.1", "method": "fet", "seed": 7, "limit": 60, "workers": 1, "outcome": "unknown", "seconds": 60.02}
+{"id": "official__by-activityum__GSSS-FET-v0.1", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 40.75, "soft": 6.6}
+{"id": "official__by-activityum__GSSS-FET-v0.1", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 39.53, "valid": true, "soft": 6.6}
+{"id": "official__by-activityum__GSSS-FET-v0.1", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "fet", "seconds": 29.65, "soft": 6.6}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "cpsat", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "seconds": 2.17, "valid": true, "soft": 851.4}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "cpsat", "seed": 2, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 2.45, "valid": true, "soft": 861.3}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "cpsat", "seed": 3, "limit": 60.0, "workers": 4, "outcome": "solved", "seconds": 3.52, "valid": true, "soft": 865.8}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "fet", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 59.65}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "hybrid", "seed": 1, "limit": 60, "workers": 4, "outcome": "unknown", "seconds": 60.07, "left": 44}
+{"id": "official__by-activityum__GSSS-FET-v1", "method": "race", "seed": 1, "limit": 60, "workers": 4, "outcome": "solved", "by": "cpsat", "seconds": 2.72, "valid": true, "soft": 851.4}

@@ -1,6 +1,7 @@
 // Editing: the hook that sends an edit, and the dialogs that make one. Every edit goes to the API, which makes it as FET would or
 // refuses it with FET's message (src/edit/index.ts).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { Minus, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, type ConstraintTypeInfo, type FetModel } from "./api";
@@ -176,14 +177,20 @@ export function Pick({ id, label, options, value, onChange, none }: { id: string
 
 // ---- activities
 
+/** AddActivityForm and ModifyActivityForm: an activity, or one split into several lessons a week (FET's "split"), each with its own
+ * length. A split one gets FET's constraint that keeps the lessons on different days, with FET's starting values (1 day, 95%,
+ * consecutive if on the same day). An existing activity keeps its number of lessons, as in FET. */
 export function ActivityDialog({ open, onOpenChange, model, id }: { open: boolean; onOpenChange: (o: boolean) => void; model: FetModel; id?: number }) {
   const a = id === undefined ? undefined : model.activities.find((x) => x.id === id);
+  const group = a ? (a.groupId === 0 ? [a] : model.activities.filter((x) => x.groupId === a.groupId)) : [];
   const [teachers, setTeachers] = useState<string[]>([]);
   const [subject, setSubject] = useState("");
   const [tags, setTags] = useState<string[]>([]);
   const [students, setStudents] = useState<string[]>([]);
-  const [duration, setDuration] = useState(1);
-  const [active, setActive] = useState(true);
+  const [parts, setParts] = useState<{ duration: number; active: boolean }[]>([{ duration: 1, active: true }]);
+  const [minDays, setMinDays] = useState(1);
+  const [weight, setWeight] = useState(95);
+  const [consecutive, setConsecutive] = useState(true);
   const [comments, setComments] = useState("");
   useEffect(() => {
     if (!open) return;
@@ -191,34 +198,89 @@ export function ActivityDialog({ open, onOpenChange, model, id }: { open: boolea
     setSubject(a?.subject ?? model.subjects[0]?.name ?? "");
     setTags(a?.tags ?? []);
     setStudents(a?.students ?? []);
-    setDuration(a?.duration ?? 1);
-    setActive(a?.active ?? true);
+    setParts(a ? group.map((x) => ({ duration: x.duration, active: x.active })) : [{ duration: 1, active: true }]);
+    setMinDays(1);
+    setWeight(95);
+    setConsecutive(true);
     setComments(a?.comments ?? "");
   }, [open, id]);
-  const data = { teachers, subject, tags, students, duration, active, comments };
+  const ma = model.mode === "Mornings_Afternoons";
+  const mostDays = Math.max(0, ma ? Math.trunc(model.days.length / 2) - 1 : model.days.length - 1);
+  const setCount = (n: number) => setParts(Array.from({ length: Math.min(50, Math.max(1, n)) }, (_, i) => parts[i] ?? { duration: parts[parts.length - 1]?.duration ?? 1, active: true }));
+  const data = { teachers, subject, tags, students, duration: parts[0]?.duration ?? 1, active: parts[0]?.active ?? true, comments };
+  const total = parts.reduce((t, p) => t + p.duration, 0);
+  const split = parts.length > 1;
   return (
     <EditDialog
       open={open}
       onOpenChange={onOpenChange}
-      title={a ? `Activity ${a.id}` : "Add an activity"}
-      description={a ? undefined : "One lesson a week of this subject, with these teachers and students. To split it over several days, add it once for each."}
-      edit={() => (!subject ? "Choose a subject" : a ? { op: "changeActivity", id: a.id, activity: data } : { op: "addActivity", activity: data })}
+      title={a ? (group.length > 1 ? `Activity ${group[0].id} to ${group[group.length - 1].id}` : `Activity ${a.id}`) : "Add an activity"}
+      description={a ? (group.length > 1 ? "These lessons belong together: who teaches them and who takes them is the same for all." : undefined) : "A subject taught to these students by these teachers, as one or more lessons a week."}
+      edit={() =>
+        !subject
+          ? "Choose a subject"
+          : a
+            ? { op: "changeActivity", id: a.id, activity: data, parts }
+            : { op: "addActivity", activity: data, split: split ? { parts, minDays, weight, consecutive } : undefined }
+      }
       submit={a ? "Save" : "Add"}
       wide
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Pick id="act-subject" label="Subject" options={model.subjects.map((s) => ({ value: s.name, label: s.name }))} value={subject} onChange={setSubject} none="Choose a subject" />
-        <div className="grid grid-cols-2 gap-3">
-          <div>
-            <label className="label" htmlFor="act-duration">
-              Duration (hours)
-            </label>
-            <input id="act-duration" className="input" type="number" min={1} max={model.hours.length} value={duration} onChange={(e) => setDuration(Math.max(1, Number(e.target.value) || 1))} />
-          </div>
-          <label className="mt-7 flex items-center gap-2 text-sm">
-            <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
+        <div>
+          <label className="label" htmlFor="act-count">
+            Lessons a week
           </label>
+          <input id="act-count" className="input" type="number" min={1} max={50} value={parts.length} disabled={!!a} aria-describedby={a ? "act-count-note" : undefined} onChange={(e) => setCount(Number(e.target.value) || 1)} />
+          {a && (
+            <p id="act-count-note" className="muted mt-1 text-xs">
+              As in FET, this can't change. Remove the activity and add it again to change it.
+            </p>
+          )}
         </div>
+        <fieldset className="sm:col-span-2">
+          <legend className="label">
+            {split ? "Length of each lesson, in hours" : "Length, in hours"} {split && <span className="muted font-normal">({total} in all)</span>}
+          </legend>
+          <div className="flex flex-wrap gap-3">
+            {parts.map((p, i) => (
+              <div key={i} className="flex items-center gap-2 rounded-lg border border-zinc-200 px-2 py-1.5 dark:border-zinc-700">
+                <input className="input w-16 py-1" type="number" min={1} max={model.hours.length} aria-label={split ? `Lesson ${i + 1}: length in hours` : "Length in hours"} value={p.duration} onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, duration: Math.max(1, Number(e.target.value) || 1) } : x)))} />
+                <label className="flex items-center gap-1.5 text-sm">
+                  <input type="checkbox" checked={p.active} onChange={(e) => setParts(parts.map((x, j) => (j === i ? { ...x, active: e.target.checked } : x)))} /> {split ? `Lesson ${i + 1} active` : "Active"}
+                </label>
+              </div>
+            ))}
+          </div>
+        </fieldset>
+        {split && !a && (
+          <fieldset className="rounded-lg border border-zinc-200 p-3 sm:col-span-2 dark:border-zinc-700">
+            <legend className="label px-1">Spreading the lessons over the week</legend>
+            <div className="flex flex-wrap items-end gap-4">
+              <div>
+                <label className="label" htmlFor="act-mindays">
+                  At least this many days apart
+                </label>
+                <input id="act-mindays" className="input w-24" type="number" min={0} max={mostDays} value={minDays} onChange={(e) => setMinDays(Math.min(mostDays, Math.max(0, Number(e.target.value) || 0)))} />
+              </div>
+              <div>
+                <label className="label" htmlFor="act-weight">
+                  How strictly (%)
+                </label>
+                <input id="act-weight" className="input w-24" type="number" min={0} max={100} step="any" disabled={minDays === 0} value={weight} onChange={(e) => setWeight(Math.min(100, Math.max(0, Number(e.target.value) || 0)))} />
+              </div>
+              <label className="flex items-center gap-2 pb-2 text-sm">
+                <input type="checkbox" checked={consecutive} disabled={minDays === 0} onChange={(e) => setConsecutive(e.target.checked)} /> If two fall on the same day, one right after the other
+              </label>
+            </div>
+            {minDays > 0 && parts.length > (ma ? Math.trunc(model.days.length / 2) : model.days.length) && (
+              <Alert tone="warning" title="More lessons than days">
+                FET warns that this slows generating down and makes a timetable harder to find. It suggests joining some lessons into longer ones, or adding the extra lessons as a second activity.
+              </Alert>
+            )}
+          </fieldset>
+        )}
         <MultiPick id="act-teachers" label="Teachers" options={model.teachers.map((t) => t.name)} value={teachers} onChange={setTeachers} />
         <MultiPick id="act-students" label="Students" options={model.studentsSets.map((s) => s.name)} value={students} onChange={setStudents} />
         <MultiPick id="act-tags" label="Activity tags" options={model.activityTags.map((t) => t.name)} value={tags} onChange={setTags} />
@@ -338,10 +400,88 @@ function SlotGrid({ model, value, onChange, label }: { model: FetModel; value: {
   );
 }
 
-const LABELS: Record<string, string> = {};
+const LABELS: Record<string, string> = { SlotSets: "Sets of times" };
 /** "MaxHoursDaily" as "Max hours daily". */
 function fieldLabel(name: string) {
   return (LABELS[name] ??= name.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/([A-Z])([A-Z][a-z])/g, "$1 $2").replace(/^./, (c) => c.toUpperCase()).replace(/ ([A-Z])(?=[a-z])/g, (_, c) => " " + c.toLowerCase()));
+}
+
+type Slot = { day: number; hour: number };
+
+/** Sets of times, as FET's table of numbers (getSpinBoxTimesTable): each time is in one set at most; a set lists its times by day and
+ * then hour. Choose a set, then click the times that belong to it. */
+function SlotSetsGrid({ model, value, onChange, label }: { model: FetModel; value: Slot[][]; onChange: (v: Slot[][]) => void; label: string }) {
+  const [current, setCurrent] = useState(0);
+  const sets = value.length ? value : [[]];
+  const where = new Map<string, number>();
+  sets.forEach((set, i) => set.forEach((s) => where.set(`${s.day}:${s.hour}`, i)));
+  const toggle = (day: number, hour: number) => {
+    const k = `${day}:${hour}`;
+    const next = sets.map((set) => set.filter((s) => `${s.day}:${s.hour}` !== k));
+    if (where.get(k) !== current) next[current] = [...next[current], { day, hour }];
+    for (const set of next) set.sort((a, b) => a.day - b.day || a.hour - b.hour);
+    onChange(next);
+  };
+  const cur = Math.min(current, sets.length - 1);
+  return (
+    <fieldset>
+      <legend className="label">
+        {label} <span className="muted font-normal">(choose a set, then click its times)</span>
+      </legend>
+      <div className="mb-2 flex flex-wrap items-center gap-1.5" role="radiogroup" aria-label="Set to fill">
+        {sets.map((set, i) => (
+          <button key={i} type="button" role="radio" aria-checked={i === cur} onClick={() => setCurrent(i)} className={i === cur ? "badge bg-accent-600 text-white" : "badge bg-slate-100 text-slate-700 hover:bg-slate-200 dark:bg-slate-800 dark:text-slate-200"}>
+            Set {i + 1} <span className="opacity-80">({set.length})</span>
+          </button>
+        ))}
+        <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => (onChange([...sets, []]), setCurrent(sets.length))}>
+          <Plus className="size-3.5" /> New set
+        </button>
+        {sets.length > 1 && (
+          <button type="button" className="btn-ghost px-2 py-1 text-xs" onClick={() => (onChange(sets.filter((_, i) => i !== cur)), setCurrent(Math.max(0, cur - 1)))}>
+            <Minus className="size-3.5" /> Remove set {cur + 1}
+          </button>
+        )}
+      </div>
+      <div className="overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700" tabIndex={0} role="region" aria-label={label}>
+        <table className="w-full text-xs">
+          <thead>
+            <tr>
+              <th className="p-1.5" />
+              {model.days.map((d) => (
+                <th key={d.name} className="p-1.5 font-semibold">
+                  {d.name}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {model.hours.map((h, hi) => (
+              <tr key={h.name}>
+                <th className="muted p-1.5 text-right font-medium whitespace-nowrap">{h.name}</th>
+                {model.days.map((d, di) => {
+                  const n = where.get(`${di}:${hi}`);
+                  return (
+                    <td key={d.name} className="p-0.5 text-center">
+                      <button
+                        type="button"
+                        aria-label={`${d.name} ${h.name}${n === undefined ? "" : `, in set ${n + 1}`}`}
+                        aria-pressed={n === cur}
+                        onClick={() => toggle(di, hi)}
+                        className={n === cur ? "size-6 rounded bg-accent-600 font-semibold text-white" : n !== undefined ? "size-6 rounded bg-slate-300 font-semibold text-slate-800 dark:bg-slate-600 dark:text-slate-100" : "size-6 rounded bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700"}
+                      >
+                        {n === undefined ? "" : n + 1}
+                      </button>
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </fieldset>
+  );
 }
 
 function FieldInput({ f, model, value, set }: { f: ConstraintTypeInfo["fields"][number]; model: FetModel; value: unknown; set: (v: unknown) => void }) {
@@ -411,7 +551,7 @@ function FieldInput({ f, model, value, set }: { f: ConstraintTypeInfo["fields"][
     case "Slots":
       return <SlotGrid model={model} value={value as { day: number; hour: number }[]} onChange={set} label={label} />;
     case "SlotSets":
-      return <Alert tone="info">{label}: editing sets of times is not supported yet; they are kept as they are.</Alert>;
+      return <SlotSetsGrid model={model} value={value as { day: number; hour: number }[][]} onChange={set} label={label} />;
     default: {
       const min = evalLimit(f.min ?? null, vars);
       const max = evalLimit(f.max ?? null, vars);
@@ -455,7 +595,7 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
   };
   if (!t) {
     const groups = new Map<string, ConstraintTypeInfo[]>();
-    for (const x of types) if (x.label.toLowerCase().includes(q.toLowerCase())) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
+    for (const x of types) if ((x.label + " " + x.longLabel).toLowerCase().includes(q.toLowerCase())) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
     return (
       <Modal open={open} onOpenChange={onOpenChange} title={`Add a ${space ? "space" : "time"} constraint`} description="Choose what kind of rule to add." wide>
         <input className="input mb-4" placeholder="Search, such as max hours daily" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search kinds of constraint" />
@@ -470,7 +610,8 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
                   {list.map((x) => (
                     <li key={x.name}>
                       <button type="button" className="w-full px-3 py-2 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50" onClick={() => choose(x.name)}>
-                        {x.label}
+                        <span className="block">{x.label}</span>
+                        {x.longLabel !== x.label && <span className="muted block text-xs">{x.longLabel}</span>}
                       </button>
                     </li>
                   ))}

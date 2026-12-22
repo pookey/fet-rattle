@@ -1,3 +1,4 @@
+import { Link } from "react-router";
 import { clsx } from "clsx";
 import { Loader2, X } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -39,15 +40,22 @@ export function Modal({ open, onOpenChange, title, description, children, wide }
   );
 }
 
-export function Stat({ label, value, icon }: { label: string; value: ReactNode; icon?: ReactNode }) {
-  return (
-    <div className="card flex items-center gap-3 p-4">
+export function Stat({ label, value, icon, to }: { label: string; value: ReactNode; icon?: ReactNode; to?: string }) {
+  const inner = (
+    <>
       {icon && <div className="grid size-10 shrink-0 place-items-center rounded-lg bg-accent-50 text-accent-600 dark:bg-accent-500/10">{icon}</div>}
       <div className="min-w-0">
         <div className="text-2xl font-semibold tabular-nums">{value}</div>
         <div className="muted truncate text-sm">{label}</div>
       </div>
-    </div>
+    </>
+  );
+  return to ? (
+    <Link to={to} className="card flex items-center gap-3 p-4 transition-colors hover:border-accent-300 dark:hover:border-accent-500/50">
+      {inner}
+    </Link>
+  ) : (
+    <div className="card flex items-center gap-3 p-4">{inner}</div>
   );
 }
 

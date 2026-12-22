@@ -21,6 +21,49 @@ export const config = {
   maxTimeLimitSeconds: Number(process.env.FET_MAX_TIME_LIMIT ?? 3600),
   /** Generations waiting or running at once, per organisation: more are refused until one ends. */
   maxActiveJobsPerOrg: Number(process.env.FET_MAX_ACTIVE_JOBS ?? 3),
+  /** The address people open the app at, such as http://localhost:8080: for sign-in callbacks and links in emails. */
+  publicUrl: (process.env.FET_PUBLIC_URL ?? "http://localhost:8080").replace(/\/$/, ""),
+  /** Sign-in with OpenID Connect: a JSON list of {id, name, issuer, clientId, clientSecret, trustEmail?}. Google:
+   * issuer https://accounts.google.com. Microsoft: https://login.microsoftonline.com/TENANT-ID/v2.0 for one school's tenant,
+   * with trustEmail true, since Microsoft sends no email_verified (its tenant's administrator sets the addresses). */
+  oidc: readOidc(process.env.FET_OIDC ?? "[]"),
+  /** Email: an SMTP address (smtps://user:password@host:465), or FET_MAIL_DIR to write each email to a file instead, for
+   * trying the app on one machine. With neither, sign-in codes can't be sent and that way of signing in is off. */
+  smtpUrl: process.env.FET_SMTP_URL ?? "",
+  mailDir: process.env.FET_MAIL_DIR ?? "",
+  mailFrom: process.env.FET_MAIL_FROM ?? "Timetabler <timetabler@localhost>",
+  /** People who may create organisations and see the list of them (comma-separated emails). */
+  admins: (process.env.FET_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean),
+  /** Backups (src/db/backup.ts): where, how many to keep, and how often. FET_BACKUP_HOURS=0 turns them off. */
+  backupDir: process.env.FET_BACKUP_DIR ?? path.join(appRoot, "data/backups"),
+  backupKeep: Number(process.env.FET_BACKUP_KEEP ?? 14),
+  backupHours: Number(process.env.FET_BACKUP_HOURS ?? 24),
+  /** How often an open timetable's page is told of changes, in milliseconds. */
+  liveIntervalMs: Number(process.env.FET_LIVE_INTERVAL_MS ?? 1000),
   /** Where the source of this running version is (AGPL-3.0, section 13). */
   sourceUrl: process.env.FET_SOURCE_URL ?? "",
 };
+
+function readOidc(text: string): OidcProvider[] {
+  let list: unknown;
+  try {
+    list = JSON.parse(text);
+  } catch {
+    throw new Error("FET_OIDC isn't JSON. It is a list like [{\"id\":\"google\",\"name\":\"Google\",\"issuer\":\"https://accounts.google.com\",\"clientId\":\"...\",\"clientSecret\":\"...\"}]");
+  }
+  const ok = (p: any) => p && typeof p === "object" && /^[a-z0-9]{1,30}$/.test(p.id) && [p.name, p.issuer, p.clientId, p.clientSecret].every((v) => typeof v === "string" && v.length > 0);
+  if (!Array.isArray(list) || !list.every(ok)) throw new Error("FET_OIDC: each sign-in needs id (lower-case letters and digits), name, issuer, clientId and clientSecret");
+  return list as OidcProvider[];
+}
+
+export interface OidcProvider {
+  /** Letters and digits: it goes in the callback's address. */
+  id: string;
+  /** Shown on the button: "Continue with NAME". */
+  name: string;
+  issuer: string;
+  clientId: string;
+  clientSecret: string;
+  /** Take the email as verified even without an email_verified claim. Only for a provider whose addresses an administrator sets. */
+  trustEmail?: boolean;
+}
