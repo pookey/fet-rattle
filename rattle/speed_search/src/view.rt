@@ -1,42 +1,17 @@
 //! What is known about all slots before one activity tries them, as words with a bit for each hour of a day.
 
 use crate::board::Board;
-use crate::masks::{Masks, hours_from};
+use crate::fixed::Fixed;
+use crate::masks::{Masks, has, hours_from};
 use crate::rooms::Rooms;
-use generate_input::Problem;
 use generate_input::problem::ALWAYS;
-use table::Row;
+use generate_input::{Problem, Sizes};
 
-/// The hours at which each activity can't start, and those at which a draw decides it.
-#[derive(Drop)]
-pub struct Starts {
-    never: Masks,
-    maybe: Masks,
-}
-
-impl Starts {
-    pub fn new(p: &Problem) -> Option<Starts> {
-        let mut never = Masks::new(p.sizes.acts, p.sizes.days)?;
-        let mut maybe = Masks::new(p.sizes.acts, p.sizes.days)?;
-        for act in 0..p.sizes.acts {
-            for slot in 0..p.sizes.slots {
-                let (day, hour) = p.sizes.parts(slot);
-                let weight = p.not_allowed.get(act, slot);
-                if weight == ALWAYS {
-                    never.set(act, day, never.get(act, day) | hours_from(hour, 1));
-                } else if weight > 0 {
-                    maybe.set(act, day, maybe.get(act, day) | hours_from(hour, 1));
-                }
-            }
-        }
-        Some(Starts { never, maybe })
-    }
-}
-
-/// For the activity that is being tried, the hours of each day:
+/// For the activity that is being tried:
 #[derive(Drop)]
 pub struct View {
-    /// 0: at which it can't start; 1: at which a draw decides if it can; 2: when one of its people has an activity; 3: that can't move.
+    pub sizes: Sizes,
+    /// For each day, the hours when one of its people has an activity, and one that can't be moved.
     days: Masks,
     /// The days that are too near to another activity which should be on another day.
     near: u64,
@@ -44,92 +19,118 @@ pub struct View {
     draws: u64,
     /// Whether checking the gaps and the room draws no numbers, whatever has to go.
     quiet: bool,
+    ghost fits: { specs.MasksOf days sizes.days 2 },
 }
 
-const NEVER: usize = 0;
-const MAYBE: usize = 1;
-const TAKEN: usize = 2;
-const STUCK: usize = 3;
+const TAKEN: usize = 0;
+const STUCK: usize = 1;
 
 impl View {
-    pub fn new(days: usize) -> Option<View> {
-        Some(View { days: Masks::new(days, 4)?, near: 0, draws: 0, quiet: false })
+    pub fn new(sizes: Sizes) -> Option<View>
+        ensures { (view : types.view-View) → result ≡ Some view → view.sizes ≡ sizes }
+    {
+        Some(View { sizes, days: Masks::new(sizes.days, 2)?, near: 0, draws: 0, quiet: false })
     }
 
-    pub fn look(&mut self, p: &Problem, rooms: &Rooms, b: &Board, act: usize) {
+    pub fn look(&mut self, p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, act: usize)
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) }
+        requires { act < p.now.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
         for day in 0..p.sizes.days {
-            self.days.set(day, NEVER, b.starts.never.get(act, day));
-            self.days.set(day, MAYBE, b.starts.maybe.get(act, day));
             let mut taken: u64 = 0;
             let mut stuck: u64 = 0;
-            for place in b.people.all.start(act)..b.people.all.end(act) {
-                let who = b.people.all.get(place);
+            for place in f.people.all.start(act)..f.people.all.end(act) {
+                let who = f.people.all.get(place);
                 taken = taken | b.busy.get(who, day);
                 stuck = stuck | b.stuck.get(who, day);
             }
-            self.days.set(day, TAKEN, taken);
-            self.days.set(day, STUCK, stuck);
+            self.set_day(day, taken, stuck);
         }
-        self.quiet = !rooms.has_some(act);
-        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
-            if p.gap_weight.get(p.teachers_of.get(place)) > 0 {
-                self.quiet = false;
-            }
-        }
-        self.near = 0;
-        self.draws = 0;
+        self.start(!rooms.has_some(act) && !has_limits(p, act));
         for place in p.pairs.start(act)..p.pairs.end(act) {
             let slot = b.times.get(p.pairs.get(place));
             if slot < p.sizes.slots {
-                let near = near_days(b.day_of.get(slot), p.pair_days.get(place));
-                self.near = self.near | near;
-                let weight = p.pair_weight.get(place);
-                if weight > 0 && weight < ALWAYS {
-                    self.draws = self.draws | near;
-                }
+                self.add_near(near_days(f.day_of.get(slot), p.pair_days.get(place)), p.pair_weight.get(place));
             }
         }
     }
 
-    #[inline(always)]
-    pub fn is_never(&self, day: usize, first: usize) -> bool {
-        (self.days.get(day, NEVER) >> first) & 1 == 1
+    fn start(&mut self, quiet: bool)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.quiet = quiet;
+        self.near = 0;
+        self.draws = 0;
+    }
+
+    fn set_day(&mut self, day: usize, taken: u64, stuck: u64)
+        requires { day < self.old.sizes.days }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.days.set(day, TAKEN, taken);
+        self.days.set(day, STUCK, stuck);
+    }
+
+    fn add_near(&mut self, near: u64, weight: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.near = self.near | near;
+        if weight > 0 && weight < ALWAYS {
+            self.draws = self.draws | near;
+        }
     }
 
     #[inline(always)]
-    pub fn is_maybe(&self, day: usize, first: usize) -> bool {
-        (self.days.get(day, MAYBE) >> first) & 1 == 1
-    }
-
-    #[inline(always)]
-    pub fn is_taken(&self, day: usize, bits: u64) -> bool {
+    pub fn is_taken(&self, day: usize, bits: u64) -> bool
+        requires { day < self.now.sizes.days }
+    {
         self.days.get(day, TAKEN) & bits != 0
     }
 
     #[inline(always)]
-    pub fn is_stuck(&self, day: usize, bits: u64) -> bool {
+    pub fn is_stuck(&self, day: usize, bits: u64) -> bool
+        requires { day < self.now.sizes.days }
+    {
         self.days.get(day, STUCK) & bits != 0
     }
 
-    /// Whether nothing is drawn after the clashes are known, and after the other activities on near days are too.
     #[inline(always)]
-    pub fn is_quiet(&self, day: usize, near_done: bool) -> bool {
-        self.quiet && (near_done || (self.draws >> day) & 1 == 0)
+    pub fn is_near(&self, day: usize) -> bool
+        requires { day < 64 }
+    {
+        has(self.near, day)
     }
 
+    /// Whether nothing is drawn after the clashes are known, or, with `near_done`, after the activities on near days are known too.
     #[inline(always)]
-    pub fn is_near(&self, day: usize) -> bool {
-        (self.near >> day) & 1 == 1
+    pub fn is_quiet(&self, day: usize, near_done: bool) -> bool
+        requires { day < 64 }
+    {
+        self.quiet && (near_done || !has(self.draws, day))
     }
 }
 
+/// Whether one of the activity's teachers has a limit for gaps.
+fn has_limits(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if p.gap_weight.get(p.teachers_of.get(place)) > 0 {
+            return true;
+        }
+    }
+    false
+}
+
 /// The days less than `apart` from this one.
-fn near_days(day: usize, apart: usize) -> u64 {
+fn near_days(day: usize, apart: usize) -> u64
+    requires { day < 63 }
+{
     if apart == 0 {
         return 0;
     }
-    let more = usize::min(apart, 63) - 1;
-    let from = day.saturating_sub(more);
-    let to = usize::min(day.saturating_add(more), 62);
-    hours_from(from, to + 1 - from)
+    let from = if day >= apart { day - apart + 1 } else { 0 };
+    let to = if apart > 63 - day { 63 } else { day + apart };
+    hours_from(from, to - from)
 }

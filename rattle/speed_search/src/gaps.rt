@@ -1,21 +1,29 @@
 //! Teachers' maximum gaps per week, as in `generate_teachers::gaps`, on words of hours.
 
 use crate::board::Board;
-use crate::masks::cost;
-use crate::work::Work;
+use crate::fixed::Fixed;
+use crate::masks::{cost, ends, has};
+use crate::work::{Week, Work};
 use generate_input::chance::{choose, skip};
 use generate_input::{Problem, Stop};
 use rng::Rng;
+use table::{ANY, Row};
 
 /// Finds what else has to go if `act` takes the hours `bits` of this day. False if that isn't possible.
-pub fn limit_gaps(p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize, bits: u64) -> Result<bool, Stop> {
+pub fn limit_gaps(
+    p: &Problem, f: &Fixed, b: &Board, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize, bits: u64,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (work.old.sizes ≡ p.now.sizes) }
+    requires { (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    ensures { work.new.sizes ≡ work.old.sizes }
+{
     for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
         let who = p.teachers_of.get(place);
         if !skip(p.gap_weight.get(who), rng) {
             let limit = p.gap_limit.get(who) + p.teacher_hours.get(who);
-            let new = cost(b.busy.get(who, day) | bits, b.open.get(who, day));
+            let new = cost(b.busy.get(who, day) | bits, f.idle.get(who, day));
             let total = b.week.get(who).wrapping_sub(b.costs.get(who, day)).wrapping_add(new);
-            if total > limit && !thin_out(p, b, work, rng, level, act, day, bits, who, limit)? {
+            if total > limit && !work.thin_out(p, f, b, rng, level, day, bits, who, limit)? {
                 return Ok(false);
             }
         }
@@ -23,100 +31,198 @@ pub fn limit_gaps(p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, level:
     Ok(true)
 }
 
-/// Takes activities from the start or the end of a day until the teacher has few enough gaps. False if none can go.
-fn thin_out(
-    p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, level: usize, act: usize, day: usize, bits: u64, who: usize, limit: usize,
-) -> Result<bool, Stop> {
-    let mut total = load(p, b, work, day, bits, who);
-    while total > limit {
-        find_ends(p, b, work, act, day, bits, who);
-        if work.choices.len() == 0 {
+impl Work {
+    /// Takes activities from the start or the end of a day until the teacher has few enough gaps. False if none can go.
+    fn thin_out(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, level: usize, day: usize, bits: u64, who: usize, limit: usize,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.load_week(p, f, b, day, bits, who)?;
+        while self.week.total > limit {
+            if !self.take_end(p, f, b, rng, level, day, bits, who)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn load_week(&mut self, p: &Problem, f: &Fixed, b: &Board, day: usize, bits: u64, who: usize) -> Result<(), Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.week.load(p, f, b, &self.found, day, bits, who)
+    }
+
+    /// Takes one activity from the start or the end of a day. False if none can go.
+    fn take_end(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, level: usize, day: usize, bits: u64, who: usize,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let Some(gone) = self.week.pick_end(p, f, b, rng, level, day, bits, who)? else {
             return Ok(false);
-        }
-        let gone = pick_end(b, work, rng, level)?;
-        work.found.push(gone);
+        };
+        self.found.push(gone);
         let slot = b.slot_of(gone)?;
-        let at = b.day_of.get(slot);
-        let left = work.days.get(0, at) & !b.bits(p, gone, slot);
-        work.days.set(0, at, left);
-        let new = cost(left, b.open.get(who, at));
-        total = total.wrapping_sub(work.day_costs.get(at)).wrapping_add(new);
-        work.day_costs.set(at, new);
+        self.week.take_out(f, who, f.day_of.get(slot), f.bits(p, gone, slot))?;
+        Ok(true)
     }
-    Ok(true)
 }
 
-/// The teacher's week with the activity that is being tried and without those found so far. It returns the hours and gaps.
-fn load(p: &Problem, b: &Board, work: &mut Work, day: usize, bits: u64, who: usize) -> usize {
-    for d in 0..p.sizes.days {
-        work.days.set(0, d, b.busy.get(who, d));
-    }
-    for i in 0..work.found.len() {
-        let gone = work.found.get(i);
-        let slot = b.times.get(gone);
-        if slot < p.sizes.slots {
-            let at = b.day_of.get(slot);
-            if b.cells.get(slot, who) == gone {
-                work.days.set(0, at, work.days.get(0, at) & !b.bits(p, gone, slot));
+impl Week {
+    /// The teacher's week with the activity that is being tried and without those found so far.
+    fn load(&mut self, p: &Problem, f: &Fixed, b: &Board, found: &Row, day: usize, bits: u64, who: usize) -> Result<(), Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (found.now.bound ≡ p.now.sizes.acts) }
+        requires { (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.clear_total();
+        for d in 0..p.sizes.days {
+            self.set_day(d, b.busy.get(who, d) | if d == day { bits } else { 0 }, b.costs.get(who, d));
+        }
+        self.recount(f, who, day)?;
+        for i in 0..found.len() {
+            let gone = found.get(i);
+            let slot = b.times.get(gone);
+            if slot < p.sizes.slots && b.cells.get(slot, who) == gone {
+                self.take_out(f, who, f.day_of.get(slot), f.bits(p, gone, slot))?;
+                self.put_back(day, bits);
             }
         }
+        self.recount(f, who, day)
     }
-    work.days.set(0, day, work.days.get(0, day) | bits);
-    let mut total: usize = 0;
-    for d in 0..p.sizes.days {
-        let new = cost(work.days.get(0, d), b.open.get(who, d));
-        work.day_costs.set(d, new);
-        total = total.wrapping_add(new);
-    }
-    total
-}
 
-/// The activities at the start or the end of a day that can go.
-fn find_ends(p: &Problem, b: &Board, work: &mut Work, act: usize, day: usize, bits: u64, who: usize) {
-    work.choices.truncate(0);
-    for d in 0..p.sizes.days {
-        let busy = work.days.get(0, d);
-        if busy != 0 {
-            let tried = if d == day { bits } else { 0 };
-            let first = busy.trailing_zeros() as usize;
-            let last = 63 - busy.leading_zeros() as usize;
-            let mut before = p.sizes.acts;
-            if (tried >> first) & 1 == 0 {
-                let one = b.cells.get(d + first * p.sizes.days, who);
-                if one < p.sizes.acts && b.moved.get(one) == 0 {
-                    work.choices.push(one);
-                    before = one;
-                }
-            }
-            if (tried >> last) & 1 == 0 {
-                let one = b.cells.get(d + last * p.sizes.days, who);
-                if one < p.sizes.acts && one != before && b.moved.get(one) == 0 {
-                    work.choices.push(one);
-                }
+    fn clear_total(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.total = 0;
+    }
+
+    fn set_day(&mut self, day: usize, busy: u64, cost: usize)
+        requires { (day < self.old.sizes.days) × (cost < 2 ^ 32) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.days.set(0, day, busy);
+        self.costs.set(day, cost);
+        self.total = self.total.saturating_add(cost);
+    }
+
+    /// Takes hours out of a day.
+    fn take_out(&mut self, f: &Fixed, who: usize, day: usize, bits: u64) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ f.now.sizes) × (who < f.now.sizes.teachers) × (day < f.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.days.set(0, day, self.days.get(0, day) & !bits);
+        self.recount(f, who, day)
+    }
+
+    /// The hours that are being tried stay in the day, also where something that goes has them now.
+    fn put_back(&mut self, day: usize, bits: u64)
+        requires { day < self.old.sizes.days }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.days.set(0, day, self.days.get(0, day) | bits);
+    }
+
+    /// Counts the hours and gaps of a day again.
+    fn recount(&mut self, f: &Fixed, who: usize, day: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ f.now.sizes) × (who < f.now.sizes.teachers) × (day < f.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let new = cost(self.days.get(0, day), f.idle.get(who, day));
+        self.total = self.total.wrapping_sub(self.costs.get(day)).wrapping_add(new);
+        self.costs.set(day, new);
+        Ok(())
+    }
+
+    /// Picks one of the activities at the start or the end of a day that can go, if there is one, which draws a number. At the top level it is
+    /// one of those that were removed the least.
+    fn pick_end(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, level: usize, day: usize, bits: u64, who: usize,
+    ) -> Result<Option<usize>, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < p.now.sizes.acts }
+    {
+        self.clear_choices();
+        for d in 0..p.sizes.days {
+            self.add_ends(f, b, d, if d == day { bits } else { 0 }, who)?;
+        }
+        if self.choices.len() == 0 {
+            return Ok(None);
+        }
+        if level > 0 {
+            let pick = choose(rng, self.choices.len())?;
+            return Ok(Some(self.choices.get(pick)));
+        }
+        let mut least = usize::MAX;
+        for i in 0..self.choices.len() {
+            least = self.compare(b, i, least)?;
+        }
+        let tie = choose(rng, self.ties.len())?;
+        let pick = self.ties.get(tie);
+        if pick >= self.choices.len() {
+            return Err(Stop::Internal(9));
+        }
+        Ok(Some(self.choices.get(pick)))
+    }
+
+    fn clear_choices(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.choices.truncate(0);
+        self.ties.truncate(0);
+    }
+
+    /// Adds the first and the last activity of a day that can go. The activity that is being tried has the hours `tried`.
+    fn add_ends(&mut self, f: &Fixed, b: &Board, day: usize, tried: u64, who: usize) -> Result<(), Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < self.old.sizes.teachers) × (day < self.old.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let busy = self.days.get(0, day);
+        if busy == 0 {
+            return Ok(());
+        }
+        let (first, last) = ends(busy);
+        let mut before = self.sizes.acts;
+        if !has(tried, first) {
+            let one = b.at(f, who, day, first)?;
+            if one < self.sizes.acts && b.moved.get(one) == 0 {
+                self.choices.push(one);
+                before = one;
             }
         }
+        if !has(tried, last) {
+            let one = b.at(f, who, day, last)?;
+            if one < self.sizes.acts && one != before && b.moved.get(one) == 0 {
+                self.choices.push(one);
+            }
+        }
+        Ok(())
     }
-}
 
-/// Picks one of them, which draws a number. At the top level it is one of those that were removed the least.
-fn pick_end(b: &Board, work: &mut Work, rng: &mut Rng, level: usize) -> Result<usize, Stop> {
-    if level > 0 {
-        let pick = choose(rng, work.choices.len())?;
-        return Ok(work.choices.get(pick));
-    }
-    let mut least = usize::MAX;
-    work.ties.truncate(0);
-    for i in 0..work.choices.len() {
-        let act = work.choices.get(i);
+    /// Keeps choice `i` if it was removed no more than the best so far. It returns the new least number of removals.
+    fn compare(&mut self, b: &Board, i: usize, least: usize) -> Result<usize, Stop>
+        requires { b.now.sizes ≡ self.old.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if i >= self.choices.len() || i >= ANY {
+            return Err(Stop::Internal(10));
+        }
+        let act = self.choices.get(i);
         let removed = b.tried.get(act, b.slot_of(act)?);
+        if removed > least {
+            return Ok(least);
+        }
         if removed < least {
-            work.ties.truncate(0);
-            least = removed;
+            self.ties.truncate(0);
         }
-        if removed == least {
-            work.ties.push(i);
-        }
+        self.ties.push(i);
+        Ok(removed)
     }
-    let tie = choose(rng, work.ties.len())?;
-    Ok(work.choices.get(work.ties.get(tie)))
 }

@@ -1,164 +1,304 @@
 //! Space that is used again and again.
 
+ghost { use Rattle.table.specs as sized };
+ghost { use Rattle.generate_input.specs as given };
+
+use crate::board::Board;
 use crate::learn::{Bar, Rates};
 use crate::masks::Masks;
-use crate::rooms::Choice;
+use crate::rooms::{Choice, append, shuffle};
 use crate::view::View;
-use generate_input::{Problem, Sizes};
+use generate_input::{Sizes, Stop};
 use rng::Rng;
 use std::num::MaybeNan;
-use table::{ANY, Row, Table2};
+use table::{ANY, Row};
 
 #[derive(Drop)]
 pub struct Work {
-    /// The slots in order, and in a random order.
+    pub sizes: Sizes,
+    /// The slots in a random order.
     pub slots: Row,
     /// What has to go if the activity gets the slot that is being tried.
     pub found: Row,
-    /// One teacher's week without what has to go, and the hours and gaps of its days.
-    pub days: Masks,
-    pub day_costs: Row,
+    pub week: Week,
     pub view: View,
-    pub choices: Row,
-    pub ties: Row,
     pub bar: Bar,
-    /// The room for the slot that is being tried.
-    pub room: usize,
-    pub choice: Choice,
-    pub learns: bool,
     /// In FET's own search, a slot with this many conflicts can't be chosen any more.
     pub enough: usize,
+    pub choice: Choice,
+    pub learns: bool,
     pub fallback: usize,
-    pub tries: usize,
+    tries: usize,
+    ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) × (found.bound ≡ sizes.acts) },
+    ghost for_parts: { (week.sizes ≡ sizes) × (view.sizes ≡ sizes) × (choice.sizes ≡ sizes) },
 }
 
 impl Work {
-    pub fn new(sizes: Sizes, tries: usize, learns: bool, rooms: usize) -> Option<Work> {
+    pub fn new(sizes: Sizes, tries: usize, learns: bool) -> Option<Work>
+        ensures { (work : types.work-Work) → result ≡ Some work → work.sizes ≡ sizes }
+    {
         Some(Work {
+            sizes,
             slots: Row::new(sizes.slots, sizes.slots + 1, 0),
             found: Row::empty(sizes.acts),
-            days: Masks::new(1, sizes.days)?,
-            day_costs: Row::new(sizes.days, ANY, 0),
-            view: View::new(sizes.days)?,
-            choices: Row::empty(sizes.acts),
-            ties: Row::empty(ANY),
+            week: Week::new(sizes)?,
+            view: View::new(sizes)?,
             bar: Bar::new(learns),
-            learns,
-            room: rooms,
-            choice: Choice::new(sizes, rooms),
             enough: usize::MAX,
+            choice: Choice::new(sizes),
+            learns,
             fallback: sizes.slots,
             tries,
         })
     }
 
     /// Puts the slots in a random order, with a draw for each.
-    pub fn shuffle(&mut self, rng: &mut Rng) {
-        let count = self.slots.len();
-        for slot in 0..count {
-            self.slots.set(slot, slot);
+    pub fn shuffle(&mut self, rng: &mut Rng)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for slot in 0..self.sizes.slots {
+            self.set_slot(slot);
         }
-        for i in 0..count {
-            let more = rng.below((count - i) as u32) as usize;
-            self.slots.swap(i, i + more);
+        shuffle(&mut self.slots, rng);
+        self.enough = usize::MAX;
+    }
+
+    #[inline(always)]
+    fn set_slot(&mut self, slot: usize)
+        requires { slot < self.old.sizes.slots }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.slots.set(slot, slot);
+    }
+
+    pub fn set_fallback(&mut self, slot: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.fallback = slot;
+    }
+
+    /// Whether the slots can be gone through once more.
+    pub fn try_again(&mut self) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if self.tries == 0 {
+            return false;
         }
+        self.tries -= 1;
+        true
+    }
+}
+
+/// One teacher's week with the activity that is being tried and without what has to go.
+#[derive(Drop)]
+pub struct Week {
+    pub sizes: Sizes,
+    /// For each day, the hours with an activity.
+    pub days: Masks,
+    /// The hours and gaps of each day, and in the week.
+    pub costs: Row,
+    pub total: usize,
+    /// The activities that can go, and the places in that list of the best ones.
+    pub choices: Row,
+    pub ties: Row,
+    ghost fits: {
+        specs.MasksOf days 1 sizes.days × sized.RowOf costs sizes.days given.any × (choices.bound ≡ sizes.acts) × (ties.bound ≡ given.any)
+    },
+}
+
+impl Week {
+    pub fn new(sizes: Sizes) -> Option<Week>
+        ensures { (week : types.work-Week) → result ≡ Some week → week.sizes ≡ sizes }
+    {
+        Some(Week {
+            sizes,
+            days: Masks::new(1, sizes.days)?,
+            costs: Row::new(sizes.days, ANY, 0),
+            total: 0,
+            choices: Row::empty(sizes.acts),
+            ties: Row::empty(ANY),
+        })
     }
 }
 
 /// What one level of the search has to remember while it waits for the levels below.
 #[derive(Drop)]
 pub struct Level {
-    /// The possible slots, those with the fewest conflicts first.
+    pub sizes: Sizes,
+    /// The possible slots. After `sort`, those with the fewest conflicts come first.
     pub order: Row,
+    spare: Row,
     /// The conflicts of all of them, and where those of each slot start and end.
     pub conflicts: Row,
-    pub starts: Row,
-    pub ends: Row,
-    spare: Row,
+    starts: Row,
+    ends: Row,
     /// The room that each slot comes with.
     pub rooms: Row,
     /// What each slot costs, for the search that learns.
     costs: Vec<MaybeNan<f64>>,
+    ghost fits: { (order.bound ≡ sizes.slots) × (spare.bound ≡ sizes.slots) × (conflicts.bound ≡ sizes.acts) },
+    ghost for_slots: {
+        sized.RowOf starts sizes.slots given.any × sized.RowOf ends sizes.slots given.any × sized.RowOf rooms sizes.slots given.any
+        × (length costs ≡ sizes.slots)
+    },
 }
 
 impl Level {
-    pub fn new(sizes: Sizes, rooms: usize) -> Level {
+    pub fn new(sizes: Sizes) -> Level
+        ensures { result.sizes ≡ sizes }
+    {
         let mut costs = Vec::with_capacity(sizes.slots);
         for slot in 0..sizes.slots {
             costs.push(MaybeNan::new(0.0));
         }
         Level {
-            costs,
+            sizes,
             order: Row::empty(sizes.slots),
             spare: Row::empty(sizes.slots),
             conflicts: Row::empty(sizes.acts),
             starts: Row::new(sizes.slots, ANY, 0),
             ends: Row::new(sizes.slots, ANY, 0),
-            rooms: Row::new(sizes.slots, rooms + 1, rooms),
+            rooms: Row::new(sizes.slots, ANY, 0),
+            costs,
         }
     }
 
-    pub fn clear(&mut self) {
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
         self.order.truncate(0);
         self.conflicts.truncate(0);
     }
 
+    /// Where the conflicts of a slot start and end in `conflicts`.
     #[inline(always)]
-    pub fn count(&self, slot: usize) -> usize {
-        self.ends.get(slot) - self.starts.get(slot)
+    pub fn part(&self, slot: usize) -> Result<(usize, usize), Stop>
+        requires { slot < self.now.sizes.slots }
+        ensures { (part : ℕ × ℕ) → result ≡ Ok part → part.1 ≤ length self.now.conflicts.items }
+    {
+        let (start, end) = (self.starts.get(slot), self.ends.get(slot));
+        if start <= end && end <= self.conflicts.len() { Ok((start, end)) } else { Err(Stop::Internal(27)) }
     }
 
-    /// Adds a slot and its conflicts.
-    pub fn keep(&mut self, found: &Row, slot: usize) {
-        self.starts.set(slot, self.conflicts.len());
-        for i in 0..found.len() {
-            self.conflicts.push(found.get(i));
+    #[inline(always)]
+    fn count(&self, slot: usize) -> usize
+        requires { slot < self.now.sizes.slots }
+    {
+        self.ends.get(slot).wrapping_sub(self.starts.get(slot))
+    }
+
+    /// Adds a slot with its conflicts and its room.
+    pub fn keep(&mut self, found: &Row, slot: usize, room: usize) -> Result<(), Stop>
+        requires { (found.now.bound ≡ self.old.sizes.acts) × (slot < self.old.sizes.slots) × (room < given.any) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let start = self.conflicts.len();
+        append(&mut self.conflicts, found, 0, found.len());
+        let end = self.conflicts.len();
+        if start >= ANY || end >= ANY {
+            return Err(Stop::Internal(28));
         }
-        self.ends.set(slot, self.conflicts.len());
+        self.starts.set(slot, start);
+        self.ends.set(slot, end);
+        self.rooms.set(slot, room);
         self.order.push(slot);
+        Ok(())
     }
 
     /// Puts the slots with the fewest conflicts first, and equal ones in the same order.
-    pub fn sort(&mut self) {
-        self.spare.truncate(0);
-        for i in 0..self.order.len() {
-            self.spare.push(self.order.get(i));
-        }
-        self.order.truncate(0);
+    pub fn sort(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.start_sort();
         let mut now = 0;
         while self.order.len() < self.spare.len() {
-            let mut next = usize::MAX;
-            for i in 0..self.spare.len() {
-                let slot = self.spare.get(i);
-                let count = self.count(slot);
-                if count == now {
-                    self.order.push(slot);
-                } else if count > now && count < next {
-                    next = count;
-                }
+            let next = self.take_with(now);
+            if next <= now {
+                return;
             }
             now = next;
         }
     }
 
-    /// The same for the search that learns, which keeps the cheapest slot first.
-    pub fn keep_cheap(&mut self, rates: &Rates, found: &Row, slot: usize) -> MaybeNan<f64> {
+    fn start_sort(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.spare.truncate(0);
+        append(&mut self.spare, &self.order, 0, self.order.len());
+        self.order.truncate(0);
+    }
+
+    /// Adds the slots with this many conflicts to the order, and returns the next higher count, or 0 if there is none.
+    fn take_with(&mut self, now: usize) -> usize
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut next = usize::MAX;
+        for i in 0..self.spare.len() {
+            next = self.take_if(i, now, next);
+        }
+        if next == usize::MAX { 0 } else { next }
+    }
+
+    #[inline(always)]
+    fn take_if(&mut self, i: usize, now: usize, next: usize) -> usize
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if i >= self.spare.len() {
+            return next;
+        }
+        let slot = self.spare.get(i);
+        let count = self.count(slot);
+        if count == now {
+            self.order.push(slot);
+        }
+        if count > now && count < next { count } else { next }
+    }
+
+    /// Moves the last slot of the order before those that cost more, for the search that learns. It returns what the slot costs.
+    pub fn sink(&mut self, rates: &Rates, found: &Row, slot: usize) -> MaybeNan<f64>
+        requires { (found.now.bound ≤ length rates.now.items) × (slot < self.old.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
         let mut cost: MaybeNan<f64> = MaybeNan::new(0.0);
-        self.starts.set(slot, self.conflicts.len());
         for i in 0..found.len() {
-            let act = found.get(i);
-            cost = cost + rates.cost(act);
-            self.conflicts.push(act);
+            cost = cost + rates.cost(found.get(i));
         }
-        self.ends.set(slot, self.conflicts.len());
-        self.costs[slot] = cost;
-        self.order.push(slot);
-        let mut at = self.order.len() - 1;
-        while at > 0 && cost < self.costs[self.order.get(at - 1)] {
-            self.order.set(at, self.order.get(at - 1));
+        self.set_cost(slot, cost);
+        let mut at = self.order.len();
+        while at >= 2 && self.is_wrong(at - 1) {
             at -= 1;
+            self.swap_order(at);
         }
-        self.order.set(at, slot);
         cost
+    }
+
+    fn set_cost(&mut self, slot: usize, cost: MaybeNan<f64>)
+        requires { slot < self.old.sizes.slots }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.costs[slot] = cost;
+    }
+
+    /// Whether the slot at `i` in the order costs less than the one before it.
+    fn is_wrong(&self, i: usize) -> bool
+        ensures { result ≡ true → (0 < i) × (i < length self.now.order.items) }
+    {
+        0 < i && i < self.order.len() && self.costs[self.order.get(i)] < self.costs[self.order.get(i - 1)]
+    }
+
+    /// Swaps the slot at `i` with the one before it.
+    fn swap_order(&mut self, i: usize)
+        requires { (0 < i) × (i < length self.old.order.items) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.order.swap(i - 1, i);
+    }
+
+    /// Puts those that are the hardest to place again first.
+    pub fn sort_conflicts(&mut self, b: &Board, start: usize, end: usize)
+        requires { (b.now.sizes ≡ self.old.sizes) × (end ≤ length self.old.conflicts.items) }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (length self.new.conflicts.items ≡ length self.old.conflicts.items) }
+    {
+        b.rates.sort(&mut self.conflicts, start, end);
     }
 }

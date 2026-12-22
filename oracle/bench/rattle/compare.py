@@ -54,7 +54,7 @@ def main():
         best, results, rounds = [None] * len(programs), [None] * len(programs), 0
         for _ in range(repeats):
             for i, (name, kind, path) in enumerate(programs):
-                time, result = run_fet(path, school, rounds, seconds) if kind == "fet" else run_rattle(path, school, rounds, kind)
+                time, result = run_fet(path, school, rounds, seconds * 10 if rounds else seconds) if kind == "fet" else run_rattle(path, school, rounds, kind)
                 if time is None:
                     sys.exit(f"{school[0]} {name}: {result}")
                 if i == 0 and not rounds and result.startswith("timeout"):

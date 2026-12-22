@@ -1,59 +1,73 @@
 //! Teachers and subgroups as one row of people: first the teachers, then the subgroups.
 
-use generate_input::Problem;
-use table::{ANY, Lists, Row};
+ghost { use Rattle.table.specs as sized };
+
+use generate_input::{Problem, Sizes};
+use table::{Lists, Row, Stacks};
 
 #[derive(Drop)]
 pub struct People {
+    pub sizes: Sizes,
     pub count: usize,
     /// The people of each activity whose timetables are kept.
     pub all: Lists,
     /// The subgroups of each activity that have to be looked at to find every clash, and in the same order as with all of them.
     pub subgroups: Lists,
+    ghost counted: { count ≡ specs.people sizes },
+    ghost fits: { sized.ListsOf all sizes.acts count × sized.ListsOf subgroups sizes.acts count },
 }
 
 impl People {
     /// A subgroup is left out of an activity's list if those before it in the list have all of its activities, since they show each
     /// clash first. Large schools have over a thousand subgroups, most of them with activities in common.
-    pub fn new(p: &Problem) -> Option<People> {
-        let count = p.sizes.teachers.checked_add(p.sizes.subgroups)?;
-        let acts_of = turn(&p.subgroups_of, p.sizes.acts, p.sizes.subgroups);
-        let mut subgroups = Lists::new(count);
+    pub fn new(p: &Problem) -> People
+        ensures { result.sizes ≡ p.now.sizes }
+    {
+        let count = p.sizes.teachers + p.sizes.subgroups;
+        let acts_of = activities_of(p);
         let mut used = Row::new(p.sizes.subgroups, 2, 0);
-        // The last activity whose list has a subgroup with this activity.
+        // For each activity, the last activity in whose list it was seen.
         let mut seen = Row::new(p.sizes.acts, p.sizes.acts + 1, p.sizes.acts);
+        let mut subgroups = Lists::new(count);
         for act in 0..p.sizes.acts {
             for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
                 let who = p.subgroups_of.get(place);
-                if see_all(&acts_of, who, act, &mut seen) {
+                if see_all(acts_of.row(who), act, &mut seen) {
                     subgroups.push(p.sizes.teachers + who);
                     used.set(who, 1);
                 }
             }
             subgroups.close();
         }
-        let mut all = Lists::new(count);
-        for act in 0..p.sizes.acts {
-            for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
-                all.push(p.teachers_of.get(place));
-            }
-            for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
-                let who = p.subgroups_of.get(place);
-                if used.get(who) == 1 {
-                    all.push(p.sizes.teachers + who);
-                }
-            }
-            all.close();
-        }
-        Some(People { count, all, subgroups })
+        People { sizes: p.sizes, count, all: list_all(p, &used, count), subgroups }
     }
 }
 
-/// Marks the subgroup's activities as seen in the list of `act`. True if one of them wasn't yet.
-fn see_all(acts_of: &Lists, who: usize, act: usize, seen: &mut Row) -> bool {
+/// The activities of each subgroup.
+fn activities_of(p: &Problem) -> Stacks
+    ensures { sized.StacksOf result p.now.sizes.subgroups p.now.sizes.acts }
+{
+    let mut acts_of = Stacks::new(p.sizes.subgroups, p.sizes.acts);
+    let mut one = Row::empty(p.sizes.acts);
+    for act in 0..p.sizes.acts {
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            let who = p.subgroups_of.get(place);
+            acts_of.swap_row(who, &mut one);
+            one.push(act);
+            acts_of.swap_row(who, &mut one);
+        }
+    }
+    acts_of
+}
+
+/// Marks activities as seen in the list of `act`. True if one of them wasn't yet.
+fn see_all(acts: &Row, act: usize, seen: &mut Row) -> bool
+    requires { (acts.now.bound ≤ length seen.old.items) × (act < seen.old.bound) }
+    ensures { (length seen.new.items ≡ length seen.old.items) × (seen.new.bound ≡ seen.old.bound) }
+{
     let mut new = false;
-    for place in acts_of.start(who)..acts_of.end(who) {
-        let other = acts_of.get(place);
+    for i in 0..acts.len() {
+        let other = acts.get(i);
         if other != act && seen.get(other) != act {
             seen.set(other, act);
             new = true;
@@ -62,35 +76,23 @@ fn see_all(acts_of: &Lists, who: usize, act: usize, seen: &mut Row) -> bool {
     new
 }
 
-/// For each of `count` values, the lists that have it.
-fn turn(lists: &Lists, length: usize, count: usize) -> Lists {
-    let mut starts = Row::new(count + 1, ANY, 0);
-    for place in 0..lists.total() {
-        let value = lists.get(place);
-        starts.set(value, starts.get(value) + 1);
-    }
-    let mut sum = 0;
-    for value in 0..count {
-        let here = starts.get(value);
-        starts.set(value, sum);
-        sum += here;
-    }
-    starts.set(count, sum);
-    let mut next = starts.copy();
-    let mut items = Row::new(sum, length, 0);
-    for i in 0..length {
-        for place in lists.start(i)..lists.end(i) {
-            let value = lists.get(place);
-            items.set(next.get(value), i);
-            next.set(value, next.get(value) + 1);
+/// The teachers of each activity, and those of its subgroups that are used.
+fn list_all(p: &Problem, used: &Row, count: usize) -> Lists
+    requires { (length used.now.items ≡ p.now.sizes.subgroups) × (count ≡ specs.people p.now.sizes) }
+    ensures { sized.ListsOf result p.now.sizes.acts count }
+{
+    let mut all = Lists::new(count);
+    for act in 0..p.sizes.acts {
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            all.push(p.teachers_of.get(place));
         }
-    }
-    let mut turned = Lists::new(length);
-    for value in 0..count {
-        for at in starts.get(value)..starts.get(value + 1) {
-            turned.push(items.get(at));
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            let who = p.subgroups_of.get(place);
+            if used.get(who) == 1 {
+                all.push(p.sizes.teachers + who);
+            }
         }
-        turned.close();
+        all.close();
     }
-    turned
+    all
 }
