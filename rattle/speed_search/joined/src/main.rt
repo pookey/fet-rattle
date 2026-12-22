@@ -49,7 +49,8 @@ fn main() {
             print!("{} ", slot);
         }
         println!("");
-        if problem.extra.rooms.count > 0 {
+        // As in the original's trial, only if some activity needs a room (`trialHasRooms`).
+        if problem.extra.rooms.wishes.total() > 0 || problem.extra.rooms.home.total() > 0 {
             for room in &finished.rooms {
                 if *room < problem.extra.rooms.count { print!("{} ", room) } else { print!("-1 ") }
             }

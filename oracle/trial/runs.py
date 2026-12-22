@@ -80,7 +80,10 @@ def follow():
 
 
 def breaks():
-    """An hour in the middle of some days."""
+    """An hour in the middle of some days. The day gets an hour more at its end, since most of these schools are nearly full."""
+    global text
+    text = text.replace('<Number_of_Hours>%d<' % hours, '<Number_of_Hours>%d<' % (hours + 1)).replace(
+        '</Hours_List>', '<Hour><Name>Last</Name></Hour></Hours_List>')
     times = [(d, hour_names[rnd.randrange(1, hours - 1)]) for d in rnd.sample(day_names, rnd.randint(1, len(day_names)))]
     add('BreakTimes', 100, '<Number_of_Break_Times>%d</Number_of_Break_Times>' % len(times)
         + ''.join('<Break_Time><Day>%s</Day><Hour>%s</Hour></Break_Time>' % t for t in times))

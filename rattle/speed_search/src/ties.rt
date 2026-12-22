@@ -17,19 +17,33 @@ enum Common {
     Day,
 }
 
-/// Finds what else has to go if `act` has this slot. False if that isn't possible.
-pub fn keep_ties(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, slot: usize, found: &mut Row) -> bool
+/// The kinds of tie, in the original's order.
+#[derive(Clone, Copy)]
+pub enum Tie {
+    Time,
+    Hour,
+    Day,
+    Apart,
+    Following,
+}
+
+/// Finds what else has to go because of one kind of tie if `act` has this slot. False if that isn't possible.
+pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act: usize, slot: usize, found: &mut Row) -> bool
     requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
     requires { found.old.bound ≡ p.now.sizes.acts }
     ensures { found.new.bound ≡ found.old.bound }
 {
-    let ties = &p.extra.ties;
-    keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found)
-        && keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found)
-        && keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found)
-        && keep_from_overlapping(p, f, b, rng, &ties.apart, act, slot, found)
-        && keep_following(p, f, b, rng, &p.extra.runs.after, true, act, slot, found)
-        && keep_following(p, f, b, rng, &p.extra.runs.before, false, act, slot, found)
+    let (ties, runs) = (&p.extra.ties, &p.extra.runs);
+    match tie {
+        Tie::Time => keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found),
+        Tie::Hour => keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found),
+        Tie::Day => keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found),
+        Tie::Apart => keep_from_overlapping(p, f, b, rng, &ties.apart, act, slot, found),
+        Tie::Following => {
+            keep_following(p, f, b, rng, &runs.after, true, act, slot, found)
+                && keep_following(p, f, b, rng, &runs.before, false, act, slot, found)
+        }
+    }
 }
 
 /// The original draws for each of the others that has a time, before it looks at that time.

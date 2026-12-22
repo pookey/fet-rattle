@@ -28,6 +28,7 @@ src/rooms.rt | for place in lists.start(list)..lists.end(list) {\n            se
 src/rooms.rt | return Ok(Some(NO_ROOM));\n        }\n        self.start(); | return Ok(Some(ANY));\n        }\n        self.start();
 src/swap.rt | if fixed < p.sizes.slots { | if fixed <= p.sizes.slots {
 # 5g
-src/ties.rt | for hour in end..start { | for hour in end..start + 1 {
+src/ties.rt | for hour in end..start { | for hour in end..start + 2 {
 src/ties.rt | if after { follows(p, f, act, slot, at) } | if after { follows(p, f, act, slot, b.times.get(act)) }
 src/ties.rt | && !claim(b, other, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot | && !claim(b, p.sizes.acts, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot
+src/swap.rt | keep_tie(p, f, b, rng, tie, t.act, slot, | keep_tie(p, f, b, rng, tie, slot, t.act,

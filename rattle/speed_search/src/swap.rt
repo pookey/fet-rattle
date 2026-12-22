@@ -3,7 +3,7 @@
 ghost { use Rattle.generate_input.specs as given };
 
 use crate::rooms::{Rank, WORST};
-use crate::ties::keep_ties;
+use crate::ties::{keep_tie, Tie};
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
 use generate_input::{LEVELS, Problem, Stop};
@@ -224,8 +224,7 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(keep_ties(p, f, b, rng, t.act, slot, &mut self.week.found)
-            && !self.is_useless(b)
+        Ok(self.keep_ties(p, f, b, rng, t, slot)
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_early(p, f, b, &mut self.week, rng, t)?
@@ -235,6 +234,28 @@ impl Work {
             && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b))
+    }
+
+    /// The kinds of tie one after the other.
+    fn keep_ties(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> bool
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Hour, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Day, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Apart, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::Following, t, slot)
+    }
+
+    #[inline(always)]
+    fn keep_one_tie(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, t: Trial, slot: usize) -> bool
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        keep_tie(p, f, b, rng, tie, t.act, slot, &mut self.week.found) && !self.is_useless(b)
     }
 
     /// The limits on the hours of a subgroup's day.
