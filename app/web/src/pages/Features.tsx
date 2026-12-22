@@ -25,7 +25,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Days and hours: rename, add or take away, with constraints repaired as FET repairs them.",
       "Subjects, activity tags, teachers (with their subjects and target hours), years, groups and subgroups, rooms and buildings, virtual rooms.",
       "Dividing a year into groups and subgroups by categories, such as classes and languages, as FET's \"Divide year\" dialog does.",
-      "Activities, including lessons split across the week with a minimum number of days between them.",
+      "Activities, including lessons split across the week with a minimum number of days (or half days) between them, and FET's offer of a second, looser constraint.",
       "Every one of FET's time and space constraints, with a sentence explaining each kind.",
       "FET's generation order (group activities in the initial order): which activities to place first.",
       "FET's tools to spread split lessons over the week and to remove redundant min days constraints, showing first what they change.",
@@ -94,7 +94,6 @@ const COMING: { title: string; text: string }[] = [];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
-  { title: "Some questions FET asks", text: "Setting a teacher's mornings-and-afternoons behaviour after adding them, and FET's second question when adding a split activity." },
   { title: "Languages", text: "The app is in English only. FET is translated into many languages." },
 ];
 

@@ -177,6 +177,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U13 (`docs/status/U13.md`): FET's activity planning: the table of students sets by subjects and the teachers' table, with its actions.
 - U14 (`docs/status/U14.md`): FET's generate multiple: several timetables one after another, listed from the best.
 - U15 (`docs/status/U15.md`): FET's settings for its HTML timetables and other files, passed to fet-cl.
+- U16 (`docs/status/U16.md`): FET's questions when adding a split activity (second min days constraint, min half days).
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

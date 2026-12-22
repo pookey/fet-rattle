@@ -74,6 +74,7 @@
     "check:multiple-browser": "tsx e2e/multiple.ts",
     "check:fet-output": "tsx scripts/fetoutput-check.ts",
     "check:fet-output-browser": "tsx e2e/fetoutput.ts",
+    "check:split-browser": "tsx e2e/splitquestion.ts",
     "check:csv-browser": "tsx e2e/csv.ts",
     "check:csv-import-browser": "tsx e2e/importcsv.ts",
     "check:w3-fet": "cd .. && python3 -B app/scripts/w3-check.py",

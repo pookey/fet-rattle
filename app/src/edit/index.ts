@@ -35,7 +35,16 @@ const activityData = z.object({
 /** The parts of a split activity, in order: each one's duration and whether it is active (AddActivityForm's tabs). */
 const parts = z.array(z.object({ duration: z.number().int().min(1).max(1000), active: z.boolean() })).min(1).max(1000);
 /** AddActivityForm's "min days between activities", its weight and "consecutive if same day". */
-const split = z.object({ parts, minDays: z.number().int().min(0), weight: z.number().min(0).max(100), consecutive: z.boolean() });
+const split = z.object({
+  parts,
+  minDays: z.number().int().min(0),
+  weight: z.number().min(0).max(100),
+  consecutive: z.boolean(),
+  /** Mornings-afternoons mode: min half days instead of min days (FET's halfCheckBox). */
+  half: z.boolean().optional(),
+  /** FET's SecondMinDaysDialog, answered Yes: the weight of a second constraint, min days minus one. */
+  second: z.number().min(0).max(100).optional(),
+});
 const constraint = z.object({
   type: z.string(),
   weight: z.number().min(0).max(100),
@@ -228,11 +237,16 @@ const SPLIT_FIXED = "The number of parts of an activity cannot be changed. Remov
 
 /** AddActivityForm::addActivity (addactivityform.cpp 605), split part: Rules::addSplitActivityFast (rules.cpp 11624) adds the parts
  * with ids from the largest id plus one, all with that first id as their group id, and then, if the min days are more than 0, a
- * constraint min days between activities (min half days is the mornings-afternoons mode's choice, not offered here). The second
- * constraint that FET then offers (SecondMinDaysDialog) is a separate question in FET, so it is left to an added constraint. */
+ * constraint min days between activities, or min half days when "half" is ticked (mornings-afternoons mode only). Then, if the
+ * min days are above 1 and the weight under 100%, FET asks whether to add a second constraint of min days minus one
+ * (SecondMinDaysDialog): `second` is its weight when the answer is Yes. */
 function addSplit(m: FetModel, d: ActivityData, s: z.infer<typeof split>) {
-  // The spin box's limits (addactivityform.cpp 168): at most one day fewer than the week (in real days in mornings-afternoons).
-  const most = m.mode === "Mornings_Afternoons" ? Math.trunc(m.days.length / 2) - 1 : m.days.length - 1;
+  const ma = m.mode === "Mornings_Afternoons";
+  if (s.half && !ma) refuse("Min half days are only for the mornings and afternoons mode");
+  // The spin box's limits (addactivityform.cpp 168, halfCheckBoxToggled): at most one day fewer than the week, in real days in
+  // mornings-afternoons unless half days are chosen.
+  const most = ma && !s.half ? Math.trunc(m.days.length / 2) - 1 : m.days.length - 1;
+  if (s.second !== undefined && !(s.minDays > 1 && s.weight < 100)) refuse("FET offers a second constraint only for min days above 1 with a weight under 100%");
   if (s.minDays > Math.max(0, most)) refuse(`The min days between the parts can be at most ${Math.max(0, most)}`);
   const first = nextId(m);
   const total = s.parts.reduce((t, p) => t + p.duration, 0);
@@ -244,8 +258,12 @@ function addSplit(m: FetModel, d: ActivityData, s: z.infer<typeof split>) {
     m.activities.push(a);
     ids.push(a.id);
   });
+  const type = s.half ? "MinHalfDaysBetweenActivities" : "MinDaysBetweenActivities";
   if (s.minDays > 0) {
-    m.timeConstraints.push({ type: "MinDaysBetweenActivities", weight: s.weight, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: ids, MinDays: s.minDays } });
+    m.timeConstraints.push({ type, weight: s.weight, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: [...ids], MinDays: s.minDays } });
+  }
+  if (s.second !== undefined) {
+    m.timeConstraints.push({ type, weight: s.second, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: [...ids], MinDays: s.minDays - 1 } });
   }
 }
 
