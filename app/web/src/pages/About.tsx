@@ -281,12 +281,12 @@ function Impossible() {
         few constraints and activities that already clash. FET keeps running unchanged. Before a reason is shown, FET gets only those constraints and activities for 3 seconds, and if it can place them the finding is dropped.
       </p>
       <DataTable
-        caption="23 files made impossible on purpose, from examples that FET solves"
+        caption="Files made impossible on purpose, from examples that FET solves"
         head={["Program", "Says that it is impossible", "No answer"]}
         rows={[
-          ["FET, four runs of 20 s", "16, at once, from the checks before its search", "7"],
-          ["Solver, four processors", "23, the slowest after 4.4 s", "0"],
-          ["Solver as set up for the app, one processor, 5 s", "19, each with a reason", "4"],
+          ["FET, four runs of 20 s (23 files)", "16, at once, from the checks before its search", "7"],
+          ["Solver, four processors (the same 23 files)", "23, the slowest after 4.4 s", "0"],
+          ["Solver as set up for the app, one processor, 5 s (another 23 files, made the same way)", "19, each with a reason", "4"],
         ]}
       />
       <p className="muted text-sm">Several of these files also left an activity without any slot, which makes them easier than we intended. On 206 examples that FET solves, the solver never said "impossible": it found no proof for 127 and doesn't cover 79.</p>
@@ -294,8 +294,8 @@ function Impossible() {
       <Sub title="One of FET's own examples is impossible">
         <p id="eeblj" className="scroll-mt-20">
           In <code>examples/FET-5-official/Brazil/2/EEBLJ-Diurno.fet</code>, activities 772, 773 and 774 are permanently locked on the same day (Sexta), at the 2ª, 3ª and 4ª hours. They share a constraint for min days between activities (95%, not
-          consecutive if on the same day), together with 771 and 775. Since version 6.4.0, <code>randomSwap</code> allows no more than two such activities on one day, whatever the weight, so the search can't finish. A check before the search could report
-          this.
+          consecutive if on the same day), together with 771 and 775. Since version 6.4.0, <code>randomSwap</code> allows no more than two such activities on one day, whatever the weight, so the search can't finish. This is a known effect: the
+          ChangeLog for 6.4.0 warns that some locked timetables may become impossible, and says to unlock them and generate again. A check before the search could tell the user so.
         </p>
       </Sub>
 
@@ -307,7 +307,8 @@ function Impossible() {
           <li>It is a second description of FET's rules, so it has to follow every change in FET.</li>
         </List>
         <p>
-          We also tried the solver as a replacement for FET's search. On 56 slow or unsolved examples it found 17 timetables, and FET found 38. It isn't a replacement, though it did solve a few files that FET didn't in the same time.
+          We also tried the solver as a replacement for FET's search. On 56 slow or unsolved examples it found 17 timetables, and FET found 38, both with four processors. FET had 60 seconds on every file. The solver had 60 seconds on 19 of them, and only 20 on
+          the 37 that FET had solved before. The solver did solve two files that FET didn't, <code>terms-example-6</code> and <code>GSSS-FET-v1</code>, but FET had only one attempt at each, with four runs side by side. It isn't a replacement.
         </p>
       </Sub>
     </Section>
