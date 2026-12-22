@@ -2,7 +2,8 @@
 """Adds the trial's output to a copy of the original's source:  patch.py COPY/src [cut]
 
 With `cut`, it also takes out of `randomSwap` the blocks of all constraints that the trial doesn't port. These do nothing in the trial's
-inputs but take time, so the original without them does the same work as the port."""
+inputs but take time, so the original without them does the same work as the port.
+That was so before the port got the students' and teachers' limits: `cut` takes them out too, so use it only for files without those."""
 import pathlib, sys
 src = pathlib.Path(sys.argv[1])
 

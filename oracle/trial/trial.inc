@@ -26,6 +26,14 @@ static long long trialWeight(double w){
 	return tt+1;
 }
 
+// Whether an activity needs a room.
+static bool trialHasRooms(){
+	for(int i=0; i<gt.rules.nInternalActivities; i++)
+		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
+			return true;
+	return false;
+}
+
 static void trialDump(Generate& gen){
 	const char* path=std::getenv("FET_TRIAL_DUMP");
 	if(path==nullptr)
@@ -60,12 +68,22 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_DAY && c->type!=CONSTRAINT_ACTIVITIES_NOT_OVERLAPPING)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
-		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)
+		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
+		 // Since 5f: preferred and home rooms, and rooms that aren't available, only in version 6.
+		 && c->type!=CONSTRAINT_ROOM_NOT_AVAILABLE_TIMES
+		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOM && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOMS
+		 && c->type!=CONSTRAINT_TEACHER_HOME_ROOM && c->type!=CONSTRAINT_TEACHER_HOME_ROOMS)
 			trialRefuse("a space constraint");
 	int n=r.nInternalActivities;
-	for(int i=0; i<n; i++)
-		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
-			trialRefuse("an activity with a room");
+	bool roomy=trialHasRooms();
+	if(roomy)
+		for(int i=0; i<r.nInternalRooms; i++)
+			if(r.internalRoomsList[i]->isVirtual)
+				trialRefuse("a virtual room");
 	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)
@@ -87,6 +105,9 @@ static void trialDump(Generate& gen){
 		if(activitiesSameStartingTimeActivities[i].count()>0 || activitiesSameStartingHourActivities[i].count()>0
 		 || activitiesSameStartingDayActivities[i].count()>0 || activitiesNotOverlappingActivities[i].count()>0)
 			linked=true;
+	// Version 6 is version 5 and then the rooms, if an activity needs one.
+	if(roomy)
+		linked=true;
 	if(linked)
 		studentsDays=true;
 	if(studentsDays)
@@ -94,7 +115,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", roomy ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -276,6 +297,42 @@ static void trialDump(Generate& gen){
 		links(activitiesSameStartingDayActivities, activitiesSameStartingDayPercentages);
 		links(activitiesNotOverlappingActivities, activitiesNotOverlappingPercentages);
 	}
+	if(roomy){
+		// The number of rooms. Then the constraints of preferred rooms: how many there are, their weights, their rooms in ascending order, and
+		// which of them each activity has, in the order of `activitiesPreferredRoomsList`.
+		int count=0;
+		for(int i=0; i<n; i++)
+			count+=int(activitiesPreferredRoomsList[i].count());
+		std::fprintf(f, "%d\n%d\n", r.nInternalRooms, count);
+		for(int i=0; i<n; i++)
+			for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[i]))
+				std::fprintf(f, "%lld ", trialWeight(it.percentage));
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[i])){
+				QList<int> rooms(it.preferredRooms.constBegin(), it.preferredRooms.constEnd());
+				std::sort(rooms.begin(), rooms.end());
+				list(rooms);
+			}
+		int next=0;
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(int k=0; k<activitiesPreferredRoomsList[i].count(); k++)
+				own.append(next++);
+			list(own);
+		}
+		// The home rooms of each activity, their weights, and for each room its weight for each slot.
+		for(int i=0; i<n; i++)
+			list(activitiesHomeRoomsHomeRooms[i]);
+		for(int i=0; i<n; i++)
+			std::fprintf(f, "%lld ", trialWeight(activitiesHomeRoomsPercentage[i]));
+		std::fprintf(f, "\n");
+		for(int i=0; i<r.nInternalRooms; i++){
+			for(int t=0; t<r.nHoursPerWeek; t++)
+				std::fprintf(f, "%lld ", trialWeight(notAllowedRoomTimePercentages[i][t]));
+			std::fprintf(f, "\n");
+		}
+	}
 	std::fclose(f);
 }
 
@@ -297,6 +354,11 @@ static void trialResult(Generate& gen, bool impossible, bool timeExceeded){
 	for(int i=0; i<gt.rules.nInternalActivities; i++)
 		std::fprintf(f, "%d ", gen.c.times[i]==UNALLOCATED_TIME ? -1 : gen.c.times[i]);
 	std::fprintf(f, "\n");
+	if(trialHasRooms()){
+		for(int i=0; i<gt.rules.nInternalActivities; i++)
+			std::fprintf(f, "%d ", gen.c.rooms[i]==UNALLOCATED_SPACE || gen.c.rooms[i]==UNSPECIFIED_ROOM ? -1 : gen.c.rooms[i]);
+		std::fprintf(f, "\n");
+	}
 	std::fclose(f);
 	std::fprintf(stderr, "trial: %.6f s, %llu rounds, %llu calls of randomSwap, %llu of moveActivity\n", ns/1e9, trialRounds, trialSwaps, trialMoves);
 	std::fflush(nullptr); // the trace

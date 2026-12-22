@@ -6,7 +6,7 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.generate_input.crate.given use
     numbers-impl-Numbers-row-given, numbers-impl-Numbers-limits-given, extra-empty_lists-given, numbers-impl-Numbers-lists-given,
-    fixed-fixed-given
+    fixed-fixed-given, rooms-fixed-given
 from Rattle.table.specs use ListsOf, RowOf
 from native.List use length
 from std.Path use ◌≡◌
@@ -28,3 +28,9 @@ numbers-impl-Numbers-lists = record {
 
 abbrev pub fixed-fixed {𝓁} : fixed-fixed-given {𝓁, _}
 fixed-fixed = record { loop-act = λ now. RowOf now.fixed now.args.sizes.now.acts 2; }
+
+abbrev pub rooms-fixed {𝓁} : rooms-fixed-given {𝓁, _}
+rooms-fixed = record {
+  loop-act = λ now. RowOf now.fixed now.args.sizes.now.acts 2;
+  loop-place = λ now. RowOf now.fixed now.args.sizes.now.acts 2;
+}

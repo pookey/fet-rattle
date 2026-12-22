@@ -2,10 +2,11 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 
 rattle_library(
     name = "certified",
-    visibility = ["//generate_trial:__subpackages__"],
+    visibility = ["//speed_search:__subpackages__"],
     deps = [
-        "//generate_trial",
+        "//generate_input",
         "//rng",
+        "//speed_search",
         "//table",
         "//valid",
         "@rattle//library/std",

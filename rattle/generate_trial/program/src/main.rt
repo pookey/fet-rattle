@@ -2,7 +2,7 @@
 //!
 //! It prints what the original writes to its result file, and on the other output the time that `generate` took.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 use generate_trial::{Finished, Numbers, Problem, Stop, Traced, generate_traced};
 use std::io::Write;
@@ -58,6 +58,7 @@ fn print(result: &Result<Finished, Stop>) {
         Err(Stop::NoTime(act)) => println!("no time for activity {}", act),
         Err(Stop::TooLong) => println!("too long"),
         Err(Stop::TooLarge) => println!("too large"),
+        Err(Stop::Rooms) => println!("not supported yet: rooms, in this search"),
         Err(Stop::Internal(test)) => println!("internal error {}", test),
     }
 }

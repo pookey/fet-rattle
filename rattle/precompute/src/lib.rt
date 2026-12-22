@@ -2,7 +2,7 @@
 //! lines 1633 to 3402, which calls one function for each kind of constraint, in a fixed order. Only the steps that the ported
 //! constraint types need are here (`precompute_internal` refuses the other types); each other step does nothing without its types.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -21,10 +21,11 @@ use precompute_internal::log::{Buttons, Log};
 use precompute_internal::{Internal, Stop};
 
 pub use precompute_limits::{FULL, NONE, Pair};
-use precompute_daily::{max_hours, min_hours};
+use precompute_daily::{contradictions, max_hours, min_hours};
 use precompute_limits::{days, hours, students, times};
 use precompute_pairs::links::{self, Links};
 use precompute_pairs::{conflicts, same_time};
+use precompute_rooms::{Rooms, wishes};
 
 /// Places are the internal ones: activities, teachers, subgroups. A slot is `day + hour * days`, as in the original.
 #[derive(Drop)]
@@ -62,6 +63,7 @@ pub struct Dense {
     pub students_days: days::MaxDays,
     /// For each activity, those that start with it or must not overlap it.
     pub links: Links,
+    pub rooms: Rooms,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
     pub teacher_off: Vec<Vec<Vec<bool>>>,
@@ -114,11 +116,14 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     front::basic_space(internal, log)?;
+    let rooms = wishes::rooms(rules, internal, log)?;
+    wishes::check_hours(rules, internal, &off.breaks, &rooms, log)?;
+    contradictions::check(internal, &min_hours, &teacher_max, &subgroup_max, &teacher_hours, &subgroup_hours, log)?;
     let subgroup_weights = greatest(&min_hours.subgroup_weight, &subgroup_max)?;
     let (subgroup_counted, subgroups_of) = students::counted(internal, &students, &subgroup_weights)?;
     let teacher_weights = greatest(&min_hours.teacher_weight, &teacher_max)?;
     let (teacher_counted, counted_of) = hours::counted_teachers(internal, &gaps_weight, &teacher_weights)?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms)?;
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }
@@ -147,6 +152,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         max_days,
         students_days,
         links,
+        rooms,
         breaks: off.breaks,
         teacher_off: off.teacher_off,
         subgroup_off: off.subgroup_off,

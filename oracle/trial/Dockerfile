@@ -1,5 +1,5 @@
-# FET 7.14.0 with the trial's output, on glibc. From the top folder:
-#   docker build --build-context trial=oracle/trial -f oracle/trial/Dockerfile -t fet-trial upstream/fet-7.14.0
+# FET 7.14.1 with the trial's output, on glibc. From the top folder:
+#   docker build --build-context trial=oracle/trial -f oracle/trial/Dockerfile -t fet-trial upstream/fet-7.14.1
 FROM ubuntu:26.04 AS build
 RUN apt-get update && apt-get install -y --no-install-recommends g++ cmake ninja-build python3 qt6-base-dev
 ARG TARGETARCH

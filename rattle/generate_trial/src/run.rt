@@ -50,6 +50,9 @@ pub struct Traced {
 
 /// The same, keeping the first `limit` calls of `randomSwap` whatever the result.
 pub fn generate_traced(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize, limit: usize) -> Traced {
+    if p.extra.rooms.count > 0 {
+        return Traced { result: Err(Stop::Rooms), calls: Vec::new() };
+    }
     let Some(mut s) = State::new(p) else {
         return Traced { result: Err(Stop::TooLarge), calls: Vec::new() };
     };

@@ -1,0 +1,298 @@
+//! Which rooms each activity can have.
+//! Original: `generate_pre.cpp`, `computeNotAllowedRoomTimePercentages` (line 22262), `computeActivitiesRoomsPreferences` (22361) and
+//! `homeRoomsAreOk` (26536), without virtual rooms, which `precompute_internal` refuses.
+//! The original's last test, that the constraints of 100% have a room in common, can't fail here: by then these are one constraint.
+
+use crate::{Rooms, Wish};
+use model::names::Names;
+use model::number::{digits, write_int};
+use model::rules::{Rules, StudentsSet};
+use model::text::{Text, fill};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+
+const TWICE_STUDENTS: &[u8] = b"Cannot generate timetable, because you have more than one constraint of type students set home room(s) for students set %1. Please leave only one of them";
+const TWICE_TEACHER: &[u8] = b"Cannot generate timetable, because you have more than one constraint of type teacher home room(s) for teacher %1. Please leave only one of them";
+const NO_HOME: &[u8] = b"Cannot generate timetable, because for activity with id=%1 you have no allowed home room (from constraints students set home room(s) and teacher home room(s))";
+const NO_PREFERRED: &[u8] = b"Cannot generate timetable, because for activity with id=%1 you have no allowed preferred room (from preferred room(s) constraints).";
+const SMALL_PREFERRED: &[u8] = b"Cannot generate timetable, because for activity with id=%1 you have no allowed preferred room (from the allowed number of students and preferred room(s) constraints)";
+const SMALL_HOME: &[u8] = b"Cannot generate timetable, because for activity with id=%1 you have no allowed home room (from the allowed number of students)";
+const FULL_HOME: &[u8] = b"Room %1 has not enough slots for home rooms constraints (requested %2, available %3) - please correct that.";
+
+fn warn(log: &mut Log, message: &[u8], values: &[&[u8]]) {
+    log.confirm(true, b"FET warning", fill(message, values), skip_or_next());
+}
+
+/// For each room and slot, the greatest weight of a constraint, or -1.
+fn not_available(rules: &Rules, internal: &Internal) -> Result<Vec<Vec<i64>>, Stop> {
+    let slots = internal.days.saturating_mul(internal.hours);
+    let mut out: Vec<Vec<i64>> = Vec::new();
+    for _ in 0..rules.rooms.len() {
+        let mut row = Vec::new();
+        for _ in 0..slots {
+            row.push(-1);
+        }
+        out.push(row);
+    }
+    for used in &internal.space {
+        if let Kept::RoomOff(room, times) = &used.kept {
+            let Some(row) = out.get_mut(*room) else { return Err(Stop::Internal(1311)) };
+            for &(day, hour) in times {
+                let slot = day.saturating_add(hour.saturating_mul(internal.days));
+                let Some(weight) = row.get_mut(slot) else { return Err(Stop::Internal(1312)) };
+                *weight = (*weight).max(used.weight as i64);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Those of `rooms` that are also in `others`.
+fn common(rooms: &Vec<usize>, others: &Vec<usize>) -> Vec<usize> {
+    let mut out = Vec::new();
+    for &room in rooms {
+        if others.contains(&room) {
+            out.push(room);
+        }
+    }
+    out
+}
+
+/// The rooms in ascending order, each once.
+fn ascending(rooms: &Vec<usize>, count: usize) -> Vec<usize> {
+    let mut listed = Vec::new();
+    for _ in 0..count {
+        listed.push(false);
+    }
+    for &room in rooms {
+        if let Some(there) = listed.get_mut(room) {
+            *there = true;
+        }
+    }
+    let mut out = Vec::new();
+    for room in 0..listed.len() {
+        if listed[room] {
+            out.push(room);
+        }
+    }
+    out
+}
+
+/// The home rooms of the activities of one constraint, together with those of another constraint.
+fn add_home(rooms: &mut Rooms, acts: &Vec<usize>, own: &Vec<usize>, weight: i64) -> Result<(), Stop> {
+    for &a in acts {
+        let (Some(home), Some(w)) = (rooms.home.get_mut(a), rooms.home_weight.get_mut(a)) else { return Err(Stop::Internal(1313)) };
+        *home = if *w < 0 { own.clone() } else { common(own, home) };
+        *w = (*w).max(weight);
+    }
+    Ok(())
+}
+
+/// Adds a constraint of preferred rooms to its activities: to `certain`, where only the common rooms are left, if it is of 100%.
+fn add_wish(rooms: &mut Rooms, certain: &mut Vec<Option<Vec<usize>>>, acts: &Vec<usize>, own: &Vec<usize>, weight: i64) -> Result<(), Stop> {
+    let own = ascending(own, rooms.count);
+    for &a in acts {
+        let (Some(wishes), Some(place)) = (rooms.wishes.get_mut(a), certain.get_mut(a)) else { return Err(Stop::Internal(1314)) };
+        if weight == FULL {
+            let left = match place {
+                Some(before) => common(before, &own),
+                None => own.clone(),
+            };
+            *place = Some(left);
+        } else {
+            wishes.push(Wish { weight, rooms: own.clone() });
+        }
+    }
+    Ok(())
+}
+
+/// `computeNotAllowedRoomTimePercentages` and `computeActivitiesRoomsPreferences`.
+pub fn rooms(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Rooms, Stop> {
+    let mut rooms = Rooms {
+        count: rules.rooms.len(), off: not_available(rules, internal)?, wishes: Vec::new(), home: Vec::new(), home_weight: Vec::new(),
+    };
+    let mut certain = Vec::new();
+    for _ in 0..internal.activities.len() {
+        rooms.wishes.push(Vec::new());
+        rooms.home.push(Vec::new());
+        rooms.home_weight.push(-1);
+        certain.push(None);
+    }
+    let mut ok = true;
+    let mut sets = Names::new();
+    let mut teachers = Names::new();
+    for used in &internal.space {
+        match &used.kept {
+            Kept::HomeRooms(of_students, name, acts, own) => {
+                let seen = if *of_students { &mut sets } else { &mut teachers };
+                if seen.has(name) {
+                    ok = false;
+                    warn(log, if *of_students { TWICE_STUDENTS } else { TWICE_TEACHER }, &[name]);
+                } else {
+                    seen.add(name);
+                }
+                add_home(&mut rooms, acts, own, used.weight as i64)?;
+            }
+            Kept::PreferredRooms(acts, own) => add_wish(&mut rooms, &mut certain, acts, own, used.weight as i64)?,
+            _ => {}
+        }
+    }
+    add_certain(&mut rooms, certain)?;
+    ok = check_home(internal, &rooms, log)? && ok;
+    let sizes = sizes(rules, internal)?;
+    ok = fit_wishes(rules, internal, &sizes, &mut rooms, log)? && ok;
+    ok = fit_home(rules, internal, &sizes, &mut rooms, log)? && ok;
+    if ok { Ok(rooms) } else { Err(Stop::Refused) }
+}
+
+/// The constraints of 100% come after the others.
+fn add_certain(rooms: &mut Rooms, certain: Vec<Option<Vec<usize>>>) -> Result<(), Stop> {
+    let mut a: usize = 0;
+    for left in certain {
+        let Some(wishes) = rooms.wishes.get_mut(a) else { return Err(Stop::Internal(1315)) };
+        if let Some(left) = left {
+            wishes.push(Wish { weight: FULL, rooms: left });
+        }
+        a += 1;
+    }
+    Ok(())
+}
+
+fn id(internal: &Internal, act: usize) -> Result<Text, Stop> {
+    match internal.activities.get(act) {
+        Some(activity) => Ok(write_int(activity.id)),
+        None => Err(Stop::Internal(1316)),
+    }
+}
+
+fn check_home(internal: &Internal, rooms: &Rooms, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for a in 0..rooms.home.len() {
+        let Some(&weight) = rooms.home_weight.get(a) else { return Err(Stop::Internal(1317)) };
+        if weight >= 0 && rooms.home[a].len() == 0 {
+            ok = false;
+            warn(log, NO_HOME, &[&id(internal, a)?]);
+        }
+    }
+    Ok(ok)
+}
+
+fn add_set(names: &mut Names, numbers: &mut Vec<i64>, set: &StudentsSet) {
+    if !names.has(&set.entity.name) {
+        names.add(&set.entity.name);
+        numbers.push(set.students as i64);
+    }
+}
+
+/// How many students each activity has: the number that it says, or that of its sets.
+fn sizes(rules: &Rules, internal: &Internal) -> Result<Vec<i64>, Stop> {
+    let mut names = Names::new();
+    let mut numbers: Vec<i64> = Vec::new();
+    for year in &rules.years {
+        add_set(&mut names, &mut numbers, &year.set);
+    }
+    for group in &rules.groups {
+        add_set(&mut names, &mut numbers, &group.set);
+    }
+    for set in &rules.subgroups {
+        add_set(&mut names, &mut numbers, set);
+    }
+    let mut out = Vec::new();
+    for act in &internal.activities {
+        let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(1318)) };
+        let mut total: i64 = 0;
+        for name in &activity.students {
+            let Some(place) = names.find(name) else { return Err(Stop::Internal(1319)) };
+            let Some(&number) = numbers.get(place) else { return Err(Stop::Internal(1320)) };
+            total = total.saturating_add(number);
+        }
+        out.push(match activity.number {
+            Some(number) => number as i64,
+            None => total,
+        });
+    }
+    Ok(out)
+}
+
+/// Those of the rooms with enough seats.
+fn large_enough(rules: &Rules, rooms: &Vec<usize>, students: i64) -> Result<Vec<usize>, Stop> {
+    let mut out = Vec::new();
+    for &r in rooms {
+        let Some(room) = rules.rooms.get(r) else { return Err(Stop::Internal(1321)) };
+        if room.capacity as i64 >= students {
+            out.push(r);
+        }
+    }
+    Ok(out)
+}
+
+fn fit_wishes(rules: &Rules, internal: &Internal, sizes: &Vec<i64>, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for a in 0..sizes.len() {
+        let Some(wishes) = rooms.wishes.get_mut(a) else { return Err(Stop::Internal(1322)) };
+        for i in 0..wishes.len() {
+            let Some(wish) = wishes.get_mut(i) else { return Err(Stop::Internal(1323)) };
+            let left = large_enough(rules, &wish.rooms, sizes[a])?;
+            if left.len() == 0 {
+                ok = false;
+                warn(log, if wish.rooms.len() == 0 { NO_PREFERRED } else { SMALL_PREFERRED }, &[&id(internal, a)?]);
+            }
+            wish.rooms = left;
+        }
+    }
+    Ok(ok)
+}
+
+fn fit_home(rules: &Rules, internal: &Internal, sizes: &Vec<i64>, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for a in 0..sizes.len() {
+        let Some(home) = rooms.home.get_mut(a) else { return Err(Stop::Internal(1324)) };
+        let left = large_enough(rules, home, sizes[a])?;
+        if left.len() == 0 && home.len() > 0 {
+            ok = false;
+            warn(log, SMALL_HOME, &[&id(internal, a)?]);
+        }
+        *home = left;
+    }
+    Ok(ok)
+}
+
+/// `homeRoomsAreOk`: the activities that can only be in this one home room must fit into its week.
+pub fn check_hours(rules: &Rules, internal: &Internal, breaks: &Vec<Vec<bool>>, rooms: &Rooms, log: &mut Log) -> Result<(), Stop> {
+    let mut needed: Vec<usize> = Vec::new();
+    for _ in 0..rooms.off.len() {
+        needed.push(0);
+    }
+    for a in 0..internal.activities.len() {
+        let (Some(act), Some(wishes), Some(home), Some(&weight)) =
+            (internal.activities.get(a), rooms.wishes.get(a), rooms.home.get(a), rooms.home_weight.get(a))
+        else {
+            return Err(Stop::Internal(1325));
+        };
+        if wishes.len() == 0 && home.len() == 1 && weight == FULL {
+            let Some(hours) = needed.get_mut(home[0]) else { return Err(Stop::Internal(1326)) };
+            *hours = (*hours).saturating_add(act.duration);
+        }
+    }
+    let mut ok = true;
+    for r in 0..needed.len() {
+        let (Some(off), Some(room)) = (rooms.off.get(r), rules.rooms.get(r)) else { return Err(Stop::Internal(1327)) };
+        let mut free: usize = 0;
+        for slot in 0..off.len() {
+            let (Some(day), Some(hour)) = (slot.checked_rem(internal.days), slot.checked_div(internal.days)) else {
+                return Err(Stop::Internal(1328));
+            };
+            let Some(of_day) = breaks.get(day) else { return Err(Stop::Internal(1329)) };
+            let Some(&pause) = of_day.get(hour) else { return Err(Stop::Internal(1330)) };
+            if !pause && off[slot] < FULL {
+                free = free.saturating_add(1);
+            }
+        }
+        if needed[r] > free {
+            ok = false;
+            warn(log, FULL_HOME, &[&room.entity.name, &digits(needed[r] as u64), &digits(free as u64)]);
+        }
+    }
+    if ok { Ok(()) } else { Err(Stop::Refused) }
+}

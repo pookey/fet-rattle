@@ -1,0 +1,98 @@
+//! How much an activity's preferred rooms add to its place in the order of the activities.
+//! Original: `generate_pre.cpp`, the parts of `sortActivities` about rooms (lines 26587 to 26647 and 26782 to 26812). It uses doubles, and so
+//! does this, in the same order of steps, so that the sums round alike.
+
+use crate::{Rooms, Wish};
+use precompute_internal::{Internal, Stop};
+use std::num::MaybeNan;
+use std::num::casts::FloatCast;
+
+/// The original's `THRESHOLD=80.0`, in millionths of a percent.
+const THRESHOLD: i64 = 80000000;
+
+fn float(n: usize) -> MaybeNan<f64> {
+    n.cast()
+}
+
+/// `maxPercentagePrefRooms`: the constraint that weighs most, and of those the first with the fewest rooms, if it weighs enough.
+fn strongest(wishes: &Vec<Wish>) -> Option<&Wish> {
+    let mut best: Option<&Wish> = None;
+    for wish in wishes {
+        let better = match best {
+            Some(b) => wish.weight > b.weight || wish.weight == b.weight && wish.rooms.len() < b.rooms.len(),
+            None => true,
+        };
+        if better {
+            best = Some(wish);
+        }
+    }
+    match best {
+        Some(b) => if b.weight >= THRESHOLD { best } else { None },
+        None => None,
+    }
+}
+
+/// For each room, `nRoomsIncompat`: the slots in which it mostly isn't available.
+fn lost_slots(rooms: &Rooms) -> Vec<usize> {
+    let mut out = Vec::new();
+    for row in &rooms.off {
+        let mut count: usize = 0;
+        for &w in row {
+            if w >= THRESHOLD {
+                count = count.saturating_add(1);
+            }
+        }
+        out.push(count);
+    }
+    out
+}
+
+/// For each room, `nHoursForRoom`: the hours that it needs, if the activities are spread evenly over their rooms.
+fn needed_hours(internal: &Internal, rooms: &Rooms) -> Result<Vec<MaybeNan<f64>>, Stop> {
+    let mut out: Vec<MaybeNan<f64>> = Vec::new();
+    for _ in 0..rooms.off.len() {
+        out.push(float(0));
+    }
+    for a in 0..internal.activities.len() {
+        let Some(wishes) = rooms.wishes.get(a) else { return Err(Stop::Internal(1341)) };
+        if let Some(wish) = strongest(wishes) {
+            let share = float(internal.activities[a].duration) / float(wish.rooms.len());
+            for &r in &wish.rooms {
+                let Some(hours) = out.get_mut(r) else { return Err(Stop::Internal(1342)) };
+                *hours = *hours + share;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// For each activity, what is added to `nIncompatible`: how full its rooms are on average, in whole hours.
+pub fn difficulty(internal: &Internal, rooms: &Rooms) -> Result<Vec<u64>, Stop> {
+    let lost = lost_slots(rooms);
+    let hours = needed_hours(internal, rooms)?;
+    let mut out = Vec::new();
+    for a in 0..internal.activities.len() {
+        let Some(wishes) = rooms.wishes.get(a) else { return Err(Stop::Internal(1343)) };
+        out.push(match strongest(wishes) {
+            Some(wish) => average(wish, internal.activities[a].duration, &lost, &hours)?,
+            None => 0,
+        });
+    }
+    Ok(out)
+}
+
+fn average(wish: &Wish, duration: usize, lost: &Vec<usize>, hours: &Vec<MaybeNan<f64>>) -> Result<u64, Stop> {
+    let count = float(wish.rooms.len());
+    let mut total = float(0);
+    for &r in &wish.rooms {
+        let (Some(&lost), Some(&hours)) = (lost.get(r), hours.get(r)) else { return Err(Stop::Internal(1344)) };
+        total = total + (float(lost) + hours - float(duration) / count);
+    }
+    if total < float(0) {
+        total = float(0);
+    }
+    // The original rounds to five decimals and then leaves out the decimals.
+    let half: MaybeNan<f64> = MaybeNan::new(0.5);
+    let rounded: u64 = (total / count * float(100000) + half).cast();
+    Ok(rounded / 100000)
+}

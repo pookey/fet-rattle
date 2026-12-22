@@ -1,0 +1,61 @@
+//! The rooms that each activity can have, when each room isn't available, and how that counts in the order of the activities: steps of
+//! `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+pub mod difficulty;
+pub mod wishes;
+
+use precompute_internal::Stop;
+
+/// Constraints of preferred rooms for one activity. Those below 100% are apart, and all those of 100% are together.
+#[derive(Drop, Clone)]
+pub struct Wish {
+    /// In millionths of a percent.
+    pub weight: i64,
+    /// In ascending order.
+    pub rooms: Vec<usize>,
+}
+
+#[derive(Drop)]
+pub struct Rooms {
+    pub count: usize,
+    /// For each room, for each slot, the weight of the room not being available: `notAllowedRoomTimePercentages`.
+    pub off: Vec<Vec<i64>>,
+    /// For each activity: `activitiesPreferredRoomsList`.
+    pub wishes: Vec<Vec<Wish>>,
+    /// For each activity: `activitiesHomeRoomsHomeRooms`, and `activitiesHomeRoomsPercentage`, which is -1 without a constraint.
+    pub home: Vec<Vec<usize>>,
+    pub home_weight: Vec<i64>,
+}
+
+impl Rooms {
+    /// Whether an activity needs a room.
+    pub fn are_used(&self) -> bool {
+        for list in &self.wishes {
+            if list.len() > 0 {
+                return true;
+            }
+        }
+        for list in &self.home {
+            if list.len() > 0 {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// `fixedSpaceActivity` (`computeFixedActivities`, line 25859): a constraint of 100% leaves only one room.
+    pub fn is_fixed(&self, act: usize) -> Result<bool, Stop> {
+        let Some(list) = self.wishes.get(act) else { return Err(Stop::Internal(1301)) };
+        for wish in list {
+            if wish.weight == precompute_limits::FULL && wish.rooms.len() == 1 {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+}

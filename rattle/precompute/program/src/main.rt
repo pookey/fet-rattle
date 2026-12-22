@@ -6,7 +6,7 @@
 //! It prints what happened. `program --thresholds FROM TO` prints the threshold of each weight from FROM to TO millionths
 //! of a percent, one a line, for a check against the original's arithmetic.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 use precompute_internal::Stop;
 use precompute_internal::log::{Log, file};

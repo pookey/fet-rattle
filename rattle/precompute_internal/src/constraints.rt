@@ -4,9 +4,9 @@
 //! `computeInternalStructure`); in `timeconstraint.cpp`, `ConstraintBreakTimes::computeInternalStructure` (line 16936),
 //! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
 //! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
-//! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`.
+//! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`.
 
-use crate::log::{Buttons, Log};
+use crate::log::{Log, skip_or_next};
 use crate::together::Relation;
 use crate::{Internal, Stop, with_description};
 use model::names::Names;
@@ -49,6 +49,12 @@ pub enum Kept {
     Starts(Vec<usize>, Vec<(usize, usize)>, bool),
     /// Activities that start together in some way, or must not overlap, in the constraint's order.
     Together(Relation, Vec<usize>),
+    /// A room and when it isn't available.
+    RoomOff(usize, Vec<(usize, usize)>),
+    /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
+    HomeRooms(bool, Text, Vec<usize>, Vec<usize>),
+    /// Activities and the rooms that they should be in.
+    PreferredRooms(Vec<usize>, Vec<usize>),
 }
 
 #[derive(Drop, Clone)]
@@ -119,7 +125,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
         }
     }
     for c in &rules.space_constraints {
-        if c.active && !is(c, b"BasicCompulsorySpace") {
+        if c.active && !is(c, b"BasicCompulsorySpace") && !crate::rooms::is_about_rooms(c) {
             return Err(not_supported(c));
         }
     }
@@ -127,7 +133,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
 }
 
 /// Returns false if a constraint is wrong, as the original's `ok`. The messages say which.
-pub fn compute(rules: &Rules, teachers: &Names, internal: &mut Internal, log: &mut Log) -> Result<bool, Stop> {
+pub fn compute(rules: &Rules, teachers: &Names, rooms: &Names, internal: &mut Internal, log: &mut Log) -> Result<bool, Stop> {
     check_ported(rules)?;
     let mut ok = true;
     // The original first leaves out the inactive constraints and those that refer to inactive activities, then computes the rest.
@@ -140,8 +146,7 @@ pub fn compute(rules: &Rules, teachers: &Names, internal: &mut Internal, log: &m
         if has_inactive_activities(rules, c, internal)? {
             let description = model_describe::long(rules, c);
             let message = with_description(b"The following time constraint is ignored, because it refers to inactive activities:\n", &description);
-            let buttons = Buttons { texts: [text(b"Skip rest"), text(b"See next"), Vec::new()], default: 1, escape: 0 };
-            log.confirm(false, b"FET information", message, buttons);
+            log.confirm(false, b"FET information", message, skip_or_next());
         } else {
             kept_places.push(place);
         }
@@ -155,9 +160,17 @@ pub fn compute(rules: &Rules, teachers: &Names, internal: &mut Internal, log: &m
     }
     for place in 0..rules.space_constraints.len() {
         let c = &rules.space_constraints[place];
-        if c.active {
-            internal.space.push(Used { source: place, weight: c.weight, kept: Kept::BasicSpace });
+        if !c.active {
+            continue;
         }
+        if crate::rooms::has_inactive(internal, c)? {
+            let description = model_describe::long(rules, c);
+            let message = with_description(b"The following space constraint is ignored, because it refers to inactive activities:\n", &description);
+            log.confirm(false, b"FET information", message, skip_or_next());
+            continue;
+        }
+        let kept = if crate::rooms::is_about_rooms(c) { crate::rooms::kept(rules, rooms, internal, c)? } else { Kept::BasicSpace };
+        internal.space.push(Used { source: place, weight: c.weight, kept });
     }
     Ok(ok)
 }
@@ -219,6 +232,13 @@ pub fn name(c: &Constraint, field: usize) -> Result<&Text, Stop> {
     match value(c, field)? {
         Value::Text(v) => Ok(v),
         _ => Err(Stop::Internal(15)),
+    }
+}
+
+pub fn texts(c: &Constraint, field: usize) -> Result<&Vec<Text>, Stop> {
+    match value(c, field)? {
+        Value::Texts(v) => Ok(v),
+        _ => Err(Stop::Internal(22)),
     }
 }
 

@@ -1,4 +1,4 @@
-//! The smarter search of `patches/fet-7.14.0-search`: it learns which activities are hard to place again, and gives up on a slot as soon as it
+//! The smarter search of `patches/fet-7.14.1-search`: it learns which activities are hard to place again, and gives up on a slot as soon as it
 //! can't be chosen. Its floats are the same as the C++ ones, bit for bit, so that both make the same choices.
 
 use std::num::MaybeNan;

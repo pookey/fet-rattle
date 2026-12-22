@@ -1,6 +1,6 @@
 //! Generates a timetable and lets `valid` check it, so that nothing about the search has to be believed or proved.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![never_panics]
@@ -8,8 +8,10 @@
 ghost { use Rattle.valid.specs as checks };
 ghost { use Rattle.valid.types as answers };
 
-use generate_trial::{Finished, Problem, Stop, generate};
+use generate_input::problem::ALWAYS;
+use generate_input::Problem;
 use rng::Rng;
+use speed_search::{Failure as SearchFailure, Finished, Search, generate};
 use table::{Lists, Table3};
 use valid::{Activity, Certified, CheckedInput, Conflict, Input, Kind, Off, Placement, Start, certify};
 
@@ -17,7 +19,7 @@ use valid::{Activity, Certified, CheckedInput, Conflict, Input, Kind, Off, Place
 #[derive(Clone, Copy)]
 pub enum Failure {
     /// The search ended without one.
-    Stopped(Stop),
+    Stopped(SearchFailure),
     /// The search has a fault: it left this activity without a place.
     NotPlaced(usize),
     /// The search has a fault: its timetable has this conflict.
@@ -26,14 +28,14 @@ pub enum Failure {
 
 /// Writes the timetable to `timetable`. What it returns is valid for `input`, and every activity has a place.
 pub fn solve<'a>(
-    p: &Problem, input: &'a CheckedInput, timetable: &'a mut Vec<Placement>, rng: &mut Rng, rounds: usize, tries: usize,
+    p: &Problem, input: &'a CheckedInput, timetable: &'a mut Vec<Placement>, rng: &mut Rng, rounds: usize, tries: usize, search: Search,
 ) -> Result<Certified<'a>, Failure>
     ensures {
         (it : answers.Certified) → result ≡ Ok it
         → checks.Valid input.now.input it.timetable.now × specs.AllPlaced it.timetable.now
     }
 {
-    let finished = match generate(p, rng, rounds, tries) {
+    let finished = match generate(p, rng, rounds, tries, search) {
         Ok(finished) => finished,
         Err(stop) => return Err(Failure::Stopped(stop)),
     };
@@ -62,9 +64,16 @@ fn first_unplaced(timetable: &Vec<Placement>) -> Option<usize>
 fn placements(p: &Problem, finished: &Finished) -> Vec<Placement> {
     let mut timetable = Vec::with_capacity(finished.slots.len());
     for act in 0..finished.slots.len() {
-        timetable.push(Placement { start: start_of(p, finished.slots[act]), rooms: Vec::new() });
+        timetable.push(Placement { start: start_of(p, finished.slots[act]), rooms: rooms_of(p, finished, act) });
     }
     timetable
+}
+
+fn rooms_of(p: &Problem, finished: &Finished, act: usize) -> Vec<usize> {
+    match finished.rooms.get(act) {
+        Some(&room) if room < p.extra.rooms.count => vec![room],
+        _ => Vec::new(),
+    }
 }
 
 fn start_of(p: &Problem, slot: usize) -> Option<Start> {
@@ -89,14 +98,31 @@ pub fn input_of(p: &Problem) -> Input {
     let mut off = Vec::new();
     add_off(p, Kind::Teacher, &p.teacher_off, p.sizes.teachers, &mut off);
     add_off(p, Kind::Subgroup, &p.subgroup_off, p.sizes.subgroups, &mut off);
+    add_rooms_off(p, &mut off);
     Input {
         days: p.sizes.days,
         hours: p.sizes.hours,
         teachers: p.sizes.teachers,
         subgroups: p.sizes.subgroups,
-        rooms: 0,
+        rooms: p.extra.rooms.count,
         activities,
         off,
+    }
+}
+
+/// The hours in which a room is never available. A weight below 100% may be broken.
+fn add_rooms_off(p: &Problem, off: &mut Vec<Off>) {
+    let rooms = &p.extra.rooms;
+    if !rooms.sizes.same(&p.sizes) {
+        return;
+    }
+    for who in 0..rooms.count {
+        for slot in 0..p.sizes.slots {
+            if rooms.off.get(who, slot) == ALWAYS {
+                let (day, hour) = p.sizes.parts(slot);
+                off.push(Off { kind: Kind::Room, who, day, hour });
+            }
+        }
     }
 }
 

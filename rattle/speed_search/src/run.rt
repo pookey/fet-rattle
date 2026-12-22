@@ -2,7 +2,6 @@
 
 ghost { use Rattle.table.specs as sized };
 
-use crate::rooms::Rooms;
 use crate::swap::random_swap;
 use crate::work::{Level, Work};
 use generate_input::{LEVELS, Problem, Sizes, Stop};
@@ -39,36 +38,31 @@ pub enum Search {
 pub enum Failure {
     /// There are more than 63 days, or hours in a day.
     NotSupported,
-    /// The rooms are for another school.
-    OtherRooms,
     Stopped(Stop),
 }
 
 /// Gives every activity a slot, and a room if it needs one. `rounds` and `tries` limit the work, as in `generate_trial`.
-pub fn generate(p: &Problem, rooms: &Rooms, rng: &mut Rng, rounds: usize, tries: usize, search: Search) -> Result<Finished, Failure> {
-    if !rooms.sizes.same(&p.sizes) {
-        return Err(Failure::OtherRooms);
-    }
+pub fn generate(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize, search: Search) -> Result<Finished, Failure> {
     let Some(f) = Fixed::new(p) else {
         return Err(Failure::NotSupported);
     };
-    match search_all(p, &f, rooms, rng, rounds, tries, search) {
+    match search_all(p, &f, rng, rounds, tries, search) {
         Ok(finished) => Ok(finished),
         Err(stop) => Err(Failure::Stopped(stop)),
     }
 }
 
 fn search_all(
-    p: &Problem, f: &Fixed, rooms: &Rooms, rng: &mut Rng, rounds: usize, tries: usize, search: Search,
+    p: &Problem, f: &Fixed, rng: &mut Rng, rounds: usize, tries: usize, search: Search,
 ) -> Result<Finished, Stop>
-    requires { (f.now.sizes ≡ p.now.sizes) × (rooms.now.sizes ≡ p.now.sizes) }
+    requires { (f.now.sizes ≡ p.now.sizes) }
 {
     let (learns, limit) = match search {
         Search::Original => (false, 2 * p.sizes.acts),
         Search::Learning => (true, most_calls(p.sizes.acts)),
     };
     let (Some(mut b), Some(mut work), Some(mut run)) =
-        (Board::new(p, limit, rooms.count), Work::new(p.sizes, tries, learns), Run::new(p))
+        (Board::new(p, limit, p.extra.rooms.count), Work::new(p.sizes, tries, learns), Run::new(p))
     else {
         return Err(Stop::TooLarge);
     };
@@ -81,7 +75,7 @@ fn search_all(
             return Err(Stop::TooLong);
         }
         round += 1;
-        next = place_next(p, f, rooms, &mut b, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
+        next = place_next(p, f, &mut b, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
     }
     Ok(finish(p, &b, round))
 }
@@ -115,9 +109,9 @@ fn finish(p: &Problem, b: &Board, rounds: usize) -> Finished
 
 /// One turn of the original's main loop. It returns how many activities are placed after it.
 fn place_next(
-    p: &Problem, f: &Fixed, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, run: &mut Run, levels: &mut [Level], next: usize,
+    p: &Problem, f: &Fixed, b: &mut Board, work: &mut Work, rng: &mut Rng, run: &mut Run, levels: &mut [Level], next: usize,
 ) -> Result<usize, Stop>
-    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (rooms.now.sizes ≡ p.now.sizes) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes }
     requires { (work.old.sizes ≡ p.now.sizes) × (run.old.sizes ≡ p.now.sizes) × (next < p.now.sizes.acts) }
     ensures { (b.new.sizes ≡ b.old.sizes) × (work.new.sizes ≡ work.old.sizes) × (run.new.sizes ≡ run.old.sizes) }
 {
@@ -126,7 +120,7 @@ fn place_next(
     b.list_days(f, &run.order)?;
     let act = run.order.get(next);
     b.set_moved(p, f, act, 1);
-    if random_swap(p, f, rooms, b, work, rng, levels, act)? {
+    if random_swap(p, f, b, work, rng, levels, act)? {
         return Ok(next + 1);
     }
     let slot = work.fallback;

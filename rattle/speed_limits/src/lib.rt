@@ -4,7 +4,7 @@
 //! They make the same choices and draws as `generate_teachers` and `generate_students`, which cite the original. A limit is only looked at for
 //! the people that `Limited` lists for the activity. The proofs say that nothing here panics or reads outside its tables.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
 
 #![targets("x86_64-linux")]
 #![never_panics]

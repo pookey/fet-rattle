@@ -39,3 +39,12 @@ src/fixed.rt | count = count.saturating_add(1); | count += 1;
 src/fixed.rt | for act in 0..sizes.acts { | for act in 0..sizes.acts + 1 {
 src/fixed.rt | fixed.set(act, 1); | fixed.set(act, 2);
 src/fixed.rt | for slot in 0..sizes.slots { | for slot in 0..sizes.slots + 1 {
+# 5f: version 6, rooms
+src/rooms.rt | let wishes = from.lists(sizes.acts, wish_count)?; | let wishes = from.lists(sizes.acts, count)?;
+src/rooms.rt | let wish_rooms = from.lists(wish_count, count)?; | let wish_rooms = from.lists(count, count)?;
+src/rooms.rt | let home = from.lists(sizes.acts, count)?; | let home = from.lists(sizes.acts, sizes.slots)?;
+src/rooms.rt | let count = from.below(ANY)?; | let count = from.below(ANY + 1)?;
+src/rooms.rt | let off = from.table2(count, sizes.slots, ANY)?; | let off = from.table2(sizes.slots, count, ANY)?;
+src/rooms.rt | fixed.set(act, 1); | fixed.set(act, 2);
+src/rooms.rt | home_weight: Row::new(sizes.acts, ANY, 0), | home_weight: Row::new(sizes.slots, ANY, 0),
+src/rooms.rt | for act in 0..sizes.acts { | for act in 0..sizes.acts + 1 {

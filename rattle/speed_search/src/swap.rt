@@ -2,7 +2,7 @@
 
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::rooms::{Rank, Rooms, WORST};
+use crate::rooms::{Rank, WORST};
 use crate::ties::keep_ties;
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
@@ -27,9 +27,9 @@ const BEST_ONLY_FROM: usize = 5;
 /// Gives `act` a slot and returns true, or leaves everything as it was. The first of `levels` is for this activity and the others for
 /// those that it moves.
 pub fn random_swap(
-    p: &Problem, f: &Fixed, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], act: usize,
+    p: &Problem, f: &Fixed, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], act: usize,
 ) -> Result<bool, Stop>
-    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (rooms.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (work.old.sizes ≡ p.now.sizes) }
     requires { act < p.now.sizes.acts }
     ensures { (b.new.sizes ≡ b.old.sizes) × (work.new.sizes ≡ work.old.sizes) }
 {
@@ -43,7 +43,7 @@ pub fn random_swap(
         return Err(Stop::Internal(11));
     }
     work.start_level(level, deeper.len() == 0 || b.calls >= b.limit);
-    if let Some((slot, room)) = find_slots(p, f, rooms, b, work, rng, mine, level, act)? {
+    if let Some((slot, room)) = find_slots(p, f, b, work, rng, mine, level, act)? {
         b.place(p, f, act, slot, room)?;
         return Ok(true);
     }
@@ -60,7 +60,7 @@ pub fn random_swap(
             return Err(Stop::Internal(29));
         }
         let slot = mine.order.get(i);
-        if make_room(p, f, rooms, b, work, rng, deeper, mine, act, slot)? {
+        if make_room(p, f, b, work, rng, deeper, mine, act, slot)? {
             return Ok(true);
         }
         if level >= BEST_ONLY_FROM || work.learns && level >= learn::BEST_ONLY_FROM {
@@ -73,15 +73,15 @@ pub fn random_swap(
 /// Goes through the slots in a random order. It returns the first that is free with its room, or fills `mine` with those that aren't
 /// possible without moving something. At the top level it tries again if there are none.
 fn find_slots(
-    p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize,
+    p: &Problem, f: &Fixed, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize,
 ) -> Result<Option<(usize, usize)>, Stop>
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
     requires { (work.old.sizes ≡ p.now.sizes) × (mine.old.sizes ≡ p.now.sizes) }
     ensures sizes { (work.new.sizes ≡ work.old.sizes) × (mine.new.sizes ≡ mine.old.sizes) }
     ensures slot { (free : ℕ × ℕ) → result ≡ Ok (Some free) → (free.0 < p.now.sizes.slots) × (free.1 < given.any) }
 {
     loop {
-        let free = try_slots(p, f, rooms, b, work, rng, mine, level, act)?;
+        let free = try_slots(p, f, b, work, rng, mine, level, act)?;
         if free.is_some() || level > 0 || mine.order.len() > 0 {
             return Ok(free);
         }
@@ -92,15 +92,19 @@ fn find_slots(
 }
 
 fn try_slots(
-    p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize,
+    p: &Problem, f: &Fixed, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize,
 ) -> Result<Option<(usize, usize)>, Stop>
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
     requires { (work.old.sizes ≡ p.now.sizes) × (mine.old.sizes ≡ p.now.sizes) }
     ensures sizes { (work.new.sizes ≡ work.old.sizes) × (mine.new.sizes ≡ mine.old.sizes) }
     ensures slot { (free : ℕ × ℕ) → result ≡ Ok (Some free) → (free.0 < p.now.sizes.slots) × (free.1 < given.any) }
 {
-    work.start_slots(p, f, rooms, b, rng, act);
+    work.start_slots(p, f, b, rng, act);
     mine.clear();
+    let fixed = b.times.get(act);
+    if fixed < p.sizes.slots {
+        return try_fixed(p, b, work, rng, mine, level, act, fixed);
+    }
     for i in 0..p.sizes.slots {
         let slot = work.slots.get(i);
         if slot >= p.sizes.slots {
@@ -108,7 +112,7 @@ fn try_slots(
         }
         let (day, first) = (f.day_of.get(slot), f.hour_of.get(slot));
         if !has(f.never.get(act, day), first) {
-            if let Some(room) = work.try_slot(p, f, rooms, b, rng, level, act, slot, day, first)? {
+            if let Some(room) = work.try_slot(p, f, b, rng, level, act, slot, day, first)? {
                 if work.week.found.len() == 0 {
                     return Ok(Some((slot, room)));
                 }
@@ -122,28 +126,58 @@ fn try_slots(
     Ok(None)
 }
 
+/// The same for an activity that only needs a room, since its fixed time is known: `skip_here_if_already_allocated_in_time`.
+fn try_fixed(
+    p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, mine: &mut Level, level: usize, act: usize, slot: usize,
+) -> Result<Option<(usize, usize)>, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (work.old.sizes ≡ p.now.sizes) × (mine.old.sizes ≡ p.now.sizes) }
+    ensures sizes { (work.new.sizes ≡ work.old.sizes) × (mine.new.sizes ≡ mine.old.sizes) }
+    ensures slot { (free : ℕ × ℕ) → result ≡ Ok (Some free) → (free.0 < p.now.sizes.slots) × (free.1 < given.any) }
+{
+    let Some(room) = work.try_room(p, b, rng, level, act, slot)? else {
+        return Ok(None);
+    };
+    if work.week.found.len() == 0 {
+        return Ok(Some((slot, room)));
+    }
+    work.keep(b, mine, level, slot, room)?;
+    Ok(None)
+}
+
 impl Work {
+    /// Only looks for a room in this slot. What has to go for it is then in `found`.
+    fn try_room(&mut self, p: &Problem, b: &Board, rng: &mut Rng, level: usize, act: usize, slot: usize) -> Result<Option<usize>, Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
+    {
+        self.week.found.truncate(0);
+        self.bar.start_slot();
+        self.choice.choose_room(p, b, rng, &mut self.week.found, level, act, slot)
+    }
+
     fn start_level(&mut self, level: usize, last: bool)
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.bar.start_level(level, last);
     }
 
-    fn start_slots(&mut self, p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, rng: &mut Rng, act: usize)
-        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    fn start_slots(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize)
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
         requires { self.old.sizes ≡ p.now.sizes }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.shuffle(rng);
-        self.view.look(p, f, rooms, b, act);
+        self.view.look(p, f, b, act);
     }
 
     /// Whether the activity can have this slot, and with which room. What has to go is then in `found`.
     #[inline(always)]
     fn try_slot(
-        &mut self, p: &Problem, f: &Fixed, rooms: &Rooms, b: &Board, rng: &mut Rng, level: usize, act: usize, slot: usize, day: usize, first: usize,
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, level: usize, act: usize, slot: usize, day: usize, first: usize,
     ) -> Result<Option<usize>, Stop>
-        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (rooms.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) }
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) × (day < p.now.sizes.days) × (first < p.now.sizes.hours) }
         ensures sizes { self.new.sizes ≡ self.old.sizes }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
@@ -179,7 +213,7 @@ impl Work {
         if some && !self.keep_teachers(p, f, b, rng, t)? {
             return Ok(None);
         }
-        self.choice.choose_room(p, rooms, b, rng, &mut self.week.found, level, act, slot)
+        self.choice.choose_room(p, b, rng, &mut self.week.found, level, act, slot)
     }
 
     /// The constraints between the minimum days and the teachers' gaps, in the original's order: ties, the students' limits, and teachers' max
@@ -392,10 +426,10 @@ fn find_fallback(p: &Problem, b: &Board, work: &mut Work, rng: &mut Rng, mine: &
 
 /// Gives `act` this slot and looks for new slots for the activities that were there. If one has none, it undoes everything.
 fn make_room(
-    p: &Problem, f: &Fixed, rooms: &Rooms, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], mine: &mut Level, act: usize,
+    p: &Problem, f: &Fixed, b: &mut Board, work: &mut Work, rng: &mut Rng, levels: &mut [Level], mine: &mut Level, act: usize,
     slot: usize,
 ) -> Result<bool, Stop>
-    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (rooms.now.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.old.sizes × (work.old.sizes ≡ p.now.sizes) }
     requires { (mine.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
     ensures { (b.new.sizes ≡ b.old.sizes) × (work.new.sizes ≡ work.old.sizes) × (mine.new.sizes ≡ mine.old.sizes) }
 {
@@ -414,7 +448,7 @@ fn make_room(
     }
     for i in start..end {
         let one = gone.get(i);
-        let placed = random_swap(p, f, rooms, b, work, rng, levels, one)?;
+        let placed = random_swap(p, f, b, work, rng, levels, one)?;
         if work.learns && (placed || b.calls < b.limit) {
             b.learn(one, !placed);
         }

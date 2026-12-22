@@ -1,0 +1,87 @@
+//! What version 6 of the input adds: the rooms that each activity can have.
+//! Original: `activitiesPreferredRoomsList`, `activitiesHomeRoomsHomeRooms` and `activitiesHomeRoomsPercentage`, which
+//! `computeActivitiesRoomsPreferences` makes in `generate_pre.cpp` (line 22361), and `notAllowedRoomTimePercentages` (line 22262).
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::empty_lists;
+use crate::problem::ALWAYS;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row, Table2};
+
+#[derive(Drop)]
+pub struct Rooms {
+    pub sizes: Sizes,
+    /// How many rooms there are, or 0 if no activity needs one.
+    pub count: usize,
+    /// For each activity, its constraints of preferred rooms.
+    pub wishes: Lists,
+    /// For each of these constraints, its weight and its rooms.
+    pub wish_weight: Row,
+    pub wish_rooms: Lists,
+    /// For each activity, its home rooms, and the weight of having one of them. An activity without any doesn't need one.
+    pub home: Lists,
+    pub home_weight: Row,
+    /// 1 for an activity that always has to be in the same room: `fixedSpaceActivity`.
+    pub fixed: Row,
+    /// For each room and slot, the weight of the room not being available.
+    pub off: Table2,
+    ghost fits: { specs.RoomsFit sizes count wishes wish_weight wish_rooms home home_weight fixed off },
+}
+
+impl Rooms {
+    pub fn none(sizes: Sizes) -> Option<Rooms>
+        ensures { (rooms : types.rooms-Rooms) → result ≡ Some rooms → rooms.sizes ≡ sizes }
+    {
+        Some(Rooms {
+            sizes,
+            count: 0,
+            wishes: empty_lists(sizes.acts, 0),
+            wish_weight: Row::empty(ANY),
+            wish_rooms: empty_lists(0, 0),
+            home: empty_lists(sizes.acts, 0),
+            home_weight: Row::new(sizes.acts, ANY, 0),
+            fixed: Row::new(sizes.acts, 2, 0),
+            off: Table2::new(0, sizes.slots, ANY, 0)?,
+        })
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Rooms, ReadError>
+        ensures { (rooms : types.rooms-Rooms) → result ≡ Ok rooms → rooms.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let wish_count = from.below(ANY)?;
+        let wish_weight = from.row(wish_count, ANY)?;
+        let wish_rooms = from.lists(wish_count, count)?;
+        let wishes = from.lists(sizes.acts, wish_count)?;
+        let home = from.lists(sizes.acts, count)?;
+        let home_weight = from.row(sizes.acts, ANY)?;
+        let off = from.table2(count, sizes.slots, ANY)?;
+        let fixed = fixed(&sizes, &wishes, &wish_weight, &wish_rooms);
+        Ok(Rooms { sizes, count, wishes, wish_weight, wish_rooms, home, home_weight, fixed, off })
+    }
+
+    /// Whether the activity needs a room.
+    pub fn has_some(&self, act: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        self.wishes.start(act) < self.wishes.end(act) || self.home.start(act) < self.home.end(act)
+    }
+}
+
+/// `computeFixedActivities` (line 25859): the activities with a constraint that always holds and has a single room.
+fn fixed(sizes: &Sizes, wishes: &Lists, weight: &Row, rooms: &Lists) -> Row
+    requires { sized.ListsOf wishes.now sizes.now.acts (length weight.now.items) × (length rooms.now.ends ≡ length weight.now.items) }
+    ensures { sized.RowOf result sizes.now.acts 2 }
+{
+    let mut fixed = Row::new(sizes.acts, 2, 0);
+    for act in 0..sizes.acts {
+        for place in wishes.start(act)..wishes.end(act) {
+            let wish = wishes.get(place);
+            if weight.get(wish) == ALWAYS && rooms.end(wish).saturating_sub(rooms.start(wish)) == 1 {
+                fixed.set(act, 1);
+            }
+        }
+    }
+    fixed
+}

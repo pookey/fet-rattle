@@ -5,10 +5,12 @@ rattle_binary(
     o3 = True,
     whole_program = True,
     deps = [
-        "//generate_trial",
-        "//generate_trial/certified",
+        "//generate_input",
+        "//precompute",
+        "//precompute_internal",
         "//rng",
-        "//valid",
+        "//speed_search",
+        "//xml_fet",
         "@rattle//library/std",
     ],
 )

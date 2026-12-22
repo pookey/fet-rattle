@@ -1,29 +1,31 @@
-//! From a `.fet` file to a timetable in one program:  program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [CALLS]
+//! From a `.fet` file to a timetable in one program:  program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [learning]
 //!
 //! Precomputes as `precompute/program` does, writing into the folder OUT the same `read.txt`, `warnings.txt`, `errors.txt` and
 //! `initial_order.txt`, then generates from precompute's numbers as they are, with no text and no file in between. It also writes
 //! them as `OUT/dump`, the text that the patched original writes, only so that a difference can be looked for there. It prints
-//! what precompute's program prints when precompute stops, and else what the trial's program prints, which is what the original
-//! writes to its result file; with CALLS, the calls of `randomSwap` go to that file. ROUNDS and TRIES are as for the trial.
+//! what precompute's program prints when precompute stops, and else what `speed_search/program` prints, which is what the original
+//! writes to its result file. ROUNDS and TRIES are as there, and so is the search, which is the original's without `learning`.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
-use generate_trial::{Finished, Numbers, Problem, Stop, Traced, generate_traced};
+use generate_input::{Numbers, Problem, Stop};
 use precompute_internal::log::{Log, file};
 use rng::Rng;
+use speed_search::{Failure, Finished, Search, generate};
 use std::env;
 use std::fs;
-use std::io::Write;
 
 const BOM: &[u8] = b"\xef\xbb\xbf";
 
 #[unconfined]
 fn main() {
     let mut arguments: Vec<String> = env::args().skip(1).collect();
-    let calls = if arguments.len() == 11 { arguments.pop() } else { None };
+    let search = match if arguments.len() == 11 { arguments.pop() } else { None } {
+        None => Search::Original,
+        Some(name) => if name.as_str() == "learning" { Search::Learning } else { usage() },
+    };
     let [input, out, rounds, tries, s10, s11, s12, s20, s21, s22] = arguments.as_slice() else {
-        eprintln!("usage: program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [CALLS]");
-        std::process::exit(2);
+        usage()
     };
     let rounds: usize = rounds.parse().unwrap();
     let tries: usize = tries.parse().unwrap();
@@ -38,8 +40,7 @@ fn main() {
         println!("bad seeds");
         std::process::exit(4);
     };
-    let limit = if calls.is_some() { 20_000_000 } else { 0 };
-    let Traced { result, calls: trace } = generate_traced(&problem, &mut random, rounds, tries, limit);
+    let result = generate(&problem, &mut random, rounds, tries, search);
     print(&result);
     let state = random.state();
     println!("{} {} {} {} {} {}", state.s10, state.s11, state.s12, state.s20, state.s21, state.s22);
@@ -48,13 +49,19 @@ fn main() {
             print!("{} ", slot);
         }
         println!("");
-    }
-    if let Some(path) = calls {
-        let mut file = std::io::BufWriter::new(fs::File::create(path).unwrap());
-        for call in &trace {
-            writeln!(file, "{} {} {} {}", call.act, call.level, call.s12, call.s22).unwrap();
+        if problem.extra.rooms.count > 0 {
+            for room in &finished.rooms {
+                if *room < problem.extra.rooms.count { print!("{} ", room) } else { print!("-1 ") }
+            }
+            println!("");
         }
     }
+}
+
+#[unconfined]
+fn usage() -> ! {
+    eprintln!("usage: program FILE OUT ROUNDS TRIES S10 S11 S12 S20 S21 S22 [learning]");
+    std::process::exit(2);
 }
 
 /// What precompute's program does, giving the numbers of its dump. It ends the program when precompute stops.
@@ -134,12 +141,14 @@ fn write_logs(out: &str, log: &Log) {
 }
 
 #[unconfined]
-fn print(result: &Result<Finished, Stop>) {
+fn print(result: &Result<Finished, Failure>) {
     match result {
         Ok(finished) => println!("placed\n{} {} {}", finished.rounds, finished.calls, finished.moves),
-        Err(Stop::NoTime(act)) => println!("no time for activity {}", act),
-        Err(Stop::TooLong) => println!("too long"),
-        Err(Stop::TooLarge) => println!("too large"),
-        Err(Stop::Internal(test)) => println!("internal error {}", test),
+        Err(Failure::NotSupported) => println!("not supported yet: more than 63 days, or hours in a day"),
+        Err(Failure::Stopped(Stop::NoTime(act))) => println!("no time for activity {}", act),
+        Err(Failure::Stopped(Stop::TooLong)) => println!("too long"),
+        Err(Failure::Stopped(Stop::TooLarge)) => println!("too large"),
+        Err(Failure::Stopped(Stop::Rooms)) => println!("not supported yet: rooms, in this search"),
+        Err(Failure::Stopped(Stop::Internal(test))) => println!("internal error {}", test),
     }
 }

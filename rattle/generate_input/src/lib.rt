@@ -1,7 +1,7 @@
 //! What the generator reads: the sizes, the dump's numbers and the problem in them, the limits of version 3, and the
 //! random decisions. Also `Stop` and `LEVELS`, which all the crates of the generator use.
 //!
-//! Part of a port of FET 7.14.0, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
+//! Part of a port of FET 7.14.1, derived from it by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0:
 //! `src/engine/generate.cpp`. The proofs say that it never panics or uses memory wrongly.
 
 #![targets("x86_64-linux")]
@@ -13,6 +13,7 @@ mod fixed;
 pub mod links;
 pub mod numbers;
 pub mod problem;
+pub mod rooms;
 pub mod sizes;
 
 pub use numbers::{Numbers, ReadError};
@@ -31,6 +32,8 @@ pub enum Stop {
     TooLong,
     /// The input is too large for its tables.
     TooLarge,
+    /// Some activity needs a room, which only `speed_search` can choose.
+    Rooms,
     /// A fault in this program, with the number of the test that found it.
     Internal(usize),
 }

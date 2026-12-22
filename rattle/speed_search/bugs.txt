@@ -1,7 +1,6 @@
 # The slots, the rooms, the levels, the search and the outer loop
 src/view.rt | if apart > 63 - day { 63 } else { day + apart } | day + apart
 src/view.rt | self.set_day(day, taken, stuck); | self.set_day(day + 1, taken, stuck);
-src/rooms.rt | if at >= self.sizes.slots || room >= self.count { | if at >= self.sizes.slots || room > self.count {
 src/rooms.rt | if end > self.conflicts.len() { | if end > self.conflicts.len() + 1 {
 src/work.rt | start <= end && end <= self.conflicts.len() | start <= end && end <= self.conflicts.len() + 1
 src/work.rt | 0 < i && i < self.order.len() && self.costs | i < self.order.len() && self.costs
@@ -15,7 +14,16 @@ src/run.rt | slot >= p.sizes.slots { | slot > p.sizes.slots {
 src/run.rt | self.put(b, place + 1 + i, self.lost.get(i)); | self.put(b, place + 2 + i, self.lost.get(i));
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
-src/run.rt | if !rooms.sizes.same(&p.sizes) { | if rooms.sizes.same(&p.sizes) {
 src/ties.rt | if at < p.sizes.slots {\n            let ignored | if at <= p.sizes.slots {\n            let ignored
 src/ties.rt | if at < p.sizes.slots && f.day_of | if at <= p.sizes.slots && f.day_of
 src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;
+# 5f: rooms with any weight, and activities whose time is fixed
+src/rooms.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots || room > rooms.count {
+src/rooms.rt | if i >= self.order.len() {\n            return Err(Stop::Internal(24)); | if i > self.order.len() {\n            return Err(Stop::Internal(24));
+src/rooms.rt | if i < self.order.len() && j < self.order.len() { | if i < self.order.len() && j <= self.order.len() {
+src/rooms.rt | 0 < i && i < self.order.len() && self.order.get(i) < | i < self.order.len() && self.order.get(i) <
+src/rooms.rt | if pick < self.best.len() { Ok | if pick <= self.best.len() { Ok
+src/rooms.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone
+src/rooms.rt | for place in lists.start(list)..lists.end(list) {\n            self.add_room | for place in lists.start(list)..lists.end(list) + 1 {\n            self.add_room
+src/rooms.rt | return Ok(Some(NO_ROOM));\n        }\n        self.start(); | return Ok(Some(ANY));\n        }\n        self.start();
+src/swap.rt | if fixed < p.sizes.slots { | if fixed <= p.sizes.slots {

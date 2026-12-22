@@ -18,7 +18,6 @@ case $variant in search*) for p in "${SEARCH_PATCHES:-$root/patches/$fet-search}
 cp "$root/oracle/trial/trial.inc" "$src/src/cl/"
 case $variant in *-cut) cut=cut ;; *) cut= ;; esac
 python3 "$root/oracle/trial/patch.py" "$src/src" $cut
-python3 -I "$here/rooms.py" "$src/src"
 python3 -I "$here/round_limit.py" "$src/src/engine/generate.cpp"
 options=
 [ "$variant" != best-cut ] || { sed -i '/^#undef NDEBUG/d' "$src/src/engine/timetable_defs.h"; options=-march=native; }

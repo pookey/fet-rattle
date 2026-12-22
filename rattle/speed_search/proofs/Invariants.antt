@@ -9,12 +9,14 @@ from Rattle.speed_search.crate.given use
     ties-keep_from_overlapping-given,
     ties-keep_together-given,
     view-impl-View-look-given,
-    rooms-impl-Rooms-none-given,
-    rooms-impl-Rooms-read-given,
-    rooms-impl-Rooms-is_free-given,
+    rooms-is_free-given,
     rooms-impl-Rank-of-given,
-    rooms-impl-Choice-choose_room-given,
-    rooms-impl-Choice-list-given,
+    rooms-impl-Choice-list_preferred-given,
+    rooms-impl-Choice-add_all-given,
+    rooms-impl-Choice-keep_common-given,
+    rooms-impl-Choice-is_listed-given,
+    rooms-impl-Choice-sort-given,
+    rooms-impl-Choice-find_best-given,
     rooms-append-given,
     rooms-shuffle-given,
     rooms-find_occupants-given,
@@ -41,7 +43,7 @@ from Rattle.speed_search.crate.given use
     run-impl-Run-unplace_lost-given,
     run-is_in-given
 from Rattle.generate_input.specs use any
-from Rattle.table.specs use ListsOf, RowOf, Table2Of
+from Rattle.table.specs use RowOf
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -52,17 +54,32 @@ view-impl-View-look = record {
   loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
 
-abbrev pub rooms-impl-Rooms-is_free {𝓁} : rooms-impl-Rooms-is_free-given {𝓁, _}
-rooms-impl-Rooms-is_free = record { loop-k = λ now. ⊤; }
+abbrev pub rooms-is_free {𝓁} : rooms-is_free-given {𝓁, _}
+rooms-is_free = record { loop-k = λ now. ⊤; }
 
 abbrev pub rooms-impl-Rank-of {𝓁} : rooms-impl-Rank-of-given {𝓁, _}
 rooms-impl-Rank-of = record { loop-i = λ now. ⊤; }
 
-abbrev pub rooms-impl-Choice-choose_room {𝓁} : rooms-impl-Choice-choose_room-given {𝓁, _}
-rooms-impl-Choice-choose_room = record { loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.gone.old.bound ≡ now.args.gone.old.bound); }
+abbrev pub rooms-impl-Choice-list_preferred {𝓁} : rooms-impl-Choice-list_preferred-given {𝓁, _}
+rooms-impl-Choice-list_preferred = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
-abbrev pub rooms-impl-Choice-list {𝓁} : rooms-impl-Choice-list-given {𝓁, _}
-rooms-impl-Choice-list = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+abbrev pub rooms-impl-Choice-add_all {𝓁} : rooms-impl-Choice-add_all-given {𝓁, _}
+rooms-impl-Choice-add_all = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub rooms-impl-Choice-keep_common {𝓁} : rooms-impl-Choice-keep_common-given {𝓁, _}
+rooms-impl-Choice-keep_common = record { loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.kept ≤ now.i); }
+
+abbrev pub rooms-impl-Choice-is_listed {𝓁} : rooms-impl-Choice-is_listed-given {𝓁, _}
+rooms-impl-Choice-is_listed = record { loop-place = λ now. ⊤; }
+
+abbrev pub rooms-impl-Choice-sort {𝓁} : rooms-impl-Choice-sort-given {𝓁, _}
+rooms-impl-Choice-sort = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-self = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub rooms-impl-Choice-find_best {𝓁} : rooms-impl-Choice-find_best-given {𝓁, _}
+rooms-impl-Choice-find_best = record { loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
 abbrev pub rooms-append {𝓁} : rooms-append-given {𝓁, _}
 rooms-append = record { loop-i = λ now. now.to.old.bound ≡ now.args.to.old.bound; }
@@ -195,14 +212,3 @@ ties-keep_together = record { loop-place = λ now. now.found.old.bound ≡ now.a
 
 abbrev pub ties-keep_from_overlapping {𝓁} : ties-keep_from_overlapping-given {𝓁, _}
 ties-keep_from_overlapping = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
-
-abbrev pub rooms-impl-Rooms-none {𝓁} : rooms-impl-Rooms-none-given {𝓁, _}
-rooms-impl-Rooms-none = record { loop-act = λ now. ListsOf now.allowed now.act any; }
-
-abbrev pub rooms-impl-Rooms-read {𝓁} : rooms-impl-Rooms-read-given {𝓁, _}
-rooms-impl-Rooms-read = record {
-  loop-act = λ now. RowOf now.shuffled now.act 2 × ListsOf now.allowed now.act any;
-  loop-k = λ now. ListsOf now.allowed now.act any;
-  loop-room = λ now. Table2Of now.off now.sizes.slots now.count any;
-  loop-slot = λ now. Table2Of now.off now.sizes.slots now.count any;
-}

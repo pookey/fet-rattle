@@ -3,11 +3,12 @@
 //! It prints `certified` and the number of activities, or why there is no certified timetable, and on the other output the time
 //! that `solve` took and the time of `generate` alone, in nanoseconds.
 //!
-//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 use certified::{Failure, input_of, solve};
-use generate_trial::{Numbers, Problem, generate};
+use generate_input::{Numbers, Problem};
 use rng::Rng;
+use speed_search::{Search, generate};
 use std::env;
 use std::fs;
 use std::time::Instant;
@@ -34,7 +35,7 @@ fn main() {
     };
     let mut timetable = Vec::new();
     let start = Instant::now();
-    let result = solve(&problem, &input, &mut timetable, &mut random, rounds, tries);
+    let result = solve(&problem, &input, &mut timetable, &mut random, rounds, tries, Search::Original);
     let time = start.elapsed();
     match result {
         Ok(certified) => println!("certified {}", certified.timetable().len()),
@@ -46,6 +47,6 @@ fn main() {
         return;
     };
     let start = Instant::now();
-    let _ = generate(&problem, &mut alone, rounds, tries);
+    let _ = generate(&problem, &mut alone, rounds, tries, Search::Original);
     eprintln!("{} {}", time.as_nanos(), start.elapsed().as_nanos());
 }

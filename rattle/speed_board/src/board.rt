@@ -379,12 +379,21 @@ impl Board {
         Ok((act, slot, room))
     }
 
+    /// The slot that an activity keeps when it is taken out: its own if its time is fixed, since then it only loses its room, or else none.
+    fn slot_without_room(&self, p: &Problem, act: usize) -> usize
+        requires { (self.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { result ≤ p.now.sizes.slots }
+    {
+        if p.fixed.get(act) == 1 { self.times.get(act) } else { p.sizes.slots }
+    }
+
     /// Takes an activity out of the timetable.
     pub fn clear(&mut self, p: &Problem, f: &Fixed, act: usize) -> Result<(), Stop>
         requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.shift(p, f, act, p.sizes.slots, NO_ROOM)
+        let to = self.slot_without_room(p, act);
+        self.shift(p, f, act, to, NO_ROOM)
     }
 
     /// The same, and it can be undone.
@@ -392,7 +401,8 @@ impl Board {
         requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.place(p, f, act, p.sizes.slots, NO_ROOM)
+        let to = self.slot_without_room(p, act);
+        self.place(p, f, act, to, NO_ROOM)
     }
 
     pub fn count_call(&mut self) -> bool

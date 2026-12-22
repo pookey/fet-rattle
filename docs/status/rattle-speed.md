@@ -5,7 +5,8 @@ schools together, and 1.6 to 36 times as fast as that engine without the parts t
 The gain comes from another data layout, not from the language: a C++ engine with this layout should gain as much. What the full port would
 gain isn't known, because most constraint types aren't covered.
 
-`rattle/speed_search` is an experiment, not a part of the port. The port's crates are unchanged.
+This was an experiment. Since then it has become the port's generator, with all constraint types that the port has: `docs/status/5f.md`, which also has newer
+times. What follows describes the experiment as it was.
 
 ## What was compared
 Every program gets the same school and the same random seeds, and makes the same number of rounds. The results (the placed slots and rooms and

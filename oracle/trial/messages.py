@@ -154,19 +154,51 @@ def together(kind, ids, w=100):
             '</ConstraintActivities%s>' % (kind, weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), kind))
 
 
-def school(acts, time, space=None, years=None, teachers=4):
+def preferred_room(kind, about, rooms, w=100):
+    """`about` has the fields before the rooms, as in <Subject>S0</Subject>. One room, or the kind with a list."""
+    if isinstance(rooms, str):
+        locked = '<Permanently_Locked>false</Permanently_Locked>' if kind == 'ActivityPreferredRoom' else ''
+        return ('<Constraint%s>%s%s<Room>%s</Room>%s<Active>true</Active><Comments></Comments></Constraint%s>'
+                % (kind, weight(w), about, rooms, locked, kind))
+    return ('<Constraint%ss>%s%s<Number_of_Preferred_Rooms>%d</Number_of_Preferred_Rooms>%s<Active>true</Active><Comments></Comments></Constraint%ss>'
+            % (kind, weight(w), about, len(rooms), ''.join('<Preferred_Room>%s</Preferred_Room>' % n for n in rooms), kind))
+
+
+def activity_room(i, rooms, w=100):
+    return preferred_room('ActivityPreferredRoom', '<Activity_Id>%d</Activity_Id>' % i, rooms, w)
+
+
+def students_home(s, rooms, w=100):
+    return preferred_room('StudentsSetHomeRoom', '<Students>%s</Students>' % s, rooms, w)
+
+
+def teacher_home(t, rooms, w=100):
+    return preferred_room('TeacherHomeRoom', '<Teacher>%s</Teacher>' % t, rooms, w)
+
+
+def room_off(room, slots, w=100):
+    return ('<ConstraintRoomNotAvailableTimes>%s<Room>%s</Room><Number_of_Not_Available_Times>%d</Number_of_Not_Available_Times>%s'
+            '<Active>true</Active><Comments></Comments></ConstraintRoomNotAvailableTimes>' % (weight(w), room, len(slots), times('Not_Available_Time', slots)))
+
+
+# R4 and R5 have few seats.
+ROOMS = ''.join('<Room><Name>R%d</Name><Building></Building><Capacity>%d</Capacity><Virtual>false</Virtual><Comments></Comments></Room>' % (i, n)
+                for i, n in enumerate([30, 30, 100, 20, 9, 4]))
+
+
+def school(acts, time, space=None, years=None, teachers=4, rooms=''):
     years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] if years is None else years
     space = [basic_space()] if space is None else space
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n<Mode>Official</Mode>\n<Institution_Name>Example</Institution_Name>\n'
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n<Mode>Official</Mode>\n<Institution_Name>Example</Institution_Name>\n'
             '<Comments></Comments>\n<Days_List><Number_of_Days>%d</Number_of_Days>%s</Days_List>\n'
             '<Hours_List><Number_of_Hours>%d</Number_of_Hours>%s</Hours_List>\n'
             '<Subjects_List><Subject><Name>S0</Name></Subject><Subject><Name>S1</Name></Subject></Subjects_List>\n'
             '<Activity_Tags_List><Activity_Tag><Name>A0</Name></Activity_Tag></Activity_Tags_List>\n'
             '<Teachers_List>%s</Teachers_List>\n<Students_List>%s</Students_List>\n'
-            '<Activities_List>%s</Activities_List>\n<Buildings_List></Buildings_List>\n<Rooms_List></Rooms_List>\n'
+            '<Activities_List>%s</Activities_List>\n<Buildings_List></Buildings_List>\n<Rooms_List>%s</Rooms_List>\n'
             '<Time_Constraints_List>%s</Time_Constraints_List>\n<Space_Constraints_List>%s</Space_Constraints_List>\n</fet>\n'
             % (len(DAYS), ''.join('<Day><Name>%s</Name></Day>' % d for d in DAYS), len(HOURS), ''.join('<Hour><Name>%s</Name></Hour>' % h for h in HOURS),
-               ''.join('<Teacher><Name>T%d</Name></Teacher>' % t for t in range(teachers)), students(years), ''.join(acts), ''.join(time), ''.join(space)))
+               ''.join('<Teacher><Name>T%d</Name></Teacher>' % t for t in range(teachers)), students(years), ''.join(acts), rooms, ''.join(time), ''.join(space)))
 
 
 def base_acts():
@@ -254,6 +286,24 @@ def cases():
                                        together('NotOverlapping', [66, 60], 81)])
     c['together-inactive'] = own_school([together(k, [1, 99]) for k in ('SameStartingTime', 'SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
     c['together'] = own_school([together(k, [60, 62, 64]) for k in ('SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
+
+    def roomy(space, time=(), of=acts):
+        return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)
+
+    c['min-above-max'] = school(acts, [basic_time(), teacher_min(2, 'T1'), max_hours(1, 'T1', 90), teacher_min(2, 'T0'), max_hours(1, w=95),
+                                       students_min(2, 'C1'), max_hours(1, 'C1b', 80, True)])
+    c['rooms'] = roomy([students_home('C0', 'R0'), teacher_home('T0', ['R1', 'R0'], 95), activity_room(4, ['R2', 'R0', 'R3']), activity_room(4, 'R0', 90),
+                        activity_room(4, ['R3', 'R2']), room_off('R0', [(0, 0), (1, 1)]), room_off('R0', [(0, 0), (2, 1)], 80)])
+    c['rooms-home-twice'] = roomy([students_home('C0', 'R0'), students_home('C0', ['R1']), teacher_home('T1', 'R1'), teacher_home('T1', 'R1', 50)])
+    c['rooms-no-home'] = roomy([students_home('C0', 'R0'), teacher_home('T0', ['R1', 'R2'], 70)])
+    c['rooms-no-preferred'] = roomy([activity_room(4, ['R0', 'R1']), activity_room(4, ['R2']), activity_room(5, 'R2')])
+    c['rooms-too-small'] = roomy([activity_room(4, ['R3', 'R4']), activity_room(6, 'R4', 60), activity_room(7, 'R5'), students_home('C0', ['R4', 'R5'])])
+    c['rooms-home-full'] = roomy([students_home('C0', 'R0'), room_off('R0', [(d, h) for d in range(5) for h in range(6) if (d, h) not in [(0, 0), (3, 3)]])])
+    c['rooms-inactive'] = roomy([activity_room(3, 'R0'), activity_room(3, ['R0', 'R1'], 50), activity_room(4, 'R0')], of=inactive)
+    c['rooms-order'] = roomy([activity_room(5, 'R2'), activity_room(4, ['R0', 'R1', 'R2'], 85), activity_room(4, ['R1', 'R2'], 85), activity_room(7, 'R2', 79.9),
+                              activity_room(1, ['R0', 'R1'], 99), room_off('R2', [(0, 0), (0, 1), (1, 1)], 80), room_off('R1', [(4, 4)], 79)])
+    c['rooms-fixed'] = roomy([activity_room(4, 'R0'), activity_room(5, ['R1', 'R2'])],
+                             [preferred_start(4, 0, 0, 100), preferred_start(5, 1, 1, 100), preferred_start(1, 1, 1, 100)])
     return c
 
 
