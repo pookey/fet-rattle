@@ -1,0 +1,429 @@
+Weeks and days as bits
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -125,6 +125,7 @@ QSemaphore finishedSemaphore;
+ extern Timetable gt;
+ 
+ #include "generate_checks.h" //speed patch
++#include "generate_bits.h" //speed patch
+ 
+ const int MAX_LEVEL=14;
+ 
+@@ -499,6 +500,8 @@ inline void Generate::addAiToNewTimetable(int ai, const Activity* act, int d, in
+ 			oldTeachersTimetable(tch,d,h+dur)=newTeachersTimetable(tch,d,h+dur);
+ 			newTeachersTimetable(tch,d,h+dur)=ai;
+ 		}
++		oldTeachersDayBits(tch,d)=newTeachersDayBits(tch,d);
++		newTeachersDayBits(tch,d)|=hoursBits(h, act->duration);
+ 		oldTeachersDayNHours(tch,d)=newTeachersDayNHours(tch,d);
+ 		oldTeachersDayNGaps(tch,d)=newTeachersDayNGaps(tch,d);
+ 	}
+@@ -508,6 +511,8 @@ inline void Generate::addAiToNewTimetable(int ai, const Activity* act, int d, in
+ 			oldSubgroupsTimetable(sbg,d,h+dur)=newSubgroupsTimetable(sbg,d,h+dur);
+ 			newSubgroupsTimetable(sbg,d,h+dur)=ai;
+ 		}
++		oldSubgroupsDayBits(sbg,d)=newSubgroupsDayBits(sbg,d);
++		newSubgroupsDayBits(sbg,d)|=hoursBits(h, act->duration);
+ 		oldSubgroupsDayNHours(sbg,d)=newSubgroupsDayNHours(sbg,d);
+ 		oldSubgroupsDayNGaps(sbg,d)=newSubgroupsDayNGaps(sbg,d);
+ 		oldSubgroupsDayNFirstGaps(sbg,d)=newSubgroupsDayNFirstGaps(sbg,d);
+@@ -545,6 +550,7 @@ inline void Generate::removeAiFromNewTimetable(int ai, const Activity* act, int
+ 			assert(newTeachersTimetable(tch,d,h+dur)==ai);
+ 			newTeachersTimetable(tch,d,h+dur)=oldTeachersTimetable(tch,d,h+dur);
+ 		}
++		newTeachersDayBits(tch,d)=oldTeachersDayBits(tch,d);
+ 		newTeachersDayNHours(tch,d)=oldTeachersDayNHours(tch,d);
+ 		newTeachersDayNGaps(tch,d)=oldTeachersDayNGaps(tch,d);
+ 	}
+@@ -554,6 +560,7 @@ inline void Generate::removeAiFromNewTimetable(int ai, const Activity* act, int
+ 			assert(newSubgroupsTimetable(sbg,d,h+dur)==ai);
+ 			newSubgroupsTimetable(sbg,d,h+dur)=oldSubgroupsTimetable(sbg,d,h+dur);
+ 		}
++		newSubgroupsDayBits(sbg,d)=oldSubgroupsDayBits(sbg,d);
+ 		newSubgroupsDayNHours(sbg,d)=oldSubgroupsDayNHours(sbg,d);
+ 		newSubgroupsDayNGaps(sbg,d)=oldSubgroupsDayNGaps(sbg,d);
+ 		newSubgroupsDayNFirstGaps(sbg,d)=oldSubgroupsDayNFirstGaps(sbg,d);
+@@ -677,7 +684,10 @@ static inline void countHoursGaps(const int* timetable, const bool* breakHours,
+ inline void Generate::updateTchNHoursGaps(int tch, int d)
+ {
+ 	int hours, gaps, nfirstgaps;
+-	countHoursGaps(&tchTimetable(d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++	if(dayBitsUsed)
++		countHoursGapsBits(dayToBits(&tchTimetable(d,0), gt.rules.nHoursPerDay), teachersCanBeGap(tch,d), hours, gaps, nfirstgaps);
++	else
++		countHoursGaps(&tchTimetable(d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 	tchDayNGaps[d]=gaps;
+ 	tchDayNHours[d]=hours;
+ 	if(gt.rules.mode==MORNINGS_AFTERNOONS)
+@@ -725,7 +735,10 @@ inline void Generate::updateTchNHoursGapsRealDay(int tch, int real_d)
+ inline void Generate::updateSbgNHoursGaps(int sbg, int d)
+ {
+ 	int hours, gaps, nfirstgaps;
+-	countHoursGaps(&sbgTimetable(d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++	if(dayBitsUsed)
++		countHoursGapsBits(dayToBits(&sbgTimetable(d,0), gt.rules.nHoursPerDay), subgroupsCanBeGap(sbg,d), hours, gaps, nfirstgaps);
++	else
++		countHoursGaps(&sbgTimetable(d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 	sbgDayNGaps[d]=gaps;
+ 	sbgDayNHours[d]=hours;
+ 	sbgDayNFirstGaps[d]=(hours>0 ? nfirstgaps : 0);
+@@ -789,7 +802,10 @@ inline void Generate::updateTeachersNHoursGaps(int ai, int d)
+ 	 ((haveTeachersAfternoonsEarly && (d%2)==1) || (haveTeachersMorningsEarly && (d%2)==0)));
+ 	for(int tch : std::as_const(mustComputeTimetableTeachers[ai])){
+ 		int hours, gaps, nfirstgaps;
+-		countHoursGaps(&newTeachersTimetable(tch,d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++		if(dayBitsUsed)
++			countHoursGapsBits(newTeachersDayBits(tch,d), teachersCanBeGap(tch,d), hours, gaps, nfirstgaps);
++		else
++			countHoursGaps(&newTeachersTimetable(tch,d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 		newTeachersDayNGaps(tch,d)=gaps;
+ 		newTeachersDayNHours(tch,d)=hours;
+ 		if(computeFirstGaps)
+@@ -840,7 +856,10 @@ inline void Generate::updateSubgroupsNHoursGaps(int ai, int d)
+ {
+ 	for(int sbg : std::as_const(mustComputeTimetableSubgroups[ai])){
+ 		int hours, gaps, nfirstgaps;
+-		countHoursGaps(&newSubgroupsTimetable(sbg,d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++		if(dayBitsUsed)
++			countHoursGapsBits(newSubgroupsDayBits(sbg,d), subgroupsCanBeGap(sbg,d), hours, gaps, nfirstgaps);
++		else
++			countHoursGaps(&newSubgroupsTimetable(sbg,d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 		newSubgroupsDayNGaps(sbg,d)=gaps;
+ 		newSubgroupsDayNHours(sbg,d)=hours;
+ 		newSubgroupsDayNFirstGaps(sbg,d)=(hours>0 ? nfirstgaps : 0);
+@@ -8793,6 +8812,7 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	}
+ 
+ 	computeListsToCheck();
++	initBits();
+ 	computePreferredRooms();
+ 
+ 	if(threaded){
+@@ -9180,6 +9200,8 @@ prevvalue:
+ 			}
+ 		}
+ 
++		remakeBits();
++
+ 		for(int i=0; i<gt.rules.nInternalTeachers; i++)
+ 			teacherGetNHoursGaps(i);
+ 		
+@@ -9570,6 +9592,12 @@ void Generate::moveActivity(int ai, int fromslot, int toslot, int fromroom, int
+ 	if(!fixedTimeActivity[ai] && (toslot==UNALLOCATED_TIME || toroom==UNALLOCATED_SPACE))
+ 		assert(toslot==UNALLOCATED_TIME && toroom==UNALLOCATED_SPACE);
+ 	
++	//speed patch: also if the slot stays the same, because swappedActivities[ai] may have changed
++	if(fromslot!=UNALLOCATED_TIME)
++		removeFromWeekBits(ai, fromslot);
++	if(toslot!=UNALLOCATED_TIME)
++		addToWeekBits(ai, toslot);
++	
+ 	if(fromslot!=UNALLOCATED_TIME){
+ 		int d=fromslot%gt.rules.nDaysPerWeek;
+ 		int h=fromslot/gt.rules.nDaysPerWeek;
+@@ -9645,6 +9673,7 @@ void Generate::moveActivity(int ai, int fromslot, int toslot, int fromroom, int
+ 					assert(newSubgroupsTimetable(sb,d,h+dd)==ai);
+ 					newSubgroupsTimetable(sb,d,h+dd)=-1;
+ 				}
++				newSubgroupsDayBits(sb,d)&=~hoursBits(h, act->duration);
+ 			}
+ 
+ 			if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+@@ -9716,6 +9745,7 @@ void Generate::moveActivity(int ai, int fromslot, int toslot, int fromroom, int
+ 					assert(newTeachersTimetable(tch,d,h+dd)==ai);
+ 					newTeachersTimetable(tch,d,h+dd)=-1;
+ 				}
++				newTeachersDayBits(tch,d)&=~hoursBits(h, act->duration);
+ 			}
+ 
+ 			if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+@@ -9861,6 +9891,7 @@ void Generate::moveActivity(int ai, int fromslot, int toslot, int fromroom, int
+ 					assert(newSubgroupsTimetable(sb,d,h+dd)==-1);
+ 					newSubgroupsTimetable(sb,d,h+dd)=ai;
+ 				}
++				newSubgroupsDayBits(sb,d)|=hoursBits(h, act->duration);
+ 			}
+ 
+ 			if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+@@ -9932,6 +9963,7 @@ void Generate::moveActivity(int ai, int fromslot, int toslot, int fromroom, int
+ 					assert(newTeachersTimetable(tch,d,h+dd)==-1);
+ 					newTeachersTimetable(tch,d,h+dd)=ai;
+ 				}
++				newTeachersDayBits(tch,d)|=hoursBits(h, act->duration);
+ 			}
+ 
+ 			if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+@@ -10081,9 +10113,19 @@ again_if_impossible_activity:
+ 		perm[i+r]=t;
+ 	}
+ 	
++	//speed patch: find out for all the slots at once where an activity that can't be moved is in the way, and where nothing is
++	const bool useWeekBits=(weekBitsUsed && c.times[ai]==UNALLOCATED_TIME);
++	if(useWeekBits)
++		findImpossibleSlots(ai);
++	
+ 	for(int n=0; n<gt.rules.nHoursPerWeek; n++){
+ 		int newtime=perm[n];
+ 		
++		if(useWeekBits && bitOf(&impossibleNow[0], newtime)){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
++		
+ 		 //old comment below (as of 2025-01-19 in FET-7.0.0):
+ 		 //bug corrected on 2021-04-13, this instruction must be executed before the if-s/continue below, because otherwise nMinDaysBroken[newtime] might remain uninitialized
+ 		 //and give a crash lower in the code. For instance, for a Hungary/Bethlen locked timetable, it crashes after the std::stable_sort near the end of generate.cpp
+@@ -10358,6 +10400,8 @@ again_if_impossible_activity:
+ 
+ 		///////////////////////////////////
+ 		//added in 5.0.0-preview30
++		if(useWeekBits && !bitOf(&busyNow[0], newtime))
++			goto impossiblebasictime; //speed patch: nobody is busy, so it is possible
+ 		//same teacher?
+ 		for(int dur=0; dur<act->duration; dur++){
+ 			assert(h+dur<gt.rules.nHoursPerDay);
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -297,6 +297,30 @@ private:
+ 	Matrix1D<bool> tchDayChanged;
+ 	Matrix1D<bool> sbgDayChanged;
+ 
++	//speed patch: see generate_bits.h
++	bool weekBitsUsed;
++	int weekWords;
++	Matrix2D<quint64> weekBusy; //teachers, then subgroups. Of subgroups that have the same activities, only the first is kept
++	Matrix2D<quint64> weekImmovable;
++	Matrix1D<QList<int>> peopleToCheck; //which of these an activity has
++	Matrix2D<quint64> alwaysImpossible; //for each activity
++	Matrix2D<quint64> askedRandomly;
++	Matrix1D<quint64> impossibleNow;
++	Matrix1D<quint64> busyNow;
++	Matrix1D<quint64> weekBuffer;
++	bool dayBitsUsed;
++	Matrix2D<quint64> newTeachersDayBits; //the days of newTeachersTimetable and newSubgroupsTimetable
++	Matrix2D<quint64> newSubgroupsDayBits;
++	Matrix2D<quint64> oldTeachersDayBits;
++	Matrix2D<quint64> oldSubgroupsDayBits;
++	Matrix2D<quint64> teachersCanBeGap;
++	Matrix2D<quint64> subgroupsCanBeGap;
++	inline void initBits();
++	inline void remakeBits();
++	inline void addToWeekBits(int ai, int slot);
++	inline void removeFromWeekBits(int ai, int slot);
++	inline void findImpossibleSlots(int ai);
++
+ 	Matrix1D<int> impossibleSlots; //speed patch: used while sorting the slots in randomSwap
+ 
+ public:
+--- /dev/null
++++ b/src/engine/generate_bits.h
+@@ -0,0 +1,194 @@
++/*
++File generate_bits.h: part of the speed patches for FET, not of FET itself.
++Derived from FET by Liviu Lalescu, Volker Dirr and contributors. GNU Affero General Public License version 3.
++
++Timetables as bits, kept beside FET's own tables and always saying the same as them:
++- The week of a teacher, or of a group of subgroups that have the same activities: one bit per time slot (slot d+h*nDaysPerWeek is bit number
++  d+h*nDaysPerWeek), in weekWords words. One set of bits says where they are busy, another where they are busy with an activity
++  that can't be moved now (fixed or already moved in this call of randomSwap). randomSwap() puts together those of the activity's
++  people, and then knows for all the slots at once which are impossible and which are free.
++- The day of a teacher or subgroup: one word with one bit per hour, to count hours and gaps without a loop. Only if a day has at most 64 hours.
++*/
++
++#ifndef GENERATE_BITS_H
++#define GENERATE_BITS_H
++
++inline int weekWordsFor(int nSlots)
++{
++	return (nSlots+63)/64;
++}
++
++inline bool bitOf(const quint64* week, int slot)
++{
++	return (week[slot>>6]>>(slot&63))&1;
++}
++
++//Adds to starts the slots at which an activity of this duration would be in one of the slots of week.
++inline void addStarts(quint64* starts, const quint64* week, int words, int duration, int nDays)
++{
++	for(int dur=0; dur<duration; dur++){
++		const int shift=dur*nDays;
++		const int whole=shift>>6, part=shift&63;
++		for(int i=0; i+whole<words; i++){
++			starts[i]|=week[i+whole]>>part;
++			if(part!=0 && i+whole+1<words)
++				starts[i]|=week[i+whole+1]<<(64-part);
++		}
++	}
++}
++
++inline quint64 hoursBits(int h, int duration)
++{
++	return (duration>=64 ? ~quint64(0) : (quint64(1)<<duration)-1)<<(h&63); //not used if a day has more than 64 hours
++}
++
++//The same as countHoursGaps(). canBeGap has the hours that are neither a break nor not available.
++inline void countHoursGapsBits(quint64 busy, quint64 canBeGap, int& hours, int& gaps, int& nfirstgaps)
++{
++	if(busy==0){
++		hours=0;
++		gaps=0;
++		nfirstgaps=qPopulationCount(canBeGap);
++		return;
++	}
++	const quint64 beforeFirst=(busy&(~busy+1))-1;
++	const quint64 upToLast=~quint64(0)>>qCountLeadingZeroBits(busy);
++	hours=qPopulationCount(busy);
++	gaps=qPopulationCount(canBeGap&~busy&upToLast&~beforeFirst);
++	nfirstgaps=qPopulationCount(canBeGap&beforeFirst);
++}
++
++inline quint64 dayToBits(const int* timetable, int nHours)
++{
++	quint64 busy=0;
++	for(int h=0; h<nHours; h++)
++		busy|=quint64(timetable[h]>=0)<<h;
++	return busy;
++}
++
++//At the start of the generation, after computeListsToCheck().
++inline void Generate::initBits()
++{
++	const int nActs=gt.rules.nInternalActivities;
++	const int nTch=gt.rules.nInternalTeachers;
++	const int nSbg=gt.rules.nInternalSubgroups;
++	const int nDays=gt.rules.nDaysPerWeek;
++	const int nHours=gt.rules.nHoursPerDay;
++
++	//in the block planning mode, the subgroups' clashes are not about one slot
++	weekBitsUsed=(gt.rules.mode!=BLOCK_PLANNING);
++	weekWords=weekWordsFor(gt.rules.nHoursPerWeek);
++	weekBusy.resize(nTch+nSbg, weekWords);
++	weekImmovable.resize(nTch+nSbg, weekWords);
++	alwaysImpossible.resize(nActs, weekWords);
++	askedRandomly.resize(nActs, weekWords);
++	peopleToCheck.resize(nActs);
++	impossibleNow.resize(weekWords);
++	busyNow.resize(weekWords);
++	weekBuffer.resize(2*weekWords);
++	for(int ai=0; ai<nActs; ai++){
++		for(int i=0; i<weekWords; i++)
++			alwaysImpossible(ai,i)=askedRandomly(ai,i)=0;
++		for(int t=0; t<gt.rules.nHoursPerWeek; t++){ //as in skipRandom()
++			if(notAllowedTimesPercentages(ai,t)>=100.0)
++				alwaysImpossible(ai,t>>6)|=quint64(1)<<(t&63);
++			else if(notAllowedTimesPercentages(ai,t)>=0.0)
++				askedRandomly(ai,t>>6)|=quint64(1)<<(t&63);
++		}
++		peopleToCheck[ai]=gt.rules.internalActivitiesList[ai].iTeachersList;
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_CLASH)))
++			peopleToCheck[ai].append(nTch+sbg);
++	}
++
++	dayBitsUsed=(nHours<=64);
++	newTeachersDayBits.resize(nTch, nDays);
++	newSubgroupsDayBits.resize(nSbg, nDays);
++	oldTeachersDayBits.resize(nTch, nDays);
++	oldSubgroupsDayBits.resize(nSbg, nDays);
++	teachersCanBeGap.resize(nTch, nDays);
++	subgroupsCanBeGap.resize(nSbg, nDays);
++	if(dayBitsUsed)
++		for(int d=0; d<nDays; d++){
++			for(int tch=0; tch<nTch; tch++){
++				teachersCanBeGap(tch,d)=0;
++				for(int h=0; h<nHours; h++)
++					if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
++						teachersCanBeGap(tch,d)|=quint64(1)<<h;
++			}
++			for(int sbg=0; sbg<nSbg; sbg++){
++				subgroupsCanBeGap(sbg,d)=0;
++				for(int h=0; h<nHours; h++)
++					if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
++						subgroupsCanBeGap(sbg,d)|=quint64(1)<<h;
++			}
++		}
++}
++
++//When the tables are made again from the solution c, before each call of randomSwap() at level 0.
++inline void Generate::remakeBits()
++{
++	const int nTch=gt.rules.nInternalTeachers;
++	const int nSbg=gt.rules.nInternalSubgroups;
++	for(int p=0; p<nTch+nSbg; p++)
++		for(int i=0; i<weekWords; i++)
++			weekBusy(p,i)=weekImmovable(p,i)=0;
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++)
++		if(c.times[ai]!=UNALLOCATED_TIME)
++			addToWeekBits(ai, c.times[ai]);
++	if(dayBitsUsed)
++		for(int d=0; d<gt.rules.nDaysPerWeek; d++){
++			for(int tch=0; tch<nTch; tch++)
++				newTeachersDayBits(tch,d)=dayToBits(&newTeachersTimetable(tch,d,0), gt.rules.nHoursPerDay);
++			for(int sbg=0; sbg<nSbg; sbg++)
++				newSubgroupsDayBits(sbg,d)=dayToBits(&newSubgroupsTimetable(sbg,d,0), gt.rules.nHoursPerDay);
++		}
++}
++
++inline void Generate::addToWeekBits(int ai, int slot)
++{
++	const bool immovable=fixedTimeActivity[ai] || swappedActivities[ai];
++	for(int dur=0; dur<gt.rules.internalActivitiesList[ai].duration; dur++, slot+=gt.rules.nDaysPerWeek){
++		const quint64 bit=quint64(1)<<(slot&63);
++		for(int p : std::as_const(peopleToCheck[ai])){
++			weekBusy(p,slot>>6)|=bit;
++			if(immovable)
++				weekImmovable(p,slot>>6)|=bit;
++		}
++	}
++}
++
++inline void Generate::removeFromWeekBits(int ai, int slot)
++{
++	for(int dur=0; dur<gt.rules.internalActivitiesList[ai].duration; dur++, slot+=gt.rules.nDaysPerWeek){
++		const quint64 bit=quint64(1)<<(slot&63);
++		for(int p : std::as_const(peopleToCheck[ai])){
++			weekBusy(p,slot>>6)&=~bit;
++			weekImmovable(p,slot>>6)&=~bit;
++		}
++	}
++}
++
++//For randomSwap(): impossibleNow gets the slots at which ai can't start, and where finding that out takes no random number.
++//busyNow gets those at which one of its people is busy.
++inline void Generate::findImpossibleSlots(int ai)
++{
++	quint64* const immovable=&weekBuffer[0];
++	quint64* const busy=immovable+weekWords;
++	for(int i=0; i<weekWords; i++)
++		impossibleNow[i]=busyNow[i]=immovable[i]=busy[i]=0;
++	for(int p : std::as_const(peopleToCheck[ai])){
++		const quint64* const pImmovable=weekImmovable[p];
++		const quint64* const pBusy=weekBusy[p];
++		for(int i=0; i<weekWords; i++){
++			immovable[i]|=pImmovable[i];
++			busy[i]|=pBusy[i];
++		}
++	}
++	const int duration=gt.rules.internalActivitiesList[ai].duration;
++	addStarts(&impossibleNow[0], immovable, weekWords, duration, gt.rules.nDaysPerWeek);
++	addStarts(&busyNow[0], busy, weekWords, duration, gt.rules.nDaysPerWeek);
++	for(int i=0; i<weekWords; i++)
++		impossibleNow[i]=(impossibleNow[i]&~askedRandomly(ai,i))|alwaysImpossible(ai,i);
++}
++
++#endif
+--- a/src/engine/generate_checks.h
++++ b/src/engine/generate_checks.h
+@@ -114,7 +114,7 @@ inline void Generate::computeListsToCheck()
+ 		for(int x : std::as_const(gt.rules.internalActivitiesList[ai].iSubgroupsList)){
+ 			if(!seen.contains(sameAs.at(x))){
+ 				seen.insert(sameAs.at(x));
+-				subgroupsToCheckLists(ai, SBG_CLASH).append(x);
++				subgroupsToCheckLists(ai, SBG_CLASH).append(sameAs.at(x)); //the same one for all their activities, as generate_bits.h needs
+ 			}
+ 			if(subgroupsIntervalMaxDaysPerWeekPercentages[x].count()>0)
+ 				subgroupsToCheckLists(ai, SBG_INTERVAL_MAX_DAYS).append(x);
