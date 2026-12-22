@@ -21,7 +21,8 @@ pub struct State {
     pub sizes: Sizes,
     /// The slot of each activity, or the number of slots if it has none: `c.times`.
     pub times: Row,
-    /// 1 for an activity that this swap has moved, which can't be moved again: `swappedActivities`.
+    /// 1 for an activity that can't be moved: this swap has moved it already, or its time is fixed (`swappedActivities` and
+    /// `fixedTimeActivity`).
     pub moved: Row,
     /// `teachersTimetable` and `subgroupsTimetable`.
     pub teacher_cells: Table3,
@@ -343,7 +344,7 @@ impl State {
         self.shift(p, act, to)
     }
 
-    /// Undoes the last move. All but `act` can be moved again.
+    /// Undoes the last move. All but `act` can be moved again; none of them is fixed, since a fixed activity is never in the way.
     fn undo_one(&mut self, p: &Problem, act: usize) -> Result<(), Stop>
         requires { self.old.sizes ≡ p.now.sizes }
         ensures { self.new.sizes ≡ self.old.sizes }

@@ -1,0 +1,34 @@
+//! Activities with a single allowed slot: `fixedTimeActivity`, which `generate_pre.cpp` finds in `computeFixedActivities` (line 25851).
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::Sizes;
+use crate::problem::ALWAYS;
+use table::{Row, Table2};
+
+/// For each activity, 1 if it has only one allowed slot, else 0.
+pub fn fixed(sizes: &Sizes, not_allowed: &Table2) -> Row
+    requires { sized.Table2Of not_allowed.now sizes.now.acts sizes.now.slots (2 ^ 32) }
+    ensures { sized.RowOf result sizes.now.acts 2 }
+{
+    let mut fixed = Row::new(sizes.acts, 2, 0);
+    for act in 0..sizes.acts {
+        if allowed_slots(sizes, not_allowed, act) == 1 {
+            fixed.set(act, 1);
+        }
+    }
+    fixed
+}
+
+fn allowed_slots(sizes: &Sizes, not_allowed: &Table2, act: usize) -> usize
+    requires { sized.Table2Of not_allowed.now sizes.now.acts sizes.now.slots (2 ^ 32) }
+    requires { act < sizes.now.acts }
+{
+    let mut count: usize = 0;
+    for slot in 0..sizes.slots {
+        if not_allowed.get(act, slot) != ALWAYS {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}

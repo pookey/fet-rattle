@@ -1,8 +1,8 @@
 //! Teachers' and students' max days per week: "not breaking the teacher max days per week constraints" and "not breaking students
 //! (set) max days per week" in `randomSwap`.
 //! Original: `generate.cpp`, `Generate::randomSwap`, lines 26163 to 26450 and 16060 to 16340, the parts for the Official mode.
-//! The two are the same but for the names. The trial has no activities with a fixed time, so `fixedTimeActivity` is always false
-//! and isn't here.
+//! The two are the same but for the names. A fixed activity counts as one that was moved (`State::moved`), so `fixedTimeActivity`
+//! isn't here.
 
 use generate_input::chance::{choose, skip};
 use generate_input::extra::NONE;

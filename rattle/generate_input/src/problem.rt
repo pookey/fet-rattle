@@ -1,11 +1,12 @@
 //! What has to be timetabled, as `generate` gets it from `generate_pre.cpp`. Everything has a number in place of its name.
 //!
 //! A weight is 0 if there is no constraint, `ALWAYS` if it always holds, and else 1 more than the number that a random number
-//! is compared with. `oracle/trial/trial.inc` writes this file, in version 2, 3 or 4; `extra.rt` reads what versions 3 and 4 add.
+//! is compared with. `oracle/trial/trial.inc` writes this file, in versions 2 to 5; `extra.rt` reads what the later ones add.
 
 ghost { use Rattle.table.specs as sized };
 
 use crate::extra::Extra;
+use crate::fixed::fixed;
 use crate::{Numbers, ReadError, Sizes};
 use rng::State;
 use table::{ANY, Lists, Row, Table2, Table3};
@@ -27,6 +28,8 @@ pub struct Problem {
     pub counted_of: Lists,
     /// For each activity and slot: `notAllowedTimesPercentages`.
     pub not_allowed: Table2,
+    /// 1 for an activity with only one allowed slot, which is never moved: `fixedTimeActivity`.
+    pub fixed: Row,
     /// The activities of each constraint of minimum days: `minDaysListOfActivitiesFromThisConstraint`.
     pub groups: Lists,
     /// For each activity, the others that it has a minimum distance to: `minDaysListOfActivities`. The rows after it have an entry
@@ -51,6 +54,7 @@ pub struct Problem {
     pub subgroup_off: Table3,
     pub extra: Extra,
     ghost for_acts: { specs.ActsFit sizes order duration teachers_of subgroups_of counted_of not_allowed },
+    ghost for_fixed: { sized.RowOf fixed sizes.acts 2 },
     ghost for_pairs: { specs.PairsFit sizes groups pairs pair_days pair_weight pair_joined pair_group },
     ghost for_teachers: { specs.TeachersFit sizes gap_weight gap_limit teacher_hours is_counted breaks teacher_off },
     ghost for_check: { sized.Table3Of subgroup_off sizes.subgroups sizes.days sizes.hours 2 },
@@ -60,7 +64,7 @@ pub struct Problem {
 impl Problem {
     pub fn read(from: &mut Numbers) -> Result<Problem, ReadError> {
         let version = from.next()?;
-        if version < 2 || version > 4 {
+        if version < 2 || version > 5 {
             return Err(ReadError::OtherFormat);
         }
         let days = from.next()?;
@@ -85,6 +89,7 @@ impl Problem {
         let pair_joined = from.row(pairs.total(), 2)?;
         let pair_group = from.row(pairs.total(), group_count)?;
         let not_allowed = from.table2(sizes.acts, sizes.slots, ANY)?;
+        let fixed = fixed(&sizes, &not_allowed);
         let gap_weight = from.row(sizes.teachers, ANY)?;
         let gap_limit = from.row(sizes.teachers, ANY)?;
         let teacher_hours = from.row(sizes.teachers, ANY)?;
@@ -92,12 +97,12 @@ impl Problem {
         let breaks = from.table3(1, &sizes, 2)?;
         let teacher_off = from.table3(sizes.teachers, &sizes, 2)?;
         let subgroup_off = from.table3(sizes.subgroups, &sizes, 2)?;
-        let extra = if version >= 3 { Extra::read(from, sizes, version == 4)? } else { Extra::none(sizes) };
+        let extra = if version >= 3 { Extra::read(from, sizes, version)? } else { Extra::none(sizes) };
         if !from.is_at_end() {
             return Err(ReadError::OtherFormat);
         }
         Ok(Problem {
-            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, groups, pairs, pair_days, pair_weight,
+            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, fixed, groups, pairs, pair_days, pair_weight,
             pair_joined, pair_group, gap_weight, gap_limit, teacher_hours, is_counted, breaks, teacher_off, subgroup_off, extra,
         })
     }

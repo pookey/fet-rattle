@@ -1,0 +1,112 @@
+//! For each activity, those that a constraint ties it to, with the greatest weight of the constraints that do.
+//! Original: `generate_pre.cpp`, the lists that `computeActivitiesSameStartingTime` (line 12763), `computeActivitiesSameStartingHour`
+//! (12977), `computeActivitiesSameStartingDay` (13014) and `computeActivitiesNotOverlapping` (12693) make. The order in a list is that
+//! of the constraints and then of their activities. The original goes constraint by constraint and this goes activity by activity,
+//! which gives each list the same order.
+
+use crate::Link;
+use precompute_internal::{Internal, Kept, Relation, Stop};
+
+/// One list for each activity.
+#[derive(Drop)]
+pub struct Links {
+    pub same_time: Vec<Vec<Link>>,
+    pub same_hour: Vec<Vec<Link>>,
+    pub same_day: Vec<Vec<Link>>,
+    pub apart: Vec<Vec<Link>>,
+}
+
+pub fn links(internal: &Internal) -> Result<Links, Stop> {
+    Ok(Links {
+        same_time: of(internal, Relation::SameTime)?,
+        same_hour: of(internal, Relation::SameHour)?,
+        same_day: of(internal, Relation::SameDay)?,
+        apart: of(internal, Relation::Apart)?,
+    })
+}
+
+/// `count` empty lists.
+pub fn empty<T: Drop>(count: usize) -> Vec<Vec<T>> {
+    let mut out = Vec::new();
+    for _ in 0..count {
+        out.push(Vec::new());
+    }
+    out
+}
+
+fn of(internal: &Internal, wanted: Relation) -> Result<Vec<Vec<Link>>, Stop> {
+    let n = internal.activities.len();
+    // For each activity, the places in `internal.time` of its constraints.
+    let mut constraints: Vec<Vec<usize>> = empty(n);
+    for place in 0..internal.time.len() {
+        if let Kept::Together(relation, acts) = &internal.time[place].kept {
+            if relation.is(wanted) {
+                for &a in acts {
+                    let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };
+                    list.push(place);
+                }
+            }
+        }
+    }
+    let mut gather = Gather::new(n);
+    let mut out = Vec::new();
+    for a in 0..n {
+        let Some(places) = constraints.get(a) else { return Err(Stop::Internal(1202)) };
+        for &place in places {
+            let Some(used) = internal.time.get(place) else { return Err(Stop::Internal(1203)) };
+            if let Kept::Together(_, acts) = &used.kept {
+                for &b in acts {
+                    if b != a {
+                        gather.add(b, used.weight as i64)?;
+                    }
+                }
+            }
+        }
+        out.push(gather.take()?);
+    }
+    Ok(out)
+}
+
+/// A list of links that keeps one for each activity, with the greatest weight, at the place of the first.
+#[derive(Drop)]
+pub struct Gather {
+    links: Vec<Link>,
+    /// For each activity, 1 more than its place in `links`, or 0.
+    places: Vec<usize>,
+}
+
+impl Gather {
+    pub fn new(count: usize) -> Gather {
+        let mut places = Vec::new();
+        for _ in 0..count {
+            places.push(0);
+        }
+        Gather { links: Vec::new(), places }
+    }
+
+    pub fn add(&mut self, other: usize, weight: i64) -> Result<(), Stop> {
+        let Some(place) = self.places.get_mut(other) else { return Err(Stop::Internal(1204)) };
+        if *place == 0 {
+            self.links.push(Link { other, weight });
+            *place = self.links.len();
+            return Ok(());
+        }
+        let Some(link) = self.links.get_mut(*place - 1) else { return Err(Stop::Internal(1205)) };
+        if link.weight < weight {
+            link.weight = weight;
+        }
+        Ok(())
+    }
+
+    /// The list, which is empty after this.
+    pub fn take(&mut self) -> Result<Vec<Link>, Stop> {
+        let mut out = Vec::new();
+        for &link in &self.links {
+            let Some(place) = self.places.get_mut(link.other) else { return Err(Stop::Internal(1206)) };
+            *place = 0;
+            out.push(link);
+        }
+        self.links = Vec::new();
+        Ok(out)
+    }
+}

@@ -76,23 +76,24 @@ fn merge(lists: &Vec<Vec<usize>>, order: &Vec<usize>, start: usize, middle: usiz
     Ok(())
 }
 
-/// The places of `keys`, with greater keys first and equal ones in their order: `compareFunctionGeneratePre` when no
-/// activity has a fixed time, since `nMinDaysConstraintsBroken` is 0 then. Keys and places are below 2^31, as the
-/// original's `int`s.
-pub fn stable_descending(keys: &Vec<u64>) -> Result<Vec<usize>, Stop> {
-    let limit: u64 = 2147483648;
+/// The places of `keys`, with greater keys first, then greater `ranks`, and equal ones in their order:
+/// `compareFunctionGeneratePre`. Keys and places are below 2^31, as the original's `int`s, and ranks below 2^61.
+pub fn stable_descending(keys: &Vec<u64>, ranks: &Vec<u64>) -> Result<Vec<usize>, Stop> {
+    let limit: u128 = 2147483648;
+    let rank_limit: u128 = 2305843009213693952;
     let n = keys.len();
-    if n as u64 >= limit {
+    if n as u128 >= limit {
         return Err(Stop::Internal(305));
     }
-    let mut combined: Vec<u64> = Vec::new();
+    let mut combined: Vec<u128> = Vec::new();
     for i in 0..n {
-        let Some(&key) = keys.get(i) else { return Err(Stop::Internal(306)) };
-        if key >= limit {
+        let (Some(&key), Some(&rank)) = (keys.get(i), ranks.get(i)) else { return Err(Stop::Internal(306)) };
+        let (key, rank) = (key as u128, rank as u128);
+        if key >= limit || rank >= rank_limit {
             return Err(Stop::Internal(307));
         }
-        // Greater keys give smaller numbers; the place breaks ties.
-        combined.push((limit - 1 - key) * limit + i as u64);
+        // Greater keys and ranks give smaller numbers; the place breaks ties.
+        combined.push(((limit - 1 - key) * rank_limit + (rank_limit - 1 - rank)) * limit + i as u128);
     }
     combined.sort_unstable();
     let mut out = Vec::new();

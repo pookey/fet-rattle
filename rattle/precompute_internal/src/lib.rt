@@ -12,10 +12,12 @@ pub mod students;
 mod constraints;
 mod ids;
 mod preferred;
+pub mod together;
 mod tests;
 
 pub use constraints::{Kept, Used};
 pub use ids::Ids;
+pub use together::Relation;
 
 use log::Log;
 use model::names::Names;

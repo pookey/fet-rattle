@@ -14,6 +14,7 @@ mod clashes;
 mod days;
 mod run;
 mod swap;
+mod ties;
 #[cfg(test)]
 mod tests;
 

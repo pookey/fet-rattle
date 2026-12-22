@@ -1,0 +1,133 @@
+//! Activities that have to start at the same time: the messages when they can't, and which are tied to which by constraints of
+//! 100%, directly or through others.
+//! Original: `generate_pre.cpp`, `computeActivitiesSameStartingTime` (line 12763) but for its lists, which are in `links.rt`.
+//! The original finds the classes with a queue; the representative is the first activity of the class there too.
+//! In the messages about indirect ties, the original goes through the conflicts of an activity in the order of a hash table, which
+//! can change from run to run; here it is the order of `conflicts`.
+
+use crate::links::empty;
+use crate::{FULL, Link};
+use model::number::write_int;
+use model::rules::Rules;
+use model::text::{Text, add, fill};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Relation, Stop};
+
+/// Activities that start together because of constraints of 100%.
+#[derive(Drop)]
+pub struct Classes {
+    /// For each activity, the first of its class: `reprSameStartingTime`.
+    pub first: Vec<usize>,
+    /// For each activity that is the first of its class, the activities in it; else empty.
+    pub members: Vec<Vec<usize>>,
+}
+
+const DIRECT: &[u8] = b"The constraint is impossible to respect, because there are the activities with id-s %1 and %2 which conflict one with another, because they have common students sets or teachers or must be not overlapping. ";
+const UNDER_FULL: &[u8] = b"FET will allow you to continue, because the weight of this constraint is below 100.0%, but anyway most probably you have made a mistake in this constraint, so it is recommended to modify it.";
+const AT_FULL: &[u8] = b"The weight of this constraint is 100.0%, so your timetable is impossible. Please correct this constraint.";
+const INDIRECT: &[u8] = b"You have a set of impossible constraints activities same starting time, considering all the indirect links between activities same starting time constraints\n\nThe activities with ids %1 and %2 must be simultaneous (request determined indirectly), but they have common teachers and/or students sets or must be not overlapping";
+
+/// `text` with the ids of two activities.
+fn with_ids(internal: &Internal, message: &[u8], a: usize, b: usize) -> Result<Text, Stop> {
+    let (Some(x), Some(y)) = (internal.activities.get(a), internal.activities.get(b)) else { return Err(Stop::Internal(1221)) };
+    let (x, y) = (write_int(x.id), write_int(y.id));
+    Ok(fill(message, &[&x, &y]))
+}
+
+/// Whether the two conflict at 100%.
+fn clash(conflicts: &Vec<Vec<Link>>, a: usize, b: usize) -> bool {
+    let Some(list) = conflicts.get(a) else { return false };
+    for link in list {
+        if link.other == b {
+            return link.weight == FULL;
+        }
+    }
+    false
+}
+
+/// The messages for one constraint. False if it makes the timetable impossible.
+fn check_one(
+    rules: &Rules, internal: &Internal, conflicts: &Vec<Vec<Link>>, source: usize, full: bool, acts: &Vec<usize>, log: &mut Log,
+) -> Result<bool, Stop> {
+    let mut ok = true;
+    for j in 0..acts.len() {
+        for k in j..acts.len() {
+            let (a, b) = (acts[j], acts[k]);
+            if k > j && clash(conflicts, a, b) {
+                let Some(c) = rules.time_constraints.get(source) else { return Err(Stop::Internal(1222)) };
+                let mut message = model_describe::long(rules, c);
+                add(&mut message, b"\n");
+                add(&mut message, &with_ids(internal, DIRECT, a, b)?);
+                add(&mut message, if full { AT_FULL } else { UNDER_FULL });
+                log.confirm(full, b"FET warning", message, skip_or_next());
+                ok = ok && !full;
+            }
+        }
+    }
+    Ok(ok)
+}
+
+/// Joins the classes of these activities.
+fn join(first: &mut Vec<usize>, acts: &Vec<usize>) -> Result<(), Stop> {
+    let mut joined: Vec<bool> = Vec::new();
+    for _ in 0..first.len() {
+        joined.push(false);
+    }
+    let mut least = first.len();
+    for &a in acts {
+        let Some(&f) = first.get(a) else { return Err(Stop::Internal(1223)) };
+        let Some(mark) = joined.get_mut(f) else { return Err(Stop::Internal(1224)) };
+        *mark = true;
+        least = least.min(f);
+    }
+    for a in 0..first.len() {
+        let Some(f) = first.get_mut(a) else { return Err(Stop::Internal(1225)) };
+        let Some(&mark) = joined.get(*f) else { return Err(Stop::Internal(1230)) };
+        if mark {
+            *f = least;
+        }
+    }
+    Ok(())
+}
+
+pub fn classes(rules: &Rules, internal: &Internal, conflicts: &Vec<Vec<Link>>, log: &mut Log) -> Result<Classes, Stop> {
+    let n = internal.activities.len();
+    let mut first: Vec<usize> = Vec::new();
+    for a in 0..n {
+        first.push(a);
+    }
+    let mut ok = true;
+    for used in &internal.time {
+        if let Kept::Together(relation, acts) = &used.kept {
+            if relation.is(Relation::SameTime) {
+                let full = used.weight as i64 == FULL;
+                if !check_one(rules, internal, conflicts, used.source, full, acts, log)? {
+                    ok = false;
+                }
+                if full {
+                    join(&mut first, acts)?;
+                }
+            }
+        }
+    }
+    for a in 0..n {
+        let Some(list) = conflicts.get(a) else { return Err(Stop::Internal(1226)) };
+        for link in list {
+            let (Some(x), Some(y)) = (first.get(a), first.get(link.other)) else { return Err(Stop::Internal(1227)) };
+            if link.weight == FULL && x == y {
+                ok = false;
+                log.confirm(true, b"FET warning", with_ids(internal, INDIRECT, a, link.other)?, skip_or_next());
+            }
+        }
+    }
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    let mut members: Vec<Vec<usize>> = empty(n);
+    for a in 0..n {
+        let Some(&f) = first.get(a) else { return Err(Stop::Internal(1228)) };
+        let Some(list) = members.get_mut(f) else { return Err(Stop::Internal(1229)) };
+        list.push(a);
+    }
+    Ok(Classes { first, members })
+}

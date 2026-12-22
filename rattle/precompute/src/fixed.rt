@@ -1,0 +1,99 @@
+//! Activities with a single allowed slot, which are placed first and never moved: `fixedTimeActivity`.
+//! Original: `generate_pre.cpp`, `computeFixedActivities` (line 25851), and in `sortActivities` the end of the weights (27087 to 27107)
+//! and `nMinDaysConstraintsBroken` (27125 to 27185).
+
+use crate::FULL;
+use crate::weight::{ONE, one_minus, rank, share, times};
+use model::text::text;
+use precompute_internal::{Internal, Stop};
+use precompute_limits::Pair;
+
+/// The original's `INF`: every weight of an activity that isn't fixed is below it.
+const FIRST: u64 = 1500000000;
+
+/// For each activity, its slot if it has only one. An activity with no allowed time gets a message that describes it, which isn't
+/// ported.
+pub fn fixed_slots(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<Vec<Option<usize>>, Stop> {
+    let mut out = Vec::new();
+    for row in not_allowed {
+        let mut count: usize = 0;
+        let mut allowed = 0;
+        for slot in 0..row.len() {
+            if row[slot] != FULL {
+                count = count.saturating_add(1);
+                allowed = slot;
+            }
+        }
+        if count == 0 {
+            return Err(Stop::NotSupported(text(b"an activity with no allowed time")));
+        }
+        out.push(if count == 1 { Some(allowed) } else { None });
+    }
+    if out.len() != internal.activities.len() {
+        return Err(Stop::Internal(620));
+    }
+    Ok(out)
+}
+
+/// Fixed activities come before all others, those with more teachers and subgroups first.
+pub fn first_key(internal: &Internal, act: usize) -> Result<u64, Stop> {
+    let Some(act) = internal.activities.get(act) else { return Err(Stop::Internal(621)) };
+    Ok(FIRST.saturating_add(act.subgroups.len() as u64).saturating_add(act.teachers.len() as u64))
+}
+
+/// The weight of an activity that isn't fixed. The original asserts that it is below `FIRST`.
+pub fn later_key(key: u64) -> Result<u64, Stop> {
+    if key < FIRST { Ok(key) } else { Err(Stop::Internal(622)) }
+}
+
+/// Activities that start together have the same weight by now, so one that isn't fixed can have that of one that is: it gets
+/// `FIRST`, just after the fixed ones, and those get their own weight again.
+pub fn settle(internal: &Internal, slots: &Vec<Option<usize>>, keys: &mut Vec<u64>) -> Result<(), Stop> {
+    for i in 0..slots.len() {
+        let Some(key) = keys.get_mut(i) else { return Err(Stop::Internal(623)) };
+        if *key >= FIRST {
+            *key = if slots[i].is_some() { first_key(internal, i)? } else { FIRST };
+        }
+    }
+    Ok(())
+}
+
+/// For each activity, `rank` of `nMinDaysConstraintsBroken`: how likely it is that the constraints of minimum days that the fixed
+/// slots break can't be ignored. The original computes it with doubles, whose rounding can decide which of two activities is first.
+pub fn broken(internal: &Internal, slots: &Vec<Option<usize>>, pairs: &Vec<Vec<Pair>>) -> Result<Vec<u64>, Stop> {
+    let mut out = Vec::new();
+    for i in 0..slots.len() {
+        let Some(list) = pairs.get(i) else { return Err(Stop::Internal(624)) };
+        out.push(match slots[i] {
+            Some(slot) => broken_by(internal.days, slot, slots, list)?,
+            None => 0,
+        });
+    }
+    Ok(out)
+}
+
+fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<Pair>) -> Result<u64, Stop> {
+    let mut kept = ONE;
+    for pair in pairs {
+        let Some(&other) = slots.get(pair.other) else { return Err(Stop::Internal(625)) };
+        if let Some(other) = other {
+            let (Some(a), Some(b)) = (slot.checked_rem(days), other.checked_rem(days)) else { return Err(Stop::Internal(626)) };
+            let apart = if a < b { b - a } else { a - b };
+            if pair.days > 0 && apart < pair.days as usize {
+                if pair.weight < 0 || pair.weight > FULL {
+                    return Err(Stop::Internal(627));
+                }
+                let Some(product) = and_not(kept, pair.weight as u32) else { return Err(Stop::Internal(628)) };
+                kept = product;
+            }
+        }
+    }
+    let Some(broken) = one_minus(kept) else { return Err(Stop::Internal(629)) };
+    let Some(rank) = rank(broken) else { return Err(Stop::Internal(630)) };
+    Ok(rank)
+}
+
+/// `kept * (1.0 - weight / 100.0)`.
+fn and_not(kept: crate::weight::Share, weight: u32) -> Option<crate::weight::Share> {
+    times(kept, one_minus(share(weight)?)?)
+}

@@ -1,5 +1,5 @@
 use crate::sort::{stable_by_lists, stable_descending};
-use crate::weight::threshold;
+use crate::weight::{ONE, ZERO, one_minus, rank, share, threshold, times};
 
 /// Values from `oracle/trial/thresholds.c`, the original's double arithmetic.
 #[partial]
@@ -18,7 +18,11 @@ fn greater_keys_come_first_and_ties_keep_their_order() {
     for k in [3, 5, 3, 5, 1] {
         keys.push(k);
     }
-    let order = stable_descending(&keys).unwrap();
+    let mut ranks = Vec::new();
+    for r in [0, 0, 0, 0, 9] {
+        ranks.push(r);
+    }
+    let order = stable_descending(&keys, &ranks).unwrap();
     assert!(order.len() == 5);
     assert!(order[0] == 1 && order[1] == 3 && order[2] == 0 && order[3] == 2 && order[4] == 4);
 }
@@ -33,4 +37,28 @@ fn shorter_lists_come_first_then_by_their_items() {
     let order = stable_by_lists(&lists).unwrap();
     assert!(order.len() == 5);
     assert!(order[0] == 4 && order[1] == 1 && order[2] == 3 && order[3] == 2 && order[4] == 0);
+}
+
+/// `1.0 - p`, where p is the product of `1.0 - w / 100.0`, with values computed by real doubles.
+#[partial]
+#[test]
+fn broken_weights_are_the_originals() {
+    let cases: &[(&[u32], u64)] = &[
+        (&[95000000], 666082384888096358),
+        (&[95000000, 95000000], 666510226852696555),
+        (&[95000000, 50000000], 666307564869464883),
+        (&[33300000, 12345678, 95000000], 666269439949578367),
+        (&[100000000, 3000000], 666532744850833408),
+        (&[1], 546476584412905472),
+        (&[99999999, 99999999, 99999999], 666532744850833408),
+        (&[0, 7000000], 649058778296635888),
+    ];
+    for &(weights, expected) in cases {
+        let mut kept = ONE;
+        for &w in weights {
+            kept = times(kept, one_minus(share(w).unwrap()).unwrap()).unwrap();
+        }
+        assert!(rank(one_minus(kept).unwrap()) == Some(expected));
+    }
+    assert!(rank(ZERO) == Some(0));
 }

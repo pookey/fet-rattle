@@ -136,7 +136,9 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 
 ## Where things stand (2026-12-21)
 - Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
-- Paused: 5c, the generator, after six constraint families (`docs/status/5c.md`); 7b, the prototype's second slice, which has no
+- 5c, the generator: six constraint families (`docs/status/5c.md`), taken up again on 2026-12-22 with activities that start together or
+  must not overlap (`docs/status/5d.md`) and activities with a fixed time (`docs/status/5e.md`). Next: rooms.
+- Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
   shows the timetable; the translator passes the three checks of `webapp.md`.

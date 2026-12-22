@@ -106,7 +106,7 @@ fn place_next(
     requires { (s.old.sizes ≡ p.now.sizes) × (work.old.sizes ≡ p.now.sizes) × (run.old.sizes ≡ p.now.sizes) × (next < p.now.sizes.acts) }
     ensures { (s.new.sizes ≡ s.old.sizes) × (work.new.sizes ≡ work.old.sizes) × (run.new.sizes ≡ run.old.sizes) }
 {
-    run.release(s, next);
+    run.release(p, s, next);
     s.rebuild(p)?;
     s.rebuild_days(p, &run.order, next)?;
     let act = run.order.get(next);
@@ -166,13 +166,15 @@ impl Run {
         s.set_rank(act, place);
     }
 
-    /// The activities up to this place can be moved again.
-    fn release(&self, s: &mut State, last: usize)
-        requires { (self.now.sizes ≡ s.old.sizes) × (last < self.now.sizes.acts) }
+    /// The activities up to this place can be moved again, but for the fixed ones. The original tests `fixedTimeActivity` in the
+    /// same places as `swappedActivities`, so a fixed activity counts as moved here.
+    fn release(&self, p: &Problem, s: &mut State, last: usize)
+        requires { (self.now.sizes ≡ p.now.sizes) × (self.now.sizes ≡ s.old.sizes) × (last < self.now.sizes.acts) }
         ensures { s.new.sizes ≡ s.old.sizes }
     {
         for i in 0..last + 1 {
-            s.set_moved(self.order.get(i), 0);
+            let act = self.order.get(i);
+            s.set_moved(act, p.fixed.get(act));
         }
     }
 

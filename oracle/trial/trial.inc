@@ -54,15 +54,18 @@ static void trialDump(Generate& gen){
 		 // Since 5b: teachers' max days per week, also only in version 3.
 		 && c->type!=CONSTRAINT_TEACHER_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MAX_DAYS_PER_WEEK
 		 // Since 5c: students' max days per week, only in version 4.
-		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MAX_DAYS_PER_WEEK)
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MAX_DAYS_PER_WEEK
+		 // Since 5d: activities that start together or must not overlap, only in version 5.
+		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_TIME && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_HOUR
+		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_DAY && c->type!=CONSTRAINT_ACTIVITIES_NOT_OVERLAPPING)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)
 			trialRefuse("a space constraint");
 	int n=r.nInternalActivities;
 	for(int i=0; i<n; i++)
-		if(fixedTimeActivity[i] || !unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
-			trialRefuse("an activity with a fixed time or a room");
+		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
+			trialRefuse("an activity with a room");
 	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)
@@ -78,12 +81,20 @@ static void trialDump(Generate& gen){
 	for(int s=0; s<r.nInternalSubgroups; s++)
 		if(subgroupsMaxDaysPerWeekMaxDays[s]>=0)
 			studentsDays=true;
+	// Version 5 is version 4 and then, for each activity, those that start with it or must not overlap it.
+	bool linked=false;
+	for(int i=0; i<n; i++)
+		if(activitiesSameStartingTimeActivities[i].count()>0 || activitiesSameStartingHourActivities[i].count()>0
+		 || activitiesSameStartingDayActivities[i].count()>0 || activitiesNotOverlappingActivities[i].count()>0)
+			linked=true;
+	if(linked)
+		studentsDays=true;
 	if(studentsDays)
 		counted=true;
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -250,6 +261,20 @@ static void trialDump(Generate& gen){
 		std::fprintf(f, "\n");
 		for(int i=0; i<n; i++)
 			list(subgroupsWithMaxDaysPerWeekForActivities[i]);
+	}
+	if(linked){
+		auto links=[f, n, &list](Matrix1D<QList<int>>& others, Matrix1D<QList<double>>& weights){
+			for(int i=0; i<n; i++)
+				list(others[i]);
+			for(int i=0; i<n; i++)
+				for(double w : std::as_const(weights[i]))
+					std::fprintf(f, "%lld ", trialWeight(w));
+			std::fprintf(f, "\n");
+		};
+		links(activitiesSameStartingTimeActivities, activitiesSameStartingTimePercentages);
+		links(activitiesSameStartingHourActivities, activitiesSameStartingHourPercentages);
+		links(activitiesSameStartingDayActivities, activitiesSameStartingDayPercentages);
+		links(activitiesNotOverlappingActivities, activitiesNotOverlappingPercentages);
 	}
 	std::fclose(f);
 }

@@ -8,7 +8,8 @@ from Rattle.generate_trial.crate.given use
     clashes-clear_hours-given, clashes-clear_teachers-given, clashes-clear_subgroups-given, days-keep_apart-given,
     days-clear_day-given, swap-random_swap-given, swap-try_slots-given, swap-find_fallback-given, swap-make_room-given,
     run-impl-Run-start-given, run-impl-Run-release-given, run-impl-Run-split-given, run-impl-Run-join-given,
-    run-impl-Run-unplace_lost-given, swap-find_slots-given, run-run_all-given
+    run-impl-Run-unplace_lost-given, swap-find_slots-given, run-run_all-given, ties-keep_together-given,
+    ties-keep_from_overlapping-given
 from Rattle.table.specs use ListsOf, RowOf
 from native.List use length
 from std.Path use ◌≡◌
@@ -82,3 +83,9 @@ abbrev pub run-run_all {𝓁} : run-run_all-given {𝓁, _}
 run-run_all = record {
   loop-next = λ now. (now.s.old.sizes ≡ now.args.p.now.sizes) × (now.work.sizes ≡ now.args.p.now.sizes) × (now.run.sizes ≡ now.args.p.now.sizes);
 }
+
+abbrev pub ties-keep_together {𝓁} : ties-keep_together-given {𝓁, _}
+ties-keep_together = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-keep_from_overlapping {𝓁} : ties-keep_from_overlapping-given {𝓁, _}
+ties-keep_from_overlapping = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
