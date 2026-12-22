@@ -64,8 +64,8 @@ static void trialDump(Generate& gen){
 			trialRefuse("a space constraint");
 	int n=r.nInternalActivities;
 	for(int i=0; i<n; i++)
-		if(fixedTimeActivity[i] || !unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
-			trialRefuse("an activity with a fixed time or a room");
+		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
+			trialRefuse("an activity with a room");
 	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)

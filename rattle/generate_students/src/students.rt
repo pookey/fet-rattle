@@ -1,7 +1,7 @@
 //! Students' early max beginnings at second hour and max gaps per week: the first two blocks of `randomSwap` after the activity is
 //! added to the new timetables. Original: `generate.cpp`, `Generate::randomSwap`, lines 19594 to 19754 and 19763 to 19847, with
 //! `subgroupRemoveAnActivityFromEnd` (line 3546), `...FromAnywhere` (3836) and `...FromBeginOrEnd` (2553).
-//! Max gaps per day isn't ported, and the trial has no fixed activities.
+//! Max gaps per day isn't ported, and a fixed activity counts as one that was moved (`State::moved`).
 
 use crate::group_hours::{Rules, any_begin_or_end, int, remove, rules_of};
 use generate_input::chance::skip;

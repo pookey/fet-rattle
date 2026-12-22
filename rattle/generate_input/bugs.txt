@@ -33,3 +33,9 @@ src/extra.rt |         let of = from.lists(sizes.acts, s)?;\n        Ok(StudentD
 src/links.rt | let weight = from.row(of.total(), ANY)?; | let weight = from.row(sizes.acts, ANY)?;
 src/links.rt | let of = from.lists(sizes.acts, sizes.acts)?; | let of = from.lists(sizes.acts, sizes.slots)?;
 src/links.rt | let of = empty_lists(sizes.acts, sizes.acts); | let of = empty_lists(sizes.slots, sizes.acts);
+
+# 5e: activities with a fixed time
+src/fixed.rt | count = count.saturating_add(1); | count += 1;
+src/fixed.rt | for act in 0..sizes.acts { | for act in 0..sizes.acts + 1 {
+src/fixed.rt | fixed.set(act, 1); | fixed.set(act, 2);
+src/fixed.rt | for slot in 0..sizes.slots { | for slot in 0..sizes.slots + 1 {

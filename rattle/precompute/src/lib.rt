@@ -8,6 +8,7 @@
 #![total]
 
 pub mod dump;
+mod fixed;
 mod front;
 mod order;
 mod sort;
@@ -117,8 +118,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let (subgroup_counted, subgroups_of) = students::counted(internal, &students, &subgroup_weights)?;
     let teacher_weights = greatest(&min_hours.teacher_weight, &teacher_max)?;
     let (teacher_counted, counted_of) = hours::counted_teachers(internal, &gaps_weight, &teacher_weights)?;
-    order::check_fixed(internal, &off.not_allowed)?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs)?;
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }

@@ -1,41 +1,21 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
-//! Original: `generate_pre.cpp`, `computeFixedActivities` (line 25851) and `sortActivities` (26567 to 27401). Without fixed
-//! activities, consecutive or grouped pairs, rooms and grouping in the initial order, which aren't ported, an activity's weight is
-//! its conflicts and forbidden times, made equal for activities that start together, and `nMinDaysConstraintsBroken` is 0.
+//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without consecutive or grouped pairs, rooms and grouping in the
+//! initial order, which aren't ported, an activity's weight is its conflicts and forbidden times, made equal for activities that
+//! start together. Those with a fixed time come first (`fixed.rt`).
 
-use crate::FULL;
+use crate::fixed;
 use crate::sort::stable_descending;
 use model::number::write_int;
 use model::rules::Rules;
 use model::text::{Text, add, text};
 use precompute_internal::{Internal, Kept, Relation, Stop};
+use precompute_limits::Pair;
 use precompute_limits::days::MaxDays;
 use precompute_pairs::Link;
 use precompute_pairs::same_time::Classes;
 
 /// The original's `THRESHOLD=80.0`, in millionths of a percent.
 const THRESHOLD: i64 = 80000000;
-
-/// An activity with no allowed time gets a message that describes it, which isn't ported; one with a single allowed time is
-/// fixed, which the generator trial doesn't do.
-pub fn check_fixed(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<(), Stop> {
-    let week = internal.days.saturating_mul(internal.hours);
-    for row in not_allowed {
-        let mut count: usize = 0;
-        for &w in row {
-            if w == FULL {
-                count = count.saturating_add(1);
-            }
-        }
-        if count == week {
-            return Err(Stop::NotSupported(text(b"an activity with no allowed time")));
-        }
-        if count.saturating_add(1) == week {
-            return Err(Stop::NotSupported(text(b"an activity with only one allowed time")));
-        }
-    }
-    Ok(())
-}
 
 /// The hours that the max days per week of each of `who` takes, for those of weight at least `THRESHOLD`.
 fn days_lost(internal: &Internal, who: &Vec<usize>, max_days: &MaxDays) -> Result<u64, Stop> {
@@ -92,7 +72,7 @@ fn hours_of(internal: &Internal, classes: &Classes, class: usize) -> Result<u64,
 /// `nIncompatible` before the classes are made equal: the activity's conflicts and its forbidden times, times its duration.
 fn weights(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>,
+    conflicts: &Vec<Vec<Link>>, slots: &Vec<Option<usize>>,
 ) -> Result<Vec<u64>, Stop> {
     let n = internal.activities.len();
     let mut seen: Vec<usize> = Vec::new();
@@ -118,7 +98,9 @@ fn weights(
         // Students, then teachers, max days per week (line 26719): the days that the limit takes, in hours.
         total = total.saturating_add(days_lost(internal, &act.subgroups, students_days)?);
         total = total.saturating_add(days_lost(internal, &act.teachers, max_days)?);
-        out.push(total.saturating_mul(act.duration as u64));
+        let key = fixed::later_key(total.saturating_mul(act.duration as u64))?;
+        let Some(slot) = slots.get(i) else { return Err(Stop::Internal(614)) };
+        out.push(if slot.is_some() { fixed::first_key(internal, i)? } else { key });
     }
     Ok(out)
 }
@@ -140,9 +122,10 @@ fn level(keys: &mut Vec<u64>, acts: &Vec<usize>) -> Result<(), Stop> {
 /// `copyOfInitialPermutation`.
 pub fn initial_order(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>,
+    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>,
 ) -> Result<Vec<usize>, Stop> {
-    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts)?;
+    let slots = fixed::fixed_slots(internal, not_allowed)?;
+    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots)?;
     for members in &classes.members {
         level(&mut keys, members)?;
     }
@@ -154,7 +137,8 @@ pub fn initial_order(
             }
         }
     }
-    stable_descending(&keys)
+    fixed::settle(internal, &slots, &mut keys)?;
+    stable_descending(&keys, &fixed::broken(internal, &slots, pairs)?)
 }
 
 fn join(to: &mut Text, items: &Vec<Text>) {

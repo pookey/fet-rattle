@@ -6,7 +6,6 @@ src/weight.rt | if k == 0 || k >= 127 { | if k >= 127 {
 src/weight.rt | if num < BIT_126 { | if num <= BIT_126 * 2 {
 src/weight.rt | if shifted > 18446744073709551615 {\n        return None;\n    }\n | 
 src/weight.rt | let tt = whole.checked_mul(M1)?.checked_add(HALF_MULTIPLICANT)? / MULTIPLICANT; | let tt = (whole * M1 + HALF_MULTIPLICANT) / MULTIPLICANT;
-src/sort.rt | if key >= limit {\n            return Err(Stop::Internal(307));\n        } | 
 src/sort.rt | let (Some(&x), Some(&y)) = (a.get(i), b.get(i)) else { return false }; | let (x, y) = (a[i], b[i + 1]);
 src/weight.rt | for _ in 0..128 {\n        if rest > 0 { | while rest >= 0 {\n        if rest > 0 {
 # Not bugs, so accepted, rightly: q >> k (k < 127), top + 1 (top < 2^54), start + width, j + 1 and width * 2 (each below a vector's length).
@@ -31,3 +30,13 @@ src/order.rt | let Some(&other) = classes.first.get(link.other) else { return Er
 src/order.rt | let Some(&hours) = of_class.get(class) else { return Err(Stop::Internal(608)) }; | let hours = of_class[class];
 src/order.rt | total = total.saturating_add(act.duration as u64); | total = total + act.duration as u64;
 src/order.rt | let Some(key) = keys.get_mut(a) else { return Err(Stop::Internal(613)) }; | let key = &mut keys[a];
+
+# 5e: activities with a fixed time
+src/fixed.rt | count = count.saturating_add(1); | count += 1;
+src/fixed.rt | if pair.days > 0 && apart < pair.days as usize { | if apart < pair.days as usize {
+src/fixed.rt | if pair.weight < 0 || pair.weight > FULL { | if pair.weight > FULL {
+src/fixed.rt | let Some(&other) = slots.get(pair.other) else { return Err(Stop::Internal(625)) }; | let other = slots[pair.other];
+src/fixed.rt | let apart = if a < b { b - a } else { a - b }; | let apart = a - b;
+src/sort.rt | if key >= limit || rank >= rank_limit { | if key >= limit {
+src/weight.rt | if up <= 0 || up >= 200 | if up >= 200
+src/weight.rt | if rest < BIT_53 * 2 { | if rest < BIT_53 * 4096 {

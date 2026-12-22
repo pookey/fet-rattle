@@ -1,7 +1,8 @@
 //! Teachers' max hours daily: "allowed from teachers max hours daily" in `randomSwap`.
 //! Original: `generate.cpp`, `Generate::randomSwap`, lines 30839 to 31170 (the Official mode), with
 //! `teacherRemoveAnActivityFromBeginOrEndCertainDay` (line 1738) and `teacherRemoveAnActivityFromAnywhereCertainDay` (2034).
-//! Max gaps per day isn't ported, so `teachersMaxGapsPerDayPercentage` is always -1, and the trial has no fixed activities.
+//! Max gaps per day isn't ported, so `teachersMaxGapsPerDayPercentage` is always -1, and
+//! a fixed activity counts as one that was moved (`State::moved`).
 
 use crate::gaps::{find_ends, remove};
 use generate_input::chance::{draw_small, skip};

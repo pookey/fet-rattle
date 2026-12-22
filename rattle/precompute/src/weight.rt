@@ -86,3 +86,67 @@ pub fn threshold(weight: u32) -> Option<u64> {
     let tt = whole.checked_mul(M1)?.checked_add(HALF_MULTIPLICANT)? / MULTIPLICANT;
     tt.checked_add(1)
 }
+
+/// A double from 0 to 1: a mantissa from 2^52 to 2^53 and a power of 2, or a mantissa of 0 for 0.
+#[derive(Clone, Copy)]
+pub struct Share {
+    mantissa: u128,
+    exponent: i32,
+}
+
+pub const ZERO: Share = Share { mantissa: 0, exponent: 0 };
+pub const ONE: Share = Share { mantissa: BIT_52, exponent: -52 };
+
+/// The double `w / 100.0`, for a weight in millionths of a percent.
+pub fn share(weight: u32) -> Option<Share> {
+    if weight == 0 {
+        return Some(ZERO);
+    }
+    let (w, w_exponent) = divide(weight as u128, MILLION, 0)?;
+    let (mantissa, exponent) = divide(w, 100, w_exponent)?;
+    Some(Share { mantissa, exponent })
+}
+
+/// The double `1.0 - x`. `None` can't happen for a share.
+pub fn one_minus(x: Share) -> Option<Share> {
+    if x.mantissa == 0 {
+        return Some(ONE);
+    }
+    let down = 0i32.checked_sub(x.exponent)?;
+    if down < 0 {
+        return None;
+    }
+    // Below 2^-60, and 1.0 less that rounds to 1.0.
+    if down > 120 {
+        return Some(ONE);
+    }
+    let rest = 1u128.checked_shl(down as u32)?.checked_sub(x.mantissa)?;
+    if rest == 0 {
+        return Some(ZERO);
+    }
+    // 64 more bits than needed, as `round` wants; `rest` is below 2^120, so the exact difference is kept if that would be too many.
+    let (rest, exponent) = if rest < BIT_53 * 2 { (rest * 18446744073709551616, x.exponent.checked_sub(64)?) } else { (rest, x.exponent) };
+    let (mantissa, exponent) = round(rest, false, exponent)?;
+    Some(Share { mantissa, exponent })
+}
+
+/// The double `x * y`.
+pub fn times(x: Share, y: Share) -> Option<Share> {
+    if x.mantissa == 0 || y.mantissa == 0 {
+        return Some(ZERO);
+    }
+    let (mantissa, exponent) = round(x.mantissa.checked_mul(y.mantissa)?, false, x.exponent.checked_add(y.exponent)?)?;
+    Some(Share { mantissa, exponent })
+}
+
+/// A number below 2^61 that is greater for a greater share, and 0 for 0. For the shares that `one_minus` returns.
+pub fn rank(x: Share) -> Option<u64> {
+    if x.mantissa == 0 {
+        return Some(0);
+    }
+    let up = x.exponent.checked_add(200)?;
+    if up <= 0 || up >= 200 || x.mantissa < BIT_52 || x.mantissa >= BIT_53 {
+        return None;
+    }
+    Some(up as u64 * BIT_52 as u64 + (x.mantissa - BIT_52) as u64)
+}

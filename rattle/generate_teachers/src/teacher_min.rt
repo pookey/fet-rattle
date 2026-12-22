@@ -2,7 +2,8 @@
 //! daily" in `randomSwap`, the Official mode, which uses index 1 of the original's arrays.
 //! Original: `generate.cpp`, `Generate::randomSwap`, lines 22296 to 22520 and 32212 to 32365, with `subgroupRemoveAnActivityFromEnd`
 //! (line 3546), `...FromBegin` (3460), `...FromAnywhere` (3836), `teacherRemoveAnActivityFromBeginOrEnd` and `...FromAnywhere`.
-//! Teachers' min days per week and max gaps per day aren't ported, so they are -1 here; the trial has no fixed activities.
+//! Teachers' min days per week and max gaps per day aren't ported, so they are -1 here;
+//! a fixed activity counts as one that was moved (`State::moved`).
 
 
 use crate::gaps::find_ends;

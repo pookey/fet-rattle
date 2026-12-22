@@ -1,8 +1,8 @@
 //! Students' max hours daily: "allowed from students max hours daily" in `randomSwap`.
 //! Original: `generate.cpp`, `Generate::randomSwap`, lines 20381 to 20572 (the Official mode), with
 //! `subgroupRemoveAnActivityFromEndCertainDay` (line 3722), `...FromBeginCertainDay` (3432), `...FromAnywhereCertainDay` (3905)
-//! and `...FromBeginOrEnd` (2553). Max gaps per day isn't ported, so `subgroupsMaxGapsPerDayMaxGaps` is always -1; the trial has no
-//! fixed activities. A weight of 0 in the input is a percentage below 0, that is no constraint.
+//! and `...FromBeginOrEnd` (2553). Max gaps per day isn't ported, so `subgroupsMaxGapsPerDayMaxGaps` is always -1; a fixed
+//! activity counts as one that was moved (`State::moved`). A weight of 0 in the input is a percentage below 0, that is no constraint.
 
 use generate_input::chance::skip;
 use generate_input::extra::NONE;

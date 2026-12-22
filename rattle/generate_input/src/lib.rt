@@ -9,6 +9,7 @@
 
 pub mod chance;
 pub mod extra;
+mod fixed;
 pub mod links;
 pub mod numbers;
 pub mod problem;
