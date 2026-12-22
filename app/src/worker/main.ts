@@ -130,13 +130,14 @@ function readOr(file: string): string | null {
 /** What the app keeps of a run: the best timetable's placements, soft conflicts and seeds, and FET's own words about what went
  * wrong: the activities it could not place (logs/difficult_activities.txt) and the messages it would have shown (errors and
  * warnings). */
-export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel) {
+/** `lang`: the language FET wrote its files in (fet-cl's --language), if not US English. */
+export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel, lang?: string) {
   const logs = (f: string) => readOr(path.join(outDir, "logs", f));
   const difficultText = logs("difficult_activities.txt");
   const diagnostics = {
-    difficult: difficultText ? readDifficult(difficultText) : null,
-    errors: readFetMessages(logs("errors.txt") ?? ""),
-    warnings: readFetMessages(logs("warnings.txt") ?? ""),
+    difficult: difficultText ? readDifficult(difficultText, lang) : null,
+    errors: readFetMessages(logs("errors.txt") ?? "", lang),
+    warnings: readFetMessages(logs("warnings.txt") ?? "", lang),
   };
   if (!folder) return { outcome, placements: [], softConflicts: null, seedsBefore: null, seedsAfter: null, ...diagnostics };
   const dir = path.join(outDir, folder);
@@ -151,7 +152,7 @@ export function readResult(outcome: Outcome, folder: string | null, outDir: stri
     outcome,
     folder,
     placements: acts ? readActivitiesXml(acts, model) : [],
-    softConflicts: soft ? readSoftConflicts(soft) : null,
+    softConflicts: soft ? readSoftConflicts(soft, lang) : null,
     seedsBefore: before ? readSeeds(before) : null,
     seedsAfter: after ? readSeeds(after) : null,
     ...diagnostics,
@@ -242,7 +243,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       console.log(`job ${job.id}: FET's files were cut short for lack of room in the temporary folder`);
       error = TMP_FULL;
     } else try {
-      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model), ...(finding ? { finding } : {}) };
+      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model, settings.output?.language as string | undefined), ...(finding ? { finding } : {}) };
     } catch (e) {
       error = "The result files could not be read back: " + (e as Error).message;
     }

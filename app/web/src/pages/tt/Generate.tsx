@@ -11,6 +11,7 @@ import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
 import { Clash, CheckNote } from "./Finding";
 import { FetOutputDialog, lastOutput, rememberOutput } from "./FetOutput";
+import { languageName } from "../../../../src/engine/fetlang";
 import type { OutputSettings } from "../../../../src/engine/fetoutput";
 import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
@@ -318,6 +319,7 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             {j.state === "queued" ? `Waiting for the engine${j.queuePosition ? ` (number ${j.queuePosition} in the queue)` : ""}` : `${duration(elapsed)} of at most ${duration(j.settings.timeLimitSeconds * 1000)}`}
             {engineName(j.settings.engine) && ` · ${engineName(j.settings.engine)}`}
             {j.settings.output && Object.keys(j.settings.output).length > 0 && ` · ${Object.keys(j.settings.output).length} of FET's file settings changed`}
+            {typeof j.settings.output?.language === "string" && ` · FET's files in ${languageName(j.settings.output.language)}`}
           </span>
         </div>
         {(running || j.state === "queued") && (

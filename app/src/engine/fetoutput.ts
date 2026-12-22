@@ -4,8 +4,10 @@
 // (src/cl/fetcl.cpp, main: the loop over the arguments), whose names and defaults these are: an option FET turns on only with
 // "true" is off by default, and one it turns off only with "false" is on. `npm run check:fet-output` checks this list against
 // fetcl.cpp, and that fet-cl writes the same files with every default given as without any, and different ones for each change.
-// Left out: the language (the app is in English), the warnings FET shows before generating, and fet-cl's own --verbose.
+// The language is FET's --language (fetlang.ts): the app reads back its files in any of them. Left out: the warnings FET shows before generating, and fet-cl's own --verbose.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+
+import { LANGUAGE_CHOICES } from "./fetlang.js";
 
 export type OutputValue = boolean | number | string;
 
@@ -37,6 +39,13 @@ const LEVELS = [
 const WHY_FIXED = "Always written: the app reads it back to show the timetable.";
 
 const GENERAL: OutputOption[] = [
+  {
+    flag: "language",
+    group: "Language",
+    label: "Language of FET's timetables and other files (FET's translations; some are partly done, and the rest is in English)",
+    default: "en_US",
+    choices: LANGUAGE_CHOICES,
+  },
   { flag: "htmllevel", group: "Style", label: "HTML level", default: 2, choices: LEVELS.map((label, value) => ({ value, label })) },
   { flag: "embedcssinhtmlhead", group: "Style", label: "Put the CSS in the head of each page, instead of one CSS file", default: false },
   { flag: "htmlusespan", group: "Style", label: "One cell for lessons longer than an hour (span)", default: true },

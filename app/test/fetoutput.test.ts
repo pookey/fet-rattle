@@ -15,7 +15,7 @@ describe("FET's settings for its files", () => {
     expect(new Set(OUTPUT_OPTIONS.map((o) => o.flag)).size).toBe(OUTPUT_OPTIONS.length);
     expect(TABLES.length).toBe(18);
     expect(OUTPUT_OPTIONS.filter((o) => o.flag.startsWith("teachersdayshv")).length).toBe(25);
-    expect(OUTPUT_OPTIONS.length).toBe(517);
+    expect(OUTPUT_OPTIONS.length).toBe(518);
   });
   it("keep only the changes, and give fet-cl those in the list's order", () => {
     const s = { printbreak: true, htmllevel: 0, writetimetablesdaysvertical: false, quotescsv: "none" };
@@ -24,7 +24,8 @@ describe("FET's settings for its files", () => {
   });
   it("refuse what fet-cl doesn't take, and turning off the files the app reads", () => {
     expect(outputProblem({ htmllevel: 3, teachersdayshvprintroomscodes: true })).toBeNull();
-    expect(outputProblem({ language: "fr" })).toMatch(/no setting "language"/);
+    expect(outputProblem({ language: "fr" })).toBeNull();
+    expect(outputProblem({ lang: "fr" })).toMatch(/no setting "lang"/);
     expect(outputProblem({ htmllevel: 8 })).toMatch(/can't be 8/);
     expect(outputProblem({ htmllevel: "2" })).toMatch(/can't be "2"/);
     expect(outputProblem({ printbreak: "false" })).toMatch(/can't be "false"/);

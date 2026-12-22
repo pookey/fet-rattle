@@ -13,6 +13,7 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, wr
 import os from "node:os";
 import path from "node:path";
 import { promisify } from "node:util";
+import { FET_LANGUAGES } from "../src/engine/fetlang.js";
 import { OUTPUT_OPTIONS, type OutputSettings } from "../src/engine/fetoutput.js";
 import { emptyModel, type Entity, type FetModel } from "../src/translator/model.js";
 import { writeFet } from "../src/translator/write.js";
@@ -26,7 +27,7 @@ const problems: string[] = [];
 
 // ---- 1. the source
 const LEFT_OUT = new Set([
-  "inputfile", "outputdir", "timelimitseconds", "timetablehtmllevel" /* the old name of htmllevel */, "language",
+  "inputfile", "outputdir", "timelimitseconds", "timetablehtmllevel" /* the old name of htmllevel */,
   "randomseedx", "randomseedy", "randomseeds10", "randomseeds11", "randomseeds12", "randomseeds20", "randomseeds21", "randomseeds22",
   "warnsubgroupswiththesameactivities", "warnifusingactivitiesnotfixedtimefixedspacevirtualroomsrealrooms",
   "warnifusingmaxhoursdailywithlessthan100percentweight", "warnifusinggroupactivitiesininitialorder", "verbose",
@@ -45,7 +46,11 @@ for (const [flag, body] of found) {
     problems.push(`fet-cl reads --${flag}, which the app neither offers nor leaves out on purpose`);
     continue;
   }
-  if (typeof o.default === "boolean") {
+  if (flag === "language") {
+    // fet-cl takes a language from its list (initLanguagesSet), which scripts/fetlang-check.ts checks in each language.
+    const codes = o.choices!.map((c) => c.value).sort().join(",");
+    if (codes !== [...FET_LANGUAGES].sort().join(",")) problems.push(`--language: the app offers ${codes}, fet-cl takes ${FET_LANGUAGES.join(",")}`);
+  } else if (typeof o.default === "boolean") {
     const implied = /"false"\)|=="false"/.test(body) ? true : /"true"\)|=="true"/.test(body) ? false : null;
     if (implied !== o.default) problems.push(`--${flag}: the app's default is ${o.default}, FET's source implies ${implied}`);
   } else if (o.choices) {
