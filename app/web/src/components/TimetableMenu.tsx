@@ -2,11 +2,12 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { Copy, Download, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
+import { Copy, Download, FileSpreadsheet, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { useNavigate } from "react-router";
 import { api } from "../api";
 import { useMe } from "../App";
+import { CsvDialog } from "./CsvDialog";
 import { Alert, Modal, Spinner } from "./ui";
 
 const item = "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-slate-100 dark:data-[highlighted]:bg-slate-800";
@@ -17,6 +18,7 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
   const [renaming, setRenaming] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [copying, setCopying] = useState(false);
+  const [csv, setCsv] = useState(false);
   const [copyName, setCopyName] = useState("");
   const [unlock, setUnlock] = useState(true);
   const navigate = useNavigate();
@@ -66,6 +68,9 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
             <Menu.Item className={item} onSelect={() => (window.location.href = `/api/v1/orgs/${org}/timetables/${id}/fet`)}>
               <Download className="size-4" /> Download .fet
             </Menu.Item>
+            <Menu.Item className={item} onSelect={() => setCsv(true)}>
+              <FileSpreadsheet className="size-4" /> Download for spreadsheets
+            </Menu.Item>
             {role === "owner" && (
               <>
                 <Menu.Separator className="my-1 h-px bg-slate-200 dark:bg-slate-800" />
@@ -77,6 +82,8 @@ export function TimetableMenu({ org, id, name, onDeleted }: { org: string; id: s
           </Menu.Content>
         </Menu.Portal>
       </Menu.Root>
+
+      <CsvDialog open={csv} onOpenChange={setCsv} org={org} tt={id} />
 
       <Modal open={renaming} onOpenChange={setRenaming} title="Rename timetable">
         <form
