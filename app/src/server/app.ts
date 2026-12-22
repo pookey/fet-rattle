@@ -1,13 +1,15 @@
 // The API, JSON under /api/v1 (docs/design/webapp.md, "The API"). Handlers only call the data layer, never the database.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { Hono, type Context } from "hono";
+import { streamSSE } from "hono/streaming";
+import { zipSync } from "fflate";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { z } from "zod";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
-import { summarize } from "../translator/model.js";
+import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
 import { compareModels } from "../edit/compare.js";
 import DEFAULTS from "../edit/defaults.json" with { type: "json" };
@@ -15,6 +17,7 @@ import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "./config.js";
+import { arrive, hereNow } from "./live.js";
 import { callbackUrl, finishOidc, mailOn, provider, sendMail, SignInRefused, startOidc } from "./signin.js";
 
 const isAdmin = (p: { email: string }) => config.admins.includes(p.email.toLowerCase());
@@ -465,7 +468,97 @@ export function makeApp(data: Data) {
     return c.body(new Uint8Array(f.data), 200, headers);
   });
 
+  // ---- following a timetable live: new revisions, generations, and who else has it open
+  api.get("/orgs/:org/timetables/:tt/events", (c) => {
+    const s = scope(c, "view");
+    const tt = c.req.param("tt");
+    data.getTimetable(s, tt);
+    const me = person(c);
+    return streamSSE(c, async (stream) => {
+      const leave = arrive(tt, { personId: me.id, name: me.name });
+      let gone = false;
+      stream.onAbort(() => {
+        gone = true;
+      });
+      let lastState = "";
+      let lastHere = "";
+      let beat = Date.now();
+      try {
+        while (!gone) {
+          // Checked again each time: someone removed, or an organisation suspended, stops following at once.
+          const now = data.authorize(me.id, s.orgId, "view");
+          const state = JSON.stringify(data.liveState(now, tt));
+          if (state !== lastState) {
+            await stream.writeSSE({ event: "state", data: state });
+            lastState = state;
+          }
+          const here = JSON.stringify(hereNow(tt));
+          if (here !== lastHere) {
+            await stream.writeSSE({ event: "here", data: here });
+            lastHere = here;
+          }
+          if (Date.now() - beat > 20_000) {
+            await stream.write(": still here\n\n");
+            beat = Date.now();
+          }
+          await stream.sleep(config.liveIntervalMs);
+        }
+      } catch {
+        // The page went away, or its access did: either way this stream ends.
+      } finally {
+        leave();
+      }
+    });
+  });
+
+  // ---- downloads
+  api.get("/orgs/:org/jobs/:job/zip", (c) => {
+    const { job, files } = data.jobFilesWithData(scope(c, "view"), c.req.param("job"));
+    if (!files.length) throw new HttpError(404, "This generation has no files yet");
+    const tree: Record<string, Uint8Array> = {};
+    for (const f of files) tree[f.path] = new Uint8Array(f.data);
+    const when = new Date(job.createdAt).toISOString().slice(0, 16).replace(/[-:T]/g, "");
+    return c.body(zipSync(tree, { level: 6 }), 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="timetable-${when}.zip"` });
+  });
+
+  // ---- publishing (docs/design/webapp.md, "Roles": owners publish; anyone with the link sees that timetable only)
+  api.post("/orgs/:org/timetables/:tt/publish", async (c) => {
+    const s = scope(c, "manage");
+    const { job } = z.object({ job: z.string().max(100) }).parse(await c.req.json());
+    return c.json({ link: data.publish(s, c.req.param("tt"), job) }, 201);
+  });
+
+  api.delete("/orgs/:org/timetables/:tt/publish", (c) => {
+    data.unpublish(scope(c, "manage"), c.req.param("tt"));
+    return c.json({ ok: true });
+  });
+
+  api.get("/p/:link", (c) => {
+    const link = c.req.param("link");
+    if (!/^[A-Za-z0-9_-]{10,64}$/.test(link)) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
+    const p = data.getPublished(link);
+    c.header("Cache-Control", "no-store");
+    c.header("X-Robots-Tag", "noindex");
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, model: publicModel(p.model), placements: p.placements });
+  });
+
   app.route("/api/v1", api);
   app.all("/api/*", (c) => c.json({ error: "Not found" }, 404));
   return app;
+}
+
+/** What a published link shows of a timetable: the week, the names of its teachers, students sets and rooms, and its active
+ * activities. Not its constraints, comments, or anything about pupils. */
+export function publicModel(m: FetModel) {
+  const activities = [];
+  for (const a of m.activities) if (a.active) activities.push({ id: a.id, subject: a.subject, teachers: a.teachers, students: a.students, duration: a.duration, active: true });
+  return {
+    institution: m.institution,
+    days: m.days.map((d) => ({ name: d.name, longName: d.longName })),
+    hours: m.hours.map((h) => ({ name: h.name, longName: h.longName })),
+    teachers: m.teachers.map((t) => ({ name: t.name })),
+    studentsSets: m.studentsSets.map((x) => ({ name: x.name, below: x.below })),
+    rooms: m.rooms.map((r) => ({ name: r.name })),
+    activities,
+  };
 }

@@ -46,6 +46,28 @@ function lastOwnerCheck(tx: Pick<Db, "select">, orgId: string) {
   if (owners <= 1) throw new HttpError(409, "An organisation needs at least one owner. Make someone else an owner first.");
 }
 
+/** Finds or makes the person with this (verified, lower-case) email, turns their pending invitations into memberships, and
+ * starts a session. */
+function signIn(tx: Pick<Db, "select" | "insert" | "delete">, clean: string, name: string): { token: string; personId: string } {
+  let person = tx.select().from(people).where(eq(people.email, clean)).get();
+  if (!person) {
+    person = { id: randomUUID(), email: clean, name: name.trim().slice(0, 100) || clean.split("@")[0], createdAt: new Date() };
+    tx.insert(people).values(person).run();
+    tx.insert(audit).values({ personId: person.id, action: "person.create" }).run();
+  }
+  const now = new Date();
+  for (const inv of tx.select().from(invitations).where(and(eq(invitations.email, clean), gt(invitations.expiresAt, now))).all()) {
+    const has = tx.select().from(memberships).where(and(eq(memberships.orgId, inv.orgId), eq(memberships.personId, person.id))).get();
+    if (!has) tx.insert(memberships).values({ orgId: inv.orgId, personId: person.id, role: inv.role }).run();
+    tx.delete(invitations).where(eq(invitations.id, inv.id)).run();
+    tx.insert(audit).values({ orgId: inv.orgId, personId: person.id, action: "invitation.accept", target: inv.id }).run();
+  }
+  const token = randomBytes(32).toString("base64url");
+  tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
+  tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
+  return { token, personId: person.id };
+}
+
 export function makeData(db: Db) {
   const log = (orgId: string | null, personId: string | null, action: string, target: string | null = null) =>
     db.insert(audit).values({ orgId, personId, action, target }).run();
@@ -53,23 +75,21 @@ export function makeData(db: Db) {
   return {
     // ---- people and sessions (not part of any organisation)
 
-    /** The development sign-in: finds or makes the person, and gives a new person an organisation of their own. */
+    /** The development sign-in: as signInVerified, and a new person with no invitation gets an organisation of their own. */
     signInDev(email: string, name: string): { token: string; personId: string } {
       const clean = email.trim().toLowerCase();
       return db.transaction((tx) => {
-        let person = tx.select().from(people).where(eq(people.email, clean)).get();
-        if (!person) {
-          person = { id: randomUUID(), email: clean, name: name.trim() || clean.split("@")[0], createdAt: new Date() };
-          tx.insert(people).values(person).run();
+        const known = tx.select({ id: people.id }).from(people).where(eq(people.email, clean)).get();
+        const invited = tx.select({ id: invitations.id }).from(invitations).where(and(eq(invitations.email, clean), gt(invitations.expiresAt, new Date()))).get();
+        const r = signIn(tx, clean, name);
+        if (!known && !invited) {
           const orgId = randomUUID();
-          tx.insert(orgs).values({ id: orgId, name: `${person.name}'s organisation` }).run();
-          tx.insert(memberships).values({ orgId, personId: person.id, role: "owner" }).run();
-          tx.insert(audit).values({ orgId, personId: person.id, action: "org.create" }).run();
+          const n = tx.select({ name: people.name }).from(people).where(eq(people.id, r.personId)).get()!.name;
+          tx.insert(orgs).values({ id: orgId, name: `${n}'s organisation` }).run();
+          tx.insert(memberships).values({ orgId, personId: r.personId, role: "owner" }).run();
+          tx.insert(audit).values({ orgId, personId: r.personId, action: "org.create" }).run();
         }
-        const token = randomBytes(32).toString("base64url");
-        tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
-        tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
-        return { token, personId: person.id };
+        return r;
       }, IMMEDIATE);
     },
 
@@ -92,26 +112,7 @@ export function makeData(db: Db) {
      * person, turns their pending invitations into memberships, and starts a session. A new person gets no organisation
      * of their own: they join by invitation, or a platform administrator makes one. */
     signInVerified(email: string, name: string): { token: string; personId: string } {
-      const clean = email.trim().toLowerCase();
-      return db.transaction((tx) => {
-        let person = tx.select().from(people).where(eq(people.email, clean)).get();
-        if (!person) {
-          person = { id: randomUUID(), email: clean, name: name.trim().slice(0, 100) || clean.split("@")[0], createdAt: new Date() };
-          tx.insert(people).values(person).run();
-          tx.insert(audit).values({ personId: person.id, action: "person.create" }).run();
-        }
-        const now = new Date();
-        for (const inv of tx.select().from(invitations).where(and(eq(invitations.email, clean), gt(invitations.expiresAt, now))).all()) {
-          const has = tx.select().from(memberships).where(and(eq(memberships.orgId, inv.orgId), eq(memberships.personId, person.id))).get();
-          if (!has) tx.insert(memberships).values({ orgId: inv.orgId, personId: person.id, role: inv.role }).run();
-          tx.delete(invitations).where(eq(invitations.id, inv.id)).run();
-          tx.insert(audit).values({ orgId: inv.orgId, personId: person.id, action: "invitation.accept", target: inv.id }).run();
-        }
-        const token = randomBytes(32).toString("base64url");
-        tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
-        tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
-        return { token, personId: person.id };
-      }, IMMEDIATE);
+      return db.transaction((tx) => signIn(tx, email.trim().toLowerCase(), name), IMMEDIATE);
     },
 
     /** A new six-digit code for this email, to be sent to it. At most CODES_PER_HOUR an hour for one address. */
@@ -472,6 +473,59 @@ export function makeData(db: Db) {
       const f = db.select().from(jobFiles).where(and(eq(jobFiles.jobId, jobId), eq(jobFiles.path, filePath))).get();
       if (!f) throw new HttpError(404, "No such file");
       return f;
+    },
+
+    /** Every file of a generation, with its bytes, for one download. */
+    jobFilesWithData(s: Scope, jobId: string) {
+      const j = this.getJob(s, jobId);
+      return { job: j, files: db.select({ path: jobFiles.path, data: jobFiles.data }).from(jobFiles).where(eq(jobFiles.jobId, jobId)).orderBy(asc(jobFiles.path)).all() };
+    },
+
+    // ---- following a timetable live (docs/design/webapp.md, "Editing together")
+
+    /** What the app follows while a timetable is open: its newest revision, who made it, and its generations' states. */
+    liveState(s: Scope, timetableId: string) {
+      const t = this.getTimetable(s, timetableId);
+      const head = db
+        .select({ number: revisions.number, edit: revisions.edit, authorId: revisions.authorId, author: people.name })
+        .from(revisions)
+        .leftJoin(people, eq(people.id, revisions.authorId))
+        .where(and(eq(revisions.timetableId, t.id), eq(revisions.number, t.headRevision)))
+        .get()!;
+      const js = db.select({ id: jobs.id, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress }).from(jobs).where(and(eq(jobs.timetableId, t.id), eq(jobs.orgId, s.orgId))).orderBy(desc(jobs.createdAt)).limit(20).all();
+      return { head, jobs: js, publishedLink: t.publishedLink };
+    },
+
+    // ---- publishing: one generation of a timetable shown to anyone with its link
+
+    publish(s: Scope, timetableId: string, jobId: string) {
+      const t = this.getTimetable(s, timetableId);
+      const j = this.getJob(s, jobId);
+      const placements = (j.result as { placements?: unknown[] } | null)?.placements ?? [];
+      if (j.timetableId !== t.id) throw new HttpError(404, "No such job");
+      if (!placements.length) throw new HttpError(422, "That generation has no timetable to publish");
+      const link = randomBytes(18).toString("base64url");
+      db.update(timetables).set({ publishedJobId: j.id, publishedLink: link, publishedAt: new Date() }).where(eq(timetables.id, t.id)).run();
+      log(s.orgId, s.personId, "timetable.publish", t.id);
+      return link;
+    },
+
+    unpublish(s: Scope, timetableId: string) {
+      const t = this.getTimetable(s, timetableId);
+      db.update(timetables).set({ publishedJobId: null, publishedLink: null, publishedAt: null }).where(eq(timetables.id, t.id)).run();
+      log(s.orgId, s.personId, "timetable.unpublish", t.id);
+    },
+
+    /** A published timetable, by its link alone: no sign-in. Only what /p/LINK shows leaves here; a suspended organisation's
+     * links show nothing. */
+    getPublished(link: string) {
+      const t = db.select().from(timetables).where(eq(timetables.publishedLink, link)).get();
+      if (!t || !t.publishedJobId) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
+      const o = db.select({ name: orgs.name, suspendedAt: orgs.suspendedAt }).from(orgs).where(eq(orgs.id, t.orgId)).get();
+      const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
+      if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
+      const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
+      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, model: r.model as FetModel, placements: (j.result as { placements: unknown[] }).placements };
     },
 
     countJobsAhead(createdAt: Date) {

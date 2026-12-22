@@ -8,6 +8,8 @@ import { TimetablePage } from "./pages/Timetable";
 import { Spinner } from "./components/ui";
 import { People } from "./pages/People";
 import { Admin } from "./pages/Admin";
+import { Published } from "./pages/Published";
+import { PrintPage } from "./pages/tt/Print";
 
 export function useMe() {
   return useQuery({
@@ -28,6 +30,13 @@ export function useConfig() {
 }
 
 export function App() {
+  // A published link needs no sign-in.
+  const published = /^\/p\/([A-Za-z0-9_-]+)$/.exec(window.location.pathname);
+  if (published) return <Published link={published[1]} />;
+  return <SignedIn />;
+}
+
+function SignedIn() {
   const me = useMe();
   if (me.isLoading) {
     return (
@@ -41,6 +50,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
+        <Route path="/o/:org/t/:tt/print" element={<PrintPage />} />
         <Route element={<Shell me={me.data} />}>
           <Route index element={org ? <Navigate to={`/o/${org.id}`} replace /> : <NoOrg me={me.data} />} />
           <Route path="/admin" element={<Admin me={me.data} />} />

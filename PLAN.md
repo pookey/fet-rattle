@@ -141,7 +141,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
   shows the timetable; the translator passes the three checks of `webapp.md`.
 - W2 done (`docs/status/W2.md`): every screen opened for an example of each mode, light and dark, 130 accessibility checks pass.
-- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W6 to W7.
+- Not started: phase 4 beyond the pilot's slice of `valid`, phases 8 to 10, and W7.
 - W3 done (`docs/status/W3.md`): edits checked against FET on all 267 examples, editing screens, history and restore; what is not
   yet editable is listed there.
 - Added 2026-12-21 at the user's request: W4p, pupils and their classes, after W4 and before W5 (`webapp.md`, "Pupils and their classes").
@@ -150,7 +150,9 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - W4p done (`docs/status/W4p.md`): pupils and their classes, CSV upload, subgroups worked out, each pupil's timetable.
 - W5 done (`docs/status/W5.md`): sign-in with OpenID Connect and email codes, invitations, roles, organisation settings, the
   administrator's page; every route tried with every role.
-- Next: W6, editing together and publishing. The port's work (7b's verdicts, 5c, phase 4) can go on
+- W6 done (`docs/status/W6.md`): live updates and who is here, ten people editing at once with no edit lost, every revision
+  read back by FET, a generation's files as one zip, published links, printing.
+- Next: W7, hosting. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
 ## Out of scope for now

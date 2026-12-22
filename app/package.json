@@ -12,6 +12,7 @@
     "@hono/node-server": "^2.1.13",
     "better-sqlite3": "^13.2.0",
     "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
     "hono": "^5.0.4",
     "nodemailer": "^10.6.10",
     "openid-client": "^6.9.1",
@@ -63,6 +64,8 @@
     "check:w4p": "tsx scripts/w4p-check.ts",
     "check:w4p-browser": "tsx e2e/w4p.ts",
     "check:w5-browser": "npm run build && tsx e2e/w5.ts",
+    "check:w6": "tsx scripts/w6-check.ts",
+    "check:w6-browser": "tsx e2e/w6.ts",
     "db:generate": "drizzle-kit generate"
   }
 }

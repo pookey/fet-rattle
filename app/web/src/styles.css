@@ -24,6 +24,7 @@
 @layer components {
   /* A lesson in a week grid, coloured by its subject's hue (--hue): pale in light, deep in dark, both above 4.5:1. */
   .lesson { border-color: oklch(0.6 0.15 var(--hue)); background: oklch(0.95 0.04 var(--hue)); color: oklch(0.3 0.08 var(--hue)); }
+  @media print { .lesson { print-color-adjust: exact; -webkit-print-color-adjust: exact; } }
   .dark .lesson { border-color: oklch(0.65 0.14 var(--hue)); background: oklch(0.3 0.06 var(--hue)); color: oklch(0.95 0.03 var(--hue)); }
   .btn-primary { @apply btn bg-accent-600 text-white shadow-sm hover:bg-accent-700; }
   .btn-secondary { @apply btn border border-slate-200 bg-white text-slate-700 shadow-sm hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800; }
