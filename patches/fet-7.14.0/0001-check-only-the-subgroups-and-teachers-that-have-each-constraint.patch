@@ -1,0 +1,811 @@
+Check only the subgroups and teachers that have each constraint
+
+Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+diff --git a/src/engine/generate.cpp b/src/engine/generate.cpp
+index fce9fcb4..87f10b0a 100644
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -1,5 +1,5 @@
+ /*
+-File generate.cpp
++File generate.cpp, changed in December 2026 by speed patches that keep the search exactly the same. This is not the official FET. The changes are marked "speed patch".
+ */
+ 
+ /***************************************************************************
+@@ -123,6 +123,8 @@ QSemaphore finishedSemaphore;
+ 
+ extern Timetable gt;
+ 
++#include "generate_checks.h" //speed patch
++
+ const int MAX_LEVEL=14;
+ 
+ const int LEVEL_STOP_CONFLICTS_CALCULATION=MAX_LEVEL;
+@@ -8266,7 +8268,7 @@ impossibleNsrt:
+ 					//check the room changes for the students and for the teachers
+ 				
+ 					//room changes for students
+-					for(int sbg : std::as_const(act->iSubgroupsList)){
++					for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_ROOM_CHANGES))){
+ 						if(minGapsBetweenRoomChangesForStudentsPercentages[sbg]>=0 || maxRoomChangesPerDayForStudentsPercentages[sbg]>=0
+ 						  || maxRoomChangesPerWeekForStudentsPercentages[sbg]>=0 || maxRoomChangesPerDayInIntervalForStudentsPercentages[sbg].count()>0){
+ 							ok=checkRoomChanges(sbg, -1, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+@@ -8279,7 +8281,7 @@ impossibleNsrt:
+ 						continue;
+ 			
+ 					//room changes for teachers
+-					for(int tch : std::as_const(act->iTeachersList)){
++					for(int tch : std::as_const(teachersToCheck(ai, TCH_ROOM_CHANGES))){
+ 						if(minGapsBetweenRoomChangesForTeachersPercentages[tch]>=0 || maxRoomChangesPerDayForTeachersPercentages[tch]>=0
+ 						  || maxRoomChangesPerWeekForTeachersPercentages[tch]>=0 || maxRoomChangesPerDayInIntervalForTeachersPercentages[tch].count()>0){
+ 							ok=checkRoomChanges(-1, tch, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+@@ -8293,7 +8295,7 @@ impossibleNsrt:
+ 
+ 					if(gt.rules.mode==MORNINGS_AFTERNOONS){
+ 						//room changes per real day for students
+-						for(int sbg : std::as_const(act->iSubgroupsList)){
++						for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_ROOM_CHANGES_PER_REAL_DAY))){
+ 							if(maxRoomChangesPerRealDayForSubgroupsPercentages[sbg]>=0 || maxRoomChangesPerRealDayInIntervalForStudentsPercentages[sbg].count()>0){
+ 								ok=checkRoomChangesPerRealDay(sbg, -1, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+ 								if(!ok)
+@@ -8305,7 +8307,7 @@ impossibleNsrt:
+ 							continue;
+ 
+ 						//room changes per real day for teachers
+-						for(int tch : std::as_const(act->iTeachersList)){
++						for(int tch : std::as_const(teachersToCheck(ai, TCH_ROOM_CHANGES_PER_REAL_DAY))){
+ 							if(maxRoomChangesPerRealDayForTeachersPercentages[tch]>=0 || maxRoomChangesPerRealDayInIntervalForTeachersPercentages[tch].count()>0){
+ 								ok=checkRoomChangesPerRealDay(-1, tch, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+ 								if(!ok)
+@@ -8322,7 +8324,7 @@ impossibleNsrt:
+ 						//check the building changes for the students and for the teachers
+ 						
+ 						//building changes for students
+-						for(int sbg : std::as_const(act->iSubgroupsList)){
++						for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_BUILDING_CHANGES))){
+ 							if(minGapsBetweenBuildingChangesForStudentsPercentages[sbg]>=0 || maxBuildingChangesPerDayForStudentsPercentages[sbg]>=0
+ 							  || maxBuildingChangesPerWeekForStudentsPercentages[sbg]>=0 || maxBuildingChangesPerDayInIntervalForStudentsPercentages[sbg].count()>0){
+ 								ok=checkBuildingChanges(sbg, -1, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+@@ -8335,7 +8337,7 @@ impossibleNsrt:
+ 							continue;
+ 			
+ 						//building changes for teachers
+-						for(int tch : std::as_const(act->iTeachersList)){
++						for(int tch : std::as_const(teachersToCheck(ai, TCH_BUILDING_CHANGES))){
+ 							if(minGapsBetweenBuildingChangesForTeachersPercentages[tch]>=0 || maxBuildingChangesPerDayForTeachersPercentages[tch]>=0
+ 							  || maxBuildingChangesPerWeekForTeachersPercentages[tch]>=0 || maxBuildingChangesPerDayInIntervalForTeachersPercentages[tch].count()>0){
+ 								ok=checkBuildingChanges(-1, tch, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+@@ -8349,7 +8351,7 @@ impossibleNsrt:
+ 
+ 						if(gt.rules.mode==MORNINGS_AFTERNOONS){
+ 							//building changes per real day for students
+-							for(int sbg : std::as_const(act->iSubgroupsList)){
++							for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_BUILDING_CHANGES_PER_REAL_DAY))){
+ 								if(maxBuildingChangesPerRealDayForSubgroupsPercentages[sbg]>=0 || maxBuildingChangesPerRealDayInIntervalForStudentsPercentages[sbg].count()>0){
+ 									ok=checkBuildingChangesPerRealDay(sbg, -1, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+ 									if(!ok)
+@@ -8361,7 +8363,7 @@ impossibleNsrt:
+ 								continue;
+ 	
+ 							//building changes per real day for teachers
+-							for(int tch : std::as_const(act->iTeachersList)){
++							for(int tch : std::as_const(teachersToCheck(ai, TCH_BUILDING_CHANGES_PER_REAL_DAY))){
+ 								if(maxBuildingChangesPerRealDayForTeachersPercentages[tch]>=0 || maxBuildingChangesPerRealDayInIntervalForTeachersPercentages[tch].count()>0){
+ 									ok=checkBuildingChangesPerRealDay(-1, tch, globalConflActivities, rm, level, act, ai, d, h, tmp_list);
+ 									if(!ok)
+@@ -8983,6 +8985,8 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 		slotCanEmpty.resize(gt.rules.nHoursPerWeek);
+ 	}
+ 
++	computeListsToCheck();
++
+ 	if(threaded){
+ 		myMutex.lock();
+ 	}
+@@ -10567,7 +10571,7 @@ again_if_impossible_activity:
+ 		if(gt.rules.mode!=BLOCK_PLANNING){
+ 			for(int dur=0; dur<act->duration; dur++){
+ 				assert(h+dur<gt.rules.nHoursPerDay);
+-				for(int sbg : std::as_const(act->iSubgroupsList)){
++				for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_CLASH))){
+ 					if(subgroupsTimetable(sbg,d,h+dur)>=0){
+ 						int ai2=subgroupsTimetable(sbg,d,h+dur);
+ 						assert(ai2!=ai);
+@@ -10593,7 +10597,7 @@ again_if_impossible_activity:
+ 			//same subgroup in real life time slots?
+ 			for(int dur=0; dur<act->duration; dur++){
+ 				assert(h+dur<gt.rules.nHoursPerDay);
+-				for(int sbg : std::as_const(act->iSubgroupsList)){
++				for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_CLASH))){
+ 					for(int day_tch=0; day_tch<gt.rules.nDaysPerWeek; day_tch++){
+ 						if(subgroupsTimetable(sbg,day_tch,h+dur)>=0){
+ 							int ai2=subgroupsTimetable(sbg,day_tch,h+dur);
+@@ -17805,7 +17809,7 @@ impossiblestudentsmaxmorningsperweek:
+ 
+ 		//BEGIN students interval max days per week
+ 		okstudentsintervalmaxdaysperweek=true;
+-		for(int sbg : std::as_const(act->iSubgroupsList)){
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_INTERVAL_MAX_DAYS))){
+ 			for(int cnt=0; cnt<subgroupsIntervalMaxDaysPerWeekPercentages[sbg].count(); cnt++){
+ 				double perc=subgroupsIntervalMaxDaysPerWeekPercentages[sbg].at(cnt);
+ 				int maxDays=subgroupsIntervalMaxDaysPerWeekMaxDays[sbg].at(cnt);
+@@ -18103,7 +18107,7 @@ impossiblestudentsintervalmaxdaysperweek:
+ 			//BEGIN students morning interval max days per week
+ 			if(d%2==0){ //d is a morning
+ 				okstudentsmorningintervalmaxdaysperweek=true;
+-				for(int sbg : std::as_const(act->iSubgroupsList)){
++				for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MORNING_INTERVAL_MAX_DAYS))){
+ 					for(int cnt=0; cnt<subgroupsMorningIntervalMaxDaysPerWeekPercentages[sbg].count(); cnt++){
+ 						double perc=subgroupsMorningIntervalMaxDaysPerWeekPercentages[sbg].at(cnt);
+ 						int maxDays=subgroupsMorningIntervalMaxDaysPerWeekMaxDays[sbg].at(cnt);
+@@ -18313,7 +18317,7 @@ impossiblestudentsmorningintervalmaxdaysperweek:
+ 			//BEGIN students afternoon interval max days per week
+ 			if(d%2==1){ //d is an afternoon
+ 				okstudentsafternoonintervalmaxdaysperweek=true;
+-				for(int sbg : std::as_const(act->iSubgroupsList)){
++				for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_AFTERNOON_INTERVAL_MAX_DAYS))){
+ 					for(int cnt=0; cnt<subgroupsAfternoonIntervalMaxDaysPerWeekPercentages[sbg].count(); cnt++){
+ 						double perc=subgroupsAfternoonIntervalMaxDaysPerWeekPercentages[sbg].at(cnt);
+ 						int maxDays=subgroupsAfternoonIntervalMaxDaysPerWeekMaxDays[sbg].at(cnt);
+@@ -18524,7 +18528,7 @@ impossiblestudentsafternoonintervalmaxdaysperweek:
+ 		//Rodolfo Ribeiro Gomes's code (https://bitbucket.org/rodolforg/fet/src/dev/) was a source of inspiration for the following constraint
+ 
+ 		okstudentsmaxspanperday=true;
+-		for(int sbg : std::as_const(act->iSubgroupsList))
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_SPAN_PER_DAY)))
+ 			if(subgroupsMaxSpanPerDayPercentages[sbg]>=0){
+ 				//percentage is 100%
+ 				int maxSpanPerDay=subgroupsMaxSpanPerDayMaxSpan[sbg];
+@@ -18753,7 +18757,7 @@ impossiblestudentsmaxspanperday:
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+ 			okstudentsmaxspanperrealday=true;
+-			for(int sbg : std::as_const(act->iSubgroupsList))
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_SPAN_PER_REAL_DAY)))
+ 				if(subgroupsMaxSpanPerRealDayPercentages[sbg]>=0){
+ 					//percentage is 100%
+ 					int maxSpanPerDay=subgroupsMaxSpanPerRealDayMaxSpan[sbg];
+@@ -19183,7 +19187,7 @@ impossiblestudentsmaxspanperrealday:
+ 
+ 		okstudentsminrestinghours=true;
+ 
+-		for(int sbg : std::as_const(act->iSubgroupsList)){
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_RESTING_HOURS))){
+ 			for(int qq=0; qq<2; qq++){
+ 				double percentage;
+ 				int minRestingHours;
+@@ -19398,7 +19402,7 @@ impossiblestudentsminrestinghours:
+ 		okstudentsminrestinghoursbetweenmorningandafternoon=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_RESTING_HOURS_MORNING_AFTERNOON))){
+ 				double percentage=subgroupsMinRestingHoursBetweenMorningAndAfternoonPercentages[sbg];
+ 				int minRestingHours=subgroupsMinRestingHoursBetweenMorningAndAfternoonMinHours[sbg];
+ 
+@@ -19602,7 +19606,7 @@ impossiblestudentsminrestinghoursbetweenmorningandafternoon:
+ 		//see file fet-v.v.v/doc/algorithm/improve-studentsmaxgapsperday.txt for advice and (unstable) code on how to make students max gaps per day constraint perfect
+ 		okstudentsearlymaxbeginningsatsecondhour=true;
+ 		
+-		for(int sbg : std::as_const(act->iSubgroupsList))
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_EARLY_MAX_BEGINNINGS)))
+ 			if(!skipRandom(subgroupsEarlyMaxBeginningsAtSecondHourPercentage[sbg])){
+ 				//preliminary check
+ 				int _nHours=0;
+@@ -19770,7 +19774,7 @@ impossiblestudentsearlymaxbeginningsatsecondhour:
+ 		//see file fet-v.v.v/doc/algorithm/improve-studentsmaxgapsperday.txt for advice and (unstable) code on how to make students max gaps per day constraint perfect
+ 		okstudentsmaxgapsperweek=true;
+ 		
+-		for(int sbg : std::as_const(act->iSubgroupsList))
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_GAPS_PER_WEEK)))
+ 			if(!skipRandom(subgroupsMaxGapsPerWeekPercentage[sbg])){
+ 				//preliminary test
+ 				int _nHours=0;
+@@ -20399,7 +20403,7 @@ impossiblestudentsmaxgapsperrealday:
+ 		//see file fet-v.v.v/doc/algorithm/improve-studentsmaxgapsperday.txt for advice and (unstable) code on how to make students max gaps per day constraint perfect
+ 		okstudentsmaxhoursdaily=true;
+ 		
+-		for(int sbg : std::as_const(act->iSubgroupsList)){
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_DAILY))){
+ 			for(int count=0; count<2; count++){
+ 				int limitHoursDaily;
+ 				double percentage;
+@@ -20795,7 +20799,7 @@ impossiblestudentsmaxhoursdaily:
+ 
+ 		okstudentsmaxhoursdailyininterval=true;
+ 
+-		for(int sbg : std::as_const(act->iSubgroupsList)){
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_DAILY_IN_INTERVAL))){
+ 			for(int cnt=0; cnt<subgroupsMaxHoursDailyInIntervalPercentages[sbg].count(); cnt++){
+ 				double perc=subgroupsMaxHoursDailyInIntervalPercentages[sbg].at(cnt);
+ 				int mh=subgroupsMaxHoursDailyInIntervalMaxHours[sbg].at(cnt);
+@@ -20931,7 +20935,7 @@ impossiblestudentsmaxhoursdailyininterval:
+ 		okstudentsmaxhoursdailyrealdays=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_DAILY_REAL_DAYS))){
+ 				for(int count=0; count<2; count++){
+ 					int limitHoursDaily;
+ 					double percentage;
+@@ -21343,7 +21347,7 @@ impossiblestudentsmaxhoursdailyrealdays:
+ 		
+ 		okstudentsmaxhourscontinuously=true;
+ 		
+-		for(int sbg : std::as_const(act->iSubgroupsList)){
++		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_CONTINUOUSLY))){
+ 			for(int count=0; count<2; count++){
+ 				int limitHoursCont;
+ 				double percentage;
+@@ -21527,7 +21531,7 @@ impossiblestudentsmaxhourscontinuously:
+ 		okstudentsmaxhourscontinuouslyrealdays=true;
+ 		
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_CONTINUOUSLY_REAL_DAYS))){
+ 				for(int count=0; count<2; count++){
+ 					int limitHoursCont;
+ 					double percentage;
+@@ -21774,7 +21778,7 @@ impossiblestudentsmaxhourscontinuouslyrealdays:
+ 		okstudentsactivitytagmaxhoursdaily=true;
+ 		
+ 		if(haveStudentsActivityTagMaxHoursDaily){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_ACTIVITY_TAG_MAX_HOURS_DAILY))){
+ 				for(int cnt=0; cnt<subgroupsActivityTagMaxHoursDailyMaxHours[sbg].count(); cnt++){
+ 					int activityTag=subgroupsActivityTagMaxHoursDailyActivityTag[sbg].at(cnt);
+ 				
+@@ -22100,7 +22104,7 @@ impossiblestudentsactivitytagmaxhoursdailyrealdays:
+ 		
+ 		if(haveStudentsActivityTagMaxHoursContinuously){
+ 	
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_ACTIVITY_TAG_MAX_HOURS_CONTINUOUSLY))){
+ 				for(int cnt=0; cnt<subgroupsActivityTagMaxHoursContinuouslyMaxHours[sbg].count(); cnt++){
+ 					int activityTag=subgroupsActivityTagMaxHoursContinuouslyActivityTag[sbg].at(cnt);
+ 				
+@@ -22305,7 +22309,7 @@ impossiblestudentsactivitytagmaxhourscontinuously:
+ 		okstudentsminhoursdaily=true;
+ 		
+ 		if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_HOURS_DAILY))){
+ 				if(subgroupsMinHoursDailyMinHours[sbg][MIN_HOURS_DAILY_INDEX_IN_ARRAY]>=0){
+ 					assert(subgroupsMinHoursDailyPercentages[sbg][MIN_HOURS_DAILY_INDEX_IN_ARRAY]==100);
+ 
+@@ -22560,7 +22564,7 @@ impossiblestudentsactivitytagmaxhourscontinuously:
+ 			}
+ 		}
+ 		else{
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_HOURS_DAILY_HALF_DAYS))){
+ 				if(subgroupsMinHoursDailyMinHours[sbg][1]>=0){
+ 					assert(subgroupsMinHoursDailyPercentages[sbg][1]==100);
+ 
+@@ -23294,7 +23298,7 @@ impossiblestudentsminhoursdaily:
+ 		okstudentsminmorningsafternoonsperweek=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_MORNINGS_AFTERNOONS))){
+ 				if(subgroupsMinMorningsPerWeekMinMornings[sbg]>=0 || subgroupsMinAfternoonsPerWeekMinAfternoons[sbg]>=0){
+ 					//assert(teachersMinHoursDailyPercentages[tch]==100);
+ 					int mhd[2];
+@@ -24276,7 +24280,7 @@ impossiblestudentsmaxactivitytagsperrealdayfromset:
+ 		okstudentsmaxhoursperallafternoons=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_HOURS_ALL_AFTERNOONS))){
+ 				if(subgroupsMaxHoursPerAllAfternoonsMaxHours[sbg]>=0){
+ 					assert(subgroupsMaxHoursPerAllAfternoonsPercentages[sbg]==100.0);
+ 
+@@ -28305,7 +28309,7 @@ impossibleteachermaxmorningsperweek:
+ 		//BEGIN teachers interval max days per week
+ 
+ 		okteachersintervalmaxdaysperweek=true;
+-		for(int tch : std::as_const(act->iTeachersList)){
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_INTERVAL_MAX_DAYS))){
+ 			for(int cnt=0; cnt<teachersIntervalMaxDaysPerWeekPercentages[tch].count(); cnt++){
+ 				double perc=teachersIntervalMaxDaysPerWeekPercentages[tch].at(cnt);
+ 				int maxDays=teachersIntervalMaxDaysPerWeekMaxDays[tch].at(cnt);
+@@ -28605,7 +28609,7 @@ impossibleteachersintervalmaxdaysperweek:
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+ 			if(d%2==0){ //d is a morning
+ 				okteachersmorningintervalmaxdaysperweek=true;
+-				for(int tch : std::as_const(act->iTeachersList)){
++				for(int tch : std::as_const(teachersToCheck(ai, TCH_MORNING_INTERVAL_MAX_DAYS))){
+ 					for(int cnt=0; cnt<teachersMorningIntervalMaxDaysPerWeekPercentages[tch].count(); cnt++){
+ 						double perc=teachersMorningIntervalMaxDaysPerWeekPercentages[tch].at(cnt);
+ 						int maxDays=teachersMorningIntervalMaxDaysPerWeekMaxDays[tch].at(cnt);
+@@ -28815,7 +28819,7 @@ impossibleteachersmorningintervalmaxdaysperweek:
+ 			//BEGIN teachers afternoon interval max days per week
+ 			if(d%2==1){ //d is an afternoon
+ 				okteachersafternoonintervalmaxdaysperweek=true;
+-				for(int tch : std::as_const(act->iTeachersList)){
++				for(int tch : std::as_const(teachersToCheck(ai, TCH_AFTERNOON_INTERVAL_MAX_DAYS))){
+ 					for(int cnt=0; cnt<teachersAfternoonIntervalMaxDaysPerWeekPercentages[tch].count(); cnt++){
+ 						double perc=teachersAfternoonIntervalMaxDaysPerWeekPercentages[tch].at(cnt);
+ 						int maxDays=teachersAfternoonIntervalMaxDaysPerWeekMaxDays[tch].at(cnt);
+@@ -29026,7 +29030,7 @@ impossibleteachersafternoonintervalmaxdaysperweek:
+ 		//Rodolfo Ribeiro Gomes's code (https://bitbucket.org/rodolforg/fet/src/dev/) was a source of inspiration for the following constraint
+ 
+ 		okteachersmaxspanperday=true;
+-		for(int tch : std::as_const(act->iTeachersList))
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_SPAN_PER_DAY)))
+ 			if(teachersMaxSpanPerDayPercentages[tch]>=0){
+ 				//percentage is 100%
+ 				int maxSpanPerDay=teachersMaxSpanPerDayMaxSpan[tch];
+@@ -29248,7 +29252,7 @@ impossibleteachersmaxspanperday:
+ 
+ 		okteachersmaxspanperrealday=true;
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList))
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_SPAN_PER_REAL_DAY)))
+ 				if(teachersMaxSpanPerRealDayPercentages[tch]>=0){
+ 					//percentage is 100%
+ 					int maxSpanPerDay=teachersMaxSpanPerRealDayMaxSpan[tch];
+@@ -29514,7 +29518,7 @@ impossibleteachersmaxspanperrealday:
+ 
+ 		okteachersminrestinghours=true;
+ 
+-		for(int tch : std::as_const(act->iTeachersList)){
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_RESTING_HOURS))){
+ 			for(int qq=0; qq<2; qq++){
+ 				double percentage;
+ 				int minRestingHours;
+@@ -29729,7 +29733,7 @@ impossibleteachersminrestinghours:
+ 		okteachersminrestinghoursbetweenmorningandafternoon=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_RESTING_HOURS_MORNING_AFTERNOON))){
+ 				double percentage=teachersMinRestingHoursBetweenMorningAndAfternoonPercentages[tch];
+ 				int minRestingHours=teachersMinRestingHoursBetweenMorningAndAfternoonMinHours[tch];
+ 
+@@ -29930,7 +29934,7 @@ impossibleteachersminrestinghoursbetweenmorningandafternoon:
+ 
+ 		//not causing more than teachersMaxGapsPerWeek teachers gaps
+ 		okteachersmaxgapsperweek=true;
+-		for(int tch : std::as_const(act->iTeachersList))
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_GAPS_PER_WEEK)))
+ 			if(!skipRandom(teachersMaxGapsPerWeekPercentage[tch])){
+ 				assert(teachersMaxGapsPerWeekPercentage[tch]==100);
+ 				
+@@ -30004,7 +30008,7 @@ impossibleteachersmaxgapsperweek:
+ 		//not causing more than teachersMaxGapsPerDay teachers gaps
+ 		okteachersmaxgapsperday=true;
+ 		if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList))
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_GAPS_PER_DAY)))
+ 				if(!skipRandom(teachersMaxGapsPerDayPercentage[tch])){
+ 					assert(teachersMaxGapsPerDayPercentage[tch]==100);
+ 
+@@ -30061,7 +30065,7 @@ impossibleteachersmaxgapsperweek:
+ 				}
+ 		}
+ 		else{
+-			for(int tch : std::as_const(act->iTeachersList))
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_GAPS_PER_DAY)))
+ 				if(!skipRandom(teachersMaxGapsPerDayPercentage[tch])){
+ 					assert(teachersMaxGapsPerDayPercentage[tch]==100);
+ 
+@@ -30168,7 +30172,7 @@ impossibleteachersmaxgapsperday:
+ 		//not causing more than teachersMaxGapsPerMorningAndAfternoon teachers gaps
+ 		okteachersmaxgapspermorningandafternoon=true;
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList))
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_GAPS_PER_MORNING_AFTERNOON)))
+ 				if(!skipRandom(teachersMaxGapsPerMorningAndAfternoonPercentage[tch])){
+ 					assert(teachersMaxGapsPerMorningAndAfternoonPercentage[tch]==100);
+ 
+@@ -30557,7 +30561,7 @@ impossibleteachersmaxgapsperrealday:
+ 		okteachersmaxhoursdailyrealdays=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_DAILY_REAL_DAYS))){
+ 				for(int count=0; count<2; count++){
+ 					int limitHoursDaily;
+ 					double percentage;
+@@ -30853,7 +30857,7 @@ impossibleteachersmaxhoursdailyrealdays:
+ 		okteachersmaxhoursdaily=true;
+ 
+ 		if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_DAILY))){
+ 				for(int count=0; count<2; count++){
+ 					int limitHoursDaily;
+ 					double percentage;
+@@ -31073,7 +31077,7 @@ impossibleteachersmaxhoursdailyrealdays:
+ 			}
+ 		}
+ 		else{ //max hours daily for half-days for the mornings-afternoons version
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_DAILY))){
+ 				for(int count=0; count<2; count++){
+ 					int limitHoursDaily;
+ 					double percentage;
+@@ -31377,7 +31381,7 @@ impossibleteachersmaxhoursdaily:
+ 
+ 		okteachersmaxhoursdailyininterval=true;
+ 
+-		for(int tch : std::as_const(act->iTeachersList)){
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_DAILY_IN_INTERVAL))){
+ 			for(int cnt=0; cnt<teachersMaxHoursDailyInIntervalPercentages[tch].count(); cnt++){
+ 				double perc=teachersMaxHoursDailyInIntervalPercentages[tch].at(cnt);
+ 				int mh=teachersMaxHoursDailyInIntervalMaxHours[tch].at(cnt);
+@@ -31509,7 +31513,7 @@ impossibleteachersmaxhoursdailyininterval:
+ 		
+ 		okteachersmaxhourscontinuously=true;
+ 		
+-		for(int tch : std::as_const(act->iTeachersList)){
++		for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_CONTINUOUSLY))){
+ 			for(int count=0; count<2; count++){
+ 				int limitHoursCont;
+ 				double percentage;
+@@ -32222,7 +32226,7 @@ impossibleteachersactivitytagmaxhourscontinuously:
+ 
+ 		okteachersminhoursdaily=true;
+ 		if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_HOURS_DAILY))){
+ 				if(teachersMinHoursDailyMinHours[tch][MIN_HOURS_DAILY_INDEX_IN_ARRAY]>=0){
+ 					assert(teachersMinHoursDailyPercentages[tch][MIN_HOURS_DAILY_INDEX_IN_ARRAY]==100);
+ 
+@@ -32424,7 +32428,7 @@ impossibleteachersactivitytagmaxhourscontinuously:
+ 			}
+ 		}
+ 		else{
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_HOURS_DAILY_HALF_DAYS))){
+ 				if(teachersMinHoursDailyMinHours[tch][1]>=0){
+ 					assert(teachersMinHoursDailyPercentages[tch][1]==100);
+ 
+@@ -32850,7 +32854,7 @@ impossibleteachersminhoursdaily:
+ 
+ 		okteachersminhoursdailyrealdays=true;
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_HOURS_DAILY_REAL_DAYS))){
+ 				if(teachersMinHoursDailyRealDaysMinHours[tch]>=0){
+ 					assert(teachersMinHoursDailyRealDaysPercentages[tch]==100);
+ 
+@@ -33407,7 +33411,7 @@ impossibleteachersminhoursdailyrealdays:
+ 
+ 		okteachersmindaysperweek=true;
+ 		if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_DAYS_PER_WEEK))){
+ 				if(teachersMinDaysPerWeekMinDays[tch]>=0 && teachersMinHoursDailyMinHours[tch][MIN_HOURS_DAILY_INDEX_IN_ARRAY]==-1){ //no need to recheck, if min hours daily is set, because I tested above.
+ 					assert(teachersMinDaysPerWeekPercentages[tch]==100);
+ 
+@@ -33596,7 +33600,7 @@ impossibleteachersminhoursdailyrealdays:
+ 			}
+ 		}
+ 		else{
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_DAYS_PER_WEEK))){
+ 				if(teachersMinDaysPerWeekMinDays[tch]>=0 && teachersMinHoursDailyMinHours[tch][1]==-1 /* && teachersMinHoursDailyRealDaysMinHours[tch]==-1 */){
+ 				//no need to recheck, if min hours daily (BUT NOT: for real days) is set, because I tested above.
+ 					assert(teachersMinDaysPerWeekPercentages[tch]==100);
+@@ -33915,7 +33919,7 @@ impossibleteachersmindaysperweek:
+ 
+ 		okteachersminrealdaysperweek=true;
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_REAL_DAYS_PER_WEEK))){
+ 				if(teachersMinRealDaysPerWeekMinDays[tch]>=0 && teachersMinHoursDailyMinHours[tch][1]==-1 && teachersMinHoursDailyRealDaysMinHours[tch]==-1){
+ 				//no need to recheck, if min hours daily (or for real days) is set, because I tested above.
+ 					assert(teachersMinRealDaysPerWeekPercentages[tch]==100);
+@@ -34225,7 +34229,7 @@ impossibleteachersminrealdaysperweek:
+ 		okteachersminmorningsafternoonsperweek=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_MORNINGS_AFTERNOONS))){
+ 				if(teachersMinMorningsPerWeekMinMornings[tch]>=0 || teachersMinAfternoonsPerWeekMinAfternoons[tch]>=0){
+ 					//assert(teachersMinHoursDailyPercentages[tch]==100);
+ 					int mhd[2];
+@@ -35844,7 +35848,7 @@ impossiblestudentsoccupymaxsetsoftimeslotsfromselection:
+ 		okteachersmaxhoursperallafternoons=true;
+ 
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_HOURS_ALL_AFTERNOONS))){
+ 				if(teachersMaxHoursPerAllAfternoonsMaxHours[tch]>=0){
+ 					assert(teachersMaxHoursPerAllAfternoonsPercentages[tch]==100.0);
+ 
+@@ -37268,7 +37272,7 @@ impossibleteachersmaxhoursperterm:
+ 		okteachersmaxactivitytagchangesperday=true;
+ 
+ 		if(!act->iActivityTagsSet.isEmpty()){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_TAG_CHANGES_PER_DAY))){
+ 				if(teachersMaxActivityTagChangesPerDayMaxChanges[tch]>=0){
+ 					assert(teachersMaxActivityTagChangesPerDayPercentages[tch]==100);
+ 
+@@ -37418,7 +37422,7 @@ impossibleteachersmaxactivitytagchangesperday:
+ 		okteachersmaxactivitytagchangesperweek=true;
+ 
+ 		if(!act->iActivityTagsSet.isEmpty()){
+-			for(int tch : std::as_const(act->iTeachersList)){
++			for(int tch : std::as_const(teachersToCheck(ai, TCH_MAX_TAG_CHANGES_PER_WEEK))){
+ 				if(teachersMaxActivityTagChangesPerWeekMaxChanges[tch]>=0){
+ 					assert(teachersMaxActivityTagChangesPerWeekPercentages[tch]==100);
+ 
+@@ -37577,7 +37581,7 @@ impossibleteachersmaxactivitytagchangesperweek:
+ 		okstudentsmaxactivitytagchangesperday=true;
+ 
+ 		if(!act->iActivityTagsSet.isEmpty()){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_TAG_CHANGES_PER_DAY))){
+ 				if(subgroupsMaxActivityTagChangesPerDayMaxChanges[sbg]>=0){
+ 					assert(subgroupsMaxActivityTagChangesPerDayPercentages[sbg]==100);
+ 
+@@ -37727,7 +37731,7 @@ impossiblestudentsmaxactivitytagchangesperday:
+ 		okstudentsmaxactivitytagchangesperweek=true;
+ 
+ 		if(!act->iActivityTagsSet.isEmpty()){
+-			for(int sbg : std::as_const(act->iSubgroupsList)){
++			for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MAX_TAG_CHANGES_PER_WEEK))){
+ 				if(subgroupsMaxActivityTagChangesPerWeekMaxChanges[sbg]>=0){
+ 					assert(subgroupsMaxActivityTagChangesPerWeekPercentages[sbg]==100);
+ 
+diff --git a/src/engine/generate.h b/src/engine/generate.h
+index f0c706bc..4cc3d1b9 100644
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -263,6 +263,13 @@ private:
+ 
+ 	void checkWriteCurrentAndHighestTimetable();
+ 
++	//speed patch: see generate_checks.h
++	Matrix2D<QList<int>> subgroupsToCheckLists;
++	Matrix2D<QList<int>> teachersToCheckLists;
++	inline const QList<int>& subgroupsToCheck(int ai, int check);
++	inline const QList<int>& teachersToCheck(int ai, int check);
++	inline void computeListsToCheck();
++
+ public:
+ 	MRG32k3a rng;
+ 	
+diff --git a/src/engine/generate_checks.h b/src/engine/generate_checks.h
+new file mode 100644
+index 00000000..d38ba419
+--- /dev/null
++++ b/src/engine/generate_checks.h
+@@ -0,0 +1,231 @@
++/*
++File generate_checks.h: part of the speed patches for FET, not of FET itself.
++Derived from FET by Liviu Lalescu, Volker Dirr and contributors. GNU Affero General Public License version 3.
++
++Generate::randomSwap() makes about a hundred checks for every activity and time slot, and most of them loop over all the
++activity's subgroups or teachers only to find that none has that constraint. The constraints don't change during a generation,
++so computeListsToCheck() works out once, for each activity and check, which subgroups and teachers have it, in the same order.
++A check left out this way does nothing in the original: it calls no random number and changes nothing.
++*/
++
++#ifndef GENERATE_CHECKS_H
++#define GENERATE_CHECKS_H
++
++//Each name is followed in computeListsToCheck() by the condition that the check's own loop tests.
++enum SubgroupCheck{
++	SBG_CLASH, //one subgroup out of each group of subgroups that have exactly the same activities
++	SBG_INTERVAL_MAX_DAYS,
++	SBG_MORNING_INTERVAL_MAX_DAYS,
++	SBG_AFTERNOON_INTERVAL_MAX_DAYS,
++	SBG_MAX_SPAN_PER_DAY,
++	SBG_MAX_SPAN_PER_REAL_DAY,
++	SBG_MIN_RESTING_HOURS,
++	SBG_MIN_RESTING_HOURS_MORNING_AFTERNOON,
++	SBG_EARLY_MAX_BEGINNINGS,
++	SBG_MAX_GAPS_PER_WEEK,
++	SBG_MAX_HOURS_DAILY,
++	SBG_MAX_HOURS_DAILY_IN_INTERVAL,
++	SBG_MAX_HOURS_DAILY_REAL_DAYS,
++	SBG_MAX_HOURS_CONTINUOUSLY,
++	SBG_MAX_HOURS_CONTINUOUSLY_REAL_DAYS,
++	SBG_ACTIVITY_TAG_MAX_HOURS_DAILY,
++	SBG_ACTIVITY_TAG_MAX_HOURS_CONTINUOUSLY,
++	SBG_MIN_HOURS_DAILY,
++	SBG_MIN_HOURS_DAILY_HALF_DAYS,
++	SBG_MIN_MORNINGS_AFTERNOONS,
++	SBG_MAX_HOURS_ALL_AFTERNOONS,
++	SBG_MAX_TAG_CHANGES_PER_DAY,
++	SBG_MAX_TAG_CHANGES_PER_WEEK,
++	SBG_ROOM_CHANGES,
++	SBG_ROOM_CHANGES_PER_REAL_DAY,
++	SBG_BUILDING_CHANGES,
++	SBG_BUILDING_CHANGES_PER_REAL_DAY,
++	N_SBG_CHECKS
++};
++
++enum TeacherCheck{
++	TCH_INTERVAL_MAX_DAYS,
++	TCH_MORNING_INTERVAL_MAX_DAYS,
++	TCH_AFTERNOON_INTERVAL_MAX_DAYS,
++	TCH_MAX_SPAN_PER_DAY,
++	TCH_MAX_SPAN_PER_REAL_DAY,
++	TCH_MIN_RESTING_HOURS,
++	TCH_MIN_RESTING_HOURS_MORNING_AFTERNOON,
++	TCH_MAX_GAPS_PER_WEEK,
++	TCH_MAX_GAPS_PER_DAY,
++	TCH_MAX_GAPS_PER_MORNING_AFTERNOON,
++	TCH_MAX_HOURS_DAILY_REAL_DAYS,
++	TCH_MAX_HOURS_DAILY,
++	TCH_MAX_HOURS_DAILY_IN_INTERVAL,
++	TCH_MAX_HOURS_CONTINUOUSLY,
++	TCH_MIN_HOURS_DAILY,
++	TCH_MIN_HOURS_DAILY_HALF_DAYS,
++	TCH_MIN_HOURS_DAILY_REAL_DAYS,
++	TCH_MIN_DAYS_PER_WEEK,
++	TCH_MIN_REAL_DAYS_PER_WEEK,
++	TCH_MIN_MORNINGS_AFTERNOONS,
++	TCH_MAX_HOURS_ALL_AFTERNOONS,
++	TCH_MAX_TAG_CHANGES_PER_DAY,
++	TCH_MAX_TAG_CHANGES_PER_WEEK,
++	TCH_ROOM_CHANGES,
++	TCH_ROOM_CHANGES_PER_REAL_DAY,
++	TCH_BUILDING_CHANGES,
++	TCH_BUILDING_CHANGES_PER_REAL_DAY,
++	N_TCH_CHECKS
++};
++
++inline const QList<int>& Generate::subgroupsToCheck(int ai, int check)
++{
++	return subgroupsToCheckLists(ai, check);
++}
++
++inline const QList<int>& Generate::teachersToCheck(int ai, int check)
++{
++	return teachersToCheckLists(ai, check);
++}
++
++inline void Generate::computeListsToCheck()
++{
++	const bool ma=(gt.rules.mode==MORNINGS_AFTERNOONS);
++	const int nActs=gt.rules.nInternalActivities;
++
++	//subgroups with the same activities always have the same timetable
++	QList<QList<int>> activitiesOf(gt.rules.nInternalSubgroups);
++	for(int ai=0; ai<nActs; ai++)
++		for(int x : std::as_const(gt.rules.internalActivitiesList[ai].iSubgroupsList))
++			activitiesOf[x].append(ai);
++	QHash<QList<int>, int> firstWith;
++	QList<int> sameAs(gt.rules.nInternalSubgroups);
++	for(int x=0; x<gt.rules.nInternalSubgroups; x++){
++		if(!firstWith.contains(activitiesOf.at(x)))
++			firstWith.insert(activitiesOf.at(x), x);
++		sameAs[x]=firstWith.value(activitiesOf.at(x));
++	}
++
++	subgroupsToCheckLists.resize(nActs, N_SBG_CHECKS);
++	teachersToCheckLists.resize(nActs, N_TCH_CHECKS);
++	for(int ai=0; ai<nActs; ai++){
++		for(int k=0; k<N_SBG_CHECKS; k++)
++			subgroupsToCheckLists(ai, k).clear();
++		for(int k=0; k<N_TCH_CHECKS; k++)
++			teachersToCheckLists(ai, k).clear();
++
++		QSet<int> seen;
++		for(int x : std::as_const(gt.rules.internalActivitiesList[ai].iSubgroupsList)){
++			if(!seen.contains(sameAs.at(x))){
++				seen.insert(sameAs.at(x));
++				subgroupsToCheckLists(ai, SBG_CLASH).append(x);
++			}
++			if(subgroupsIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_INTERVAL_MAX_DAYS).append(x);
++			if(ma && subgroupsMorningIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_MORNING_INTERVAL_MAX_DAYS).append(x);
++			if(ma && subgroupsAfternoonIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_AFTERNOON_INTERVAL_MAX_DAYS).append(x);
++			if(subgroupsMaxSpanPerDayPercentages[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_SPAN_PER_DAY).append(x);
++			if(ma && subgroupsMaxSpanPerRealDayPercentages[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_SPAN_PER_REAL_DAY).append(x);
++			if(subgroupsMinRestingHoursCircularPercentages[x]>=0 || subgroupsMinRestingHoursNotCircularPercentages[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MIN_RESTING_HOURS).append(x);
++			if(ma && subgroupsMinRestingHoursBetweenMorningAndAfternoonPercentages[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MIN_RESTING_HOURS_MORNING_AFTERNOON).append(x);
++			if(subgroupsEarlyMaxBeginningsAtSecondHourPercentage[x]>=0)
++				subgroupsToCheckLists(ai, SBG_EARLY_MAX_BEGINNINGS).append(x);
++			if(subgroupsMaxGapsPerWeekPercentage[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_GAPS_PER_WEEK).append(x);
++			if(subgroupsMaxHoursDailyMaxHours1[x]>=0 || subgroupsMaxHoursDailyMaxHours2[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_DAILY).append(x);
++			if(subgroupsMaxHoursDailyInIntervalPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_DAILY_IN_INTERVAL).append(x);
++			if(ma && (subgroupsMaxHoursDailyRealDaysMaxHours1[x]>=0 || subgroupsMaxHoursDailyRealDaysMaxHours2[x]>=0))
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_DAILY_REAL_DAYS).append(x);
++			if(subgroupsMaxHoursContinuouslyMaxHours1[x]>=0 || subgroupsMaxHoursContinuouslyMaxHours2[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_CONTINUOUSLY).append(x);
++			if(ma && (subgroupsMaxHoursContinuouslyRealDaysMaxHours1[x]>=0 || subgroupsMaxHoursContinuouslyRealDaysMaxHours2[x]>=0))
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_CONTINUOUSLY_REAL_DAYS).append(x);
++			if(haveStudentsActivityTagMaxHoursDaily && subgroupsActivityTagMaxHoursDailyMaxHours[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_ACTIVITY_TAG_MAX_HOURS_DAILY).append(x);
++			if(haveStudentsActivityTagMaxHoursContinuously && subgroupsActivityTagMaxHoursContinuouslyMaxHours[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_ACTIVITY_TAG_MAX_HOURS_CONTINUOUSLY).append(x);
++			if(!ma && subgroupsMinHoursDailyMinHours[x][MIN_HOURS_DAILY_INDEX_IN_ARRAY]>=0)
++				subgroupsToCheckLists(ai, SBG_MIN_HOURS_DAILY).append(x);
++			if(ma && subgroupsMinHoursDailyMinHours[x][1]>=0)
++				subgroupsToCheckLists(ai, SBG_MIN_HOURS_DAILY_HALF_DAYS).append(x);
++			if(ma && (subgroupsMinMorningsPerWeekMinMornings[x]>=0 || subgroupsMinAfternoonsPerWeekMinAfternoons[x]>=0))
++				subgroupsToCheckLists(ai, SBG_MIN_MORNINGS_AFTERNOONS).append(x);
++			if(ma && subgroupsMaxHoursPerAllAfternoonsMaxHours[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_HOURS_ALL_AFTERNOONS).append(x);
++			if(subgroupsMaxActivityTagChangesPerDayMaxChanges[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_TAG_CHANGES_PER_DAY).append(x);
++			if(subgroupsMaxActivityTagChangesPerWeekMaxChanges[x]>=0)
++				subgroupsToCheckLists(ai, SBG_MAX_TAG_CHANGES_PER_WEEK).append(x);
++			if(minGapsBetweenRoomChangesForStudentsPercentages[x]>=0 || maxRoomChangesPerDayForStudentsPercentages[x]>=0 || maxRoomChangesPerWeekForStudentsPercentages[x]>=0 || maxRoomChangesPerDayInIntervalForStudentsPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_ROOM_CHANGES).append(x);
++			if(ma && (maxRoomChangesPerRealDayForSubgroupsPercentages[x]>=0 || maxRoomChangesPerRealDayInIntervalForStudentsPercentages[x].count()>0))
++				subgroupsToCheckLists(ai, SBG_ROOM_CHANGES_PER_REAL_DAY).append(x);
++			if(minGapsBetweenBuildingChangesForStudentsPercentages[x]>=0 || maxBuildingChangesPerDayForStudentsPercentages[x]>=0 || maxBuildingChangesPerWeekForStudentsPercentages[x]>=0 || maxBuildingChangesPerDayInIntervalForStudentsPercentages[x].count()>0)
++				subgroupsToCheckLists(ai, SBG_BUILDING_CHANGES).append(x);
++			if(ma && (maxBuildingChangesPerRealDayForSubgroupsPercentages[x]>=0 || maxBuildingChangesPerRealDayInIntervalForStudentsPercentages[x].count()>0))
++				subgroupsToCheckLists(ai, SBG_BUILDING_CHANGES_PER_REAL_DAY).append(x);
++		}
++		for(int x : std::as_const(gt.rules.internalActivitiesList[ai].iTeachersList)){
++			if(teachersIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_INTERVAL_MAX_DAYS).append(x);
++			if(ma && teachersMorningIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_MORNING_INTERVAL_MAX_DAYS).append(x);
++			if(ma && teachersAfternoonIntervalMaxDaysPerWeekPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_AFTERNOON_INTERVAL_MAX_DAYS).append(x);
++			if(teachersMaxSpanPerDayPercentages[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_SPAN_PER_DAY).append(x);
++			if(ma && teachersMaxSpanPerRealDayPercentages[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_SPAN_PER_REAL_DAY).append(x);
++			if(teachersMinRestingHoursCircularPercentages[x]>=0 || teachersMinRestingHoursNotCircularPercentages[x]>=0)
++				teachersToCheckLists(ai, TCH_MIN_RESTING_HOURS).append(x);
++			if(ma && teachersMinRestingHoursBetweenMorningAndAfternoonPercentages[x]>=0)
++				teachersToCheckLists(ai, TCH_MIN_RESTING_HOURS_MORNING_AFTERNOON).append(x);
++			if(teachersMaxGapsPerWeekPercentage[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_GAPS_PER_WEEK).append(x);
++			if(teachersMaxGapsPerDayPercentage[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_GAPS_PER_DAY).append(x);
++			if(ma && teachersMaxGapsPerMorningAndAfternoonPercentage[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_GAPS_PER_MORNING_AFTERNOON).append(x);
++			if(ma && (teachersMaxHoursDailyRealDaysMaxHours1[x]>=0 || teachersMaxHoursDailyRealDaysMaxHours2[x]>=0))
++				teachersToCheckLists(ai, TCH_MAX_HOURS_DAILY_REAL_DAYS).append(x);
++			if(teachersMaxHoursDailyMaxHours1[x]>=0 || teachersMaxHoursDailyMaxHours2[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_HOURS_DAILY).append(x);
++			if(teachersMaxHoursDailyInIntervalPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_MAX_HOURS_DAILY_IN_INTERVAL).append(x);
++			if(teachersMaxHoursContinuouslyMaxHours1[x]>=0 || teachersMaxHoursContinuouslyMaxHours2[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_HOURS_CONTINUOUSLY).append(x);
++			if(!ma && teachersMinHoursDailyMinHours[x][MIN_HOURS_DAILY_INDEX_IN_ARRAY]>=0)
++				teachersToCheckLists(ai, TCH_MIN_HOURS_DAILY).append(x);
++			if(ma && teachersMinHoursDailyMinHours[x][1]>=0)
++				teachersToCheckLists(ai, TCH_MIN_HOURS_DAILY_HALF_DAYS).append(x);
++			if(ma && teachersMinHoursDailyRealDaysMinHours[x]>=0)
++				teachersToCheckLists(ai, TCH_MIN_HOURS_DAILY_REAL_DAYS).append(x);
++			if(teachersMinDaysPerWeekMinDays[x]>=0)
++				teachersToCheckLists(ai, TCH_MIN_DAYS_PER_WEEK).append(x);
++			if(ma && teachersMinRealDaysPerWeekMinDays[x]>=0)
++				teachersToCheckLists(ai, TCH_MIN_REAL_DAYS_PER_WEEK).append(x);
++			if(ma && (teachersMinMorningsPerWeekMinMornings[x]>=0 || teachersMinAfternoonsPerWeekMinAfternoons[x]>=0))
++				teachersToCheckLists(ai, TCH_MIN_MORNINGS_AFTERNOONS).append(x);
++			if(ma && teachersMaxHoursPerAllAfternoonsMaxHours[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_HOURS_ALL_AFTERNOONS).append(x);
++			if(teachersMaxActivityTagChangesPerDayMaxChanges[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_TAG_CHANGES_PER_DAY).append(x);
++			if(teachersMaxActivityTagChangesPerWeekMaxChanges[x]>=0)
++				teachersToCheckLists(ai, TCH_MAX_TAG_CHANGES_PER_WEEK).append(x);
++			if(minGapsBetweenRoomChangesForTeachersPercentages[x]>=0 || maxRoomChangesPerDayForTeachersPercentages[x]>=0 || maxRoomChangesPerWeekForTeachersPercentages[x]>=0 || maxRoomChangesPerDayInIntervalForTeachersPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_ROOM_CHANGES).append(x);
++			if(ma && (maxRoomChangesPerRealDayForTeachersPercentages[x]>=0 || maxRoomChangesPerRealDayInIntervalForTeachersPercentages[x].count()>0))
++				teachersToCheckLists(ai, TCH_ROOM_CHANGES_PER_REAL_DAY).append(x);
++			if(minGapsBetweenBuildingChangesForTeachersPercentages[x]>=0 || maxBuildingChangesPerDayForTeachersPercentages[x]>=0 || maxBuildingChangesPerWeekForTeachersPercentages[x]>=0 || maxBuildingChangesPerDayInIntervalForTeachersPercentages[x].count()>0)
++				teachersToCheckLists(ai, TCH_BUILDING_CHANGES).append(x);
++			if(ma && (maxBuildingChangesPerRealDayForTeachersPercentages[x]>=0 || maxBuildingChangesPerRealDayInIntervalForTeachersPercentages[x].count()>0))
++				teachersToCheckLists(ai, TCH_BUILDING_CHANGES_PER_REAL_DAY).append(x);
++		}
++	}
++}
++
++#endif

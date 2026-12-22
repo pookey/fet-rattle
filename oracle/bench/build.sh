@@ -1,5 +1,6 @@
 #!/bin/sh
-# Builds fet-cl 7.14.0 from its unmodified source with the options of one variant. Runs inside the fet-bench image:
+# Builds fet-cl 7.14.0 with the options of one variant, from its unmodified source except for "patched" and the "-trace" variants.
+# Runs inside the fet-bench image:
 #   oracle/bench/bench.sh build VARIANT...        (variants: see the case below)
 # Result: oracle/work/bench/bin/VARIANT/fet-cl
 set -eu
@@ -21,6 +22,15 @@ build() { # name, compiler, compile options, link options
   cp "$(find "$b" -name fet-cl -type f)" "$OUT/bin/$1/fet-cl"
   echo "built $1"
 }
+copied_source() { # a copy of FET's source to change
+  rm -rf /tmp/source
+  cp -r "$SRC" /tmp/source
+  SRC=/tmp/source
+}
+speed_patches() { # applies the speed patches to the copy
+  for p in "$ROOT"/patches/fet-7.14.0/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+}
+trace() { python3 -I "$ROOT/oracle/bench/trace.py" "$SRC"; }
 gcc() { build "$1" g++ "$2" "${3:-}" gcc-ar gcc-ranlib; }
 clang() { build "$1" clang++ "$2" "-fuse-ld=lld ${3:-}" llvm-ar llvm-ranlib; }
 
@@ -80,6 +90,9 @@ V3="-march=x86-64-v3 -ffp-contract=off"
 for v in "$@"; do
   case $v in
     stock) gcc stock "" ;;                      # exactly the options of app/Dockerfile (CMake's Release: -O3)
+    patched) (copied_source; speed_patches; gcc patched "") ;; # stock's options, with the speed patches
+    stock-trace) (copied_source; trace; gcc stock-trace "") ;; # for same_search.py
+    patched-trace) (copied_source; speed_patches; trace; gcc patched-trace "") ;;
     gcc-o2) RELEASE="-O2 -DNDEBUG" gcc $v "" ;;
     gcc-v3) gcc $v "$V3" ;;
     gcc-lto) gcc $v "-flto=auto" ;;
