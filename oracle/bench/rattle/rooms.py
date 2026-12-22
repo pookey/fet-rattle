@@ -81,8 +81,8 @@ change("cl/trial.inc", [
     ("\t\tif(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)\n",
      "\t\tif(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE && (std::getenv(\"FET_TRIAL_ROOMS\")==nullptr || (%s)))\n"
      % " && ".join("c->type!=CONSTRAINT_" + t for t in TYPES)),
-    ("\t\tif(fixedTimeActivity[i] || !unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])\n",
-     "\t\tif(fixedTimeActivity[i] || (std::getenv(\"FET_TRIAL_ROOMS\")==nullptr && (!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])))\n"),
+    ("\t\tif(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])\n",
+     "\t\tif(std::getenv(\"FET_TRIAL_ROOMS\")==nullptr && (!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i]))\n"),
     ("\tstd::fclose(f);\n\tstd::fprintf(stderr, \"trial: %.6f s, %llu rounds",
      "\tif(std::getenv(\"FET_TRIAL_ROOMS\")!=nullptr){\n\t\tfor(int i=0; i<gt.rules.nInternalActivities; i++)\n"
      "\t\t\tstd::fprintf(f, \"%d \", gen.c.rooms[i]==UNALLOCATED_SPACE || gen.c.rooms[i]==UNSPECIFIED_ROOM ? -1 : gen.c.rooms[i]);\n"

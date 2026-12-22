@@ -1,25 +1,3 @@
--- How large each part of the state and the scratch space is, and the bounds of the numbers in it.
---
--- This is all that is promised: an index is always in its table, and nothing overflows. That a timetable is right, that the search is the
--- original's, and that the words of hours say the same as the timetables, isn't said here. Comparing with the original's results tests those.
+-- What `speed_board` promises, under the names that the contracts here use. Nothing more is said here: its file says what that leaves out.
 
-
-from Prim.Native.Nat use ℕ, ◌+◌, ◌*◌, ◌<◌, ◌≤◌, ◌^◌
-from Rattle.generate_input.specs use any
-from Rattle.generate_input.types use sizes-Sizes as Sizes
-from Rattle.speed_search.types use masks-Masks as Masks
-from Rattle.table.specs use ListsOf, RowOf, Table2Of
-from Rattle.table.types use grid-Table2 as Table2, lists-Lists as Lists, row-Row as Row
-from native.List use length
-from std.Path use ◌≡◌
-
-abbrev pub MasksOf : Masks → (rows width : ℕ) → Type 0
-MasksOf masks rows width = (masks.rows ≡ rows) × (masks.width ≡ width)
-
--- Teachers and subgroups together.
-abbrev pub people : Sizes → ℕ
-people sizes = sizes.teachers + sizes.subgroups
-
--- The parts are for the same school.
-abbrev pub Agree : (problem fixed board : Sizes) → Type 0
-Agree problem fixed board = (fixed ≡ problem) × (board ≡ problem)
+pub from Rattle.speed_board.specs use Agree, MasksOf, people

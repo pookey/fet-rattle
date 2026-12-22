@@ -1,0 +1,176 @@
+//! Teachers' and students' max days per week, as in `generate_teachers::max_days`, which cites the original.
+
+ghost { use Rattle.generate_input.specs as given };
+
+use crate::week::{Trial, Week};
+use generate_input::chance::{choose, skip};
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed};
+use table::{ANY, Row};
+
+/// The original's `INF`.
+const INF: usize = 2000000000;
+
+/// What the original keeps for a day that could be emptied: whether it has an activity that isn't going already (`occupiedDay`),
+/// whether all of those can go (`canEmptyDay`), how many they are (`_nConflActivities`), and for the top level the fewest and the
+/// sum of their recent removals and the first place of one in the order (`_minWrong`, `_nWrong`, `_minIndexAct`).
+#[derive(Clone, Copy)]
+struct Day {
+    occupied: bool,
+    can_empty: bool,
+    count: usize,
+    least: usize,
+    sum: usize,
+    rank: usize,
+}
+
+/// Finds what else has to go so that the activity's teachers don't have too many days. False if that isn't possible.
+pub fn limit_teacher_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let days = &p.extra.days;
+    for place in days.of.start(t.act)..days.of.end(t.act) {
+        let who = days.of.get(place);
+        if !skip(days.weight.get(who), rng) && !free_a_day(p, b, week, rng, t, who, days.max.get(who))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for its subgroups.
+pub fn limit_group_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let days = &p.extra.student_days;
+    for place in days.of.start(t.act)..days.of.end(t.act) {
+        let who = days.of.get(place);
+        if !skip(days.weight.get(who), rng) && !free_a_day(p, b, week, rng, t, p.sizes.teachers + who, days.max.get(who))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn free_a_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    // `assert(maxDays>=0)` and, when there are too many days, `assert(maxDays>0)`.
+    if max == NONE || max == 0 {
+        return Err(Stop::Internal(20));
+    }
+    let mut taken: usize = 0;
+    for day in 0..p.sizes.days {
+        if day == t.day || b.busy.get(who, day) != 0 {
+            taken = taken.saturating_add(1);
+        }
+    }
+    if taken <= max { Ok(true) } else { empty_a_day(p, b, week, rng, t, who, max) }
+}
+
+/// If the days with an activity that isn't going already are too many, picks one whose activities can all go, and adds them to
+/// those that go. False if there is none.
+fn empty_a_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut occupied: usize = 1;
+    let mut best = Day { occupied: true, can_empty: true, count: p.sizes.acts, least: INF, sum: INF, rank: p.sizes.acts };
+    let mut ties = Row::empty(ANY);
+    for day in 0..usize::min(p.sizes.days, ANY) {
+        if day != t.day {
+            let stats = look_at(p, b, &week.found, who, day)?;
+            if stats.occupied {
+                occupied = occupied.saturating_add(1);
+            }
+            if stats.can_empty {
+                if is_better(stats, best, t.level) {
+                    best = stats;
+                    ties.truncate(0);
+                }
+                if !is_better(best, stats, t.level) {
+                    ties.push(day);
+                }
+            }
+        }
+    }
+    if occupied <= max {
+        return Ok(true);
+    }
+    if ties.len() == 0 {
+        return Ok(false);
+    }
+    let pick = choose(rng, ties.len())?;
+    week.take_day(b, who, ties.get(pick))?;
+    Ok(true)
+}
+
+/// What a day has, without the activities in `found`.
+fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Result<Day, Stop>
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let mut stats = Day { occupied: false, can_empty: false, count: 0, least: INF, sum: 0, rank: p.sizes.acts };
+    let mut stuck = false;
+    let list = b.days.row(b.days.place(who, day)?);
+    for i in 0..list.len() {
+        let act = list.get(i);
+        if !found.contains(act) {
+            stats.occupied = true;
+            if b.moved.get(act) == 1 {
+                stuck = true;
+            } else {
+                let removed = b.tried.get(act, b.slot_of(act)?);
+                stats.least = usize::min(stats.least, removed);
+                stats.rank = usize::min(stats.rank, b.ranks.get(act));
+                stats.sum = stats.sum.saturating_add(removed);
+                stats.count = stats.count.saturating_add(1);
+            }
+        }
+    }
+    stats.can_empty = stats.occupied && !stuck;
+    Ok(stats)
+}
+
+/// Below the top level the day with the fewest activities is the best, else the least by `_minWrong`, then `_nWrong`, then the count,
+/// then `_minIndexAct`.
+fn is_better(a: Day, b: Day, level: usize) -> bool {
+    if level > 0 {
+        return a.count < b.count;
+    }
+    if a.least != b.least {
+        return a.least < b.least;
+    }
+    if a.sum != b.sum {
+        return a.sum < b.sum;
+    }
+    if a.count != b.count {
+        return a.count < b.count;
+    }
+    a.rank < b.rank
+}
+
+impl Week {
+    /// Adds the activities of that day that aren't going yet: `_activitiesForDay`.
+    fn take_day(&mut self, b: &Board, who: usize, day: usize) -> Result<(), Stop>
+        requires { b.now.sizes ≡ self.old.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let list = b.days.row(b.days.place(who, day)?);
+        for i in 0..list.len() {
+            self.insert(list.get(i));
+        }
+        Ok(())
+    }
+
+    fn insert(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.found.insert(act);
+    }
+}

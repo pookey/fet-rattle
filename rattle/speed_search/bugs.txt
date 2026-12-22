@@ -1,27 +1,10 @@
-# Words of hours, and what is worked out once
-src/masks.rt | row * width + column | row * width + column + 1
-src/people.rt | subgroups.push(p.sizes.teachers + who); | subgroups.push(p.sizes.teachers + who + 1);
-src/people.rt | for i in 0..acts.len() { | for i in 0..acts.len() + 1 {
-src/fixed.rt | if sizes.hours > MOST || sizes.days > MOST { | if sizes.days > MOST {
+# The slots, the rooms, the levels, the search and the outer loop
 src/view.rt | if apart > 63 - day { 63 } else { day + apart } | day + apart
 src/view.rt | self.set_day(day, taken, stuck); | self.set_day(day + 1, taken, stuck);
-# The board
-src/board.rt | if at >= p.sizes.slots {\n                return Err(Stop::Internal(2)); | if at > p.sizes.slots {\n                return Err(Stop::Internal(2));
-src/board.rt | if who < p.sizes.teachers {\n                self.recount | if who <= p.sizes.teachers {\n                self.recount
-src/board.rt | if room < self.room_count { | if room <= self.room_count {
-src/board.rt | if week >= ANY { | if week > ANY {
-src/board.rt | let value = if there { act } else { p.sizes.acts }; | let value = if there { act } else { p.sizes.acts + 1 };
-src/board.rt | if more && count + 1 < ANY { | if more && count + 1 <= ANY {
-src/board.rt | if !more && count > 0 { | if !more {
-# Rooms, gaps and the levels
 src/rooms.rt | if at >= self.sizes.slots || room >= self.count { | if at >= self.sizes.slots || room > self.count {
 src/rooms.rt | if end > self.conflicts.len() { | if end > self.conflicts.len() + 1 {
-src/gaps.rt | if one < self.sizes.acts && one != before | if one != before
-src/gaps.rt | if pick >= self.choices.len() { | if pick > self.choices.len() {
 src/work.rt | start <= end && end <= self.conflicts.len() | start <= end && end <= self.conflicts.len() + 1
 src/work.rt | 0 < i && i < self.order.len() && self.costs | i < self.order.len() && self.costs
-src/learn.rt | while at > start && self.get | while at >= start && self.get
-# The search and the outer loop
 src/swap.rt | if levels.len() == 0 || !b.count_call() { | if !b.count_call() {
 src/swap.rt | if !mine.sizes.same(&p.sizes) { | if mine.sizes.same(&p.sizes) {
 src/swap.rt | if slot >= p.sizes.slots {\n            return Err(Stop::Internal(17)); | if slot > p.sizes.slots {\n            return Err(Stop::Internal(17));
@@ -33,3 +16,6 @@ src/run.rt | self.put(b, place + 1 + i, self.lost.get(i)); | self.put(b, place +
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
 src/run.rt | if !rooms.sizes.same(&p.sizes) { | if rooms.sizes.same(&p.sizes) {
+src/ties.rt | if at < p.sizes.slots {\n            let ignored | if at <= p.sizes.slots {\n            let ignored
+src/ties.rt | if at < p.sizes.slots && f.day_of | if at <= p.sizes.slots && f.day_of
+src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;

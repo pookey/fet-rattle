@@ -2,6 +2,7 @@
 
 ghost { use Rattle.table.specs as sized };
 
+use crate::limited::Limited;
 use crate::masks::{MOST, Masks, hours_from};
 use crate::people::People;
 use generate_input::problem::ALWAYS;
@@ -12,18 +13,19 @@ use table::Row;
 pub struct Fixed {
     pub sizes: Sizes,
     pub people: People,
+    pub limited: Limited,
     /// For each activity and day, the hours at which it can't start, and those at which a draw decides it.
     pub never: Masks,
     pub maybe: Masks,
-    /// For each teacher and day, the hours that count as a gap if they are between two activities.
+    /// For each teacher and subgroup and day, the hours that count as a gap if they are between two activities.
     pub idle: Masks,
     /// The day and the hour of each slot.
     pub day_of: Row,
     pub hour_of: Row,
     ghost small: { (sizes.days ≤ 63) × (sizes.hours ≤ 63) },
-    ghost for_people: { people.sizes ≡ sizes },
+    ghost for_people: { (people.sizes ≡ sizes) × (limited.sizes ≡ sizes) },
     ghost for_masks: {
-        specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle sizes.teachers sizes.days
+        specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle (specs.people sizes) sizes.days
     },
     ghost for_slots: { sized.RowOf day_of sizes.slots sizes.days × sized.RowOf hour_of sizes.slots sizes.hours },
 }
@@ -46,7 +48,7 @@ impl Fixed {
         }
         let never = list_starts(p, ALWAYS, ALWAYS)?;
         let maybe = list_starts(p, 1, ALWAYS - 1)?;
-        Some(Fixed { sizes, people: People::new(p), never, maybe, idle: list_idle(p)?, day_of, hour_of })
+        Some(Fixed { sizes, people: People::new(p), limited: Limited::new(p), never, maybe, idle: list_idle(p)?, day_of, hour_of })
     }
 
     /// The hours that an activity takes in its day, if it starts at this slot.
@@ -78,14 +80,24 @@ fn list_starts(p: &Problem, least: usize, most: usize) -> Option<Masks>
 
 fn list_idle(p: &Problem) -> Option<Masks>
     requires { p.now.sizes.hours ≤ 63 }
-    ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks p.now.sizes.teachers p.now.sizes.days }
+    ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks (specs.people p.now.sizes) p.now.sizes.days }
 {
-    let mut idle = Masks::new(p.sizes.teachers, p.sizes.days)?;
+    let mut idle = Masks::new(p.sizes.teachers + p.sizes.subgroups, p.sizes.days)?;
     for who in 0..p.sizes.teachers {
         for day in 0..p.sizes.days {
             for hour in 0..p.sizes.hours {
                 if p.breaks.get(0, day, hour) == 0 && p.teacher_off.get(who, day, hour) == 0 {
                     idle.set(who, day, idle.get(who, day) | hours_from(hour, 1));
+                }
+            }
+        }
+    }
+    for who in 0..p.sizes.subgroups {
+        let row = p.sizes.teachers + who;
+        for day in 0..p.sizes.days {
+            for hour in 0..p.sizes.hours {
+                if p.breaks.get(0, day, hour) == 0 && p.subgroup_off.get(who, day, hour) == 0 {
+                    idle.set(row, day, idle.get(row, day) | hours_from(hour, 1));
                 }
             }
         }

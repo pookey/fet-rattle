@@ -1,0 +1,79 @@
+//! Activities that have to start at the same time, hour or day, and activities that must not overlap, as in `generate_trial::ties`, which
+//! cites the original.
+
+use crate::swap::claim;
+use generate_input::chance::skip;
+use generate_input::links::Links;
+use generate_input::Problem;
+use rng::Rng;
+use speed_board::{Board, Fixed};
+use table::Row;
+
+/// What two activities that start together have in common.
+#[derive(Clone, Copy)]
+enum Common {
+    Time,
+    Hour,
+    Day,
+}
+
+/// Finds what else has to go if `act` has this slot. False if that isn't possible.
+pub fn keep_ties(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, slot: usize, found: &mut Row) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let ties = &p.extra.ties;
+    keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found)
+        && keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found)
+        && keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found)
+        && keep_from_overlapping(p, f, b, rng, &ties.apart, act, slot, found)
+}
+
+/// The original draws for each of the others that has a time, before it looks at that time.
+fn keep_together(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, links: &Links, common: Common, act: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (links.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots {
+            let ignored = skip(links.weight.get(place), rng);
+            let agree = match common {
+                Common::Time => slot == at,
+                Common::Hour => f.hour_of.get(slot) == f.hour_of.get(at),
+                Common::Day => f.day_of.get(slot) == f.day_of.get(at),
+            };
+            if !ignored && !agree && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Here the original draws only for those on the same day.
+fn keep_from_overlapping(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, links: &Links, act: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (links.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let (day, bits) = (f.day_of.get(slot), f.bits(p, act, slot));
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots && f.day_of.get(at) == day {
+            let ignored = skip(links.weight.get(place), rng);
+            if !ignored && f.bits(p, other, at) & bits != 0 && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}

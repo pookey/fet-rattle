@@ -6,6 +6,7 @@
 #          app-cut  the same without the blocks of `randomSwap` that the port hasn't got
 #          best-cut app-cut without assertions and for this machine's processor: the fastest C++ for the same work
 #          search, search-cut   app and app-cut with the smarter search of SEARCH_PATCHES (patches/fet-VERSION-search)
+#          search-plain   the smarter search with stock options and no profile, which is quicker to build (makes its expected results)
 #          orig     the original with the trial's output only, stock options (makes the dumps and the expected results)
 set -eu
 work=$1; variant=$2; training=$3
@@ -27,7 +28,7 @@ build() { # compile options, link options
     -DCMAKE_EXE_LINKER_FLAGS="$2" > "$b.log" 2>&1 && cmake --build "$b" --parallel "${JOBS:-2}" >> "$b.log" 2>&1 || { tail -30 "$b.log"; exit 1; }
   mkdir -p "$work/bin/$variant"; cp "$(find "$b" -name fet-cl -type f)" "$work/bin/$variant/fet-cl"
 }
-if [ "$variant" = orig ]; then CXX=g++ build "" ""; echo "built orig"; exit; fi
+case $variant in orig | search-plain) CXX=g++ build "" ""; echo "built $variant"; exit ;; esac
 raw=$(mktemp -d)
 build "-fprofile-generate=$raw" "-fuse-ld=lld"
 # The trial ends the program with _Exit, which would skip writing the profile, so training runs without FET_TRIAL_RESULT.

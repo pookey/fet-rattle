@@ -1,0 +1,21 @@
+//! Where every activity is, in the data layout of `speed_search`: a day of a teacher or a subgroup is one word with a bit for each hour, and
+//! what is worked out once before the search: the people of each activity, their limits, and the hours that can't be used.
+//!
+//! The proofs say that it never panics or reads outside its tables.
+//!
+//! Part of a port of FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod board;
+pub mod days;
+pub mod fixed;
+pub mod learn;
+pub mod limited;
+pub mod masks;
+pub mod people;
+
+pub use board::Board;
+pub use fixed::Fixed;
+pub use masks::Masks;

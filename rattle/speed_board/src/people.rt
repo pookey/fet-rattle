@@ -2,6 +2,7 @@
 
 ghost { use Rattle.table.specs as sized };
 
+use crate::limited::is_kept;
 use generate_input::{Problem, Sizes};
 use table::{Lists, Row, Stacks};
 
@@ -18,14 +19,14 @@ pub struct People {
 }
 
 impl People {
-    /// A subgroup is left out of an activity's list if those before it in the list have all of its activities, since they show each
+    /// A subgroup that has limits of its own is always kept. Another one is left out of an activity's list if those before it in the list have all of its activities, since they show each
     /// clash first. Large schools have over a thousand subgroups, most of them with activities in common.
     pub fn new(p: &Problem) -> People
         ensures { result.sizes ≡ p.now.sizes }
     {
         let count = p.sizes.teachers + p.sizes.subgroups;
         let acts_of = activities_of(p);
-        let mut used = Row::new(p.sizes.subgroups, 2, 0);
+        let mut used = list_kept(p);
         // For each activity, the last activity in whose list it was seen.
         let mut seen = Row::new(p.sizes.acts, p.sizes.acts + 1, p.sizes.acts);
         let mut subgroups = Lists::new(count);
@@ -41,6 +42,17 @@ impl People {
         }
         People { sizes: p.sizes, count, all: list_all(p, &used, count), subgroups }
     }
+}
+
+/// 1 for each subgroup whose own timetable is needed.
+fn list_kept(p: &Problem) -> Row
+    ensures { sized.RowOf result p.now.sizes.subgroups 2 }
+{
+    let mut kept = Row::empty(2);
+    for who in 0..p.sizes.subgroups {
+        kept.push(if is_kept(p, who) { 1 } else { 0 });
+    }
+    kept
 }
 
 /// The activities of each subgroup.

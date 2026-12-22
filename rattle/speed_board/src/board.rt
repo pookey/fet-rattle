@@ -3,6 +3,7 @@
 ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
+use crate::days::DayLists;
 use crate::fixed::Fixed;
 use crate::learn::Rates;
 use crate::masks::{Masks, cost};
@@ -15,7 +16,9 @@ pub struct Board {
     pub times: Row,
     /// The room of each activity, or `ANY - 1` for none.
     pub rooms: Row,
-    /// 1 for an activity that this round has moved, which can't be moved again.
+    /// 1 for an activity that this round has moved, which can't be moved again: `swappedActivities`.
+    pub swapped: Row,
+    /// 1 for an activity that can't have another time: one of those, or one whose time is fixed (`fixedTimeActivity`).
     pub moved: Row,
     /// How often an activity was removed from a slot lately: `triedRemovals`.
     pub tried: Table2,
@@ -33,6 +36,7 @@ pub struct Board {
     pub costs: Table2,
     pub week: Row,
     pub rates: Rates,
+    pub days: DayLists,
     undo_acts: Row,
     undo_times: Row,
     undo_rooms: Row,
@@ -43,6 +47,7 @@ pub struct Board {
     pub all_moves: usize,
     ghost for_acts: {
         sized.RowOf times sizes.acts (sizes.slots + 1) × sized.RowOf rooms sizes.acts given.any × sized.RowOf moved sizes.acts 2
+        × sized.RowOf swapped sizes.acts 2
         × sized.Table2Of tried sizes.acts sizes.slots given.any × sized.RowOf ranks sizes.acts (sizes.acts + 1)
         × (length rates.items ≡ sizes.acts)
     },
@@ -51,6 +56,7 @@ pub struct Board {
         × specs.MasksOf busy (specs.people sizes) sizes.days × specs.MasksOf stuck (specs.people sizes) sizes.days
     },
     ghost for_teachers: { sized.Table2Of costs sizes.teachers sizes.days given.any × sized.RowOf week sizes.teachers given.any },
+    ghost for_days: { days.sizes ≡ sizes },
     ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) × (undo_rooms.bound ≡ given.any) },
 }
 
@@ -58,15 +64,17 @@ pub struct Board {
 pub const NO_ROOM: usize = ANY - 1;
 
 impl Board {
-    pub fn new(sizes: Sizes, limit: usize, rooms: usize) -> Option<Board>
-        ensures { (b : types.board-Board) → result ≡ Some b → b.sizes ≡ sizes }
+    pub fn new(p: &Problem, limit: usize, rooms: usize) -> Option<Board>
+        ensures { (b : types.board-Board) → result ≡ Some b → b.sizes ≡ p.now.sizes }
     {
+        let sizes = p.sizes;
         let people = sizes.teachers + sizes.subgroups;
         Some(Board {
             sizes,
             times: Row::new(sizes.acts, sizes.slots + 1, sizes.slots),
             rooms: Row::new(sizes.acts, ANY, NO_ROOM),
-            moved: Row::new(sizes.acts, 2, 0),
+            swapped: Row::new(sizes.acts, 2, 0),
+            moved: p.fixed.copy(),
             tried: Table2::new(sizes.acts, sizes.slots, ANY, 0)?,
             ranks: Row::new(sizes.acts, sizes.acts + 1, 0),
             cells: Table2::new(sizes.slots, people, sizes.acts + 1, sizes.acts)?,
@@ -77,6 +85,7 @@ impl Board {
             costs: Table2::new(sizes.teachers, sizes.days, ANY, 0)?,
             week: Row::new(sizes.teachers, ANY, 0),
             rates: Rates::new(sizes.acts),
+            days: DayLists::new(p)?,
             undo_acts: Row::empty(sizes.acts),
             undo_times: Row::empty(sizes.slots + 1),
             undo_rooms: Row::empty(ANY),
@@ -189,11 +198,13 @@ impl Board {
         Ok(())
     }
 
-    /// Says whether an activity can still be moved: 1 if it can't.
-    pub fn set_moved(&mut self, p: &Problem, f: &Fixed, act: usize, value: usize)
-        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (value < 2) }
+    /// Says whether an activity was moved in this round: 1 if it was. One with a fixed time can't have another one in any case.
+    pub fn set_moved(&mut self, p: &Problem, f: &Fixed, act: usize, swapped: usize)
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (swapped < 2) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        self.mark_swapped(act, swapped);
+        let value = if p.fixed.get(act) == 1 { 1 } else { swapped };
         if self.moved.get(act) == value {
             return;
         }
@@ -207,6 +218,13 @@ impl Board {
                 self.write_stuck(f.people.all.get(place), day, bits, stuck);
             }
         }
+    }
+
+    fn mark_swapped(&mut self, act: usize, value: usize)
+        requires { (act < self.old.sizes.acts) × (value < 2) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.swapped.set(act, value);
     }
 
     fn mark(&mut self, act: usize, value: usize)
@@ -239,6 +257,55 @@ impl Board {
         self.set_place(act, to, room);
         if to < p.sizes.slots {
             self.write(p, f, act, to, true)?;
+        }
+        if from != to && self.days.are_used() {
+            return self.move_day(p, f, act, from, to);
+        }
+        Ok(())
+    }
+
+    /// Moves an activity from the lists of its old day to those of its new one.
+    fn move_day(&mut self, p: &Problem, f: &Fixed, act: usize, from: usize, to: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if from < p.sizes.slots {
+            self.days.remove(act, f.day_of.get(from))?;
+        }
+        if to < p.sizes.slots {
+            self.days.add(act, f.day_of.get(to))?;
+        }
+        Ok(())
+    }
+
+    /// Makes the lists of the days again, in this order of the activities, as each round of the original does.
+    pub fn list_days(&mut self, f: &Fixed, order: &Row) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ f.now.sizes) × (order.now.bound ≡ f.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !self.days.are_used() {
+            return Ok(());
+        }
+        self.clear_days();
+        for i in 0..order.len() {
+            self.add_day(f, order.get(i))?;
+        }
+        Ok(())
+    }
+
+    fn clear_days(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.days.clear();
+    }
+
+    fn add_day(&mut self, f: &Fixed, act: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ f.now.sizes) × (act < f.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let slot = self.times.get(act);
+        if slot < self.sizes.slots {
+            return self.days.add(act, f.day_of.get(slot));
         }
         Ok(())
     }

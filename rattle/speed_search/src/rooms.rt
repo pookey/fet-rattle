@@ -3,10 +3,11 @@
 ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::board::{Board, NO_ROOM};
 use generate_input::chance::{choose, draw_small, skip};
 use generate_input::{Numbers, Problem, ReadError, Sizes, Stop};
 use rng::Rng;
+use speed_board::Board;
+use speed_board::board::NO_ROOM;
 use table::{ANY, Lists, Row, Table2};
 
 /// What `generate` is given about rooms: the file that `oracle/bench/rattle/rooms.py` makes the original write.

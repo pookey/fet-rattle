@@ -2,16 +2,23 @@
 
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::board::Board;
-use crate::fixed::Fixed;
-use crate::gaps::limit_gaps;
-use crate::learn;
-use crate::masks::has;
 use crate::rooms::{Rank, Rooms, WORST};
+use crate::ties::keep_ties;
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
 use generate_input::{LEVELS, Problem, Stop};
 use rng::Rng;
+use speed_board::Board;
+use speed_board::Fixed;
+use speed_board::learn;
+use speed_board::masks::has;
+use speed_limits::gaps::limit_gaps;
+use speed_limits::max_days::{limit_group_days, limit_teacher_days};
+use speed_limits::max_hours::limit_group_hours;
+use speed_limits::min_hours::limit_group_min;
+use speed_limits::students::{limit_early, limit_week_gaps};
+use speed_limits::teacher_hours::{limit_teacher_hours, limit_teacher_min};
+use speed_limits::Trial;
 use table::{ANY, Row};
 
 /// From this level on, FET's own search tries only the best slot.
@@ -102,7 +109,7 @@ fn try_slots(
         let (day, first) = (f.day_of.get(slot), f.hour_of.get(slot));
         if !has(f.never.get(act, day), first) {
             if let Some(room) = work.try_slot(p, f, rooms, b, rng, level, act, slot, day, first)? {
-                if work.found.len() == 0 {
+                if work.week.found.len() == 0 {
                     return Ok(Some((slot, room)));
                 }
                 work.keep(b, mine, level, slot, room)?;
@@ -141,7 +148,7 @@ impl Work {
         ensures sizes { self.new.sizes ≡ self.old.sizes }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
-        self.found.truncate(0);
+        self.week.found.truncate(0);
         if has(f.maybe.get(act, day), first) && !skip(p.not_allowed.get(act, slot), rng) {
             return Ok(None);
         }
@@ -151,20 +158,71 @@ impl Work {
         }
         self.bar.start_slot();
         if self.view.is_taken(day, bits) {
-            find_clashes(p, f, b, act, slot, &mut self.found)?;
+            find_clashes(p, f, b, act, slot, &mut self.week.found)?;
             if self.is_hopeless(b, day, false) {
                 return Ok(None);
             }
         }
         if self.view.is_near(day) {
-            if !keep_apart(p, f, b, rng, act, day, first, &mut self.found) || self.is_hopeless(b, day, true) {
+            if !keep_apart(p, f, b, rng, act, day, first, &mut self.week.found) || self.is_hopeless(b, day, true) {
                 return Ok(None);
             }
         }
-        if !limit_gaps(p, f, b, self, rng, level, act, day, bits)? || self.bar.is_useless(&b.rates, &self.found) {
+        let t = Trial { level, act, day, bits };
+        let some = f.limited.some.get(act) == 1;
+        if some && !self.keep_groups(p, f, b, rng, t, slot)? {
             return Ok(None);
         }
-        self.choice.choose_room(p, rooms, b, rng, &mut self.found, level, act, slot)
+        if !limit_gaps(p, f, b, &mut self.week, rng, t)? || self.is_useless(b) {
+            return Ok(None);
+        }
+        if some && !self.keep_teachers(p, f, b, rng, t)? {
+            return Ok(None);
+        }
+        self.choice.choose_room(p, rooms, b, rng, &mut self.week.found, level, act, slot)
+    }
+
+    /// The constraints between the minimum days and the teachers' gaps, in the original's order: ties, the students' limits, and teachers' max
+    /// days. The search that learns looks after each whether the slot can still be chosen.
+    fn keep_groups(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(keep_ties(p, f, b, rng, t.act, slot, &mut self.week.found)
+            && !self.is_useless(b)
+            && limit_group_days(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_early(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_group_hours(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_group_min(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b))
+    }
+
+    /// Those after the teachers' gaps.
+    fn keep_teachers(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(limit_teacher_hours(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && limit_teacher_min(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b))
+    }
+
+    #[inline(always)]
+    fn is_useless(&mut self, b: &Board) -> bool
+        requires { b.now.sizes ≡ self.old.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.bar.is_useless(&b.rates, &self.week.found)
     }
 
     /// Whether the slot can't be chosen any more, and no numbers would be drawn for it in FET's own search.
@@ -173,7 +231,7 @@ impl Work {
         requires { (b.now.sizes ≡ self.old.sizes) × (day < 64) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.bar.is_useless(&b.rates, &self.found) || self.found.len() >= self.enough && self.view.is_quiet(day, near_done)
+        self.is_useless(b) || self.week.found.len() >= self.enough && self.view.is_quiet(day, near_done)
     }
 
     /// Keeps the slot and what has to go for it, unless only a better one could be chosen.
@@ -181,13 +239,13 @@ impl Work {
         requires { (b.now.sizes ≡ self.old.sizes) × (mine.old.sizes ≡ self.old.sizes) × (slot < self.old.sizes.slots) × (room < given.any) }
         ensures { (self.new.sizes ≡ self.old.sizes) × (mine.new.sizes ≡ mine.old.sizes) }
     {
-        let count = self.found.len();
+        let count = self.week.found.len();
         if self.learns {
-            mine.keep(&self.found, slot, room)?;
-            let cost = mine.sink(&b.rates, &self.found, slot);
+            mine.keep(&self.week.found, slot, room)?;
+            let cost = mine.sink(&b.rates, &self.week.found, slot);
             self.bar.finish_slot(cost);
         } else if count < self.enough {
-            mine.keep(&self.found, slot, room)?;
+            mine.keep(&self.week.found, slot, room)?;
             if level >= BEST_ONLY_FROM {
                 self.enough = count;
             }
@@ -237,7 +295,7 @@ fn add_clash(b: &Board, slot: usize, who: usize, found: &mut Row)
 
 /// Adds an activity to those that have to go. False if it can't be moved.
 #[inline(always)]
-fn claim(b: &Board, act: usize, found: &mut Row) -> bool
+pub fn claim(b: &Board, act: usize, found: &mut Row) -> bool
     requires { (act < b.now.sizes.acts) × (found.old.bound ≡ b.now.sizes.acts) }
     ensures { found.new.bound ≡ found.old.bound }
 {
