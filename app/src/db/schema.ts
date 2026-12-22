@@ -147,7 +147,7 @@ export const jobs = sqliteTable(
     revision: integer("revision").notNull(),
     state: text("state", { enum: JOB_STATES }).notNull().default("queued"),
     stopRequested: integer("stop_requested", { mode: "boolean" }).notNull().default(false),
-    /** { timeLimitSeconds } */
+    /** { timeLimitSeconds, fileName, engine }; no engine on jobs from before there was a choice (src/engine/engines.ts) */
     settings: text("settings", { mode: "json" }).notNull(),
     /** The six seed components given to fet-cl, so a job can be repeated exactly. */
     seeds: text("seeds", { mode: "json" }).notNull(),

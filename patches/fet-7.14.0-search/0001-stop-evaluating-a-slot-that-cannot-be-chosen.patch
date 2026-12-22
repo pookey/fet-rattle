@@ -1,0 +1,1694 @@
+Stop evaluating a slot that cannot be chosen
+
+Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The search chooses as before, but draws fewer random numbers, so the same seeds give other timetables. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -128,6 +128,8 @@
+ 
+ const int MAX_LEVEL=14;
+ 
++const int LEVEL_ONLY_BEST_SLOT=5; //from this level on, only the best slot is tried. 7 might also be used? This is a value found practically.
++
+ const int LEVEL_STOP_CONFLICTS_CALCULATION=MAX_LEVEL;
+ 
+ const int INF=2000000000;
+@@ -10053,6 +10055,11 @@
+ 	
+ 	ncallsrandomswap++;
+ 	
++	//search patch: when a slot can no longer be chosen, stop evaluating it. The conflicting activities of a slot are only ever added to.
++	int leastConflicts=INF; //of the slots evaluated so far
++	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
++	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
++	
+ 	//speed patch: find the rows of this level once
+ 	int* const selectedRoomLevel=selectedRoomL[level];
+ 	int* const permLevel=permL[level];
+@@ -10102,6 +10109,12 @@
+ 
+ 		nConflActivities[newtime]=0;
+ 		conflActivities[newtime].clear();
++		
++		auto slotIsUseless=[&]()->bool{
++			if(onlyFreeSlot)
++				return nConflActivities[newtime]>0;
++			return onlyBestSlot && nConflActivities[newtime]>=leastConflicts;
++		};
+ 
+ 		int d=newtime%gt.rules.nDaysPerWeek;
+ 		int h=newtime/gt.rules.nDaysPerWeek;
+@@ -10447,6 +10460,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10540,6 +10557,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10632,6 +10653,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10668,6 +10693,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10706,6 +10735,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10988,6 +11021,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11029,6 +11066,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11067,6 +11108,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 		//care about min gaps between activities
+@@ -11124,6 +11169,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11185,6 +11234,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11225,6 +11278,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11263,6 +11320,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11301,6 +11362,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11349,6 +11414,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11404,6 +11473,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11509,6 +11582,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11578,6 +11655,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11973,6 +12054,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12055,6 +12140,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12137,6 +12226,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12231,6 +12324,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12299,6 +12396,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12784,6 +12885,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12852,6 +12957,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12920,6 +13029,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13333,6 +13446,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13423,6 +13540,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13525,6 +13646,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13827,6 +13952,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end activities occupy max sets of time slots from selection
+ 
+@@ -13903,6 +14032,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13977,6 +14110,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14076,6 +14213,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14175,6 +14316,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 		
+@@ -15358,6 +15503,10 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -16154,6 +16303,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max days per week
+ 
+@@ -16522,6 +16677,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max three consecutive days
+ 
+@@ -16735,6 +16896,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max real days per week
+ 
+@@ -16984,6 +17151,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students afternoons early
+ 
+@@ -17232,6 +17405,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students mornings early
+ 
+@@ -17424,6 +17603,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max afternoons per week
+ 
+@@ -17617,6 +17802,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		////////////////////////////END students max mornings per week
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -17913,6 +18104,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students interval max days per week
+ 
+@@ -18561,6 +18758,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max span per day
+ 
+@@ -19205,6 +19408,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students min resting hours
+ 
+@@ -19411,6 +19620,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students min resting hours between morning and afternoon
+ 
+@@ -19579,6 +19794,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students early max beginnings at second hour
+ 
+@@ -19672,6 +19893,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max gaps per week
+ 
+@@ -19854,6 +20081,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per day
+ 
+@@ -20022,6 +20255,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max gaps per week for real days
+ 
+@@ -20206,6 +20445,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per real day
+ 
+@@ -20606,6 +20851,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -20739,6 +20990,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21155,6 +21412,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21341,6 +21604,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21589,6 +21858,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21742,6 +22017,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21916,6 +22197,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -22123,6 +22410,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -23114,6 +23407,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end students(s) min hours daily
+ 
+@@ -23303,6 +23602,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) min mornings or afternoons per week
+ 
+@@ -23652,6 +23957,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) max activity tags per day from set
+ 
+@@ -24093,6 +24404,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) max activity tags per real day from set
+ 
+@@ -24231,6 +24548,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -24425,6 +24748,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -24513,6 +24842,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -24656,6 +24991,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -24763,6 +25104,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////
+@@ -24839,6 +25186,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////
+@@ -24970,6 +25323,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ ////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25063,6 +25422,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25242,6 +25607,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25424,6 +25795,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25602,6 +25979,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25780,6 +26163,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25992,6 +26381,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -26284,6 +26679,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max days per week
+ 
+@@ -26350,6 +26751,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers no two consecutive days
+ 
+@@ -26718,6 +27125,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max three consecutive days
+ 
+@@ -26927,6 +27340,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max real days per week
+ 
+@@ -27178,6 +27597,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers afternoons early
+ 
+@@ -27428,6 +27853,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers mornings early
+ 
+@@ -27743,6 +28174,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers mornings+afternoons early
+ 
+@@ -27935,6 +28372,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max afternoons per week
+ 
+@@ -28127,6 +28570,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		////////////////////////////END teachers max mornings per week
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -28425,6 +28874,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers interval max days per week
+ 
+@@ -29066,6 +29521,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max span per day
+ 
+@@ -29332,6 +29793,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max span per real day
+ 
+@@ -29546,6 +30013,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers min resting hours
+ 
+@@ -29752,6 +30225,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers min resting hours between morning and afternoon
+ 
+@@ -29825,6 +30304,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per week
+ 
+@@ -29989,6 +30474,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per day
+ 
+@@ -30090,6 +30581,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per morning and afternoon
+ 
+@@ -30189,6 +30686,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max 0 gaps per afternoon
+ 
+@@ -30265,6 +30768,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max gaps per week for real days
+ 
+@@ -30374,6 +30883,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max gaps per real day
+ 
+@@ -30672,6 +31187,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31198,6 +31719,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31331,6 +31858,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31517,6 +32050,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31670,6 +32209,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31844,6 +32389,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -32046,6 +32597,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 				
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -32671,6 +33228,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end teacher(s) min hours daily
+ 
+@@ -33229,6 +33792,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min hours daily real day
+ 
+@@ -33736,6 +34305,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end teacher(s) min days per week
+ 
+@@ -34052,6 +34627,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min real days per week
+ 
+@@ -34214,6 +34795,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min mornings or afternoons per week
+ 
+@@ -34563,6 +35150,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) max activity tags per day from set
+ 
+@@ -35004,6 +35597,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) max activity tags per real day from set
+ 
+@@ -35335,6 +35934,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) occupy max sets of time slots from selection
+ 
+@@ -35668,6 +36273,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) occupy max sets of time slots from selection
+ 
+@@ -35999,6 +36610,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -36089,6 +36706,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36235,6 +36858,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36344,6 +36973,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36420,6 +37055,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36551,6 +37192,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36645,6 +37292,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -36824,6 +37477,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -36999,6 +37658,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -37093,6 +37758,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max hours per term
+ 
+@@ -37243,6 +37914,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max activity tag changes per day
+ 
+@@ -37402,6 +38079,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max activity tag changes per week
+ 
+@@ -37552,6 +38235,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max activity tag changes per day
+ 
+@@ -37711,6 +38400,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max activity tag changes per week
+ 
+@@ -38730,6 +39425,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -38880,6 +39581,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39057,6 +39764,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39134,6 +39847,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39304,6 +40023,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39432,6 +40157,12 @@
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39677,6 +40408,8 @@
+ 		///////////////////////////////
+ 		
+ 		assert(nConflActivities[newtime]==conflActivities[newtime].count());
++		
++		leastConflicts=std::min(leastConflicts, nConflActivities[newtime]);
+ 	}
+ 	
+ 	//stable sorting
+@@ -39990,7 +40723,7 @@
+ 			
+ 			assert(!foundGoodSwap);
+ 			
+-			if(level>=5) //7 might also be used? This is a value found practically.
++			if(level>=LEVEL_ONLY_BEST_SLOT)
+ 				return;
+ 		}
+ 	}

@@ -5,7 +5,8 @@ import { LOST, MAX_RESTARTS, recover } from "../src/worker/main.js";
 import path from "node:path";
 import { openDb } from "../src/db/client.js";
 import { jobFiles, jobs } from "../src/db/schema.js";
-import { seedProblem } from "../src/engine/fetcl.js";
+import { DEFAULT_ENGINE, ENGINE_IDS, ENGINES, engineName } from "../src/engine/engines.js";
+import { engineBinary, generate, seedProblem } from "../src/engine/fetcl.js";
 import { makeApp } from "../src/server/app.js";
 import { makeData } from "../src/server/data.js";
 import { config } from "../src/server/config.js";
@@ -62,6 +63,32 @@ describe("seeds", () => {
   });
 });
 
+describe("engines", () => {
+  it("has one program for each, the default one being FET_CL itself", () => {
+    expect(ENGINES.map((e) => e.id).sort()).toEqual([...ENGINE_IDS].sort());
+    expect(engineBinary(DEFAULT_ENGINE, "/x/fet-cl")).toBe("/x/fet-cl");
+    expect(engineBinary(undefined, "/x/fet-cl")).toBe("/x/fet-cl"); // a job from before there was a choice
+    expect(new Set(ENGINE_IDS.map((id) => engineBinary(id, "/x/fet-cl"))).size).toBe(ENGINE_IDS.length);
+    expect(engineName(undefined)).toBeNull();
+  });
+  it("runs the chosen program, and says so when it isn't there", async () => {
+    const dir = mkdtempSync(path.join(os.tmpdir(), "engine-test-"));
+    const old = process.env.FET_CL;
+    process.env.FET_CL = path.join(dir, "fet-cl");
+    for (const suffix of ["", "-search"]) writeFileSync(path.join(dir, "fet-cl" + suffix), `#!/bin/sh\necho "this is fet-cl${suffix}"\necho Impossible\n`, { mode: 0o755 });
+    const run = (engine?: (typeof ENGINE_IDS)[number]) => generate({ fet: "", baseName: "x", timeLimitSeconds: 5, seeds: [1, 2, 3, 4, 5, 6], workDir: dir, engine });
+    try {
+      expect((await run()).stdout).toContain("this is fet-cl\n");
+      expect((await run("search")).stdout).toContain("this is fet-cl-search\n");
+      await expect(run("original")).rejects.toThrow(/could not be started/);
+    } finally {
+      if (old === undefined) delete process.env.FET_CL;
+      else process.env.FET_CL = old;
+      rmSync(dir, { recursive: true });
+    }
+  });
+});
+
 config.devSignIn = true;
 const db = openDb(":memory:", path.resolve(import.meta.dirname, "../drizzle"));
 const app = makeApp(makeData(db));
@@ -86,9 +113,16 @@ describe("jobs", () => {
     const first = await start(t1, { timeLimitSeconds: 5, seeds: [1, 2, 3, 4, 5, 6] });
     expect(first.status).toBe(201);
     const { id } = await first.json();
+    const engineOf = (job: string) => (db.select().from(jobs).where(eq(jobs.id, job)).get()!.settings as { engine?: string }).engine;
+    expect(engineOf(id)).toBe(DEFAULT_ENGINE);
+    expect((await start(await upload(), { engine: "/bin/sh" })).status).toBe(400);
     expect((await start(t1)).status).toBe(409);
     const max = config.maxActiveJobsPerOrg;
-    for (let i = 1; i < max; i++) expect((await start(await upload())).status).toBe(201);
+    for (let i = 1; i < max; i++) {
+      const r = await start(await upload(), { engine: "search" });
+      expect(r.status).toBe(201);
+      expect(engineOf((await r.json()).id)).toBe("search");
+    }
     expect((await start(await upload())).status).toBe(429);
 
     // The job as the worker leaves it: a timetable folder with FET's data-and-timetable file.

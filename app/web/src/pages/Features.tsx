@@ -26,6 +26,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Every one of FET's time and space constraints, with a sentence explaining each kind.",
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
       "A guide that shows a new timetable what to add, in order.",
+      "Statistics, as FET's: lessons and hours per teacher (against their target), per class and per subject.",
     ],
   },
   {
@@ -41,6 +42,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     title: "Generating",
     items: [
       "FET 7.14's own engine, in a build that is faster and gives the same timetables.",
+      "A choice of engine each time: that one, the original FET, or a new search that is faster still and finds other timetables under the same rules.",
       "Runs on the server: choose a time limit, watch its progress, and leave the page if you like.",
       "Says which activities couldn't be placed and which constraints weren't met.",
       "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
@@ -79,15 +81,13 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
   },
 ];
 
-const COMING: { title: string; text: string }[] = [
-  { title: "A choice of engine", text: "Original FET, the faster build with the same results, or a new search that is faster still and finds different timetables." },
-];
+/** What is being built. The heading is left out while there is nothing here. */
+const COMING: { title: string; text: string }[] = [];
 
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Generate multiple", text: "FET can generate many timetables in one run and keep each. The app generates one at a time." },
   { title: "Divide a year into groups", text: "FET's dialog that makes the groups and subgroups of a year from categories. In the app, add them one by one, or import pupils." },
-  { title: "Statistics", text: "FET's tables of hours per teacher, per students set and per subject." },
   { title: "Activity planning", text: "FET's grid of students sets by subjects, for adding and changing many activities at once." },
   { title: "Advanced lock and unlock", text: "Locking or unlocking every lesson of a day, a teacher, a class or an activity tag. The app locks one lesson at a time, or unlocks them all." },
   { title: "Spread activities and remove redundant constraints", text: "FET's tools that rewrite the minimum days between split lessons, and take out constraints that other ones already cover." },
@@ -125,19 +125,21 @@ export function Features() {
         </div>
       </section>
 
-      <section aria-labelledby="coming" className="mt-12">
-        <h2 id="coming" className="flex items-center gap-2 text-xl font-semibold">
-          <Hammer className="size-5" aria-hidden /> Being built now
-        </h2>
-        <ul className="mt-4 grid gap-4 md:grid-cols-2">
-          {COMING.map((x) => (
-            <li key={x.title} className="card p-5">
-              <h3 className="font-semibold">{x.title}</h3>
-              <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{x.text}</p>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {COMING.length > 0 && (
+        <section aria-labelledby="coming" className="mt-12">
+          <h2 id="coming" className="flex items-center gap-2 text-xl font-semibold">
+            <Hammer className="size-5" aria-hidden /> Being built now
+          </h2>
+          <ul className="mt-4 grid gap-4 md:grid-cols-2">
+            {COMING.map((x) => (
+              <li key={x.title} className="card p-5">
+                <h3 className="font-semibold">{x.title}</h3>
+                <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{x.text}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       <section aria-labelledby="not-yet" className="mt-12">
         <h2 id="not-yet" className="flex items-center gap-2 text-xl font-semibold">

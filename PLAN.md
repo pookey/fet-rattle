@@ -165,6 +165,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U2 done (`docs/status/U2.md`): drag a lesson to move and lock it, FET's lock and unlock all, copying a timetable.
 - U3 (`docs/status/U3.md`): public pages (`web/src/pages/public.tsx`) and the Features page.
 - Impossible timetables explained (`docs/status/impossible.md`): a constraint solver beside FET names the rules and lessons that clash.
+- U4 (`docs/status/U4.md`): Statistics, as FET's.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
