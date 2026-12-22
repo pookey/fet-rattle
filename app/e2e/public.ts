@@ -51,6 +51,16 @@ try {
       step("signed in, the app's footer links to them, and they lead back to the app");
     }
   }
+  // On a phone, the header still fits on one line.
+  const phone = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+  for (const p of PAGES) {
+    await phone.goto(base + p.path);
+    await phone.getByRole("heading", { level: 1, name: p.heading }).waitFor();
+    const h = (await phone.getByRole("link", { name: "Sign in" }).boundingBox())!.height;
+    if (h > 40) problems.push(`${p.path}: "Sign in" wraps on a phone (${h}px high)`);
+    await axe(phone, `${p.path} (phone)`);
+  }
+  step("on a phone, the header fits on one line");
   if (errors.length) problems.push("errors in the page: " + errors.join("; "));
   if (problems.length) throw new Error(problems.join("\n  "));
   console.log("Public pages check passed");
