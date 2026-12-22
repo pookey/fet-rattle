@@ -97,6 +97,17 @@ the stock program and a Rattle binary are interchangeable.
 - Sessions in an `HttpOnly`, `Secure`, `SameSite=Lax` cookie, and an `Origin` check on every change, as 7b does.
 - Invitations: an owner adds an email with a role, and the person gets the membership when they sign in with that verified email.
 
+How it is built (W5, `app/src/server/signin.ts`, `data.ts`):
+- OpenID Connect through `openid-client` 6: authorization code with PKCE (S256), `state` and `nonce`. The state is kept in the
+  database for 10 minutes and must also match a short-lived cookie, so a sign-in finishes only in the browser that started it.
+  The email must be verified (`email_verified`), except for a provider marked `trustEmail` (Microsoft, whose addresses the
+  school's administrator sets). Providers are set in `FET_OIDC`; the app has no client secrets of its own.
+- Email codes: six digits, kept only as a hash, 10 minutes, 5 tries, at most 5 codes an hour for an address. Sent by SMTP
+  (`FET_SMTP_URL`), or written to files (`FET_MAIL_DIR`) for trying it out.
+- Signing in never makes an organisation. Someone with no invitation sees "You're not in an organisation yet". Organisations are
+  made by a platform administrator (`FET_ADMIN_EMAILS`), who becomes the first owner and hands over by inviting the school's owner.
+- The development sign-in (`FET_DEV_SIGNIN`, on in the local Compose file) still makes a person their own organisation.
+
 ## Roles
 | Action | Owner | Editor | Viewer | Published link |
 |---|---|---|---|---|
@@ -108,6 +119,10 @@ the stock program and a Rattle binary are interchangeable.
 | Add or remove members, change roles, rename or delete the organisation | yes | no | no | no |
 
 - An organisation always keeps at least one owner.
+- Anyone may leave an organisation (except its last owner). Only owners see who is invited.
+- Deleting an organisation needs its name typed, and deletes its timetables, revisions, runs and pupils.
+- `app/test/authz.test.ts` tries every API route as owner, editor, viewer, someone of another organisation, and no one, and fails
+  when a route is added without a row in it.
 - A platform administrator can see that organisations exist and how much they use, and can suspend one, but can't open their timetables.
 
 ## Editing together

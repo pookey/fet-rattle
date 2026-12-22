@@ -11,3 +11,6 @@ oracle/logs/
 node_modules/
 app/dist/
 app/data/
+
+# Sign-in secrets for docker compose
+app/.env

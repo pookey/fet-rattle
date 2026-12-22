@@ -3,9 +3,9 @@
 // wall between organisations (docs/design/webapp.md, "Security and personal data").
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Db } from "../db/client.js";
-import { audit, jobFiles, jobs, memberships, orgs, people, pupils, revisions, sessions, timetables, type Role } from "../db/schema.js";
+import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
 import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { readFet } from "../translator/read.js";
@@ -33,7 +33,18 @@ export interface Scope {
 }
 
 const SESSION_DAYS = 30;
+const INVITATION_DAYS = 14;
+const CODE_MINUTES = 10;
+const CODE_ATTEMPTS = 5;
+const CODES_PER_HOUR = 5;
+const OIDC_MINUTES = 10;
 const hash = (token: string) => createHash("sha256").update(token).digest("hex");
+
+/** Refuses to take away the organisation's last owner. */
+function lastOwnerCheck(tx: Pick<Db, "select">, orgId: string) {
+  const owners = tx.select({ n: sql<number>`count(*)` }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.role, "owner"))).get()!.n;
+  if (owners <= 1) throw new HttpError(409, "An organisation needs at least one owner. Make someone else an owner first.");
+}
 
 export function makeData(db: Db) {
   const log = (orgId: string | null, personId: string | null, action: string, target: string | null = null) =>
@@ -77,6 +88,72 @@ export function makeData(db: Db) {
       db.delete(sessions).where(eq(sessions.tokenHash, hash(token))).run();
     },
 
+    /** A sign-in whose email was verified (by an OpenID Connect provider, or by a code sent to it): finds or makes the
+     * person, turns their pending invitations into memberships, and starts a session. A new person gets no organisation
+     * of their own: they join by invitation, or a platform administrator makes one. */
+    signInVerified(email: string, name: string): { token: string; personId: string } {
+      const clean = email.trim().toLowerCase();
+      return db.transaction((tx) => {
+        let person = tx.select().from(people).where(eq(people.email, clean)).get();
+        if (!person) {
+          person = { id: randomUUID(), email: clean, name: name.trim().slice(0, 100) || clean.split("@")[0], createdAt: new Date() };
+          tx.insert(people).values(person).run();
+          tx.insert(audit).values({ personId: person.id, action: "person.create" }).run();
+        }
+        const now = new Date();
+        for (const inv of tx.select().from(invitations).where(and(eq(invitations.email, clean), gt(invitations.expiresAt, now))).all()) {
+          const has = tx.select().from(memberships).where(and(eq(memberships.orgId, inv.orgId), eq(memberships.personId, person.id))).get();
+          if (!has) tx.insert(memberships).values({ orgId: inv.orgId, personId: person.id, role: inv.role }).run();
+          tx.delete(invitations).where(eq(invitations.id, inv.id)).run();
+          tx.insert(audit).values({ orgId: inv.orgId, personId: person.id, action: "invitation.accept", target: inv.id }).run();
+        }
+        const token = randomBytes(32).toString("base64url");
+        tx.insert(sessions).values({ tokenHash: hash(token), personId: person.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86400e3) }).run();
+        tx.insert(audit).values({ personId: person.id, action: "session.create" }).run();
+        return { token, personId: person.id };
+      }, IMMEDIATE);
+    },
+
+    /** A new six-digit code for this email, to be sent to it. At most CODES_PER_HOUR an hour for one address. */
+    newSignInCode(email: string): string {
+      const clean = email.trim().toLowerCase();
+      return db.transaction((tx) => {
+        const hourAgo = new Date(Date.now() - 3600e3);
+        const recent = tx.select({ n: sql<number>`count(*)` }).from(signInCodes).where(and(eq(signInCodes.email, clean), gt(signInCodes.createdAt, hourAgo))).get()!.n;
+        if (recent >= CODES_PER_HOUR) throw new HttpError(429, "Too many codes have been sent to this address. Try again in an hour.");
+        const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
+        tx.insert(signInCodes).values({ id: randomUUID(), email: clean, codeHash: hash(clean + ":" + code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60e3) }).run();
+        return code;
+      }, IMMEDIATE);
+    },
+
+    /** Checks a code against the newest one sent to this email; a few wrong tries use it up. True when it matches, and then
+     * every code for this email is spent. */
+    checkSignInCode(email: string, code: string): boolean {
+      const clean = email.trim().toLowerCase();
+      return db.transaction((tx) => {
+        const row = tx.select().from(signInCodes).where(and(eq(signInCodes.email, clean), gt(signInCodes.expiresAt, new Date()))).orderBy(desc(signInCodes.createdAt)).limit(1).get();
+        if (!row || row.attempts >= CODE_ATTEMPTS) return false;
+        const ok = timingSafeEqual(Buffer.from(row.codeHash), Buffer.from(hash(clean + ":" + code.trim())));
+        if (ok) tx.delete(signInCodes).where(eq(signInCodes.email, clean)).run();
+        else tx.update(signInCodes).set({ attempts: row.attempts + 1 }).where(eq(signInCodes.id, row.id)).run();
+        return ok;
+      }, IMMEDIATE);
+    },
+
+    saveOidcState(v: { state: string; provider: string; codeVerifier: string; nonce: string }) {
+      db.delete(oidcStates).where(sql`${oidcStates.createdAt} < ${Date.now() - OIDC_MINUTES * 60e3}`).run();
+      db.insert(oidcStates).values(v).run();
+    },
+
+    /** The saved sign-in for this state, used once; null if unknown or older than OIDC_MINUTES. */
+    takeOidcState(state: string, provider: string) {
+      const row = db.select().from(oidcStates).where(and(eq(oidcStates.state, state), eq(oidcStates.provider, provider))).get();
+      if (!row) return null;
+      db.delete(oidcStates).where(eq(oidcStates.state, state)).run();
+      return row.createdAt.getTime() < Date.now() - OIDC_MINUTES * 60e3 ? null : row;
+    },
+
     membershipsOf(personId: string) {
       return db
         .select({ id: orgs.id, name: orgs.name, role: memberships.role })
@@ -92,8 +169,121 @@ export function makeData(db: Db) {
     authorize(personId: string, orgId: string, action: Action): Scope {
       const m = db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.personId, personId))).get();
       if (!m) throw new HttpError(404, "No such organisation");
+      const o = db.select({ suspendedAt: orgs.suspendedAt }).from(orgs).where(eq(orgs.id, orgId)).get();
+      if (o?.suspendedAt) throw new HttpError(403, "This organisation is suspended. Its owners can ask the administrator why.");
       if (!ALLOWED[m.role].includes(action)) throw new HttpError(403, "Your role in this organisation doesn't allow that");
       return { orgId, personId, role: m.role } as Scope;
+    },
+
+    // ---- the organisation: members, invitations, its name (the "Roles" table of webapp.md)
+
+    getOrg(s: Scope) {
+      const o = db.select({ id: orgs.id, name: orgs.name, createdAt: orgs.createdAt }).from(orgs).where(eq(orgs.id, s.orgId)).get()!;
+      return { ...o, role: s.role };
+    },
+
+    listMembers(s: Scope) {
+      const members = db
+        .select({ personId: people.id, name: people.name, email: people.email, role: memberships.role, since: memberships.createdAt })
+        .from(memberships)
+        .innerJoin(people, eq(people.id, memberships.personId))
+        .where(eq(memberships.orgId, s.orgId))
+        .orderBy(asc(people.name))
+        .all();
+      // Who is invited is the owners' business.
+      const invited = s.role === "owner" ? db.select({ id: invitations.id, email: invitations.email, role: invitations.role, createdAt: invitations.createdAt, expiresAt: invitations.expiresAt }).from(invitations).where(eq(invitations.orgId, s.orgId)).orderBy(asc(invitations.email)).all() : [];
+      return { members, invited };
+    },
+
+    /** Invites an email with a role; a person who is already a member is refused, and inviting again renews the invitation. */
+    invite(s: Scope, email: string, role: Role) {
+      const clean = email.trim().toLowerCase();
+      return db.transaction((tx) => {
+        const member = tx.select().from(memberships).innerJoin(people, eq(people.id, memberships.personId)).where(and(eq(memberships.orgId, s.orgId), eq(people.email, clean))).get();
+        if (member) throw new HttpError(409, "That person is already a member");
+        tx.delete(invitations).where(and(eq(invitations.orgId, s.orgId), eq(invitations.email, clean))).run();
+        const id = randomUUID();
+        tx.insert(invitations).values({ id, orgId: s.orgId, email: clean, role, invitedBy: s.personId, expiresAt: new Date(Date.now() + INVITATION_DAYS * 86400e3) }).run();
+        tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "invitation.create", target: id }).run();
+        const org = tx.select({ name: orgs.name }).from(orgs).where(eq(orgs.id, s.orgId)).get()!;
+        const by = tx.select({ name: people.name }).from(people).where(eq(people.id, s.personId)).get()!;
+        return { id, orgName: org.name, byName: by.name };
+      }, IMMEDIATE);
+    },
+
+    revokeInvitation(s: Scope, id: string) {
+      const r = db.delete(invitations).where(and(eq(invitations.id, id), eq(invitations.orgId, s.orgId))).run();
+      if (!r.changes) throw new HttpError(404, "No such invitation");
+      log(s.orgId, s.personId, "invitation.revoke", id);
+    },
+
+    /** Changes a member's role. An organisation always keeps at least one owner. */
+    setRole(s: Scope, personId: string, role: Role) {
+      db.transaction((tx) => {
+        const m = tx.select().from(memberships).where(and(eq(memberships.orgId, s.orgId), eq(memberships.personId, personId))).get();
+        if (!m) throw new HttpError(404, "No such member");
+        if (m.role === "owner" && role !== "owner") lastOwnerCheck(tx, s.orgId);
+        tx.update(memberships).set({ role }).where(and(eq(memberships.orgId, s.orgId), eq(memberships.personId, personId))).run();
+        tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: `member.role.${role}`, target: personId }).run();
+      }, IMMEDIATE);
+    },
+
+    /** Removes a member: an owner may remove anyone, and anyone may leave. The last owner can do neither. */
+    removeMember(s: Scope, personId: string) {
+      if (s.role !== "owner" && personId !== s.personId) throw new HttpError(403, "Your role in this organisation doesn't allow that");
+      db.transaction((tx) => {
+        const m = tx.select().from(memberships).where(and(eq(memberships.orgId, s.orgId), eq(memberships.personId, personId))).get();
+        if (!m) throw new HttpError(404, "No such member");
+        if (m.role === "owner") lastOwnerCheck(tx, s.orgId);
+        tx.delete(memberships).where(and(eq(memberships.orgId, s.orgId), eq(memberships.personId, personId))).run();
+        tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "member.remove", target: personId }).run();
+      }, IMMEDIATE);
+    },
+
+    renameOrg(s: Scope, name: string) {
+      db.update(orgs).set({ name }).where(eq(orgs.id, s.orgId)).run();
+      log(s.orgId, s.personId, "org.rename", s.orgId);
+    },
+
+    /** Deletes the organisation and everything in it (the database's cascades: timetables, revisions, pupils, jobs and their
+     * files, members, invitations). The audit log keeps ids only. */
+    deleteOrg(s: Scope) {
+      db.delete(orgs).where(eq(orgs.id, s.orgId)).run();
+      log(null, s.personId, "org.delete", s.orgId);
+    },
+
+    // ---- platform administration: organisations and how much they use, never their timetables
+
+    createOrg(adminPersonId: string, name: string) {
+      const id = randomUUID();
+      db.transaction((tx) => {
+        tx.insert(orgs).values({ id, name }).run();
+        tx.insert(memberships).values({ orgId: id, personId: adminPersonId, role: "owner" }).run();
+        tx.insert(audit).values({ orgId: id, personId: adminPersonId, action: "org.create" }).run();
+      }, IMMEDIATE);
+      return id;
+    },
+
+    listOrgsForAdmin() {
+      return db
+        .select({
+          id: orgs.id,
+          name: orgs.name,
+          createdAt: orgs.createdAt,
+          suspendedAt: orgs.suspendedAt,
+          members: sql<number>`(select count(*) from ${memberships} where ${memberships.orgId} = ${orgs.id})`,
+          timetables: sql<number>`(select count(*) from ${timetables} where ${timetables.orgId} = ${orgs.id})`,
+          jobs: sql<number>`(select count(*) from ${jobs} where ${jobs.orgId} = ${orgs.id})`,
+        })
+        .from(orgs)
+        .orderBy(asc(orgs.name))
+        .all();
+    },
+
+    suspendOrg(adminPersonId: string, orgId: string, suspended: boolean) {
+      const r = db.update(orgs).set({ suspendedAt: suspended ? new Date() : null }).where(eq(orgs.id, orgId)).run();
+      if (!r.changes) throw new HttpError(404, "No such organisation");
+      log(orgId, adminPersonId, suspended ? "org.suspend" : "org.unsuspend", orgId);
     },
 
     // ---- timetables

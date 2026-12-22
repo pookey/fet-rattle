@@ -15,6 +15,9 @@ import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "./config.js";
+import { callbackUrl, finishOidc, mailOn, provider, sendMail, SignInRefused, startOidc } from "./signin.js";
+
+const isAdmin = (p: { email: string }) => config.admins.includes(p.email.toLowerCase());
 import { HttpError, type Action, type Data } from "./data.js";
 
 const COOKIE = "fet_session";
@@ -97,13 +100,73 @@ export function makeApp(data: Data) {
 
   api.get("/health", (c) => c.json({ ok: true }));
 
-  api.get("/config", (c) => c.json({ devSignIn: config.devSignIn, sourceUrl: config.sourceUrl, maxTimeLimitSeconds: config.maxTimeLimitSeconds }));
+  api.get("/config", (c) =>
+    c.json({
+      devSignIn: config.devSignIn,
+      emailSignIn: mailOn(),
+      providers: config.oidc.map((p) => ({ id: p.id, name: p.name })),
+      sourceUrl: config.sourceUrl,
+      maxTimeLimitSeconds: config.maxTimeLimitSeconds,
+    }),
+  );
+
+  const startSession = (c: Context<Env>, token: string) => setCookie(c, COOKIE, token, { httpOnly: true, secure: config.secureCookies, sameSite: "Lax", path: "/", maxAge: 30 * 86400 });
+  const OIDC_COOKIE = "fet_oidc";
+
+  // ---- signing in with OpenID Connect. The state is also kept in a cookie of this browser, so that a sign-in someone else
+  // started can't be finished in it (login CSRF).
+  api.get("/sign-in/oidc/:provider", async (c) => {
+    const p = provider(c.req.param("provider"));
+    if (!p) throw new HttpError(404, "No such way of signing in");
+    const start = await startOidc(p);
+    data.saveOidcState({ state: start.state, provider: p.id, codeVerifier: start.codeVerifier, nonce: start.nonce });
+    setCookie(c, OIDC_COOKIE, start.state, { httpOnly: true, secure: config.secureCookies, sameSite: "Lax", path: "/api/v1/sign-in/oidc", maxAge: 600 });
+    return c.redirect(start.url, 302);
+  });
+
+  api.get("/sign-in/oidc/:provider/callback", async (c) => {
+    const p = provider(c.req.param("provider"));
+    if (!p) throw new HttpError(404, "No such way of signing in");
+    const back = (error?: string) => c.redirect(error ? `/?sign-in-error=${encodeURIComponent(error)}` : "/", 302);
+    const state = c.req.query("state") ?? "";
+    const mine = getCookie(c, OIDC_COOKIE);
+    deleteCookie(c, OIDC_COOKIE, { path: "/api/v1/sign-in/oidc" });
+    if (c.req.query("error")) return back(`${p.name} didn't sign you in (${c.req.query("error")}).`);
+    const saved = state && mine === state ? data.takeOidcState(state, p.id) : null;
+    if (!saved) return back("That sign-in had expired or was started in another browser. Please try again.");
+    try {
+      const url = new URL(c.req.url);
+      const current = new URL(callbackUrl(p.id) + url.search);
+      const who = await finishOidc(p, current, saved);
+      startSession(c, data.signInVerified(who.email, who.name).token);
+      return back();
+    } catch (e) {
+      console.error(`sign-in with ${p.id} failed:`, (e as Error).message);
+      return back(e instanceof SignInRefused ? e.message : "The sign-in didn't work. Please try again.");
+    }
+  });
+
+  // ---- signing in with a code sent by email. The answer never says whether the address is known.
+  api.post("/sign-in/email", async (c) => {
+    if (!mailOn()) throw new HttpError(404, "Signing in by email isn't set up on this server");
+    const body = z.object({ email: z.string().trim().email().max(200) }).parse(await c.req.json());
+    const code = data.newSignInCode(body.email);
+    await sendMail(body.email, `Your sign-in code: ${code}`, `Your code to sign in to Timetabler is ${code}.\n\nIt works for 10 minutes. If you didn't ask for it, you can ignore this email.\n\n${config.publicUrl}\n`);
+    return c.json({ ok: true });
+  });
+
+  api.post("/sign-in/email/verify", async (c) => {
+    if (!mailOn()) throw new HttpError(404, "Signing in by email isn't set up on this server");
+    const body = z.object({ email: z.string().trim().email().max(200), code: z.string().trim().regex(/^\d{6}$/, "The code is six digits") }).parse(await c.req.json());
+    if (!data.checkSignInCode(body.email, body.code)) throw new HttpError(422, "That code isn't right, or has expired. Ask for a new one.");
+    startSession(c, data.signInVerified(body.email, "").token);
+    return c.json({ ok: true });
+  });
 
   api.post("/dev/sign-in", async (c) => {
     if (!config.devSignIn) throw new HttpError(404, "Not found");
     const body = z.object({ email: z.string().email().max(200), name: z.string().max(100).default("") }).parse(await c.req.json());
-    const { token } = data.signInDev(body.email, body.name);
-    setCookie(c, COOKIE, token, { httpOnly: true, secure: config.secureCookies, sameSite: "Lax", path: "/", maxAge: 30 * 86400 });
+    startSession(c, data.signInDev(body.email, body.name).token);
     return c.json({ ok: true });
   });
 
@@ -116,7 +179,83 @@ export function makeApp(data: Data) {
 
   api.get("/me", (c) => {
     const p = person(c);
-    return c.json({ person: p, orgs: data.membershipsOf(p.id) });
+    return c.json({ person: p, orgs: data.membershipsOf(p.id), admin: isAdmin(p) });
+  });
+
+  // ---- the organisation and its people
+  const ROLE = z.enum(["owner", "editor", "viewer"]);
+
+  api.get("/orgs/:org", (c) => c.json(data.getOrg(scope(c, "view"))));
+
+  api.patch("/orgs/:org", async (c) => {
+    const s = scope(c, "manage");
+    const body = z.object({ name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
+    data.renameOrg(s, body.name);
+    return c.json({ ok: true });
+  });
+
+  api.delete("/orgs/:org", async (c) => {
+    const s = scope(c, "manage");
+    const body = z.object({ confirmName: z.string() }).parse(await c.req.json().catch(() => ({})));
+    if (body.confirmName !== data.getOrg(s).name) throw new HttpError(422, "Type the organisation's name exactly to delete it");
+    data.deleteOrg(s);
+    return c.json({ ok: true });
+  });
+
+  api.get("/orgs/:org/members", (c) => c.json(data.listMembers(scope(c, "view"))));
+
+  api.post("/orgs/:org/invitations", async (c) => {
+    const s = scope(c, "manage");
+    const body = z.object({ email: z.string().trim().email().max(200), role: ROLE }).parse(await c.req.json());
+    const inv = data.invite(s, body.email, body.role);
+    let emailed = false;
+    if (mailOn()) {
+      await sendMail(body.email, `${inv.byName} invited you to ${inv.orgName} on Timetabler`, `${inv.byName} invited you to work on the timetables of ${inv.orgName}, as ${body.role === "viewer" ? "a viewer" : `an ${body.role}`}.\n\nSign in with this email address to join: ${config.publicUrl}\n\nThe invitation lasts 14 days.\n`);
+      emailed = true;
+    }
+    return c.json({ id: inv.id, emailed }, 201);
+  });
+
+  api.delete("/orgs/:org/invitations/:id", (c) => {
+    data.revokeInvitation(scope(c, "manage"), c.req.param("id"));
+    return c.json({ ok: true });
+  });
+
+  api.patch("/orgs/:org/members/:person", async (c) => {
+    const s = scope(c, "manage");
+    const body = z.object({ role: ROLE }).parse(await c.req.json());
+    data.setRole(s, c.req.param("person"), body.role);
+    return c.json({ ok: true });
+  });
+
+  api.delete("/orgs/:org/members/:person", (c) => {
+    data.removeMember(scope(c, "view"), c.req.param("person"));
+    return c.json({ ok: true });
+  });
+
+  // ---- platform administration (FET_ADMIN_EMAILS): organisations and their use, never their timetables
+  const admin = (c: Context<Env>) => {
+    const p = person(c);
+    if (!isAdmin(p)) throw new HttpError(404, "Not found");
+    return p;
+  };
+
+  api.get("/admin/orgs", (c) => {
+    admin(c);
+    return c.json(data.listOrgsForAdmin());
+  });
+
+  api.post("/admin/orgs", async (c) => {
+    const p = admin(c);
+    const body = z.object({ name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
+    return c.json({ id: data.createOrg(p.id, body.name) }, 201);
+  });
+
+  api.post("/admin/orgs/:id/suspend", async (c) => {
+    const p = admin(c);
+    const body = z.object({ suspended: z.boolean() }).parse(await c.req.json());
+    data.suspendOrg(p.id, c.req.param("id"), body.suspended);
+    return c.json({ ok: true });
   });
 
   api.get("/schema", (c) =>
@@ -156,6 +295,7 @@ export function makeApp(data: Data) {
   });
 
   api.post("/orgs/:org/timetables/from-example", async (c) => {
+    scope(c, "edit"); // before looking anything up
     const { path: rel } = z.object({ path: z.string().max(500) }).parse(await c.req.json());
     const ex = examples.find((e) => e.path === rel);
     if (!ex) throw new HttpError(404, "No such example");
