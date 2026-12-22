@@ -58,12 +58,13 @@ profile_gcc() { # leaves the .gcda files, by object path, in profile/gcc
   (cd /tmp/build-pgo-train-gcc && find . -name '*.gcda' | tar cf - -T -) | tar xf - -C "$OUT/profile/gcc.new"
   mv "$OUT/profile/gcc.new" "$OUT/profile/gcc"
 }
+# Clang's profile belongs to one source: PROFILE names it ("clang", or "clang-patched" with the speed patches).
 profile_clang() {
-  [ -f "$OUT/profile/clang.profdata" ] && return
-  clang pgo-train-clang "-fprofile-generate=/tmp/clang-raw"
-  train "$OUT/bin/pgo-train-clang/fet-cl"
+  [ -f "$OUT/profile/$PROFILE.profdata" ] && return
+  clang "pgo-train-$PROFILE" "-fprofile-generate=/tmp/$PROFILE-raw"
+  train "$OUT/bin/pgo-train-$PROFILE/fet-cl"
   mkdir -p "$OUT/profile"
-  llvm-profdata merge -o "$OUT/profile/clang.profdata" /tmp/clang-raw
+  llvm-profdata merge -o "$OUT/profile/$PROFILE.profdata" "/tmp/$PROFILE-raw"
 }
 gcc_pgo() { # name, more compile options, link options
   profile_gcc
@@ -72,8 +73,9 @@ gcc_pgo() { # name, more compile options, link options
   if grep -q "generate.cpp.*profile count data file not found" /tmp/build-pgo-train-gcc.log; then echo "$1: the profile was not used" >&2; exit 1; fi
 }
 clang_pgo() {
+  PROFILE=${PROFILE:-clang}
   profile_clang
-  clang "$1" "-fprofile-use=$OUT/profile/clang.profdata ${2:-}" "${3:-}"
+  clang "$1" "-fprofile-use=$OUT/profile/$PROFILE.profdata ${2:-}" "${3:-}"
 }
 preload() { # new name, build it uses, library: the same binary with another allocator
   mkdir -p "$OUT/bin/$1"
@@ -91,6 +93,7 @@ for v in "$@"; do
   case $v in
     stock) gcc stock "" ;;                      # exactly the options of app/Dockerfile (CMake's Release: -O3)
     patched) (copied_source; speed_patches; gcc patched "") ;; # stock's options, with the speed patches
+    patched-clang-pgo-lto) (copied_source; speed_patches; PROFILE=clang-patched; clang_pgo $v "-flto=thin") ;;
     stock-trace) (copied_source; trace; gcc stock-trace "") ;; # for same_search.py
     patched-trace) (copied_source; speed_patches; trace; gcc patched-trace "") ;;
     gcc-o2) RELEASE="-O2 -DNDEBUG" gcc $v "" ;;

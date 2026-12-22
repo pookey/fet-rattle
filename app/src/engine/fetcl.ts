@@ -1,4 +1,4 @@
-// The engine seam (docs/design/webapp.md, "The seam"): generating, with stock FET 7.14.0's command-line program.
+// The engine seam (docs/design/webapp.md, "The seam"): generating, with FET 7.14.0's command-line program.
 // Files in, files out, so that a Rattle part can later stand in for it. What fet-cl does was checked in its source
 // (src/cl/fetcl.cpp) and by running it:
 //  - prints "Generation successful", "Impossible", "Time exceeded" or "Generation interrupted" (after SIGTERM) on stdout;

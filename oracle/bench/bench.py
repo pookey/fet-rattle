@@ -176,7 +176,7 @@ def cmd_time(a, golden):
         if any(r["outcome"] == "timed out" for r in res.values()):
             print(line, "timed out, left out", flush=True)  # it stops on the clock, so there is nothing to compare
             continue
-        if si == 0:
+        if si == 0 and golden[cid]["outcome"] == "solved":  # the recorded run of any other case stopped on the clock
             want = {k: v["sha256"] for k, v in golden[cid]["outputs"].items()}
             if differences(stock["hashes"], want):
                 bad.append("stock differs from golden: %s" % cid)

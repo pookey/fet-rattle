@@ -42,7 +42,7 @@ Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
 | Database | SQLite, through an ORM that also speaks Postgres (Drizzle), so the database can be changed later without rewriting queries. It holds the data model, the history, the job queue and the audit log. One file, nothing always on, so the trial costs nothing while idle |
 | `worker` | Takes jobs from the queue. Writes the timetable as a `.fet` file, runs the engine in a container with no network and a CPU and time limit, and reads the results back |
 | Translator | A TypeScript library: `.fet` to data model and back, and FET's result files to placements. Driven by `tools/schema/schema.json` and `reading.json`, which already describe every constraint type's XML |
-| Engine | Today: the unmodified `fet-cl` image that `oracle/Dockerfile` builds. Later: the Rattle port's binaries, behind the same interface |
+| Engine | Today: `fet-cl` 7.14.0 with the speed patches of `patches/fet-7.14.0`, which leave its results the same (`docs/status/fet-build.md`). Later: the Rattle port's binaries, behind the same interface |
 
 ## The translator, and how it is tested
 - `.fet` to model and back, from `schema.json` and `reading.json`. `tools/schema/model.py` already does this in Python and writes the
@@ -172,7 +172,7 @@ the app makes every constraint's form from data); `/p/LINK` (a published timetab
 
 ## Licence
 FET is AGPL-3.0, and so is this app. The footer links to the source of the running version of the app, the translator and the engine,
-as section 13 asks of a hosted program. The engine is unmodified FET, run as a separate program.
+as section 13 asks of a hosted program. The engine is FET with our speed patches (`patches/fet-7.14.0`, part of the published source), run as a separate program.
 
 ## Running it
 - **First on the user's Mac, under Docker Compose:** the edge, `api` and one or two workers, with the SQLite file on a named Docker
