@@ -53,6 +53,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Says which activities couldn't be placed and which constraints weren't met.",
       "When no timetable can meet every rule, explains why: the rules and lessons that can't all hold together.",
       "All the files FET writes (its HTML, CSV and XML timetables) to download.",
+      "FET's settings for those files: HTML level, what each kind of timetable shows, which timetables are written, and the CSV files' format.",
       "Keep a generated timetable, every lesson locked in its place.",
       "FET's generate multiple: several timetables one after another, each from its own random start, listed from the fewest soft conflicts to the most.",
     ],
@@ -94,7 +95,6 @@ const COMING: { title: string; text: string }[] = [];
 /** FET's main features that the app doesn't have yet, by the name FET's menus give them. */
 const NOT_YET: { title: string; text: string }[] = [
   { title: "Some questions FET asks", text: "Setting a teacher's mornings-and-afternoons behaviour after adding them, and FET's second question when adding a split activity." },
-  { title: "Settings of FET's own files", text: "How much FET's HTML timetables show. The files use FET's default settings." },
   { title: "Languages", text: "The app is in English only. FET is translated into many languages." },
 ];
 

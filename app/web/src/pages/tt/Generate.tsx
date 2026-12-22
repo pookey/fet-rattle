@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, Settings2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { DEFAULT_ENGINE, ENGINES, engineName, type EngineId } from "../../../../src/engine/engines";
@@ -10,6 +10,8 @@ import { useConfig } from "../../App";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
 import { Clash, CheckNote } from "./Finding";
+import { FetOutputDialog, lastOutput, rememberOutput } from "./FetOutput";
+import type { OutputSettings } from "../../../../src/engine/fetoutput";
 import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
 const LIMITS = [
@@ -62,8 +64,13 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   // The engine this timetable last used, until another is picked. None while that is still loading, so that a quick click can't start the wrong one.
   const [picked, setPicked] = useState<EngineId | null>(null);
   const engine = picked ?? (jobs.isPending ? null : (jobs.data?.[0]?.settings.engine ?? DEFAULT_ENGINE));
+  // FET's settings for its files: as this timetable last used them, or as last saved in this browser, until changed here.
+  const [pickedOutput, setPickedOutput] = useState<OutputSettings | null>(null);
+  const output = pickedOutput ?? (jobs.data?.length ? (jobs.data[0].settings.output ?? {}) : lastOutput());
+  const [outputOpen, setOutputOpen] = useState(false);
+  const outputChanges = Object.keys(output).length;
   const start = useMutation({
-    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined, count }),
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined, count, output }),
     onSuccess: (r) => {
       setSelected(r.id);
       return qc.invalidateQueries({ queryKey: ["jobs", org, tt] });
@@ -126,6 +133,26 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
               ))}
             </div>
           </fieldset>
+          <div className="mt-4">
+            <span className="label" id="fet-files">
+              FET's files
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="muted text-sm">{outputChanges ? `${outputChanges} setting${outputChanges === 1 ? "" : "s"} changed from FET's defaults.` : "FET's default settings for its HTML timetables and other files."}</span>
+              <button type="button" className="btn-secondary" onClick={() => setOutputOpen(true)} disabled={!canEdit} aria-describedby="fet-files">
+                <Settings2 className="size-4" /> Settings for FET's files
+              </button>
+            </div>
+            <FetOutputDialog
+              open={outputOpen}
+              onOpenChange={setOutputOpen}
+              value={output}
+              onSave={(o) => {
+                setPickedOutput(o);
+                rememberOutput(o);
+              }}
+            />
+          </div>
           <fieldset className="mt-4" disabled={!canEdit}>
             <legend className="label">How many timetables</legend>
             <div className="flex flex-wrap items-center gap-3">
@@ -290,6 +317,7 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
           <span className="muted text-sm">
             {j.state === "queued" ? `Waiting for the engine${j.queuePosition ? ` (number ${j.queuePosition} in the queue)` : ""}` : `${duration(elapsed)} of at most ${duration(j.settings.timeLimitSeconds * 1000)}`}
             {engineName(j.settings.engine) && ` · ${engineName(j.settings.engine)}`}
+            {j.settings.output && Object.keys(j.settings.output).length > 0 && ` · ${Object.keys(j.settings.output).length} of FET's file settings changed`}
           </span>
         </div>
         {(running || j.state === "queued") && (

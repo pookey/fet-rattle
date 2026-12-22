@@ -12,6 +12,7 @@ import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { enoughDisk, LOW_DISK } from "./disk.js";
+import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
@@ -529,18 +530,23 @@ export function makeApp(data: Data) {
         engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE),
         /** FET's "Generate multiple": how many timetables, one after another (src/engine/series.ts). */
         count: z.number().int().min(1).max(Math.min(MAX_TIMETABLES, config.maxSeries)).default(1),
+        /** FET's settings for its files (src/engine/fetoutput.ts). */
+        output: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
       })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
       const p = seedProblem(body.seeds);
       if (p) throw new HttpError(422, p);
     }
+    const outputIssue = body.output ? outputProblem(body.output) : null;
+    if (outputIssue) throw new HttpError(422, outputIssue);
+    const output = changedOutput(body.output ?? {});
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
     if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) throw new HttpError(507, LOW_DISK);
     const seeds = body.seeds ?? randomSeeds();
     const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}) };
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}) };
     const id = data.startJob(s, r.timetable.id, settings, series ? seriesSeeds(seeds, 1, series.count) : seeds, config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });

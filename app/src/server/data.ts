@@ -8,6 +8,7 @@ import type { Db } from "../db/client.js";
 import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import type { Series } from "../engine/series.js";
+import type { OutputSettings } from "../engine/fetoutput.js";
 import { unpack } from "./disk.js";
 import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
 import { summarize, type FetModel } from "../translator/model.js";
@@ -423,7 +424,7 @@ export function makeData(db: Db) {
 
     /** Queues a generation of the timetable's latest revision. Refused while this timetable already has one waiting or running,
      * or while the organisation has `maxActive` of them. */
-    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string; engine?: EngineId; series?: Series }, seeds: number[], maxActive = Infinity) {
+    startJob(s: Scope, timetableId: string, settings: { timeLimitSeconds: number; fileName?: string; engine?: EngineId; series?: Series; output?: OutputSettings }, seeds: number[], maxActive = Infinity) {
       return db.transaction((tx) => {
         const t = this.getTimetable(s, timetableId);
         const active = tx
