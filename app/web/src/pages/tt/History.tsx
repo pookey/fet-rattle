@@ -69,13 +69,22 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Made ${s("name")} a real room`;
     case "timeNames":
       return "Changed the days and hours";
+    case "lock": {
+      const what = e.time && e.space ? "time and room" : e.time ? "time" : "room";
+      return `Locked or unlocked the ${what} of activity ${String((e.lesson as { id?: number } | undefined)?.id ?? "")}`;
+    }
+    case "move":
+      return e.to ? `Moved activity ${s("id")} and locked it there` : `Unlocked the time of activity ${s("id")}`;
     case "pupils":
       return `Changed the pupils of ${s("year")} (${s("pupils")} now)`;
     case "keepTimetable":
       return `Kept the timetable generated from revision ${s("revision")}, every activity locked in its place`;
     case "restore":
       return `Restored revision ${s("number")}`;
+    case "unlockAll":
+      return `Unlocked every lesson's ${e.time && e.space ? "time and room" : e.time ? "time" : "room"}`;
     default:
+      if (e.kind === "copy") return `Copied from ${s("name")}, revision ${s("revision")}${e.unlocked ? ", with every lesson unlocked" : ""}`;
       return e.kind === "example" ? "Imported from FET's examples" : `Imported ${String(e.fileName ?? "")}`.trim();
   }
 }
