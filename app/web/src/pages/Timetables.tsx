@@ -5,6 +5,7 @@ import { useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import { api, ApiError, type ExampleFile, type Message, type TimetableListItem } from "../api";
 import { TimetableMenu } from "../components/TimetableMenu";
+import { useMe } from "../App";
 import { Alert, EmptyState, Modal, MODE_NAMES, plural, Spinner, timeAgo } from "../components/ui";
 
 type Imported = { id: string; messages: Message[] };
@@ -16,6 +17,8 @@ export function Timetables() {
   const fileInput = useRef<HTMLInputElement>(null);
   const [examplesOpen, setExamplesOpen] = useState(false);
   const [error, setError] = useState<{ text: string; messages?: Message[] } | null>(null);
+  const me = useMe();
+  const canEdit = me.data?.orgs.find((o) => o.id === org)?.role !== "viewer";
   const list = useQuery({ queryKey: ["timetables", org], queryFn: () => api.get<TimetableListItem[]>(`/orgs/${org}/timetables`) });
 
   const done = (r: Imported) => {
@@ -35,9 +38,9 @@ export function Timetables() {
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Timetables</h1>
-          <p className="muted mt-1 text-sm">Import a FET file, or start from one of FET's examples.</p>
+          <p className="muted mt-1 text-sm">{canEdit ? "Import a FET file, or start from one of FET's examples." : "You can look at these timetables. Ask an owner if you need to change them."}</p>
         </div>
-        <div className="flex gap-2">
+        <div className={canEdit ? "flex gap-2" : "hidden"}>
           <button className="btn-secondary" onClick={() => setExamplesOpen(true)}>
             <Sparkles className="size-4" /> Try an example
           </button>
@@ -74,6 +77,10 @@ export function Timetables() {
           <div className="grid place-items-center py-20">
             <Spinner />
           </div>
+        ) : !list.data?.length && !canEdit ? (
+          <EmptyState icon={<CalendarDays className="size-6" />} title="No timetables yet">
+            An editor or owner of this organisation adds them.
+          </EmptyState>
         ) : !list.data?.length ? (
           <DropZone onFile={(f) => (setError(null), upload.mutate(f))} busy={upload.isPending} onExamples={() => setExamplesOpen(true)} />
         ) : (

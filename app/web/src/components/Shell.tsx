@@ -1,8 +1,8 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { CalendarRange, ChevronDown, LogOut, Monitor, Moon, Sun } from "lucide-react";
+import { Building2, CalendarRange, Check, ChevronDown, LogOut, Monitor, Moon, Shield, Sun, Users } from "lucide-react";
 import { useState } from "react";
-import { Link, Outlet, useParams } from "react-router";
+import { Link, NavLink, Outlet, useParams } from "react-router";
 import { api, type Me } from "../api";
 import { useConfig } from "../App";
 
@@ -25,10 +25,24 @@ export function Shell({ me }: { me: Me }) {
           {current && (
             <>
               <span className="text-slate-300 dark:text-slate-700">/</span>
-              <span className="truncate text-sm font-medium text-slate-600 dark:text-slate-300">{current.name}</span>
+              {me.orgs.length > 1 ? <OrgSwitcher me={me} current={current.id} /> : <span className="truncate text-sm font-medium text-slate-600 dark:text-slate-300">{current.name}</span>}
             </>
           )}
           <div className="flex-1" />
+          <nav aria-label="Organisation" className="flex items-center gap-1">
+            {current && (
+              <NavLink to={`/o/${current.id}/people`} className={({ isActive }) => `btn-ghost px-2.5 py-1.5 ${isActive ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
+                <Users className="size-4" /> <span className="hidden sm:inline">People</span>
+                <span className="sr-only sm:hidden">People</span>
+              </NavLink>
+            )}
+            {me.admin && (
+              <NavLink to="/admin" className={({ isActive }) => `btn-ghost px-2.5 py-1.5 ${isActive ? "bg-slate-100 dark:bg-slate-800" : ""}`}>
+                <Shield className="size-4" /> <span className="hidden sm:inline">Admin</span>
+                <span className="sr-only sm:hidden">Admin</span>
+              </NavLink>
+            )}
+          </nav>
           <Menu.Root modal={false}>
             <Menu.Trigger className="btn-ghost gap-2 py-1.5 pr-2 pl-1.5">
               <span aria-hidden className="grid size-7 place-items-center rounded-full bg-accent-100 text-xs font-semibold text-accent-700 dark:bg-accent-500/20 dark:text-accent-100">{initials || "?"}</span>
@@ -74,6 +88,36 @@ export function Shell({ me }: { me: Me }) {
         )}
       </footer>
     </div>
+  );
+}
+
+const ITEM = "flex cursor-pointer items-center gap-2 rounded-md px-2.5 py-2 text-sm outline-none data-[highlighted]:bg-slate-100 dark:data-[highlighted]:bg-slate-800";
+
+/** For someone in more than one organisation. */
+function OrgSwitcher({ me, current }: { me: Me; current: string }) {
+  const name = me.orgs.find((o) => o.id === current)?.name;
+  return (
+    <Menu.Root modal={false}>
+      <Menu.Trigger className="btn-ghost min-w-0 gap-1.5 px-2 py-1.5 text-sm">
+        <span className="truncate">{name}</span>
+        <span className="sr-only">, switch organisation</span>
+        <ChevronDown className="size-4 shrink-0 opacity-60" />
+      </Menu.Trigger>
+      <Menu.Portal>
+        <Menu.Content align="start" sideOffset={6} className="card z-50 min-w-56 p-1.5 shadow-lg">
+          <Menu.Label className="muted px-2.5 pt-1 pb-1 text-xs font-medium">Your organisations</Menu.Label>
+          {me.orgs.map((o) => (
+            <Menu.Item key={o.id} asChild className={ITEM}>
+              <Link to={`/o/${o.id}`}>
+                <Building2 className="size-4 opacity-60" />
+                <span className="flex-1 truncate">{o.name}</span>
+                {o.id === current && <Check className="size-4" aria-label="current" />}
+              </Link>
+            </Menu.Item>
+          ))}
+        </Menu.Content>
+      </Menu.Portal>
+    </Menu.Root>
   );
 }
 
