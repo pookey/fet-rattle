@@ -9,6 +9,7 @@ import path from "node:path";
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
+import { offeredEngines } from "../engine/available.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { enoughDisk, LOW_DISK } from "./disk.js";
@@ -122,6 +123,7 @@ export function makeApp(data: Data) {
       maxTimeLimitSeconds: config.maxTimeLimitSeconds,
       maxSeries: config.maxSeries,
       seriesKeepFiles: config.seriesKeepFiles,
+      engines: offeredEngines(),
     }),
   );
 
@@ -538,6 +540,7 @@ export function makeApp(data: Data) {
       const p = seedProblem(body.seeds);
       if (p) throw new HttpError(422, p);
     }
+    if (!offeredEngines().includes(body.engine)) throw new HttpError(422, "That engine isn't available here");
     const outputIssue = body.output ? outputProblem(body.output) : null;
     if (outputIssue) throw new HttpError(422, outputIssue);
     const output = changedOutput(body.output ?? {});

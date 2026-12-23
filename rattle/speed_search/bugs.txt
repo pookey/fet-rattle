@@ -13,7 +13,7 @@ src/swap.rt | b.set_moved(p, f, gone.get(i), 1); | b.set_moved(p, f, gone.get(i)
 src/run.rt | slot >= p.sizes.slots { | slot > p.sizes.slots {
 src/run.rt | self.put(b, place + 1 + i, self.lost.get(i)); | self.put(b, place + 2 + i, self.lost.get(i));
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
-src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
+src/run.rt | if self.placed >= p.sizes.acts { | if self.placed > p.sizes.acts {
 src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;
 # 5f: rooms with any weight, and activities whose time is fixed
 src/rooms.rt | if i >= self.order.len() {\n            return Err(Stop::Internal(24)); | if i > self.order.len() {\n            return Err(Stop::Internal(24));
@@ -39,3 +39,7 @@ src/rooms.rt | day: f.day_of.get(slot), bits: f.bits(p, act, slot) };\n        i
 src/rooms.rt | f.limited.placed.get(act) == 1 | f.limited.placed.get(act + 1) == 1
 # 6t
 src/swap.rt | !f.parts.has(t.act, part) | !f.parts.has(t.act + 1, part)
+# rattle-engine
+src/run.rt | if !self.sizes.same(&p.sizes) {\n            return Err(Failure::Stopped(Stop::Internal(18)));\n        }\n | 
+src/run.rt | if !self.sizes.same(&p.sizes) {\n            return Err(Failure::Stopped(Stop::Internal(19)));\n        }\n | 
+src/run.rt | for i in 0..self.run.order.len() { | for i in 0..self.run.order.len() + 1 {

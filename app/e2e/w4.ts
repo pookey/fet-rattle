@@ -106,16 +106,24 @@ async function open(c: (typeof CASES)[number], seeds?: number[]) {
 
   step("each engine can be chosen, and its timetable says which one made it");
   const made: Record<string, { seeds: number[]; outcome: string; result: { placements: { day: number | null }[] } }> = {};
-  for (const [engine, name] of [["original", "Original FET"], ["search", "New search"], ["faster", "Faster FET"]] as const) {
+  // The experimental one too, where FET_RATTLE_ENGINE=true.
+  const { engines } = (await (await page.request.get(`${base}/api/v1/config`)).json()) as { engines: string[] };
+  const all = [["original", "Original FET"], ["search", "New search"], ["rattle", "Rattle search"], ["faster", "Faster FET"]] as const;
+  for (const [engine, name] of all) {
+    if (!engines.includes(engine)) {
+      step(`${name} isn't offered here`);
+      if ((await page.getByRole("radio", { name: new RegExp("^" + name) }).count()) > 0) problems.push(`${name} isn't offered but is on the page`);
+      continue;
+    }
     await page.reload();
-    await page.getByRole("radio", { name }).check();
+    await page.getByRole("radio", { name: new RegExp("^" + name) }).check();
     await page.getByRole("button", { name: "Start generating" }).click();
     await page.getByText(new RegExp(`of at most .* · ${name}`)).waitFor({ timeout: 30_000 });
     for (let i = 0; i < 120 && (await jobs()).some((j) => j.state === "queued" || j.state === "running"); i++) await page.waitForTimeout(1000);
     if (engine === "original") await axe(page, "engine choice");
     const last = (await jobs())[0] as { id: string; settings?: { engine?: string } };
     if (last.settings?.engine !== engine) problems.push(`choosing ${name} started ${last.settings?.engine}`);
-    // The same seeds through the API, so that the three can be compared.
+    // The same seeds through the API, so that they can be compared.
     const r = await page.request.post(`${base}/api/v1/orgs/${org}/timetables/${tt}/jobs`, { data: { timeLimitSeconds: 30, seeds: SEEDS, engine }, headers: { Origin: base } });
     const { id } = (await r.json()) as { id: string };
     for (let i = 0; i < 120 && (await jobs()).some((j) => j.state === "queued" || j.state === "running"); i++) await page.waitForTimeout(1000);
@@ -125,12 +133,13 @@ async function open(c: (typeof CASES)[number], seeds?: number[]) {
     await page.getByText(`Made by ${name}`).waitFor();
     await page.goto(url + "/generate");
     await page
-      .getByRole("radio", { name, checked: true })
+      .getByRole("radio", { name: new RegExp("^" + name), checked: true })
       .waitFor({ timeout: 10_000 })
       .catch(() => problems.push(`${name} wasn't remembered as the last one used`));
   }
   const same = (a: string, b: string) => JSON.stringify(made[a].result.placements) === JSON.stringify(made[b].result.placements);
   if (!same("original", "faster")) problems.push("Original FET and Faster FET gave different timetables for the same seeds");
+  if (made.rattle && !same("search", "rattle")) problems.push("New search and Rattle search gave different timetables for the same seeds");
   if (same("original", "search")) problems.push("New search gave the original's timetable: is it the right program?");
 
   step("keeping it makes a revision, and the grid shows it");

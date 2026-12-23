@@ -33,6 +33,8 @@ services:
       FET_MIN_FREE_TMP_MB: ${FET_MIN_FREE_TMP_MB:-1536}
       FET_MAX_SERIES: ${FET_MAX_SERIES:-100}
       FET_SERIES_KEEP_FILES: ${FET_SERIES_KEEP_FILES:-5}
+      # true: also offers the experimental engine in Rattle (README, "Engines").
+      FET_RATTLE_ENGINE: ${FET_RATTLE_ENGINE:-false}
     volumes:
       - data:/data
       - ${FET_BACKUPS:-./backups}:/backups

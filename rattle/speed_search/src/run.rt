@@ -45,41 +45,89 @@ pub enum Failure {
 
 /// Gives every activity a slot, and a room if it needs one. `rounds` and `tries` limit the work, as in `generate_trial`.
 pub fn generate(p: &Problem, rng: &mut Rng, rounds: usize, tries: usize, search: Search) -> Result<Finished, Failure> {
-    let Some(f) = Fixed::new(p) else {
-        return Err(Failure::NotSupported);
-    };
-    match search_all(p, &f, rng, rounds, tries, search) {
-        Ok(finished) => Ok(finished),
-        Err(stop) => Err(Failure::Stopped(stop)),
+    let mut searching = Searching::new(p, tries, search)?;
+    while searching.placed < p.sizes.acts {
+        if searching.round >= rounds {
+            return Err(Failure::Stopped(Stop::TooLong));
+        }
+        searching.step(p, rng)?;
     }
+    searching.solution(p)
 }
 
-fn search_all(
-    p: &Problem, f: &Fixed, rng: &mut Rng, rounds: usize, tries: usize, search: Search,
-) -> Result<Finished, Stop>
-    requires { (f.now.sizes ≡ p.now.sizes) }
-{
-    let (learns, limit) = match search {
-        Search::Original => (false, 2 * p.sizes.acts),
-        Search::Learning => (true, most_calls(p.sizes.acts)),
-    };
-    let (Some(mut b), Some(mut work), Some(mut run)) =
-        (Board::new(p, limit, p.extra.rooms.count), Work::new(p, tries, learns), Run::new(p))
-    else {
-        return Err(Stop::TooLarge);
-    };
-    run.start(p, &mut b);
-    let mut levels = new_levels(p.sizes, p.extra.reals.most);
-    let mut next = 0;
-    let mut round = 0;
-    while next < p.sizes.acts {
-        if round >= rounds {
-            return Err(Stop::TooLong);
-        }
-        round += 1;
-        next = place_next(p, f, &mut b, &mut work, rng, &mut run, levels.as_mut_slice(), next)?;
+/// A search on its way. Whoever runs it round by round can stop it at any time, and look at how far it is after each round.
+#[derive(Drop)]
+pub struct Searching {
+    sizes: Sizes,
+    f: Fixed,
+    b: Board,
+    work: Work,
+    run: Run,
+    levels: Vec<Level>,
+    /// How many activities have a slot: the first ones of the order.
+    placed: usize,
+    round: usize,
+    ghost fits: { (f.sizes ≡ sizes) × (b.sizes ≡ sizes) × (work.sizes ≡ sizes) × (run.sizes ≡ sizes) },
+}
+
+impl Searching {
+    pub fn new(p: &Problem, tries: usize, search: Search) -> Result<Searching, Failure> {
+        let Some(f) = Fixed::new(p) else {
+            return Err(Failure::NotSupported);
+        };
+        let (learns, limit) = match search {
+            Search::Original => (false, 2 * p.sizes.acts),
+            Search::Learning => (true, most_calls(p.sizes.acts)),
+        };
+        let (Some(mut b), Some(work), Some(mut run)) =
+            (Board::new(p, limit, p.extra.rooms.count), Work::new(p, tries, learns), Run::new(p))
+        else {
+            return Err(Failure::Stopped(Stop::TooLarge));
+        };
+        run.start(p, &mut b);
+        let levels = new_levels(p.sizes, p.extra.reals.most);
+        Ok(Searching { sizes: p.sizes, f, b, work, run, levels, placed: 0, round: 0 })
     }
-    Ok(finish(p, &b, round))
+
+    /// How many activities have a slot now.
+    pub fn count(&self) -> usize {
+        self.placed
+    }
+
+    /// One turn of the original's main loop, for the problem that the search was made for. Nothing happens once all activities are placed.
+    pub fn step(&mut self, p: &Problem, rng: &mut Rng) -> Result<(), Failure> {
+        if !self.sizes.same(&p.sizes) {
+            return Err(Failure::Stopped(Stop::Internal(18)));
+        }
+        if self.placed >= p.sizes.acts {
+            return Ok(());
+        }
+        self.round = self.round.wrapping_add(1);
+        match place_next(p, &self.f, &mut self.b, &mut self.work, rng, &mut self.run, self.levels.as_mut_slice(), self.placed) {
+            Ok(placed) => {
+                self.placed = placed;
+                Ok(())
+            }
+            Err(stop) => Err(Failure::Stopped(stop)),
+        }
+    }
+
+    /// The slots and rooms as they are now. An activity without a slot has one that isn't below the number of slots.
+    pub fn solution(&self, p: &Problem) -> Result<Finished, Failure> {
+        if !self.sizes.same(&p.sizes) {
+            return Err(Failure::Stopped(Stop::Internal(19)));
+        }
+        Ok(finish(p, &self.b, self.round))
+    }
+
+    /// The activities in the order in which they are placed.
+    pub fn order(&self) -> Vec<usize> {
+        let mut order = Vec::with_capacity(self.run.order.len());
+        for i in 0..self.run.order.len() {
+            order.push(self.run.order.get(i));
+        }
+        order
+    }
 }
 
 /// `max(1, int(0.7*n))`, in floats like the C++: for 90 activities it is 62.

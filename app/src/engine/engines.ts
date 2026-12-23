@@ -1,7 +1,8 @@
-// The engines a user can choose from. All three are FET 7.14.1's command-line program, and check every rule with FET's own code.
+// The engines a user can choose from. The first three are FET 7.14.1's command-line program, and check every rule with FET's own code. In the fourth
+// the search is the port in Rattle, and FET's program does everything around it (oracle/engine).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
-export const ENGINE_IDS = ["faster", "original", "search"] as const;
+export const ENGINE_IDS = ["faster", "original", "search", "rattle"] as const;
 export type EngineId = (typeof ENGINE_IDS)[number];
 
 /** Its results are the original's, so jobs from before there was a choice, which ran it, stay repeatable. */
@@ -14,6 +15,8 @@ export interface Engine {
   about: string;
   /** Added to the default program's name: the three stand side by side (Dockerfile). */
   suffix: string;
+  /** Only offered where the installation turns it on and the machine can run it (available.ts). */
+  optional?: boolean;
 }
 
 export const ENGINES: readonly Engine[] = [
@@ -27,6 +30,14 @@ export const ENGINES: readonly Engine[] = [
     name: "New search",
     about: "Usually several times faster again, and solves more of the hard timetables. It finds different timetables from the original. All mandatory rules hold, but it may miss slightly more of the optional ones.",
     suffix: "-search",
+  },
+  // rattle/speed_search and oracle/engine; measured in docs/status/6s.md
+  {
+    id: "rattle",
+    name: "Rattle search (experimental)",
+    about: "The same search as New search, and the same timetables, rewritten in Rattle, with a proof that it never crashes. Usually a little faster. Rattle is a research preview that its makers don't recommend for real use yet.",
+    suffix: "-rattle",
+    optional: true,
   },
 ];
 
