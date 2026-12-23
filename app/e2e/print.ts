@@ -57,7 +57,7 @@ async function sheets(page: Page) {
       })),
     };
   });
-  await page.emulateMedia({ media: "screen" });
+  await page.emulateMedia({ media: null });
   return seen;
 }
 
@@ -129,6 +129,26 @@ try {
   await page.getByLabel("Whose weeks to print").getByRole("checkbox").first().check();
   await page.locator(".sheet-week").first().waitFor();
   expect((await page.locator(".sheet-week").count()) === 1, "choosing one teacher doesn't print one week");
+
+  step("one week by its dates");
+  const calendar = {
+    terms: [{ name: "Autumn", start: "2026-09-07", end: "2026-12-18", firstWeek: null }],
+    closed: [{ name: "School trip", start: "2026-09-16", end: "2026-09-16" }],
+    // The file's first five days are Monday to Friday here; its others are on no weekday.
+    days: model.days.map((d, i) => ({ name: d.name, week: 0, weekday: i < 5 ? i + 1 : null, bell: 0 })),
+    bells: [{ name: "Usual", hours: model.hours.map((h, i) => ({ name: h.name, start: `${9 + i}:00`.padStart(5, "0"), end: `${9 + i}:45`.padStart(5, "0") })) }],
+  };
+  await call("PUT", `/orgs/${org}/timetables/${tt}/calendar`, { version: 0, calendar });
+  await page.goto(`${base}/o/${org}/t/${tt}/print?view=teachers&week=2026-09-14`);
+  await page.locator(".sheet-week").first().waitFor();
+  await page.waitForTimeout(500);
+  const dated = await page.locator(".sheet-week").first().innerText();
+  for (const t of ["14 Sep", "18 Sep", "School trip", "09:00–09:45"]) expect(dated.includes(t) || dated.includes(t.replace(/^(\d+) (Sep)$/, "$2 $1")), `"${t}" isn't on a week printed by its dates: ${dated.slice(0, 300)}`);
+  const byDate = await sheets(page);
+  for (const w of byDate.weeks) {
+    const n = lessonsOf(model, placements, "teachers", w.of).filter((l) => l.day !== null && l.day < 5 && l.day !== 2).length;
+    expect(!w.cut && w.lessons === n, `${w.of} has ${w.lessons} lessons in the week of 14 September, not ${n}`);
+  }
 
   step("the published link prints the same way");
   const link = (await call("POST", `/orgs/${org}/timetables/${small}/publish`, { job })).link as string;
