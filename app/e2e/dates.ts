@@ -82,6 +82,23 @@ try {
   expect(state === "finished", `generation: ${state}`);
   const { link } = (await (await page.request.post(`${api}/timetables/${tt}/publish`, { headers: { origin: base }, data: { job: id } })).json()) as { link: string };
 
+  step("no dates yet: publishing says why there is no calendar button, but the public page doesn't");
+  const hint = '"Add to my calendar" isn\'t on the published page yet';
+  await page.goto(`${url}/view?job=${id}`);
+  await page.getByText(hint).waitFor();
+  await page.getByText("This timetable has no term dates yet").waitFor();
+  await axe(page, "publish without dates");
+  await page.goto(`${base}/p/${link}`);
+  await page.getByText(hint).waitFor();
+  expect((await page.getByRole("link", { name: "Open Term dates" }).getAttribute("href")) === `${new URL(url).pathname}/dates`, "the editor's link to Term dates");
+  await axe(page, "published without dates, to an editor");
+  const outside = await browser.newContext({ locale: "en-GB" });
+  const o = await outside.newPage();
+  await o.goto(`${base}/p/${link}`);
+  await o.getByRole("button", { name: "Teacher Two" }).waitFor();
+  expect((await o.getByText("Add to my calendar").count()) + (await o.getByText("Term dates").count()) === 0, "the public page shows the editors' note");
+  await outside.close();
+
   step("no dates yet: the timetable offers them");
   await page.goto(url + "/view");
   await page.getByRole("link", { name: "Add term dates" }).click();
@@ -203,6 +220,26 @@ try {
   await page.getByRole("button", { name: "Remove dates" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "Remove dates" }).click();
   await page.getByText("Add a term to see its school days here").waitFor();
+
+  step("days named A1 to D2: the page says that weekdays are missing, and fills them in when asked");
+  const { id: letters } = (await (await page.request.post(`${api}/timetables/new`, { headers: { origin: base }, data: { name: "Letters", days: ["A1", "B1", "C1", "D1", "A2", "B2", "C2", "D2"], hours: ["Period 1", "Period 2"] } })).json()) as { id: string };
+  await page.goto(`${url.replace(tt, letters)}/dates`);
+  await page.getByText("None of these days has a weekday yet").waitFor();
+  await page.getByRole("button", { name: "Add a term" }).click();
+  await range("Terms", 0, "Spring term", "2027-01-04", "2027-01-31");
+  await page.getByText("To show dates, this timetable needs weekdays for its days.").waitFor();
+  await page.getByText("Give the days their weekdays to see the school days here.").waitFor();
+  await axe(page, "no weekdays yet");
+  await page.getByRole("button", { name: "Save dates" }).click();
+  await page.getByText("Saved.").waitFor();
+  await page.getByText("Still missing").waitFor();
+  await page.getByRole("button", { name: "Fill in Monday to Thursday" }).click();
+  expect((await page.getByLabel("Weekday of D2").inputValue()) === "4" && (await page.getByLabel("Week of D2").inputValue()) === "1", "D2 isn't Thursday of week B");
+  const letterDays = (await page.getByRole("region", { name: "School days in each term" }).innerText()).replace(/\s+/g, " ");
+  expect(letterDays.includes("Spring term 4 weeks 4 4 4 4 16"), `school days of A1 to D2: ${letterDays}`);
+  await page.getByRole("button", { name: "Save dates" }).click();
+  await page.getByText("Saved.").waitFor();
+  expect((await page.getByText("Still missing").count()) === 0, "something is still said to be missing");
 } catch (e) {
   problems.push("stopped: " + (e as Error).message.split("\n")[0]);
   if (shots) await page.screenshot({ path: path.join(shots, "stopped.png") });

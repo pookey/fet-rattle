@@ -144,6 +144,23 @@ export function guessDays(m: DatedModel): DayRule[] {
   });
 }
 
+/**
+ * For days named by week and place, such as A1, B1, C1, D1, A2, B2, C2, D2 (or A1, A2, B1, B2): weeks of as many days as share a number
+ * or a letter, from Monday. Only to suggest: such names also fit a cycle that carries on over the weekends, which isn't supported yet.
+ */
+export function suggestDays(m: DatedModel): DayRule[] | null {
+  if (m.mode !== "Official") return null;
+  const parts = m.days.map((d) => /^(\D+?)\s*(\d+)$/.exec(d.name.trim()));
+  for (const part of [2, 1]) {
+    const key = parts.map((p) => p?.[part]);
+    const size = key.findIndex((k) => k !== key[0]);
+    if (key.includes(undefined) || size < 2 || size > 7 || m.days.length % size || m.days.length / size > MAX_WEEKS) continue;
+    const even = key.every((k, i) => k === key[i - (i % size)]) && new Set(key).size === m.days.length / size;
+    if (even) return m.days.map((d, i) => ({ name: d.name, week: Math.floor(i / size), weekday: ((i % size) + 1) % 7, bell: 0 }));
+  }
+  return null;
+}
+
 const minutes = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
 const clock = (n: number) => `${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}`;
 
