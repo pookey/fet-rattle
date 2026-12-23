@@ -7,6 +7,14 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_board.crate.given use
     masks-impl-Masks-new-given,
+    parts-has_group_changes-given,
+    parts-has_last-given,
+    parts-has_kind-given,
+    parts-has_half_gaps-given,
+    parts-has_limit-given,
+    parts-mark-given,
+    parts-impl-Everybody-new-given,
+    parts-impl-Parts-new-given,
     limited-has_own_places-given,
     limited-has_limit-given,
     wanted-of_teachers-given,
@@ -313,4 +321,47 @@ abbrev pub limited-has_own_places {𝓁} : limited-has_own_places-given {𝓁, _
 limited-has_own_places = record {
   loop-place = λ now. ⊤;
   loop-place-2 = λ now. ⊤;
+}
+
+abbrev pub parts-impl-Parts-new {𝓁} : parts-impl-Parts-new-given {𝓁, _}
+parts-impl-Parts-new = record {
+  loop-act = λ now. RowOf now.days now.act 2 × RowOf now.hours now.act 2 × RowOf now.other now.act 2 × RowOf now.teacher_days now.act 2
+    × RowOf now.teacher_hours now.act 2 × RowOf now.teacher_other now.act 2 × RowOf now.last now.act 2;
+}
+
+abbrev pub parts-impl-Everybody-new {𝓁} : parts-impl-Everybody-new-given {𝓁, _}
+parts-impl-Everybody-new = record {
+  loop-who = λ now. ⊤;
+  loop-who-then-used = λ now. ⊤;
+}
+
+abbrev pub parts-mark {𝓁} : parts-mark-given {𝓁, _}
+parts-mark = record {
+  loop-i = λ now. (length now.marks.old.items ≡ length now.args.marks.old.items) × (now.marks.old.bound ≡ 2);
+}
+
+abbrev pub parts-has_limit {𝓁} : parts-has_limit-given {𝓁, _}
+parts-has_limit = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub parts-has_half_gaps {𝓁} : parts-has_half_gaps-given {𝓁, _}
+parts-has_half_gaps = record {
+  loop-who = λ now. ⊤;
+}
+
+abbrev pub parts-has_kind {𝓁} : parts-has_kind-given {𝓁, _}
+parts-has_kind = record {
+  loop-k = λ now. ⊤;
+}
+
+abbrev pub parts-has_last {𝓁} : parts-has_last-given {𝓁, _}
+parts-has_last = record {
+  loop-place = λ now. ⊤;
+  loop-place-2 = λ now. ⊤;
+}
+
+abbrev pub parts-has_group_changes {𝓁} : parts-has_group_changes-given {𝓁, _}
+parts-has_group_changes = record {
+  loop-place = λ now. ⊤;
 }

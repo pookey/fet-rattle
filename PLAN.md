@@ -145,7 +145,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   (`docs/status/5m.md`), and the modes for block planning and for terms (`docs/status/5n.md`): it handles all of FET's examples in these three modes
   as the original does. The other 136 are in the mode Mornings-Afternoons (`docs/status/5o.md` to `5t.md`), so it now handles all 357 types and every mode, and all 267
   of FET's examples as the original does. Its speed (`docs/status/6s.md`): 2.4 times less time than stock FET, level with the app's engine, and 17% less with the smarter search.
-  Next: one difference with the smarter search.
+  The smarter search now goes the same way as the app's engine on all of FET's examples too (`docs/status/6t.md`).
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
