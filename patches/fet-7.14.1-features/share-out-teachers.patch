@@ -1,0 +1,1304 @@
+Activity planning window: a "Share out teachers" button, which gives activities without teachers one of the qualified ones
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. README.md explains it.
+
+--- a/src/interface/CMakeLists.txt
++++ b/src/interface/CMakeLists.txt
+@@ -21,6 +21,8 @@
+     activityplanningconfirmationform.cpp activityplanningconfirmationform.h
+     activityplanningconfirmationform_template.ui
+     activityplanningform.cpp activityplanningform.h
++    shareteachers.cpp shareteachers.h
++    shareteachersform.cpp shareteachersform.h
+     activitytagsform.cpp activitytagsform.h
+     activitytagsform_template.ui
+     addactivityform.cpp addactivityform.h
+--- a/src/interface/activityplanningform.cpp
++++ b/src/interface/activityplanningform.cpp
+@@ -51,6 +51,7 @@
+ #include "modifyactivityform.h"
+ #include "modifysubactivityform.h"
+ #include "longtextmessagebox.h"
++#include "shareteachersform.h"
+ 
+ #include "sparseitemmodel.h"
+ 
+@@ -303,6 +304,10 @@
+ 	pbPseudoActivities=new QPushButton(tr("Pseudo activities", "Please keep translation short. It means activities without teachers and/or students sets"));
+ 	//set auto default all buttons, so that the user can press Enter on a cell and have the action for the cell, not the auto default button
+ 	pbPseudoActivities->setAutoDefault(false);
++	pbShareTeachers=new QPushButton(tr("Share out teachers", "Please keep translation short. It means giving each activity without teachers one of the teachers who are qualified for its subject"));
++	pbShareTeachers->setAutoDefault(false);
++	if(gt.rules.mode==BLOCK_PLANNING) //the days are teachers
++		pbShareTeachers->setEnabled(false);
+ 	pbDeleteAll=new QPushButton(tr("Delete all", "Refers to activities. Please keep translation short"));
+ 	pbDeleteAll->setAutoDefault(false);
+ 	//pbHelp=new QPushButton(tr("Help", "Please keep translation short"));
+@@ -340,6 +345,7 @@
+ 	rightDialog->addWidget(actionsOptionsTabWidget);
+ 	rightDialog->addStretch();
+ 	rightDialog->addWidget(pbPseudoActivities);
++	rightDialog->addWidget(pbShareTeachers);
+ 	//rightDialog->addStretch();
+ 	rightDialog->addWidget(pbDeleteAll);
+ 	//rightDialog->addStretch();
+@@ -460,6 +466,7 @@
+ 	connect(swapAxes, &QCheckBox::toggled, this, &ActivityPlanningForm::updateTables);
+ 	connect(pbDeleteAll, &QPushButton::clicked, this, &ActivityPlanningForm::deleteAll);
+ 	connect(pbPseudoActivities, &QPushButton::clicked, this, &ActivityPlanningForm::pseudoActivities);
++	connect(pbShareTeachers, &QPushButton::clicked, this, &ActivityPlanningForm::shareTeachers);
+ 	//connect(pbHelp, SIG NAL(clicked()), this, SL OT(help()));
+ 	connect(showHideButton, &QToolButton::clicked, this, &ActivityPlanningForm::showHide);
+ 	connect(pbClose, &QPushButton::clicked, this, &ActivityPlanningForm::close);
+@@ -507,6 +514,7 @@
+ {
+ 	if(buttonsVisible){
+ 		pbPseudoActivities->hide();
++		pbShareTeachers->hide();
+ 		pbDeleteAll->hide();
+ 		showHideButton->setText(tr("B", "Abbreviation for 'Buttons'. Please keep translation very short (probably only one letter)."
+ 			" There is an option to hide the buttons in the planning activity dialog, so that the tables can have larger visible parts."
+@@ -522,6 +530,7 @@
+ 	}
+ 	else{
+ 		pbPseudoActivities->show();
++		pbShareTeachers->show();
+ 		pbDeleteAll->show();
+ 		showHideButton->setText(tr("Hide buttons", "Please keep translation short. This is an option to hide some buttons in the planning activity dialog, so that the tables are more visible."));
+ 		pbClose->show();
+@@ -4157,6 +4166,13 @@
+ 	LongTextMessageBox::mediumInformation(this, tr("Information about pseudo activities", "Pseudo activities means activities without teachers and/or students sets"), noTeachersAndStudents+noTeachers+noStudents);
+ }
+ 
++void ActivityPlanningForm::shareTeachers(){
++	ShareTeachersForm form(this);
++	setParentAndOtherThings(&form, this);
++	if(form.exec()==QDialog::Accepted)
++		PlanningChanged::increasePlanningCommunicationSpinBox();
++}
++
+ //communication spin box by Liviu Lalescu
+ 
+ PlanningCommunicationSpinBox::PlanningCommunicationSpinBox()
+--- a/src/interface/activityplanningform.h
++++ b/src/interface/activityplanningform.h
+@@ -87,6 +87,7 @@
+ 	QCheckBox* hideUsedTeachers;
+ 	QCheckBox* swapAxes;
+ 	QPushButton* pbPseudoActivities;
++	QPushButton* pbShareTeachers;
+ 	QPushButton* pbDeleteAll;
+ 	//QPushButton* pbHelp;
+ 	
+@@ -132,6 +133,7 @@
+ 	void updateTablesVisual();
+ 	//void help();
+ 	void pseudoActivities();
++	void shareTeachers();
+ 	void deleteAll();
+ 	
+ 	void showHide();
+--- /dev/null
++++ b/src/interface/shareteachers.cpp
+@@ -0,0 +1,878 @@
++/***************************************************************************
++                          shareteachers.cpp  -  description
++                             -------------------
++    An addition to FET 7.14.1, not part of the official FET.
++    Derived from FET by Liviu Lalescu, Volker Dirr and contributors.
++ ***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#include "shareteachers.h"
++
++#include "timetable_defs.h"
++#include "rules.h"
++#include "activity.h"
++#include "teacher.h"
++#include "studentsset.h"
++#include "timeconstraint.h"
++
++#include <QHash>
++#include <QMap>
++#include <QSet>
++
++#include <algorithm>
++#include <cmath>
++#include <functional>
++#include <limits>
++#include <utility>
++#include <vector>
++
++//What each kind of trouble costs in the search, from the worst to the least bad.
++static const double UNFIT=1e9; //for each hour of a teacher which has no place
++static const double SAME_TIME=1e8; //two activities with the same starting time
++static const double STUDENTS=1e7; //for each hour of a students set which has no place
++static const double DAYS=1e5; //for each day missing for the components of a split activity
++static const double OVER_TARGET=1e4; //for each hour over the target
++
++static const int NO_LIMIT=std::numeric_limits<int>::max();
++
++namespace{
++
++typedef std::vector<int> Units;
++
++//An activity, with the slots (day * hours per day + hour) that it could cover.
++struct Need{
++	int hours;
++	const Units* units;
++};
++
++//xorshift32, so that the search doesn't touch the random numbers of the generation
++class Random{
++	quint32 x;
++	
++public:
++	explicit Random(int seed){
++		x=(quint32(seed)+1u)*2654435761u ^ 0x9e3779b9u;
++		if(x==0)
++			x=1;
++	}
++	
++	int below(int n){
++		x^=x<<13;
++		x^=x>>17;
++		x^=x<<5;
++		return int(x%quint32(n));
++	}
++};
++
++class Search{
++	Rules& rules;
++	const int nHours;
++	const int nSlots;
++	
++	//The constraints about the times of single activities. Those which name a teacher are apart, since the teacher changes.
++	QList<const TimeConstraint*> fixedConstraints;
++	QHash<QString, QList<const TimeConstraint*>> constraintsOfTeacher;
++	std::vector<char> isBreak;
++	QHash<const TimeConstraint*, std::vector<char>> slotsOf;
++	
++	QHash<int, std::vector<char>> startsMemo; //activity id -> possible starting slots, without a look at the teacher
++	QHash<int, QHash<QString, Units>> unitsMemo;
++	
++	int maxDailyAll=NO_LIMIT;
++	int maxDaysAll=NO_LIMIT;
++	QHash<QString, int> maxDailyOf;
++	QHash<QString, int> maxDaysOf;
++	
++	//for missing(), kept from call to call for speed
++	std::vector<const Units*> hourUnits;
++	std::vector<int> hourInSlot;
++	std::vector<int> seenInRound;
++	std::vector<int> openInDay;
++	std::vector<int> room;
++	
++	bool place(int hour, int round);
++	bool allows(const TimeConstraint* ctr, int start, int duration) const;
++	
++public:
++	QList<QList<int>> sameStartingTime;
++	QHash<int, int> daysForGroup; //activity group id -> on how many days its components should be
++	
++	explicit Search(Rules& r);
++	
++	Units units(Activity* act, const QString& teacher);
++	int maxDaily(const QString& teacher) const;
++	int maxDays(const QString& teacher) const;
++	int missing(const std::vector<Need>& needs, int daily=NO_LIMIT, int days=NO_LIMIT);
++	
++	QStringList run(const QList<LessonToShare>& lessons, int seed);
++};
++
++template <class C> std::vector<char> slotsFrom(const QList<int>& days, const QList<int>& hours, const C& nHours, int nSlots)
++{
++	std::vector<char> v(nSlots, 0);
++	for(int i=0; i<days.count() && i<hours.count(); i++){
++		const int s=days.at(i)*nHours+hours.at(i);
++		if(days.at(i)>=0 && hours.at(i)>=0 && hours.at(i)<nHours && s<nSlots)
++			v[s]=1;
++	}
++	return v;
++}
++
++Search::Search(Rules& r): rules(r), nHours(r.nHoursPerDay), nSlots(r.nDaysPerWeek*r.nHoursPerDay)
++{
++	isBreak.assign(nSlots, 0);
++	
++	for(const TimeConstraint* tc : std::as_const(rules.timeConstraintsList)){
++		if(!tc->active)
++			continue;
++		
++		if(tc->type==CONSTRAINT_MIN_DAYS_BETWEEN_ACTIVITIES){ //usually under 100%, but worth keeping
++			const ConstraintMinDaysBetweenActivities* c=(const ConstraintMinDaysBetweenActivities*)tc;
++			if(c->minDays>0 && c->weightPercentage>=50.0){
++				int group=-1;
++				int n=0;
++				for(int id : std::as_const(c->activitiesIds)){
++					const Activity* act=rules.activitiesPointerHash.value(id, nullptr);
++					if(act==nullptr || !act->active)
++						continue;
++					if(n==0)
++						group=act->activityGroupId;
++					else if(group!=act->activityGroupId)
++						group=0;
++					n++;
++				}
++				if(group>0)
++					daysForGroup.insert(group, std::max(daysForGroup.value(group, 0), n));
++			}
++			continue;
++		}
++		
++		if(tc->weightPercentage!=100.0)
++			continue;
++		
++		QString teacher;
++		switch(tc->type){
++			case CONSTRAINT_BREAK_TIMES:
++				{
++					const ConstraintBreakTimes* c=(const ConstraintBreakTimes*)tc;
++					const std::vector<char> v=slotsFrom(c->days, c->hours, nHours, nSlots);
++					for(int s=0; s<nSlots; s++)
++						if(v[s])
++							isBreak[s]=1;
++					continue;
++				}
++			case CONSTRAINT_ACTIVITIES_SAME_STARTING_TIME:
++				sameStartingTime.append(((const ConstraintActivitiesSameStartingTime*)tc)->activitiesIds);
++				continue;
++			//In the mornings-afternoons mode these four count half days or real days, so they are left to the generation.
++			case CONSTRAINT_TEACHER_MAX_HOURS_DAILY:
++				if(rules.mode!=MORNINGS_AFTERNOONS){
++					const ConstraintTeacherMaxHoursDaily* c=(const ConstraintTeacherMaxHoursDaily*)tc;
++					maxDailyOf.insert(c->teacherName, std::min(c->maxHoursDaily, maxDailyOf.value(c->teacherName, NO_LIMIT)));
++				}
++				continue;
++			case CONSTRAINT_TEACHERS_MAX_HOURS_DAILY:
++				if(rules.mode!=MORNINGS_AFTERNOONS)
++					maxDailyAll=std::min(maxDailyAll, ((const ConstraintTeachersMaxHoursDaily*)tc)->maxHoursDaily);
++				continue;
++			case CONSTRAINT_TEACHER_MAX_DAYS_PER_WEEK:
++				if(rules.mode!=MORNINGS_AFTERNOONS){
++					const ConstraintTeacherMaxDaysPerWeek* c=(const ConstraintTeacherMaxDaysPerWeek*)tc;
++					maxDaysOf.insert(c->teacherName, std::min(c->maxDaysPerWeek, maxDaysOf.value(c->teacherName, NO_LIMIT)));
++				}
++				continue;
++			case CONSTRAINT_TEACHERS_MAX_DAYS_PER_WEEK:
++				if(rules.mode!=MORNINGS_AFTERNOONS)
++					maxDaysAll=std::min(maxDaysAll, ((const ConstraintTeachersMaxDaysPerWeek*)tc)->maxDaysPerWeek);
++				continue;
++			
++			case CONSTRAINT_TEACHER_NOT_AVAILABLE_TIMES:
++				{
++					const ConstraintTeacherNotAvailableTimes* c=(const ConstraintTeacherNotAvailableTimes*)tc;
++					slotsOf.insert(tc, slotsFrom(c->days, c->hours, nHours, nSlots));
++					teacher=c->teacher;
++					break;
++				}
++			case CONSTRAINT_STUDENTS_SET_NOT_AVAILABLE_TIMES:
++				{
++					const ConstraintStudentsSetNotAvailableTimes* c=(const ConstraintStudentsSetNotAvailableTimes*)tc;
++					slotsOf.insert(tc, slotsFrom(c->days, c->hours, nHours, nSlots));
++					break;
++				}
++			case CONSTRAINT_ACTIVITY_PREFERRED_TIME_SLOTS:
++				{
++					const ConstraintActivityPreferredTimeSlots* c=(const ConstraintActivityPreferredTimeSlots*)tc;
++					slotsOf.insert(tc, slotsFrom(c->p_days_L, c->p_hours_L, nHours, nSlots));
++					break;
++				}
++			case CONSTRAINT_ACTIVITIES_PREFERRED_TIME_SLOTS:
++				{
++					const ConstraintActivitiesPreferredTimeSlots* c=(const ConstraintActivitiesPreferredTimeSlots*)tc;
++					slotsOf.insert(tc, slotsFrom(c->p_days_L, c->p_hours_L, nHours, nSlots));
++					teacher=c->p_teacherName;
++					break;
++				}
++			case CONSTRAINT_SUBACTIVITIES_PREFERRED_TIME_SLOTS:
++				{
++					const ConstraintSubactivitiesPreferredTimeSlots* c=(const ConstraintSubactivitiesPreferredTimeSlots*)tc;
++					slotsOf.insert(tc, slotsFrom(c->p_days_L, c->p_hours_L, nHours, nSlots));
++					teacher=c->p_teacherName;
++					break;
++				}
++			case CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIMES:
++				{
++					const ConstraintActivityPreferredStartingTimes* c=(const ConstraintActivityPreferredStartingTimes*)tc;
++					slotsOf.insert(tc, slotsFrom(c->days_L, c->hours_L, nHours, nSlots));
++					break;
++				}
++			case CONSTRAINT_ACTIVITIES_PREFERRED_STARTING_TIMES:
++				{
++					const ConstraintActivitiesPreferredStartingTimes* c=(const ConstraintActivitiesPreferredStartingTimes*)tc;
++					slotsOf.insert(tc, slotsFrom(c->days_L, c->hours_L, nHours, nSlots));
++					teacher=c->teacherName;
++					break;
++				}
++			case CONSTRAINT_SUBACTIVITIES_PREFERRED_STARTING_TIMES:
++				{
++					const ConstraintSubactivitiesPreferredStartingTimes* c=(const ConstraintSubactivitiesPreferredStartingTimes*)tc;
++					slotsOf.insert(tc, slotsFrom(c->days_L, c->hours_L, nHours, nSlots));
++					teacher=c->teacherName;
++					break;
++				}
++			case CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIME:
++			case CONSTRAINT_ACTIVITY_PREFERRED_DAY:
++				break;
++			
++			default:
++				continue;
++		}
++		
++		if(teacher.isEmpty())
++			fixedConstraints.append(tc);
++		else
++			constraintsOfTeacher[teacher].append(tc);
++	}
++}
++
++//Whether an activity which this constraint is about may start there.
++bool Search::allows(const TimeConstraint* ctr, int start, int duration) const
++{
++	const int day=start/nHours;
++	const int hour=start%nHours;
++	
++	switch(ctr->type){
++		case CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIME:
++			{
++				const ConstraintActivityPreferredStartingTime* c=(const ConstraintActivityPreferredStartingTime*)ctr;
++				return (c->day<0 || c->day==day) && (c->hour<0 || c->hour==hour);
++			}
++		case CONSTRAINT_ACTIVITY_PREFERRED_DAY:
++			{
++				const ConstraintActivityPreferredDay* c=(const ConstraintActivityPreferredDay*)ctr;
++				return c->day<0 || c->day==day;
++			}
++		case CONSTRAINT_ACTIVITY_PREFERRED_STARTING_TIMES:
++		case CONSTRAINT_ACTIVITIES_PREFERRED_STARTING_TIMES:
++		case CONSTRAINT_SUBACTIVITIES_PREFERRED_STARTING_TIMES:
++			return slotsOf.constFind(ctr).value()[start];
++		default:
++			{
++				const bool notAvailable=(ctr->type==CONSTRAINT_TEACHER_NOT_AVAILABLE_TIMES || ctr->type==CONSTRAINT_STUDENTS_SET_NOT_AVAILABLE_TIMES);
++				const auto it=slotsOf.constFind(ctr);
++				const std::vector<char>& v=it.value();
++				for(int i=0; i<duration; i++)
++					if(bool(v[start+i])==notAvailable)
++						return false;
++				return true;
++			}
++	}
++}
++
++//The slots which the activity could cover with this teacher, or with its own teachers if the name is empty. isRelatedToActivity() looks at the
++//teachers of the activity, so they are changed for the time of the call, and put back.
++Units Search::units(Activity* act, const QString& teacher)
++{
++	QHash<QString, Units>& memo=unitsMemo[act->id];
++	auto known=memo.constFind(teacher);
++	if(known!=memo.constEnd())
++		return known.value();
++	
++	auto starts=startsMemo.constFind(act->id);
++	if(starts==startsMemo.constEnd()){
++		std::vector<char> v(nSlots, 0);
++		QList<const TimeConstraint*> mine;
++		for(const TimeConstraint* c : std::as_const(fixedConstraints))
++			if(const_cast<TimeConstraint*>(c)->isRelatedToActivity(rules, act->id))
++				mine.append(c);
++		for(int start=0; start<nSlots; start++){
++			if(start%nHours+act->duration>nHours)
++				continue;
++			bool ok=true;
++			for(int i=0; i<act->duration && ok; i++)
++				ok=!isBreak[start+i];
++			for(int i=0; i<mine.count() && ok; i++)
++				ok=allows(mine.at(i), start, act->duration);
++			v[start]=ok;
++		}
++		startsMemo.insert(act->id, v);
++		starts=startsMemo.constFind(act->id);
++	}
++	
++	const QStringList own=act->teachersNames;
++	if(!teacher.isEmpty())
++		act->teachersNames=QStringList(teacher);
++	QList<const TimeConstraint*> mine;
++	for(const QString& t : std::as_const(act->teachersNames))
++		for(const TimeConstraint* c : constraintsOfTeacher.value(t))
++			if(const_cast<TimeConstraint*>(c)->isRelatedToActivity(rules, act->id))
++				mine.append(c);
++	act->teachersNames=own;
++	
++	std::vector<char> covered(nSlots, 0);
++	for(int start=0; start<nSlots; start++){
++		if(!starts.value()[start])
++			continue;
++		bool ok=true;
++		for(int i=0; i<mine.count() && ok; i++)
++			ok=allows(mine.at(i), start, act->duration);
++		if(ok)
++			for(int i=0; i<act->duration; i++)
++				covered[start+i]=1;
++	}
++	Units u;
++	for(int s=0; s<nSlots; s++)
++		if(covered[s])
++			u.push_back(s);
++	return memo.insert(teacher, u).value();
++}
++
++int Search::maxDaily(const QString& teacher) const
++{
++	return std::min(maxDailyAll, maxDailyOf.value(teacher, NO_LIMIT));
++}
++
++int Search::maxDays(const QString& teacher) const
++{
++	return std::min(maxDaysAll, maxDaysOf.value(teacher, NO_LIMIT));
++}
++
++bool Search::place(int hour, int round)
++{
++	for(int s : *hourUnits[hour]){
++		if(seenInRound[s]==round)
++			continue;
++		seenInRound[s]=round;
++		if(hourInSlot[s]<0 || place(hourInSlot[s], round)){
++			hourInSlot[s]=hour;
++			return true;
++		}
++	}
++	return false;
++}
++
++//How many hours, at the least, have no place, if no two of these activities can be at the same time. Each hour needs a slot of its own among those
++//that its activity can cover (a maximum matching, with augmenting paths). More than 0 proves that they don't fit.
++int Search::missing(const std::vector<Need>& needs, int daily, int days)
++{
++	hourUnits.clear();
++	for(const Need& n : needs)
++		for(int i=0; i<n.hours; i++)
++			hourUnits.push_back(n.units);
++	const int n=int(hourUnits.size());
++	
++	hourInSlot.assign(nSlots, -1);
++	seenInRound.assign(nSlots, -1);
++	int left=0;
++	for(int i=0; i<n; i++)
++		if(!place(i, i))
++			left++;
++	
++	if(daily<NO_LIMIT || days<NO_LIMIT){
++		std::vector<char> open(nSlots, 0);
++		openInDay.assign(nSlots/nHours, 0);
++		for(const Units* u : hourUnits)
++			for(int s : *u)
++				if(!open[s]){
++					open[s]=1;
++					openInDay[s/nHours]++;
++				}
++		room.clear();
++		for(int o : openInDay)
++			room.push_back(std::min(o, daily));
++		std::sort(room.begin(), room.end(), std::greater<int>());
++		int total=0;
++		for(int i=0; i<int(room.size()) && i<days; i++)
++			total+=room[i];
++		left=std::max(left, n-total);
++	}
++	
++	return left;
++}
++
++//The lowest students sets of an activity: subgroups, or groups and years with nothing below them.
++void lowestSets(Rules& rules, const Activity* act, QSet<QString>& names)
++{
++	for(const QString& name : std::as_const(act->studentsNames)){
++		const StudentsSet* set=rules.searchStudentsSet(name);
++		QList<const StudentsGroup*> groups;
++		if(set!=nullptr && set->type==STUDENTS_YEAR)
++			for(const StudentsGroup* g : std::as_const(((const StudentsYear*)set)->groupsList))
++				groups.append(g);
++		else if(set!=nullptr && set->type==STUDENTS_GROUP)
++			groups.append((const StudentsGroup*)set);
++		if(groups.isEmpty())
++			names.insert(name);
++		for(const StudentsGroup* g : std::as_const(groups)){
++			if(g->subgroupsList.isEmpty())
++				names.insert(g->name);
++			for(const StudentsSubgroup* s : std::as_const(g->subgroupsList))
++				names.insert(s->name);
++		}
++	}
++}
++
++//The lessons are the ones to share out; the teacher that they have now doesn't matter. First each lesson goes to the teacher where it costs least.
++//Then simulated annealing gives one lesson to somebody else, or swaps two.
++QStringList Search::run(const QList<LessonToShare>& lessons, int seed)
++{
++	const int nLessons=lessons.count();
++	Random random(seed);
++	
++	QStringList names;
++	QHash<QString, int> indexOf;
++	QHash<int, int> lessonOf; //activity id -> lesson
++	std::vector<std::vector<Activity*>> active(nLessons);
++	std::vector<int> hours(nLessons);
++	std::vector<std::vector<int>> options(nLessons); //indices in names
++	for(int k=0; k<nLessons; k++){
++		const LessonToShare& l=lessons.at(k);
++		hours[k]=l.activeHours();
++		for(Activity* act : std::as_const(l.components)){
++			lessonOf.insert(act->id, k);
++			if(act->active)
++				active[k].push_back(act);
++		}
++		for(const QString& t : std::as_const(l.possibleTeachers)){
++			if(!indexOf.contains(t)){
++				indexOf.insert(t, names.count());
++				names.append(t);
++			}
++			options[k].push_back(indexOf.value(t));
++		}
++	}
++	const int nTeachers=names.count();
++	
++	//the slots of the lessons with each of their teachers, by lesson, then option * number of active components + component
++	std::vector<std::vector<Units>> cover(nLessons);
++	for(int k=0; k<nLessons; k++)
++		for(int t : options[k])
++			for(Activity* act : active[k])
++				cover[k].push_back(units(act, names.at(t)));
++	auto addNeeds=[&](std::vector<Need>& to, int k, int option){
++		for(size_t i=0; i<active[k].size(); i++)
++			to.push_back({active[k][i]->duration, &cover[k][option*active[k].size()+i]});
++	};
++	auto optionOf=[&](int k, int teacher)->int{
++		for(size_t o=0; o<options[k].size(); o++)
++			if(options[k][o]==teacher)
++				return int(o);
++		return -1;
++	};
++	
++	//what the teachers have already
++	std::vector<std::vector<Need>> fixed(nTeachers);
++	std::vector<std::vector<Units>> fixedCover(nTeachers);
++	std::vector<int> load(nTeachers, 0);
++	for(Activity* act : std::as_const(rules.activitiesList))
++		if(act->active && !lessonOf.contains(act->id))
++			for(const QString& t : std::as_const(act->teachersNames)){
++				const int i=indexOf.value(t, -1);
++				if(i>=0){
++					fixedCover[i].push_back(units(act, QString()));
++					fixed[i].push_back({act->duration, nullptr});
++					load[i]+=act->duration;
++				}
++			}
++	for(int t=0; t<nTeachers; t++) //now that the lists don't grow any more
++		for(size_t i=0; i<fixed[t].size(); i++)
++			fixed[t][i].units=&fixedCover[t][i];
++	
++	//target hours, and for those without one the free slots
++	std::vector<int> target(nTeachers, 0);
++	for(const Teacher* t : std::as_const(rules.teachersList))
++		if(indexOf.contains(t->name))
++			target[indexOf.value(t->name)]=t->targetNumberOfHours;
++	std::vector<double> size(nTeachers);
++	for(int t=0; t<nTeachers; t++){
++		if(target[t]>0){
++			size[t]=target[t];
++			continue;
++		}
++		std::vector<char> open(nSlots, 0);
++		for(int k=0; k<nLessons; k++){
++			const int o=optionOf(k, t);
++			if(o>=0)
++				for(size_t i=0; i<active[k].size(); i++)
++					for(int s : cover[k][o*active[k].size()+i])
++						open[s]=1;
++		}
++		size[t]=std::max(1, int(std::count(open.begin(), open.end(), 1)));
++	}
++	
++	//Lessons which must start together can't have the same teacher.
++	std::vector<QSet<int>> clash(nLessons);
++	std::vector<QSet<QString>> barred(nLessons);
++	for(const QList<int>& ids : std::as_const(sameStartingTime))
++		for(int x : ids){
++			const int k=lessonOf.value(x, -1);
++			if(k<0)
++				continue;
++			for(int y : ids){
++				const Activity* other=rules.activitiesPointerHash.value(y, nullptr);
++				if(y==x || other==nullptr || !other->active)
++					continue;
++				const int j=lessonOf.value(y, -1);
++				if(j<0)
++					for(const QString& t : std::as_const(other->teachersNames))
++						barred[k].insert(t);
++				else if(j!=k)
++					clash[k].insert(j);
++			}
++		}
++	
++	//what a lesson costs with a teacher, whatever else the teacher has
++	std::vector<std::vector<double>> alone(nLessons);
++	for(int k=0; k<nLessons; k++)
++		for(size_t o=0; o<options[k].size(); o++){
++			const QString& t=names.at(options[k][o]);
++			double cost=barred[k].contains(t) ? SAME_TIME : 0;
++			const int need=daysForGroup.value(lessons.at(k).components.at(0)->activityGroupId, 0);
++			if(need>1){
++				QSet<int> days;
++				for(size_t i=0; i<active[k].size(); i++)
++					for(int s : cover[k][o*active[k].size()+i])
++						days.insert(s/nHours);
++				cost+=DAYS*std::max(0, need-std::min(int(days.count()), maxDays(t)));
++			}
++			alone[k].push_back(cost);
++		}
++	
++	//The state: who has which lessons. The order of each list matters only for the random choices.
++	std::vector<std::vector<int>> has(nTeachers);
++	std::vector<int> chosen(nLessons, -1); //an index in options
++	auto without=[](std::vector<int> v, int k){
++		v.erase(std::remove(v.begin(), v.end(), k), v.end());
++		return v;
++	};
++	auto with=[](std::vector<int> v, int k){
++		v.push_back(k);
++		return v;
++	};
++	auto loadCost=[&](int t, int l)->double{
++		return (target[t]>0 ? OVER_TARGET*std::max(0, l-target[t]) : 0)+(100.0*l*l)/size[t];
++	};
++	std::vector<Need> needs;
++	auto fitCost=[&](int t, const std::vector<int>& set)->double{
++		needs=fixed[t];
++		for(int k : set)
++			addNeeds(needs, k, optionOf(k, t));
++		return UNFIT*missing(needs, maxDaily(names.at(t)), maxDays(names.at(t)));
++	};
++	auto clashCost=[&](int k, const std::vector<int>& set)->double{
++		int n=0;
++		if(!clash[k].isEmpty())
++			for(int j : set)
++				if(clash[k].contains(j))
++					n++;
++		return n*SAME_TIME;
++	};
++	std::vector<double> fits(nTeachers);
++	for(int t=0; t<nTeachers; t++)
++		fits[t]=fitCost(t, has[t]);
++	auto put=[&](int k, int o){
++		const int t=options[k][o];
++		has[t].push_back(k);
++		load[t]+=hours[k];
++		chosen[k]=o;
++		fits[t]=fitCost(t, has[t]);
++	};
++	const std::vector<int> loadBefore=load;
++	
++	//First the lessons with the fewest possible teachers, the longest first.
++	struct Place{ int k; int n; int h; int x; };
++	std::vector<Place> order;
++	for(int k=0; k<nLessons; k++)
++		order.push_back({k, int(options[k].size()), hours[k], random.below(1<<30)});
++	std::stable_sort(order.begin(), order.end(), [](const Place& a, const Place& b){
++		return a.n!=b.n ? a.n<b.n : a.h!=b.h ? a.h>b.h : a.x<b.x;
++	});
++	for(const Place& p : order){
++		const int k=p.k;
++		int first=0;
++		double least=std::numeric_limits<double>::infinity();
++		for(size_t o=0; o<options[k].size(); o++){
++			const int t=options[k][o];
++			const double cost=alone[k][o]+clashCost(k, has[t])+loadCost(t, load[t]+hours[k])-loadCost(t, load[t])+fitCost(t, with(has[t], k))-fits[t];
++			if(cost<least){
++				first=int(o);
++				least=cost;
++			}
++		}
++		put(k, first);
++	}
++	
++	//The students: the hours of a students set must have a place too, given who teaches each of its lessons.
++	QMap<QString, std::vector<Activity*>> bySet;
++	for(Activity* act : std::as_const(rules.activitiesList))
++		if(act->active){
++			QSet<QString> sets;
++			lowestSets(rules, act, sets);
++			for(const QString& s : std::as_const(sets))
++				bySet[s].push_back(act);
++		}
++	struct StudentsLesson{ int k; int component; int duration; const Units* units; }; //k is -1 if it isn't shared out
++	std::vector<std::vector<StudentsLesson>> students;
++	QHash<int, Units> unitsOfOthers;
++	QSet<QString> known;
++	for(const std::vector<Activity*>& acts : std::as_const(bySet)){
++		bool any=false;
++		QString key;
++		for(const Activity* act : acts){
++			any=any || lessonOf.contains(act->id);
++			key+=QString::number(act->id)+",";
++		}
++		if(!any || known.contains(key))
++			continue;
++		known.insert(key);
++		std::vector<StudentsLesson> list;
++		for(Activity* act : acts){
++			const int k=lessonOf.value(act->id, -1);
++			if(k<0 && !unitsOfOthers.contains(act->id))
++				unitsOfOthers.insert(act->id, units(act, QString()));
++			list.push_back({k, k<0 ? act->id : int(std::find(active[k].begin(), active[k].end(), act)-active[k].begin()), act->duration, nullptr});
++		}
++		students.push_back(list);
++	}
++	for(std::vector<StudentsLesson>& list : students) //now that the hash doesn't grow any more
++		for(StudentsLesson& l : list)
++			if(l.k<0)
++				l.units=&unitsOfOthers.constFind(l.component).value();
++	std::vector<std::vector<int>> touches(nLessons);
++	for(size_t i=0; i<students.size(); i++)
++		for(const StudentsLesson& l : students[i])
++			if(l.k>=0 && (touches[l.k].empty() || touches[l.k].back()!=int(i)))
++				touches[l.k].push_back(int(i));
++	//as if lesson k1 had option o1, and k2 option o2
++	auto studentsCost=[&](int i, int k1, int o1, int k2, int o2)->double{
++		needs.clear();
++		for(const StudentsLesson& l : students[i]){
++			if(l.k<0)
++				needs.push_back({l.duration, l.units});
++			else{
++				const int o=(l.k==k1 ? o1 : l.k==k2 ? o2 : chosen[l.k]);
++				needs.push_back({l.duration, &cover[l.k][o*active[l.k].size()+l.component]});
++			}
++		}
++		return STUDENTS*missing(needs);
++	};
++	std::vector<double> studentsFit(students.size());
++	for(size_t i=0; i<students.size(); i++)
++		studentsFit[i]=studentsCost(int(i), -1, 0, -1, 0);
++	
++	std::vector<int> can;
++	for(int k=0; k<nLessons; k++)
++		if(options[k].size()>1)
++			can.push_back(k);
++	const int tries=int(std::min<size_t>(40000, 400*can.size()));
++	auto inTrouble=[&](int k)->bool{
++		const int t=options[k][chosen[k]];
++		if(fits[t]>0 || (target[t]>0 && load[t]>target[t]) || alone[k][chosen[k]]>0)
++			return true;
++		for(int i : touches[k])
++			if(studentsFit[i]>0)
++				return true;
++		return false;
++	};
++	double total=0; //compared with the start
++	double best=0;
++	std::vector<int> kept=chosen;
++	for(int i=0; i<tries; i++){
++		int k=can[random.below(int(can.size()))];
++		if(random.below(2))
++			for(int n=0; n<8 && !inTrouble(k); n++)
++				k=can[random.below(int(can.size()))];
++		const double heat=3000*std::pow(1-double(i)/tries, 3);
++		const double most=-heat*std::log((random.below(1<<20)+1)/double(1<<20))+1e-9;
++		const int o=random.below(int(options[k].size()));
++		const int from=chosen[k];
++		if(o==from)
++			continue;
++		const int s=options[k][from];
++		const int t=options[k][o];
++		int j=-1; //the lesson that s gets back from t, if any
++		int back=-1;
++		if(random.below(2) && !has[t].empty()){
++			j=has[t][random.below(int(has[t].size()))];
++			back=optionOf(j, s);
++			if(back<0)
++				continue;
++		}
++		const int dh=hours[k]-(j<0 ? 0 : hours[j]);
++		std::vector<int> a=without(has[s], k);
++		std::vector<int> b=has[t];
++		if(j>=0){
++			b=without(b, j);
++			a.push_back(j);
++		}
++		double d=alone[k][o]-alone[k][from]+clashCost(k, b)-clashCost(k, has[s])+loadCost(s, load[s]-dh)-loadCost(s, load[s])+loadCost(t, load[t]+dh)-loadCost(t, load[t]);
++		if(j>=0)
++			d+=alone[j][back]-alone[j][chosen[j]]+clashCost(j, a)-clashCost(j, has[t]);
++		std::vector<int> touched=touches[k];
++		if(j>=0)
++			for(int x : touches[j])
++				if(std::find(touched.begin(), touched.end(), x)==touched.end())
++					touched.push_back(x);
++		double studentsNow=0;
++		for(int x : touched)
++			studentsNow+=studentsFit[x];
++		if(d-fits[s]-fits[t]-studentsNow>most) //no better even if everything fits
++			continue;
++		b.push_back(k);
++		const double fs=fitCost(s, a);
++		const double ft=fitCost(t, b);
++		d+=fs+ft-fits[s]-fits[t];
++		if(d-studentsNow>most)
++			continue;
++		std::vector<double> then;
++		double studentsThen=0;
++		for(int x : touched){
++			then.push_back(studentsCost(x, k, o, j, back));
++			studentsThen+=then.back();
++		}
++		d+=studentsThen-studentsNow;
++		if(d>most)
++			continue;
++		for(size_t n=0; n<touched.size(); n++)
++			studentsFit[touched[n]]=then[n];
++		has[s]=a;
++		has[t]=b;
++		load[s]-=dh;
++		load[t]+=dh;
++		fits[s]=fs;
++		fits[t]=ft;
++		chosen[k]=o;
++		if(j>=0)
++			chosen[j]=back;
++		total+=d;
++		if(total<best-1e-6){
++			best=total;
++			kept=chosen;
++		}
++	}
++	
++	for(std::vector<int>& h : has)
++		h.clear();
++	load=loadBefore;
++	for(int k=0; k<nLessons; k++)
++		put(k, kept[k]);
++	
++	//What nobody has room for stays without a teacher, rather than make the timetable impossible.
++	for(int t=0; t<nTeachers; t++){
++		std::vector<int> list=has[t];
++		std::stable_sort(list.begin(), list.end(), [&](int x, int y){ return hours[x]>hours[y]; });
++		for(int k : list)
++			if(alone[k][chosen[k]]>=SAME_TIME || clashCost(k, has[t])>0 || (fits[t]>0 && fitCost(t, without(has[t], k))<fits[t])){
++				has[t]=without(has[t], k);
++				fits[t]=fitCost(t, has[t]);
++				chosen[k]=-1;
++			}
++	}
++	
++	QStringList result;
++	for(int k=0; k<nLessons; k++)
++		result.append(chosen[k]<0 ? QString() : names.at(options[k][chosen[k]]));
++	return result;
++}
++
++} //namespace
++
++int LessonToShare::activeHours() const
++{
++	int n=0;
++	for(const Activity* act : std::as_const(components))
++		if(act->active)
++			n+=act->duration;
++	return n;
++}
++
++QList<LessonToShare> ShareTeachers::find(const Rules& rules, int& nNobodyQualified)
++{
++	nNobodyQualified=0;
++	
++	QList<QList<Activity*>> groups;
++	QHash<int, int> groupIndex;
++	for(Activity* act : std::as_const(rules.activitiesList)){
++		if(act->activityGroupId>0 && groupIndex.contains(act->activityGroupId))
++			groups[groupIndex.value(act->activityGroupId)].append(act);
++		else{
++			if(act->activityGroupId>0)
++				groupIndex.insert(act->activityGroupId, groups.count());
++			groups.append(QList<Activity*>({act}));
++		}
++	}
++	
++	QList<LessonToShare> lessons;
++	for(const QList<Activity*>& components : std::as_const(groups)){
++		LessonToShare l;
++		l.components=components;
++		if(l.activeHours()==0)
++			continue;
++		
++		bool same=true;
++		for(const Activity* act : components)
++			if(act->teachersNames!=components.at(0)->teachersNames)
++				same=false;
++		if(!same || components.at(0)->teachersNames.count()>1)
++			continue;
++		if(components.at(0)->teachersNames.count()==1)
++			l.teacher=components.at(0)->teachersNames.at(0);
++		
++		for(const Teacher* t : std::as_const(rules.teachersList)){
++			bool qualified=true;
++			for(const Activity* act : components) //the components may have different subjects
++				if(!t->qualifiedSubjectsHash.contains(act->subjectName))
++					qualified=false;
++			if(qualified)
++				l.possibleTeachers.append(t->name);
++		}
++		
++		if(l.teacher.isEmpty() && l.possibleTeachers.isEmpty())
++			nNobodyQualified++;
++		else if(l.teacher.isEmpty() || l.possibleTeachers.contains(l.teacher))
++			lessons.append(l);
++	}
++	return lessons;
++}
++
++QStringList ShareTeachers::share(Rules& rules, const QList<LessonToShare>& lessons, bool again, int seed)
++{
++	QList<LessonToShare> mine;
++	for(const LessonToShare& l : lessons)
++		if(again || l.teacher.isEmpty())
++			mine.append(l);
++	
++	QStringList given;
++	if(!mine.isEmpty())
++		given=Search(rules).run(mine, seed);
++	
++	QStringList result;
++	int i=0;
++	for(const LessonToShare& l : lessons)
++		result.append(again || l.teacher.isEmpty() ? given.at(i++) : l.teacher);
++	return result;
++}
+--- /dev/null
++++ b/src/interface/shareteachers.h
+@@ -0,0 +1,51 @@
++/***************************************************************************
++                          shareteachers.h  -  description
++                             -------------------
++    An addition to FET 7.14.1, not part of the official FET.
++    Derived from FET by Liviu Lalescu, Volker Dirr and contributors.
++ ***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#ifndef SHARETEACHERS_H
++#define SHARETEACHERS_H
++
++#include <QList>
++#include <QString>
++#include <QStringList>
++
++class Activity;
++class Rules;
++
++//An activity, or all the components of a split one: they get the same teacher.
++class LessonToShare{
++public:
++	QList<Activity*> components;
++	QStringList possibleTeachers;
++	QString teacher; //empty if none
++	
++	int activeHours() const;
++};
++
++//Chooses one teacher for each of several activities. It doesn't change the rules (see the comment about units() in shareteachers.cpp).
++//
++//It is a heuristic search. For each teacher alone, and for each students set alone, it looks at the active constraints with weight 100%:
++//whether the activities fit in the free times that the teacher and the students have in common, the most hours daily and days per week
++//of a teacher, and activities with the same starting time. Then it keeps to the target number of hours of the teachers, or shares
++//evenly between those without one. It doesn't look at other constraints (rooms, gaps, etc.), so the timetable can still be impossible.
++class ShareTeachers{
++public:
++	//The active activities without teachers, and those with one teacher who is qualified for the subject. Activities with more teachers, or with
++	//a teacher who isn't qualified, are left out. nNobodyQualified = how many without teachers can't be shared, because nobody is qualified.
++	static QList<LessonToShare> find(const Rules& rules, int& nNobodyQualified);
++	
++	//Returns the teacher for each lesson, empty if none of the possible ones has room. If again is false, the lessons with a teacher keep that one.
++	//The same seed gives the same result.
++	static QStringList share(Rules& rules, const QList<LessonToShare>& lessons, bool again, int seed);
++};
++
++#endif
+--- /dev/null
++++ b/src/interface/shareteachersform.cpp
+@@ -0,0 +1,186 @@
++/***************************************************************************
++                          shareteachersform.cpp  -  description
++                             -------------------
++    An addition to FET 7.14.1, not part of the official FET.
++    Derived from FET by Liviu Lalescu, Volker Dirr and contributors.
++ ***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#include "shareteachersform.h"
++
++#include "timetable_defs.h"
++#include "timetable.h"
++#include "utilities.h"
++
++#include <QApplication>
++#include <QCheckBox>
++#include <QDialogButtonBox>
++#include <QHash>
++#include <QHBoxLayout>
++#include <QHeaderView>
++#include <QLabel>
++#include <QPushButton>
++#include <QTableWidget>
++#include <QVBoxLayout>
++
++extern Timetable gt;
++
++ShareTeachersForm::ShareTeachersForm(QWidget* parent): QDialog(parent)
++{
++	seed=1;
++	lessons=ShareTeachers::find(gt.rules, nNobodyQualified);
++	
++	setWindowTitle(tr("Share out teachers"));
++	
++	QLabel* explanation=new QLabel(tr("Each active activity without teachers gets one of the teachers who are qualified for its subject. "
++		"This looks at the times when the teachers and the students are available and at the target number of hours of each teacher. "
++		"It doesn't look at all the constraints, so please generate the timetable afterwards to see if it is possible."));
++	explanation->setWordWrap(true);
++	againCheckBox=new QCheckBox(tr("Also share out again the activities which have one teacher, if this teacher is qualified for the subject"));
++	resultLabel=new QLabel;
++	resultLabel->setWordWrap(true);
++	
++	teachersTable=new QTableWidget(0, 4);
++	teachersTable->setHorizontalHeaderLabels({tr("Teacher"), tr("Hours now"), tr("Hours after"), tr("Target hours")});
++	lessonsTable=new QTableWidget(0, 5);
++	lessonsTable->setHorizontalHeaderLabels({tr("Students"), tr("Subject"), tr("Hours"), tr("Teacher now"), tr("Teacher after")});
++	QHBoxLayout* tables=new QHBoxLayout;
++	tables->addWidget(teachersTable, 2);
++	tables->addWidget(lessonsTable, 3);
++	
++	QDialogButtonBox* buttons=new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
++	okPushButton=buttons->button(QDialogButtonBox::Ok);
++	anotherPushButton=buttons->addButton(tr("Another solution"), QDialogButtonBox::ActionRole);
++	
++	QVBoxLayout* all=new QVBoxLayout(this);
++	all->addWidget(explanation);
++	all->addWidget(againCheckBox);
++	all->addLayout(tables);
++	all->addWidget(resultLabel);
++	all->addWidget(buttons);
++	
++	resize(800, 500);
++	centerWidgetOnScreenAndOtherThings(this);
++	restoreFETDialogGeometry(this);
++	
++	connect(againCheckBox, &QCheckBox::toggled, this, &ShareTeachersForm::share);
++	connect(anotherPushButton, &QPushButton::clicked, this, &ShareTeachersForm::another);
++	connect(buttons, &QDialogButtonBox::accepted, this, &ShareTeachersForm::ok);
++	connect(buttons, &QDialogButtonBox::rejected, this, &ShareTeachersForm::reject);
++	
++	share();
++}
++
++ShareTeachersForm::~ShareTeachersForm()
++{
++	saveFETDialogGeometry(this);
++}
++
++void ShareTeachersForm::fill(QTableWidget* table, const QList<QStringList>& rows)
++{
++	table->clearContents();
++	table->setRowCount(int(rows.count()));
++	for(int i=0; i<rows.count(); i++)
++		for(int j=0; j<rows.at(i).count(); j++){
++			QTableWidgetItem* item=new QTableWidgetItem(rows.at(i).at(j));
++			item->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
++			table->setItem(i, j, item);
++		}
++	table->resizeColumnsToContents();
++}
++
++void ShareTeachersForm::another()
++{
++	seed++;
++	share();
++}
++
++void ShareTeachersForm::share()
++{
++	QApplication::setOverrideCursor(Qt::WaitCursor);
++	given=ShareTeachers::share(gt.rules, lessons, againCheckBox->isChecked(), seed);
++	QApplication::restoreOverrideCursor();
++	
++	QHash<QString, int> now;
++	for(const Activity* act : std::as_const(gt.rules.activitiesList))
++		if(act->active)
++			for(const QString& t : std::as_const(act->teachersNames))
++				now[t]+=act->duration;
++	
++	QHash<QString, int> after=now;
++	QList<QStringList> lessonRows;
++	int nChanged=0;
++	int nWithout=0;
++	for(int i=0; i<lessons.count(); i++){
++		const LessonToShare& l=lessons.at(i);
++		if(given.at(i).isEmpty())
++			nWithout++;
++		if(!againCheckBox->isChecked() && !l.teacher.isEmpty())
++			continue;
++		if(given.at(i)!=l.teacher)
++			nChanged++;
++		if(!l.teacher.isEmpty())
++			after[l.teacher]-=l.activeHours();
++		if(!given.at(i).isEmpty())
++			after[given.at(i)]+=l.activeHours();
++		const Activity* act=l.components.at(0);
++		lessonRows.append({act->studentsNames.join(", "), act->subjectName, QString::number(l.activeHours()), l.teacher, given.at(i)});
++	}
++	fill(lessonsTable, lessonRows);
++	
++	QList<QStringList> teacherRows;
++	QStringList over;
++	for(const Teacher* t : std::as_const(gt.rules.teachersList)){
++		const int target=t->targetNumberOfHours;
++		teacherRows.append({t->name, QString::number(now.value(t->name)), QString::number(after.value(t->name)), target>0 ? QString::number(target) : QString()});
++		if(target>0 && after.value(t->name)>target)
++			over.append(t->name);
++	}
++	fill(teachersTable, teacherRows);
++	
++	QStringList result;
++	if(lessonRows.isEmpty())
++		result.append(tr("There are no activities to share out. An activity can be shared out if it has no teachers, and at least one teacher is qualified for its subject."
++			" You can select the qualified subjects of each teacher in the teachers dialog."));
++	else
++		result.append(tr("Activities which will get a teacher, or another one: %1. A split activity counts once.").arg(nChanged));
++	if(nWithout>0)
++		result.append(tr("Activities which remain without teachers, because none of the qualified ones has enough free hours: %1.").arg(nWithout));
++	if(nNobodyQualified>0)
++		result.append(tr("Activities without teachers for which nobody is qualified: %1.").arg(nNobodyQualified));
++	if(!over.isEmpty())
++		result.append(tr("Teachers with more hours than their target: %1.").arg(over.join(", ")));
++	resultLabel->setText(result.join("\n"));
++	
++	okPushButton->setEnabled(nChanged>0);
++	anotherPushButton->setEnabled(!lessonRows.isEmpty());
++}
++
++void ShareTeachersForm::ok()
++{
++	int nChanged=0;
++	for(int i=0; i<lessons.count(); i++){
++		const LessonToShare& l=lessons.at(i);
++		if(given.at(i)==l.teacher)
++			continue;
++		nChanged++;
++		const QStringList teachers=given.at(i).isEmpty() ? QStringList() : QStringList(given.at(i));
++		for(const Activity* act : std::as_const(l.components)){
++			//copies, since modifySubactivity() gets references
++			const QString subject=act->subjectName;
++			const QStringList tags=act->activityTagsNames;
++			const QStringList students=act->studentsNames;
++			gt.rules.modifySubactivity(act->id, act->activityGroupId, teachers, subject, tags, students, act->duration, act->active, act->computeNTotalStudents, act->nTotalStudents);
++		}
++	}
++	
++	if(nChanged>0)
++		gt.rules.addUndoPoint(tr("Activity planning: Shared out the teachers of %1 activities.").arg(nChanged));
++	
++	accept();
++}
+--- /dev/null
++++ b/src/interface/shareteachersform.h
+@@ -0,0 +1,56 @@
++/***************************************************************************
++                          shareteachersform.h  -  description
++                             -------------------
++    An addition to FET 7.14.1, not part of the official FET.
++    Derived from FET by Liviu Lalescu, Volker Dirr and contributors.
++ ***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#ifndef SHARETEACHERSFORM_H
++#define SHARETEACHERSFORM_H
++
++#include "shareteachers.h"
++
++#include <QDialog>
++#include <QList>
++#include <QStringList>
++
++class QCheckBox;
++class QLabel;
++class QPushButton;
++class QTableWidget;
++
++//Shows how the activities could be shared out between the qualified teachers. Nothing is changed until OK is pressed.
++class ShareTeachersForm: public QDialog{
++	Q_OBJECT
++	
++	QList<LessonToShare> lessons;
++	int nNobodyQualified;
++	QStringList given;
++	int seed;
++	
++	QCheckBox* againCheckBox;
++	QPushButton* anotherPushButton;
++	QPushButton* okPushButton;
++	QTableWidget* teachersTable;
++	QTableWidget* lessonsTable;
++	QLabel* resultLabel;
++	
++	void fill(QTableWidget* table, const QList<QStringList>& rows);
++	
++private Q_SLOTS:
++	void share();
++	void another();
++	void ok();
++	
++public:
++	explicit ShareTeachersForm(QWidget* parent);
++	~ShareTeachersForm();
++};
++
++#endif
+--- a/src/src.pro
++++ b/src/src.pro
+@@ -20,6 +20,8 @@
+ 	interface/activitiestagsform.cpp \
+ 	interface/activityplanningconfirmationform.cpp \
+ 	interface/activityplanningform.cpp \
++	interface/shareteachers.cpp \
++	interface/shareteachersform.cpp \
+ 	interface/activitytagsform.cpp \
+ 	interface/addactivityform.cpp \
+ 	interface/addbuildingform.cpp \
+@@ -146,6 +148,8 @@
+ 	interface/activitiestagsform.h \
+ 	interface/activityplanningconfirmationform.h \
+ 	interface/activityplanningform.h \
++	interface/shareteachers.h \
++	interface/shareteachersform.h \
+ 	interface/activitytagsform.h \
+ 	interface/addactivityform.h \
+ 	interface/addbuildingform.h \

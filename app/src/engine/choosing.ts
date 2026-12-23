@@ -8,7 +8,7 @@ import path from "node:path";
 import { choices, give, shareOut } from "../edit/teacherchoice.js";
 import type { FetModel } from "../translator/model.js";
 import { readDifficult } from "../translator/results.js";
-import { goesOf } from "./choosing-times.js";
+import { goesOf, shareMs } from "./choosing-times.js";
 import type { GenerateResult } from "./fetcl.js";
 
 export type Given = { id: number; teacher: string | null }[];
@@ -62,7 +62,7 @@ export async function generateChoosing(o: {
 }): Promise<Chosen> {
   const seconds = goesOf(o.limit);
   const avoid: { id: number; teacher: string }[] = [];
-  let model = give(o.model, shareOut(o.model, { again: false, seed: o.seed }).given);
+  let model = give(o.model, shareOut(o.model, { again: false, seed: o.seed, maxMs: shareMs(o.limit) }).given);
   let best: (Chosen & { placed: number; dir: string }) | null = null;
   for (let i = 0; i < seconds.length; i++) {
     const dir = path.join(o.workDir, `go${i + 1}`);
@@ -82,7 +82,7 @@ export async function generateChoosing(o: {
     }
     if (solved || res.outcome === "interrupted" || i + 1 === seconds.length || !o.more()) break;
     for (const c of choices(model)) if (c.teacher && c.lessons.some((a) => stuck.includes(a.id))) avoid.push({ id: c.id, teacher: c.teacher });
-    model = give(o.model, shareOut(o.model, { again: true, seed: o.seed + i + 1, avoid }).given);
+    model = give(o.model, shareOut(o.model, { again: true, seed: o.seed + i + 1, avoid, maxMs: shareMs(o.limit) }).given);
   }
   const { placed: _, dir: __, ...chosen } = best!;
   return chosen;

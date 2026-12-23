@@ -241,6 +241,18 @@ export const FEATURES: Pick[] = [
     size: [6, 0],
     files: ["patches/fet-7.14.1-features/README.md"],
   },
+  {
+    id: "pick-share-teachers",
+    title: "Share out teachers",
+    what: "A button in the Activity planning window. Each activity without teachers gets one of the teachers who are qualified for its subject, chosen by when teachers and students are free and by the teachers' target hours. A window shows the result before anything changes.",
+    gain: "It was asked for in the forum more than once: FET choosing between teachers. This does it before the search, with the qualified subjects and target hours that FET already has. With our test's activities opened to several teachers, FET placed everything in 17 of 25 examples, against 12 when hours were shared evenly.",
+    needs: "Works alone",
+    cost: "It adds about 1,100 lines in four new files and about 20 texts to translate. The result can still be impossible, since it doesn't look at every constraint. It takes under a second for most schools, and 11 seconds for the largest that we tried. Nothing in the search or in the file format changes. We tested it only on Linux.",
+    patch: "patches/fet-7.14.1-features/share-out-teachers.patch",
+    size: [1195, 0],
+    more: "teachers",
+    files: ["patches/fet-7.14.1-features/README.md"],
+  },
 ];
 
 export const TOOLS: Pick[] = [

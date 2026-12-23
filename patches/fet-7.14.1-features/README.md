@@ -5,7 +5,7 @@ its own pages, and prints from them.
 
     cd fet-7.14.1 && patch -p1 -F0 < PATH/TO/patches/fet-7.14.1-features/NAME.patch
 
-The three go on FET in any order. They were built and tested one at a time.
+The four go on FET together. They were built and tested one at a time.
 
 ## `fill-in-dates`
 **Why:** a user asked in the forum how to plan a year in which no two weeks are the same
@@ -78,3 +78,22 @@ stylesheet in the pages. Two more made-up files had comments of 3 and 8 lines. T
 WebKitGTK has Safari's engine, but isn't Safari. We looked at a few pages of each by eye, and counted the pages of the others.
 Our first try stretched every timetable. Legends and long comments then went on a page of their own, and one file went from 76 pages to 147.
 Not tested: Safari, Windows, Mac, a right-to-left layout, and paper.
+
+## `share-out-teachers`
+Asked for in [topic 5926](https://lalescu.ro/liviu/fet/forum/index.php?topic=5926.0): let FET decide which of several teachers takes an activity. This does it before
+the search. "Share out teachers", in the Activity planning window, gives each active activity without teachers one of those who are qualified for its subject.
+
+- The qualified subjects and target hours are the ones in the teachers dialog, which the search doesn't use. The file format is unchanged.
+- A split activity gets one teacher for all its components. If they have different subjects, the teacher is qualified for all of them.
+- With the tick, activities with one teacher are shared out again too, if that teacher is qualified. Activities with more teachers, or one who isn't qualified, are left alone.
+- It looks at not available times, breaks, preferred slots, starting times and days, most hours daily, most days per week and same starting time, all at 100%, and tries
+  to have enough days for split activities. Then it keeps to the target hours, and shares evenly between those without a target.
+- In the Mornings-Afternoons mode, most hours daily and days per week are left to the generation, because they count half days in some constraints. In the Block planning
+  mode, where the days are teachers, the button is off.
+- It is a heuristic, so the timetable can still be impossible, and it doesn't prove that no better sharing out exists.
+- "Another solution" uses another seed. It has its own random numbers and leaves those of the generation alone.
+
+**Where:** `src/interface/shareteachers.{h,cpp}` (the method, without windows), `shareteachersform.{h,cpp}` (the dialog), one button in `activityplanningform`, and
+both lists of source files. No change in `src/engine`.
+
+Checked: `docs/status/teacher-choice.md`, "For FET itself". `check-share-teachers.cpp` presses the buttons of the real window.

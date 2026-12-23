@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import { applyEdit, preview, type Edit } from "../src/edit/index.js";
 import { movedLessons } from "../src/edit/movedlessons.js";
 import { CHOICE_MARK, choices, give, plainComments, problems, readOptions, shareOut, withOptions, type Shared } from "../src/edit/teacherchoice.js";
-import { goesOf } from "../src/engine/choosing-times.js";
+import { goesOf, shareMs } from "../src/engine/choosing-times.js";
 import { chooses, generateChoosing, type Go } from "../src/engine/choosing.js";
 import type { GenerateResult, Outcome } from "../src/engine/fetcl.js";
 import { emptyModel, type Constraint, type FetModel } from "../src/translator/model.js";
@@ -285,6 +285,9 @@ describe("choosing while generating", () => {
   it("shares the time limit out", () => {
     expect(goesOf(19)).toEqual([19]);
     for (const l of [20, 30, 121, 3600]) expect(goesOf(l).reduce((a, b) => a + b)).toBe(l);
+  });
+  it("never shares out for long, since the worker says nothing meanwhile", () => {
+    expect([5, 30, 100, 3600].map(shareMs)).toEqual([1000, 3000, 10000, 10000]);
   });
   it("chooses the missing teachers, and stops when FET has a timetable", async () => {
     const m = give(school(4), [{ id: 1, teacher: "Ann" }]);

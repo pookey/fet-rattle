@@ -25,7 +25,7 @@ possible teachers, and the app picks one of them.
 
 ## Checks (real results)
 
-- `npx vitest run`: 459 passed, 30 of them in `test/teacherchoice.test.ts`.
+- `npx vitest run`: 463 passed, 31 of them in `test/teacherchoice.test.ts`.
 - `npm run check:choose-teachers-browser`, with FET: passed, 16 accessibility checks.
 - The trial, `scripts/share-trial.ts --limit 10`: 25 of FET's example schools that FET solves with their own teachers. Every subject with
   two or more teachers was opened to up to six of them, far more than a school would, so this is a hard test. Placed in full:
@@ -55,6 +55,20 @@ possible teachers, and the app picks one of them.
 
 ## For FET itself
 
-Not written or offered. Choosing teachers inside FET's search would touch most of it: FET's author said on the forum that it could be a
-very large task. The sharing out is separate from the search, so it could be a tool in FET's Activity planning dialog, which already has
-qualified subjects and target hours. It would have to be rewritten in C++.
+`patches/fet-7.14.1-features/share-out-teachers.patch` puts the sharing out in FET's Activity planning window, for plain FET 7.14.1. It is on the About page's list. Nobody has
+offered it to FET's authors. It is the app's method written again in C++, without the further goes. Choosing teachers inside FET's search would touch most of it: FET's
+author said on the forum that it could be a very large task.
+
+- Same answers as the app: 23,580 of 23,580 choices, on 49 of FET's examples (Official, Mornings-Afternoons and Terms) and five made harder, with two seeds
+  each (`app/scripts/share-fet-check.ts`, `oracle/shareteachers/compare.cpp`).
+- `check-share-teachers.cpp` presses the buttons of the real window: 23 checks passed in each of those three modes, and 2 in Block planning, with Qt 6.12 and with Qt 5.15. They cover
+  Cancel, OK, another solution, sharing again, hours shown, split activities, Undo and Redo.
+- FET 7.14.1's command-line program made a full timetable from the file saved there (Brazil-more-difficult, 400 activities).
+- Built whole from clean copies of FET with the patch applied: with CMake and Qt 6.12, and with `src.pro` and Qt 5.15, both without warnings. The Qt 5 build found a mistake in the first version, now corrected.
+- Planted bugs, 12 of 12 noticed. At first 3 were not (a lesson that must start with one already settled, an activity's own teacher not put back, the hours column when
+  sharing again), so the checks were extended.
+- Time, four at once on a shared machine: half took under 0.3 s, one in ten about 2 s or more, the slowest 8 to 11 s. The window shows a wait cursor meanwhile.
+- Not tried on a real screen, on Windows or on a Mac, or in a right-to-left language. FET's translation files and ChangeLog are left to its authors.
+
+That slowest example took the app itself 51 s, during which its worker could say nothing. So before each go it now shares out for a tenth of the time limit at most, between 1 and
+10 s (`shareMs`). Where that cuts it short, the same seed can give another result.

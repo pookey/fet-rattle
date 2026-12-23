@@ -55,6 +55,7 @@ describe("the About page's list to pick from", () => {
 
   it("links only to entries that exist", () => {
     const ids = [...FIXES, ...FEATURES, ...SAME, ...OTHER, ...CHECKS, ...TOOLS].map((p) => p.id);
+    expect(new Set(ids).size, "two entries with one id").toBe(ids.length);
     for (const [, id] of page.matchAll(/#(pick-[a-z0-9-]+)/g)) expect(ids).toContain(id);
   });
 });

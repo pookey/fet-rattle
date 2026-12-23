@@ -11,6 +11,7 @@ export const CHANGES: { date: string; what: Change[] }[] = [
   {
     date: "2026-12-23",
     what: [
+      { text: "New: a button in the Activity planning window that shares out activities among the qualified teachers", to: "teachers" },
       { text: "New: a few lines of style that make printed HTML timetables fill the page", to: "pick" },
       { text: "New: a dialog that shows when a chosen group of teachers is free, to pick from the list", to: "pick" },
       { text: "New: a list of everyday needs with the constraint for each, and a correction to one constraint's description", to: "pick" },
