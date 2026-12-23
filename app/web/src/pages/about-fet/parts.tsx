@@ -83,7 +83,8 @@ export function Diff({ of, title }: { of: Excerpt; title: string }) {
   );
 }
 
-export function DataTable({ caption, head, rows }: { caption: string; head: string[]; rows: ReactNode[][] }) {
+/** With `numbers`, every column but the first holds only a number and stays narrow. */
+export function DataTable({ caption, head, rows, numbers }: { caption: string; head: string[]; rows: ReactNode[][]; numbers?: boolean }) {
   return (
     <div className="card overflow-x-auto" tabIndex={0} role="group" aria-label={caption}>
       <table className="w-full text-left text-sm">
@@ -106,7 +107,7 @@ export function DataTable({ caption, head, rows }: { caption: string; head: stri
                     {c}
                   </th>
                 ) : (
-                  <td key={j} className="min-w-36 px-4 py-2 align-top tabular-nums">
+                  <td key={j} className={clsx("px-4 py-2 align-top tabular-nums", numbers ? "w-24" : "min-w-36")}>
                     {c}
                   </td>
                 ),
@@ -121,7 +122,7 @@ export function DataTable({ caption, head, rows }: { caption: string; head: stri
 
 /** Speed as bars from 0, with every value and its 95% interval in words. */
 export function SpeedChart({ title, note, rows }: { title: string; note: ReactNode; rows: { name: string; value: number; low: number; high: number }[] }) {
-  const top = 2.25;
+  const top = 1.05 * Math.max(...rows.map((r) => r.high));
   const pc = (v: number) => `${(100 * v) / top}%`;
   return (
     <figure className="card p-4 sm:p-5">

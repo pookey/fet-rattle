@@ -25,9 +25,9 @@ All three are FET 7.14.1's command-line program, and check every rule with FET's
 
 | On the page | Program | What it is |
 |---|---|---|
-| Faster FET (the default) | `fet-cl` | With `patches/fet-7.14.1`: the same timetables as the original for the same seeds, about twice as fast (`docs/status/fet-build.md`) |
+| Faster FET (the default) | `fet-cl` | With `patches/fet-7.14.1`: the same timetables as the original for the same seeds, about 2.4 times as fast (`docs/status/fet-build.md`) |
 | Original FET | `fet-cl-original` | As published, with FET's own build options |
-| New search | `fet-cl-search` | Also with `patches/fet-7.14.1-search`: about 6.7 times as fast as the default in our tests, with other timetables (`docs/status/fet-search.md`) |
+| New search | `fet-cl-search` | Also with `patches/fet-7.14.1-search`: about 6.4 times as fast as the default in our tests, with other timetables (`docs/status/fet-search.md`) |
 
 They stand side by side in `/usr/local/bin`. `FET_CL` gives the default one's path, and the others are looked for beside it.
 

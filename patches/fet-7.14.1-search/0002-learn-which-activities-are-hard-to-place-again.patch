@@ -5,20 +5,22 @@ This changes the search. README.md explains it.
 
 --- a/src/engine/generate.cpp
 +++ b/src/engine/generate.cpp
-@@ -128,7 +128,11 @@
+@@ -129,9 +129,13 @@ extern Timetable gt;
  
  const int MAX_LEVEL=14;
  
--const int LEVEL_ONLY_BEST_SLOT=5; //from this level on, only the best slot is tried. 7 might also be used? This is a value found practically.
-+const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
-+
 +//search patch: displacing an activity costs 1, plus this much times how often it lately could not be placed again
 +const double FAILURE_COST=20.0;
 +const double FAILURE_RATE_CHANGE=0.02; //how much one more success or failure changes that rate
- 
++
  const int LEVEL_STOP_CONFLICTS_CALCULATION=MAX_LEVEL;
  
-@@ -8854,7 +8858,12 @@
+-const int LEVEL_ONLY_BEST_SLOT=5; //speed patch: a name for the number at the end of randomSwap: from this level on, only the best slot is tried
++const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
+ 
+ const int INF=2000000000;
+ 
+@@ -8887,7 +8891,12 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
  		myMutex.unlock();
  	}
  	
@@ -32,7 +34,7 @@ This changes the search. README.md explains it.
  	
  	level_limit=14;
  	
-@@ -10040,6 +10049,11 @@
+@@ -10085,6 +10094,11 @@ inline bool Generate::isExceptionTime(int ai, int t, const QSet<int>& ets)
  #define roomSlots		roomSlotsLevel
  
  
@@ -44,19 +46,25 @@ This changes the search. README.md explains it.
  void Generate::randomSwap(int ai, int level){
  	if(level==0){
  		conflActivitiesTimeSlot.clear();
-@@ -10056,9 +10070,9 @@
+@@ -10101,7 +10115,7 @@ void Generate::randomSwap(int ai, int level){
  	ncallsrandomswap++;
  	
  	//search patch: when a slot can no longer be chosen, stop evaluating it. The conflicting activities of a slot are only ever added to.
 -	int leastConflicts=INF; //of the slots evaluated so far
 +	double leastCost=INF; //of the slots evaluated so far
- 	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
--	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
-+	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the least cost is tried, and the first of equals
  	
  	//speed patch: find the rows of this level once
  	int* const selectedRoomLevel=selectedRoomL[level];
-@@ -10110,10 +10124,16 @@
+@@ -10137,7 +10151,7 @@ again_if_impossible_activity:
+ 		findImpossibleSlots(ai);
+ 	if(c.times[ai]==UNALLOCATED_TIME)
+ 		findPlacedMinDays(ai);
+-	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
++	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the least cost is tried, and the first of equals
+ 	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
+ 	int nEvaluated=0, nImpossible=0; //speed patch: of the slots of perm, those that are evaluated and those known to be impossible before
+ 	
+@@ -10170,10 +10184,16 @@ again_if_impossible_activity:
  		nConflActivities[newtime]=0;
  		conflActivities[newtime].clear();
  		
@@ -74,7 +82,7 @@ This changes the search. README.md explains it.
  		};
  
  		int d=newtime%gt.rules.nDaysPerWeek;
-@@ -40409,7 +40429,11 @@
+@@ -40502,7 +40522,11 @@ skip_here_if_already_allocated_in_time:
  		
  		assert(nConflActivities[newtime]==conflActivities[newtime].count());
  		
@@ -87,14 +95,24 @@ This changes the search. README.md explains it.
  	}
  	
  	//stable sorting
-@@ -40426,28 +40450,21 @@
+@@ -40519,49 +40543,29 @@ skip_here_if_already_allocated_in_time:
  		for(int i=0; i<nImpossible; i++)
  			perm[nPossible+i]=impossibleSlots[i];
  		
--		currentLevel=level;
 +		//search patch: the cheapest slot first, not the one with the fewest conflicting activities
 +		const double* const slotCost=slotCostL[level];
- 		if(nPossible<=32){
+ 		if(onlyBestSlot){
+-			//the other slots will not be looked at, so only bring the best one to the front: the first of those with the fewest conflicts
++			//the other slots will not be looked at, so only bring the best one to the front: the first of the cheapest
+ 			int best=0;
+ 			for(int i=1; i<nPossible; i++)
+-				if(nConflActivities[perm[i]]<nConflActivities[perm[best]])
++				if(slotCost[perm[i]]<slotCost[perm[best]])
+ 					best=i;
+ 			std::swap(perm[0], perm[best]);
+ 		}
+-		else if(nPossible<=16){
++		else if(nPossible<=32){
  			for(int i=1; i<nPossible; i++){
  				int t=perm[i];
  				int j=i;
@@ -105,22 +123,36 @@ This changes the search. README.md explains it.
  			}
  		}
  		else{
--			std::stable_sort(perm+0, perm+nPossible, [this](int i, int j){return compareFunctionGenerate(i, j);});
+-			//counting sort, which is stable
+-			int most=0;
+-			for(int i=0; i<nPossible; i++)
+-				most=std::max(most, nConflActivities[perm[i]]);
+-			QVarLengthArray<int, 64> start(most+2);
+-			std::fill(start.begin(), start.end(), 0);
+-			for(int i=0; i<nPossible; i++){
+-				sortBuffer[i]=perm[i];
+-				start[nConflActivities[perm[i]]+1]++;
+-			}
+-			for(int n=1; n<=most; n++)
+-				start[n]+=start[n-1];
+-			for(int i=0; i<nPossible; i++)
+-				perm[start[nConflActivities[sortBuffer[i]]]++]=sortBuffer[i];
 +			std::stable_sort(perm+0, perm+nPossible, [slotCost](int i, int j){return slotCost[i]<slotCost[j];});
  		}
  	}
 -	
--	for(int i=1; i<gt.rules.nHoursPerWeek; i++){
+-	//speed patch: this loop is left out: assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
+-	/*for(int i=1; i<gt.rules.nHoursPerWeek; i++){
 -		assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
 -
--		/*assert( (nConflActivities[perm[i-1]]<nConflActivities[perm[i]])
+-		assert( (nConflActivities[perm[i-1]]<nConflActivities[perm[i]])
 -		 || ( (nConflActivities[perm[i-1]]==nConflActivities[perm[i]]) &&
--		 (nMinDaysBroken[perm[i-1]]<=nMinDaysBroken[perm[i]]) ) );*/
--	}
+-		 (nMinDaysBroken[perm[i-1]]<=nMinDaysBroken[perm[i]]) ) );
+-	}*/
  
  	if(level==0 && (nConflActivities[perm[0]]==MAX_ACTIVITIES)){
  		//to check if the generation was stopped
-@@ -40623,6 +40640,10 @@
+@@ -40737,6 +40741,10 @@ skip_here_if_already_allocated_in_time:
  				break;
  			}
  		
@@ -131,7 +163,7 @@ This changes the search. README.md explains it.
  			bool ok=true;
  			for(int a : std::as_const(conflActivities[newtime])){
  				if(swappedActivities[a]){
-@@ -40680,6 +40701,8 @@
+@@ -40794,6 +40802,8 @@ skip_here_if_already_allocated_in_time:
  			
  			for(int a : std::as_const(conflActivities[newtime])){
  				randomSwap(a, level+1);
@@ -142,7 +174,7 @@ This changes the search. README.md explains it.
  					break;
 --- a/src/engine/generate.h
 +++ b/src/engine/generate.h
-@@ -121,6 +121,10 @@
+@@ -121,6 +121,10 @@ private:
  	Matrix2D<int> permL;
  	Matrix2D<QList<int>> conflActivitiesL;
  	Matrix2D<int> nConflActivitiesL;

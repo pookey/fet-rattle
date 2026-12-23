@@ -18,7 +18,7 @@ export interface Engine {
 
 export const ENGINES: readonly Engine[] = [
   // patches/fet-7.14.1; measured in oracle/bench/RESULTS.md
-  { id: "faster", name: "Faster FET", about: "Finds the same timetables as the original, about twice as fast.", suffix: "" },
+  { id: "faster", name: "Faster FET", about: "Finds the same timetables as the original, about 2.4 times as fast.", suffix: "" },
   // FET's source as published, with its own build options
   { id: "original", name: "Original FET", about: "The unmodified program from FET's authors. The slowest, useful for comparing.", suffix: "-original" },
   // patches/fet-7.14.1-search; measured in docs/status/fet-search.md

@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds fet-cl 7.14.1 with the options of one variant, from its unmodified source except for "patched", "search" and the "-trace" variants.
+# Builds fet-cl 7.14.1 with the options of one variant, from its unmodified source except for "patched", "posted", "search" and the "-trace" variants.
 # Runs inside the fet-bench image:
 #   oracle/bench/bench.sh build VARIANT...        (variants: see the case below)
 # Result: oracle/work/bench/bin/VARIANT/fet-cl
@@ -27,11 +27,11 @@ copied_source() { # a copy of FET's source to change
   cp -r "$SRC" /tmp/source
   SRC=/tmp/source
 }
-speed_patches() { # applies the speed patches to the copy
-  for p in "$ROOT"/patches/fet-7.14.1/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+speed_patches() { # applies the speed patches to the copy; all, or those that $1 matches
+  for p in "$ROOT"/patches/fet-7.14.1/${1:-*}.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
 }
 search_patches() { # changes the search itself, on top of the speed patches: patches/fet-7.14.1-search
-  for p in "$ROOT"/patches/fet-7.14.1-search/*.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+  for p in "$ROOT"/patches/fet-7.14.1-search/${1:-*}.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
 }
 trace() { python3 -I "$ROOT/oracle/bench/trace.py" "$SRC"; }
 gcc() { build "$1" g++ "$2" "${3:-}" gcc-ar gcc-ranlib; }
@@ -97,6 +97,9 @@ for v in "$@"; do
     stock) gcc stock "" ;;                      # exactly the options of app/Dockerfile (CMake's Release: -O3)
     patched) (copied_source; speed_patches; gcc patched "") ;; # stock's options, with the speed patches
     patched-clang-pgo-lto) (copied_source; speed_patches; PROFILE=clang-patched; clang_pgo $v "-flto=thin") ;;
+    posted) (copied_source; speed_patches '000[1-5]*'; gcc posted "") ;; # the first five, as posted on FET's forum
+    posted-clang-pgo-lto) (copied_source; speed_patches '000[1-5]*'; PROFILE=clang-posted; clang_pgo $v "-flto=thin") ;;
+    search-1-clang-pgo-lto) (copied_source; speed_patches; search_patches '0001*'; PROFILE=clang-search-1; clang_pgo $v "-flto=thin") ;;
     search) (copied_source; speed_patches; search_patches; gcc search "") ;; # another search, so other timetables: compare with search_compare.py
     search-clang-pgo-lto) (copied_source; speed_patches; search_patches; PROFILE=clang-search; clang_pgo $v "-flto=thin") ;;
     stock-trace) (copied_source; trace; gcc stock-trace "") ;; # for same_search.py

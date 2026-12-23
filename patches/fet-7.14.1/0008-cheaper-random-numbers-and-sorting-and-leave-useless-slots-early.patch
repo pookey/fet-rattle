@@ -1,0 +1,355 @@
+Cheaper random numbers and sorting, and leave useless slots early
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -131,6 +131,8 @@ const int MAX_LEVEL=14;
+ 
+ const int LEVEL_STOP_CONFLICTS_CALCULATION=MAX_LEVEL;
+ 
++const int LEVEL_ONLY_BEST_SLOT=5; //speed patch: a name for the number at the end of randomSwap: from this level on, only the best slot is tried
++
+ const int INF=2000000000;
+ 
+ //const int MAX_RETRIES_FOR_AN_ACTIVITY_AT_LEVEL_0=400000;
+@@ -684,8 +686,10 @@ static inline void countHoursGaps(const int* timetable, const bool* breakHours,
+ inline void Generate::updateTchNHoursGaps(int tch, int d)
+ {
+ 	int hours, gaps, nfirstgaps;
+-	if(dayBitsUsed)
+-		countHoursGapsBits(dayToBits(&tchTimetable(d,0), gt.rules.nHoursPerDay), teachersCanBeGap(tch,d), hours, gaps, nfirstgaps);
++	if(dayBitsUsed){
++		tchDayBits[d]=dayToBits(&tchTimetable(d,0), gt.rules.nHoursPerDay);
++		countHoursGapsBits(tchDayBits[d], teachersCanBeGap(tch,d), hours, gaps, nfirstgaps);
++	}
+ 	else
+ 		countHoursGaps(&tchTimetable(d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 	tchDayNGaps[d]=gaps;
+@@ -735,8 +739,10 @@ inline void Generate::updateTchNHoursGapsRealDay(int tch, int real_d)
+ inline void Generate::updateSbgNHoursGaps(int sbg, int d)
+ {
+ 	int hours, gaps, nfirstgaps;
+-	if(dayBitsUsed)
+-		countHoursGapsBits(dayToBits(&sbgTimetable(d,0), gt.rules.nHoursPerDay), subgroupsCanBeGap(sbg,d), hours, gaps, nfirstgaps);
++	if(dayBitsUsed){
++		sbgDayBits[d]=dayToBits(&sbgTimetable(d,0), gt.rules.nHoursPerDay);
++		countHoursGapsBits(sbgDayBits[d], subgroupsCanBeGap(sbg,d), hours, gaps, nfirstgaps);
++	}
+ 	else
+ 		countHoursGaps(&sbgTimetable(d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 	sbgDayNGaps[d]=gaps;
+@@ -1035,6 +1041,7 @@ inline void Generate::tchGetNHoursGaps(int tch)
+ 		if(!kept || tchDayChanged[d2])
+ 			updateTchNHoursGaps(tch, d2);
+ 		else{
++			tchDayBits[d2]=newTeachersDayBits(tch,d2);
+ 			tchDayNHours[d2]=newTeachersDayNHours(tch,d2);
+ 			tchDayNGaps[d2]=newTeachersDayNGaps(tch,d2);
+ 			if(gt.rules.mode==MORNINGS_AFTERNOONS)
+@@ -1096,7 +1103,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, Q
+ 		if(tchDayNHours[d2]>0){
+ 			int actIndexBegin=-1, actIndexEnd=-1;
+ 			int h2;
+-			for(h2=0; h2<gt.rules.nHoursPerDay; h2++){
++			for(h2=firstHourOf(tchDayBits[d2]); h2<gt.rules.nHoursPerDay; h2++){ //speed patch: starts where it will stop
+ 				if(tchTimetable(d2,h2)>=0){
+ 					actIndexBegin=tchTimetable(d2,h2);
+ 					break;
+@@ -1105,7 +1112,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, Q
+ 			if(actIndexBegin>=0)
+ 				if(fixedTimeActivity[actIndexBegin] || swappedActivities[actIndexBegin] || actIndexBegin==ai)
+ 					actIndexBegin=-1;
+-			for(h2=gt.rules.nHoursPerDay-1; h2>=0; h2--){
++			for(h2=lastHourOf(tchDayBits[d2]); h2>=0; h2--){ //speed patch: starts where it will stop
+ 				if(tchTimetable(d2,h2)>=0){
+ 					actIndexEnd=tchTimetable(d2,h2);
+ 					break;
+@@ -1215,7 +1222,7 @@ inline bool Generate::teacherRemoveAnActivityFromEnd(int level, int ai, QList<in
+ 		if(tchDayNHours[d2]>0){
+ 			int actIndexEnd=-1;
+ 			int h2;
+-			for(h2=gt.rules.nHoursPerDay-1; h2>=0; h2--){
++			for(h2=lastHourOf(tchDayBits[d2]); h2>=0; h2--){ //speed patch: starts where it will stop
+ 				if(tchTimetable(d2,h2)>=0){
+ 					actIndexEnd=tchTimetable(d2,h2);
+ 					break;
+@@ -2292,6 +2299,7 @@ inline void Generate::sbgGetNHoursGaps(int sbg)
+ 		if(!kept || sbgDayChanged[d2])
+ 			updateSbgNHoursGaps(sbg, d2);
+ 		else{
++			sbgDayBits[d2]=newSubgroupsDayBits(sbg,d2);
+ 			sbgDayNHours[d2]=newSubgroupsDayNHours(sbg,d2);
+ 			sbgDayNGaps[d2]=newSubgroupsDayNGaps(sbg,d2);
+ 			sbgDayNFirstGaps[d2]=newSubgroupsDayNFirstGaps(sbg,d2);
+@@ -2364,7 +2372,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai,
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndexBegin=-1, actIndexEnd=-1;
+ 			int h2;
+-			for(h2=0; h2<gt.rules.nHoursPerDay; h2++){
++			for(h2=firstHourOf(sbgDayBits[d2]); h2<gt.rules.nHoursPerDay; h2++){ //speed patch: starts where it will stop
+ 				if(sbgTimetable(d2,h2)>=0){
+ 					actIndexBegin=sbgTimetable(d2,h2);
+ 					break;
+@@ -2373,7 +2381,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai,
+ 			if(actIndexBegin>=0)
+ 				if(fixedTimeActivity[actIndexBegin] || swappedActivities[actIndexBegin] || actIndexBegin==ai)
+ 					actIndexBegin=-1;
+-			for(h2=gt.rules.nHoursPerDay-1; h2>=0; h2--){
++			for(h2=lastHourOf(sbgDayBits[d2]); h2>=0; h2--){ //speed patch: starts where it will stop
+ 				if(sbgTimetable(d2,h2)>=0){
+ 					actIndexEnd=sbgTimetable(d2,h2);
+ 					break;
+@@ -3341,7 +3349,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEnd(int level, int ai, QList<i
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndexEnd=-1;
+ 			int h2;
+-			for(h2=gt.rules.nHoursPerDay-1; h2>=0; h2--){
++			for(h2=lastHourOf(sbgDayBits[d2]); h2>=0; h2--){ //speed patch: starts where it will stop
+ 				if(sbgTimetable(d2,h2)>=0){
+ 					actIndexEnd=sbgTimetable(d2,h2);
+ 					break;
+@@ -4066,15 +4074,20 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 
+ bool Generate::skipRandomBelow100(double weightPercentage)
+ {
+-	double t=weightPercentage/100.0;
+-	assert(t>=0.0 && t<1.0);
++	//speed patch: the same percentage is mostly asked again and again, so the limit for the random number is kept
++	if(weightPercentage!=lastPercentage){
++		double t=weightPercentage/100.0;
++		assert(t>=0.0 && t<1.0);
+ 	
+-	qint64 tt=qint64(t*double(MULTIPLICANT_DOUBLE_PRECISION));
+-	tt*=rng.m1;
+-	tt+=HALF_MULTIPLICANT_DOUBLE_PRECISION; //round the result of the division below
+-	tt/=MULTIPLICANT_DOUBLE_PRECISION;
+-	assert(tt>=0 && tt<rng.m1);
+-	unsigned int ttu=(unsigned int)(tt);
++		qint64 tt=qint64(t*double(MULTIPLICANT_DOUBLE_PRECISION));
++		tt*=rng.m1;
++		tt+=HALF_MULTIPLICANT_DOUBLE_PRECISION; //round the result of the division below
++		tt/=MULTIPLICANT_DOUBLE_PRECISION;
++		assert(tt>=0 && tt<rng.m1);
++		lastPercentage=weightPercentage;
++		lastPercentageLimit=(unsigned int)(tt);
++	}
++	const unsigned int ttu=lastPercentageLimit;
+ 	
+ 	unsigned int r=rng.uiMRG32k3a();
+ 	
+@@ -8776,6 +8789,7 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	tchRealDayNGaps.resize(gt.rules.nDaysPerWeek/2);
+ 
+ 	impossibleSlots.resize(gt.rules.nHoursPerWeek);
++	sortBuffer.resize(gt.rules.nHoursPerWeek);
+ 	tchDayChanged.resize(gt.rules.nDaysPerWeek);
+ 	sbgDayChanged.resize(gt.rules.nDaysPerWeek);
+ 	sbgTimetable.resize(gt.rules.nDaysPerWeek, gt.rules.nHoursPerDay);
+@@ -10120,6 +10134,12 @@ again_if_impossible_activity:
+ 		findImpossibleSlots(ai);
+ 	if(c.times[ai]==UNALLOCATED_TIME)
+ 		findPlacedMinDays(ai);
++	//speed patch: at these levels a slot with conflicting activities can only be of use if it has fewer than all before it,
++	//and in the last call only a slot without any. If nothing after the min days takes a random number for this activity, its evaluation can stop there.
++	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT);
++	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap));
++	const bool mayStopEarly=((onlyBestSlot || onlyFreeSlot) && c.times[ai]==UNALLOCATED_TIME && nothingAfterMinDays(ai));
++	int fewestConflicts=(onlyFreeSlot ? 1 : MAX_ACTIVITIES); //a slot with as many as this is of no use
+ 	int nEvaluated=0, nImpossible=0; //speed patch: of the slots of perm, those that are evaluated and those known to be impossible before
+ 	
+ 	for(int n=0; n<gt.rules.nHoursPerWeek; n++){
+@@ -10408,6 +10428,8 @@ again_if_impossible_activity:
+ 		//added in 5.0.0-preview30
+ 		if(useWeekBits && !bitOf(&busyNow[0], newtime))
+ 			goto impossiblebasictime; //speed patch: nobody is busy, so it is possible
++		if(mayStopEarly && useWeekBits && fewestConflicts<=1 && !bitOf(&askedRandomly(ai,0), newtime)) //impossibleNow says nothing about the slots of askedRandomly
++			goto impossiblebasictime; //speed patch: somebody is busy, so it is of no use, see below
+ 		//same teacher?
+ 		for(int dur=0; dur<act->duration; dur++){
+ 			assert(h+dur<gt.rules.nHoursPerDay);
+@@ -10594,6 +10616,15 @@ impossiblemindays:
+ 			continue;
+ 		}
+ 
++		if(mayStopEarly){ //speed patch
++			if(nConflActivities[newtime]>=fewestConflicts || (fewestConflicts<=1 && useWeekBits && bitOf(&busyNow[0], newtime))){
++				nConflActivities[newtime]=MAX_ACTIVITIES;
++				continue;
++			}
++			if(onlyBestSlot)
++				fewestConflicts=nConflActivities[newtime];
++		}
++
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+ 		//care about min half days between activities
+@@ -39770,8 +39801,15 @@ skip_here_if_already_allocated_in_time:
+ 		for(int i=0; i<nImpossible; i++)
+ 			perm[nPossible+i]=impossibleSlots[i];
+ 		
+-		currentLevel=level;
+-		if(nPossible<=32){
++		if(onlyBestSlot){
++			//the other slots will not be looked at, so only bring the best one to the front: the first of those with the fewest conflicts
++			int best=0;
++			for(int i=1; i<nPossible; i++)
++				if(nConflActivities[perm[i]]<nConflActivities[perm[best]])
++					best=i;
++			std::swap(perm[0], perm[best]);
++		}
++		else if(nPossible<=16){
+ 			for(int i=1; i<nPossible; i++){
+ 				int t=perm[i];
+ 				int j=i;
+@@ -39781,7 +39819,20 @@ skip_here_if_already_allocated_in_time:
+ 			}
+ 		}
+ 		else{
+-			std::stable_sort(perm+0, perm+nPossible, [this](int i, int j){return compareFunctionGenerate(i, j);});
++			//counting sort, which is stable
++			int most=0;
++			for(int i=0; i<nPossible; i++)
++				most=std::max(most, nConflActivities[perm[i]]);
++			QVarLengthArray<int, 64> start(most+2);
++			std::fill(start.begin(), start.end(), 0);
++			for(int i=0; i<nPossible; i++){
++				sortBuffer[i]=perm[i];
++				start[nConflActivities[perm[i]]+1]++;
++			}
++			for(int n=1; n<=most; n++)
++				start[n]+=start[n-1];
++			for(int i=0; i<nPossible; i++)
++				perm[start[nConflActivities[sortBuffer[i]]]++]=sortBuffer[i];
+ 		}
+ 	}
+ 	
+@@ -40068,7 +40119,7 @@ skip_here_if_already_allocated_in_time:
+ 			
+ 			assert(!foundGoodSwap);
+ 			
+-			if(level>=5) //7 might also be used? This is a value found practically.
++			if(level>=LEVEL_ONLY_BEST_SLOT) //7 might also be used? This is a value found practically.
+ 				return;
+ 		}
+ 	}
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -264,6 +264,8 @@ private:
+ 		return skipRandomBelow100(weightPercentage);
+ 	}
+ 	bool skipRandomBelow100(double weightPercentage);
++	double lastPercentage=-1.0;
++	unsigned int lastPercentageLimit=0;
+ 
+ 	//for sorting slots in ascending order of potential conflicts
+ 	bool compareFunctionGenerate(int i, int j);
+@@ -281,6 +283,7 @@ private:
+ 	Matrix1D<int> checksOfActivity; //the parts of randomSwap that an activity needs
+ 	inline bool hasChecks(int ai, int part);
+ 	inline void computeChecksOfActivities();
++	inline bool nothingAfterMinDays(int ai);
+ 
+ 	//speed patch: room choice
+ 	Matrix1D<QList<int>> sortedPreferredRooms; //the allowed rooms, if preferredRoomsAreFixed
+@@ -316,8 +319,12 @@ private:
+ 	Matrix2D<quint64> newSubgroupsDayBits;
+ 	Matrix2D<quint64> oldTeachersDayBits;
+ 	Matrix2D<quint64> oldSubgroupsDayBits;
++	Matrix1D<quint64> tchDayBits; //the days of tchTimetable and sbgTimetable, when their hours were last counted
++	Matrix1D<quint64> sbgDayBits;
+ 	Matrix2D<quint64> teachersCanBeGap;
+ 	Matrix2D<quint64> subgroupsCanBeGap;
++	inline int firstHourOf(quint64 dayBits);
++	inline int lastHourOf(quint64 dayBits);
+ 	inline void initBits();
+ 	inline void remakeBits();
+ 	inline void addToWeekBits(int ai, int slot);
+@@ -334,6 +341,7 @@ private:
+ 	Matrix1D<bool> tooNearDay; //if one of these is nearer than its min days
+ 	inline void findPlacedMinDays(int ai);
+ 
++	Matrix1D<int> sortBuffer;
+ 	Matrix1D<int> impossibleSlots; //speed patch: used while sorting the slots in randomSwap
+ 
+ public:
+--- a/src/engine/generate_bits.h
++++ b/src/engine/generate_bits.h
+@@ -66,6 +66,17 @@ inline quint64 dayToBits(const int* timetable, int nHours)
+ 	return busy;
+ }
+ 
++//Where to begin looking for the first or last activity of a day that has some.
++inline int Generate::firstHourOf(quint64 dayBits)
++{
++	return (dayBitsUsed ? int(qCountTrailingZeroBits(dayBits)) : 0);
++}
++
++inline int Generate::lastHourOf(quint64 dayBits)
++{
++	return (dayBitsUsed ? 63-int(qCountLeadingZeroBits(dayBits)) : gt.rules.nHoursPerDay-1);
++}
++
+ //At the start of the generation, after computeListsToCheck().
+ inline void Generate::initBits()
+ {
+@@ -107,6 +118,8 @@ inline void Generate::initBits()
+ 	newSubgroupsDayBits.resize(nSbg, nDays);
+ 	oldTeachersDayBits.resize(nTch, nDays);
+ 	oldSubgroupsDayBits.resize(nSbg, nDays);
++	tchDayBits.resize(nDays);
++	sbgDayBits.resize(nDays);
+ 	teachersCanBeGap.resize(nTch, nDays);
+ 	subgroupsCanBeGap.resize(nSbg, nDays);
+ 	if(dayBitsUsed)
+--- a/src/engine/generate_checks.h
++++ b/src/engine/generate_checks.h
+@@ -91,6 +91,12 @@ inline bool Generate::hasChecks(int ai, int part)
+ 	return (checksOfActivity[ai]&part)!=0;
+ }
+ 
++//After the min days, randomSwap() does nothing for this activity: no conflicting activities, no random numbers, no room.
++inline bool Generate::nothingAfterMinDays(int ai)
++{
++	return checksOfActivity[ai]==0 && gt.rules.mode!=MORNINGS_AFTERNOONS && unspecifiedPreferredRoom[ai] && unspecifiedHomeRoom[ai];
++}
++
+ inline const QList<int>& Generate::subgroupsToCheck(int ai, int check)
+ {
+ 	return subgroupsToCheckLists(ai, check);
+--- a/src/engine/timetable_defs.cpp
++++ b/src/engine/timetable_defs.cpp
+@@ -599,20 +599,24 @@ unsigned int MRG32k3a::uiMRG32k3a()
+ 	qint64 p, p1, p2;
+ 
+ 	/* Component 1 */
+-	p1 = a12*s11 - a13n*s10;
+-	p1%=m1;
+-	if(p1<0)
+-		p1+=m1;
++	//speed patch: the same remainder without a division. m1-s10 instead of -s10 keeps it positive, at most 2^54. As m1=2^32-209, the
++	//part above 2^32 can be put back as 209 times itself, twice, after which less than 2*m1 is left.
++	p1 = a12*s11 + a13n*(m1-s10);
++	p1 = (p1&Q_INT64_C(0xffffffff)) + Q_INT64_C(209)*(p1>>32);
++	p1 = (p1&Q_INT64_C(0xffffffff)) + Q_INT64_C(209)*(p1>>32);
++	if(p1>=m1)
++		p1-=m1;
+ 	assert(p1>=0 && p1<m1);
+ 	s10 = s11;
+ 	s11 = s12;
+ 	s12 = p1;
+ 
+ 	/* Component 2 */
+-	p2 = a21*s22 - a23n*s20;
+-	p2%=m2;
+-	if(p2<0)
+-		p2+=m2;
++	p2 = a21*s22 + a23n*(m2-s20); //speed patch: as above, with m2=2^32-22853
++	p2 = (p2&Q_INT64_C(0xffffffff)) + Q_INT64_C(22853)*(p2>>32);
++	p2 = (p2&Q_INT64_C(0xffffffff)) + Q_INT64_C(22853)*(p2>>32);
++	if(p2>=m2)
++		p2-=m2;
+ 	assert(p2>=0 && p2<m2);
+ 	s20 = s21;
+ 	s21 = s22;

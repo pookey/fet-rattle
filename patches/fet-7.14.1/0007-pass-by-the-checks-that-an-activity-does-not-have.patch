@@ -1,0 +1,453 @@
+Pass by the checks that an activity does not have
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -8812,6 +8812,7 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	}
+ 
+ 	computeListsToCheck();
++	computeChecksOfActivities();
+ 	initBits();
+ 	computePreferredRooms();
+ 
+@@ -10117,14 +10118,19 @@ again_if_impossible_activity:
+ 	const bool useWeekBits=(weekBitsUsed && c.times[ai]==UNALLOCATED_TIME);
+ 	if(useWeekBits)
+ 		findImpossibleSlots(ai);
++	if(c.times[ai]==UNALLOCATED_TIME)
++		findPlacedMinDays(ai);
++	int nEvaluated=0, nImpossible=0; //speed patch: of the slots of perm, those that are evaluated and those known to be impossible before
+ 	
+ 	for(int n=0; n<gt.rules.nHoursPerWeek; n++){
+ 		int newtime=perm[n];
+ 		
+ 		if(useWeekBits && bitOf(&impossibleNow[0], newtime)){
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
++			impossibleSlots[nImpossible++]=newtime;
+ 			continue;
+ 		}
++		perm[nEvaluated++]=newtime;
+ 		
+ 		 //old comment below (as of 2025-01-19 in FET-7.0.0):
+ 		 //bug corrected on 2021-04-13, this instruction must be executed before the if-s/continue below, because otherwise nMinDaysBroken[newtime] might remain uninitialized
+@@ -10497,13 +10503,16 @@ impossiblebasictime:
+ 		//care about min days between activities
+ 		okmindays=true;
+ 		
+-		for(int i=0; i<minDaysListOfActivities[ai].count(); i++){
+-			int ai2=minDaysListOfActivities[ai].at(i);
+-			int ai2time=c.times[ai2];
+-			if(ai2time!=UNALLOCATED_TIME){
+-				int md=minDaysListOfMinDays[ai].at(i);
+-				int d2=ai2time%gt.rules.nDaysPerWeek;
+-				int h2=ai2time/gt.rules.nDaysPerWeek;
++		//speed patch: only those already placed, and only if the day is too near to one of them
++		if(!tooNearDay[d])
++			goto impossiblemindays; //it is possible
++		for(const PlacedMinDays& placed : std::as_const(placedMinDays)){
++			const int i=placed.index;
++			const int ai2=placed.ai2;
++			{
++				const int md=placed.minDays;
++				const int d2=placed.day;
++				const int h2=placed.hour;
+ 				if((gt.rules.mode!=MORNINGS_AFTERNOONS && md>abs(d-d2)) || (gt.rules.mode==MORNINGS_AFTERNOONS && md>abs(d/2-d2/2))){
+ 					bool okrand=skipRandom(minDaysListOfWeightPercentages[ai].at(i));
+ 					//if(fixedTimeActivity[ai] && minDaysListOfWeightPercentages[ai].at(i)<100.0)
+@@ -10588,6 +10597,8 @@ impossiblemindays:
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+ 		//care about min half days between activities
++		if(!hasChecks(ai, CHECKS_ACTIVITIES_TIMES)) //speed patch
++			goto after_activities_times_checks;
+ 		okminhalfdays=true;
+ 		
+ 		if(gt.rules.mode==MORNINGS_AFTERNOONS){
+@@ -14222,6 +14233,8 @@ impossiblestudentspairofmutuallyexclusivesetsoftimeslots:
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 		
++after_activities_times_checks:
++		;
+ 		int dpair;
+ 		
+ 		dpair=-1;
+@@ -15919,6 +15932,8 @@ impossible_max_two_consecutive_mornings_afternoons:
+ 
+ 		//not breaking the students max days per week constraints
+ 		////////////////////////////BEGIN max days per week for students
++		if(!hasChecks(ai, CHECKS_STUDENTS_DAYS)) //speed patch
++			goto after_students_days_checks;
+ 		okstudentsmaxdaysperweek=true;
+ 		for(int st : std::as_const(subgroupsWithMaxDaysPerWeekForActivities[ai])){
+ 			if(skipRandom(subgroupsMaxDaysPerWeekWeightPercentages[st]))
+@@ -19044,6 +19059,9 @@ impossiblestudentsmaxspanperrealday:
+ 
+ 		//Rodolfo Ribeiro Gomes's code (https://bitbucket.org/rodolforg/fet/src/dev/) was a source of inspiration for the following constraint
+ 
++after_students_days_checks:
++		if(!hasChecks(ai, CHECKS_STUDENTS_HOURS)) //speed patch
++			goto after_students_hours_checks;
+ 		okstudentsminrestinghours=true;
+ 
+ 		for(int sbg : std::as_const(subgroupsToCheck(ai, SBG_MIN_RESTING_HOURS))){
+@@ -23354,6 +23372,9 @@ impossiblestudentsminmorningsafternoonsperweek:
+ 
+ 		/////////begin students (set) max activity tags per day from set
+ 
++after_students_hours_checks:
++		if(!hasChecks(ai, CHECKS_STUDENTS_OTHER)) //speed patch
++			goto after_students_other_checks;
+ 		okstudentsmaxactivitytagsperdayfromset=true;
+ 
+ 		if(haveStudentsMaxActivityTagsPerDayFromSet){
+@@ -26046,6 +26067,9 @@ impossiblestudentsmaxsinglegapsbetweenmorningandafternoon:
+ 
+ 		//not breaking the teachers max days per week constraints
+ 		////////////////////////////BEGIN max days per week for teachers
++after_students_other_checks:
++		if(!hasChecks(ai, CHECKS_TEACHERS_DAYS)) //speed patch
++			goto after_teachers_days_checks;
+ 		okteachersmaxdaysperweek=true;
+ 		for(int tch : std::as_const(teachersWithMaxDaysPerWeekForActivities[ai])){
+ 			if(skipRandom(teachersMaxDaysPerWeekWeightPercentages[tch]))
+@@ -29385,6 +29409,9 @@ impossibleteachersmaxspanperrealday:
+ 
+ 		//Rodolfo Ribeiro Gomes's code (https://bitbucket.org/rodolforg/fet/src/dev/) was a source of inspiration for the following constraint
+ 
++after_teachers_days_checks:
++		if(!hasChecks(ai, CHECKS_TEACHERS_HOURS)) //speed patch
++			goto after_teachers_hours_checks;
+ 		okteachersminrestinghours=true;
+ 
+ 		for(int tch : std::as_const(teachersToCheck(ai, TCH_MIN_RESTING_HOURS))){
+@@ -34265,6 +34292,9 @@ impossibleteachersminmorningsafternoonsperweek:
+ 
+ 		/////////begin teacher(s) max activity tags per day from set
+ 
++after_teachers_hours_checks:
++		if(!hasChecks(ai, CHECKS_TEACHERS_OTHER)) //speed patch
++			goto after_teachers_other_checks;
+ 		okteachersmaxactivitytagsperdayfromset=true;
+ 
+ 		if(haveTeachersMaxActivityTagsPerDayFromSet){
+@@ -37050,6 +37080,9 @@ impossibleteachersmaxsinglegapsinselectedtimeslots:
+ 		//not breaking the teachers max hours per term
+ 		////////////////////////////BEGIN max hours per term for teachers
+ 
++after_teachers_other_checks:
++		if(!hasChecks(ai, CHECKS_LAST)) //speed patch
++			goto skip_here_if_already_allocated_in_time;
+ 		okteachersmaxhoursperterm=true;
+ 		if(gt.rules.mode==TERMS){
+ 			for(int tch : std::as_const(teachersWithMaxHoursPerTermForActivities[ai])){
+@@ -39726,8 +39759,8 @@ skip_here_if_already_allocated_in_time:
+ 	//stable sorting
+ 	//speed patch: most slots are usually impossible, so move those to the end first; few others are left to sort
+ 	{
+-		int nPossible=0, nImpossible=0;
+-		for(int i=0; i<gt.rules.nHoursPerWeek; i++){
++		int nPossible=0;
++		for(int i=0; i<nEvaluated; i++){
+ 			int t=perm[i];
+ 			if(nConflActivities[t]!=MAX_ACTIVITIES)
+ 				perm[nPossible++]=t;
+@@ -39752,13 +39785,14 @@ skip_here_if_already_allocated_in_time:
+ 		}
+ 	}
+ 	
+-	for(int i=1; i<gt.rules.nHoursPerWeek; i++){
++	//speed patch: this loop is left out: assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
++	/*for(int i=1; i<gt.rules.nHoursPerWeek; i++){
+ 		assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
+ 
+-		/*assert( (nConflActivities[perm[i-1]]<nConflActivities[perm[i]])
++		assert( (nConflActivities[perm[i-1]]<nConflActivities[perm[i]])
+ 		 || ( (nConflActivities[perm[i-1]]==nConflActivities[perm[i]]) &&
+-		 (nMinDaysBroken[perm[i-1]]<=nMinDaysBroken[perm[i]]) ) );*/
+-	}
++		 (nMinDaysBroken[perm[i-1]]<=nMinDaysBroken[perm[i]]) ) );
++	}*/
+ 
+ 	if(level==0 && (nConflActivities[perm[0]]==MAX_ACTIVITIES)){
+ 		//to check if the generation was stopped
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -278,6 +278,9 @@ private:
+ 	inline const QList<int>& subgroupsToCheck(int ai, int check);
+ 	inline const QList<int>& teachersToCheck(int ai, int check);
+ 	inline void computeListsToCheck();
++	Matrix1D<int> checksOfActivity; //the parts of randomSwap that an activity needs
++	inline bool hasChecks(int ai, int part);
++	inline void computeChecksOfActivities();
+ 
+ 	//speed patch: room choice
+ 	Matrix1D<QList<int>> sortedPreferredRooms; //the allowed rooms, if preferredRoomsAreFixed
+@@ -320,6 +323,16 @@ private:
+ 	inline void addToWeekBits(int ai, int slot);
+ 	inline void removeFromWeekBits(int ai, int slot);
+ 	inline void findImpossibleSlots(int ai);
++	struct PlacedMinDays{ //an activity already placed that has min days between it and the one to place
++		int index; //in minDaysListOfActivities
++		int ai2;
++		int minDays;
++		int day;
++		int hour;
++	};
++	QList<PlacedMinDays> placedMinDays;
++	Matrix1D<bool> tooNearDay; //if one of these is nearer than its min days
++	inline void findPlacedMinDays(int ai);
+ 
+ 	Matrix1D<int> impossibleSlots; //speed patch: used while sorting the slots in randomSwap
+ 
+--- a/src/engine/generate_bits.h
++++ b/src/engine/generate_bits.h
+@@ -100,6 +100,8 @@ inline void Generate::initBits()
+ 			peopleToCheck[ai].append(nTch+sbg);
+ 	}
+ 
++	tooNearDay.resize(nDays);
++
+ 	dayBitsUsed=(nHours<=64);
+ 	newTeachersDayBits.resize(nTch, nDays);
+ 	newSubgroupsDayBits.resize(nSbg, nDays);
+@@ -191,4 +193,32 @@ inline void Generate::findImpossibleSlots(int ai)
+ 		impossibleNow[i]=(impossibleNow[i]&~askedRandomly(ai,i))|alwaysImpossible(ai,i);
+ }
+ 
++//For randomSwap(): the activities do not move while it tries the slots, so where they are is looked up once.
++inline void Generate::findPlacedMinDays(int ai)
++{
++	const bool ma=(gt.rules.mode==MORNINGS_AFTERNOONS);
++	const int nDays=gt.rules.nDaysPerWeek;
++	placedMinDays.clear();
++	for(int d=0; d<nDays; d++)
++		tooNearDay[d]=false;
++	const QList<int>& others=minDaysListOfActivities[ai];
++	for(int i=0; i<others.count(); i++){
++		const int ai2=others.at(i);
++		const int time2=c.times[ai2];
++		if(time2!=UNALLOCATED_TIME){
++			const PlacedMinDays placed{i, ai2, minDaysListOfMinDays[ai].at(i), time2%nDays, time2/nDays};
++			placedMinDays.append(placed);
++			if(!ma){
++				for(int d=std::max(0, placed.day-placed.minDays+1); d<std::min(nDays, placed.day+placed.minDays); d++)
++					tooNearDay[d]=true;
++			}
++			else{ //the min days are real days
++				const int realDay=placed.day/2;
++				for(int d=2*std::max(0, realDay-placed.minDays+1); d<std::min(nDays, 2*(realDay+placed.minDays)); d++)
++					tooNearDay[d]=true;
++			}
++		}
++	}
++}
++
+ #endif
+--- a/src/engine/generate_checks.h
++++ b/src/engine/generate_checks.h
+@@ -74,6 +74,23 @@ enum TeacherCheck{
+ 	N_TCH_CHECKS
+ };
+ 
++//The parts of randomSwap(), in its order. A part is left out for an activity that has nothing in any of its checks.
++enum ChecksPart{
++	CHECKS_ACTIVITIES_TIMES=1, //from min half days between activities to the mutually exclusive sets of time slots
++	CHECKS_STUDENTS_DAYS=2, //from max days per week to max span per real day
++	CHECKS_STUDENTS_HOURS=4, //from min resting hours to min mornings and afternoons per week
++	CHECKS_STUDENTS_OTHER=8, //from max activity tags per day from set to max single gaps
++	CHECKS_TEACHERS_DAYS=16, //the same three for teachers
++	CHECKS_TEACHERS_HOURS=32,
++	CHECKS_TEACHERS_OTHER=64,
++	CHECKS_LAST=128 //from max hours per term to two sets of activities have the same sections
++};
++
++inline bool Generate::hasChecks(int ai, int part)
++{
++	return (checksOfActivity[ai]&part)!=0;
++}
++
+ inline const QList<int>& Generate::subgroupsToCheck(int ai, int check)
+ {
+ 	return subgroupsToCheckLists(ai, check);
+@@ -228,4 +245,177 @@ inline void Generate::computeListsToCheck()
+ 	}
+ }
+ 
++//Each line is one check, with the condition that its code in randomSwap() begins with. Where that is only that some activity in the
++//school has the constraint, so is this.
++inline void Generate::computeChecksOfActivities()
++{
++	const bool ma=(gt.rules.mode==MORNINGS_AFTERNOONS);
++	const bool terms=(gt.rules.mode==TERMS);
++	const bool blocks=(gt.rules.mode==BLOCK_PLANNING);
++	checksOfActivity.resize(gt.rules.nInternalActivities);
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++){
++		const Activity& act=gt.rules.internalActivitiesList[ai];
++		const auto sbg=[&](int check){return !subgroupsToCheckLists(ai, check).isEmpty();};
++		const auto tch=[&](int check){return !teachersToCheckLists(ai, check).isEmpty();};
++		int parts=0;
++
++		if((ma && !minHalfDaysListOfActivities[ai].isEmpty())
++		 || !maxDaysListOfActivities[ai].isEmpty()
++		 || (ma && !maxHalfDaysListOfActivities[ai].isEmpty())
++		 || haveMaxDaysBetweenEachPairOfConsecutiveActivities
++		 || !maxHourlySpanListOfActivities[ai].isEmpty()
++		 || (terms && !maxTermsListOfActivities[ai].isEmpty())
++		 || !minGapsBetweenActivitiesListOfActivities[ai].isEmpty()
++		 || (blocks && !maxGapsBetweenActivitiesListOfActivities[ai].isEmpty())
++		 || !activitiesSameStartingTimeActivities[ai].isEmpty()
++		 || !activitiesSameStartingHourActivities[ai].isEmpty()
++		 || !activitiesSameStartingDayActivities[ai].isEmpty()
++		 || !activitiesNotOverlappingActivities[ai].isEmpty()
++		 || haveActivitiesOverlapCompletelyOrDoNotOverlap
++		 || !constrTwoActivitiesConsecutiveActivities[ai].isEmpty()
++		 || !inverseConstrTwoActivitiesConsecutiveActivities[ai].isEmpty()
++		 || !constrTwoActivitiesGroupedActivities[ai].isEmpty()
++		 || !constrThreeActivitiesGroupedActivities[ai].isEmpty()
++		 || !constrTwoActivitiesOrderedActivities[ai].isEmpty()
++		 || !inverseConstrTwoActivitiesOrderedActivities[ai].isEmpty()
++		 || !constrTwoActivitiesOrderedIfSameDayActivities[ai].isEmpty()
++		 || !inverseConstrTwoActivitiesOrderedIfSameDayActivities[ai].isEmpty()
++		 || haveActivityBeginsStudentsDay
++		 || haveActivityEndsStudentsDay
++		 || haveActivityBeginsOrEndsStudentsDay
++		 || haveActivityBeginsTeachersDay
++		 || haveActivityEndsTeachersDay
++		 || haveActivityBeginsOrEndsTeachersDay
++		 || haveActivitiesPairOfMutuallyExclusiveTimeSlots
++		 || haveActivitiesPairOfMutuallyExclusiveSetsOfTimeSlots
++		 || haveActivitiesOccupyMaxSetsOfTimeSlotsFromSelection
++		 || haveTeachersPairOfMutualExclusiveTimeSlots
++		 || haveStudentsPairOfMutualExclusiveTimeSlots
++		 || haveTeachersPairOfMutualExclusiveSetsOfTimeSlots
++		 || haveStudentsPairOfMutualExclusiveSetsOfTimeSlots)
++			parts|=CHECKS_ACTIVITIES_TIMES;
++
++		if(!subgroupsWithMaxDaysPerWeekForActivities[ai].isEmpty()
++		 || (ma && !subgroupsWithMaxThreeConsecutiveDaysForActivities[ai].isEmpty())
++		 || (ma && !subgroupsWithMaxRealDaysPerWeekForActivities[ai].isEmpty())
++		 || (ma && haveStudentsAfternoonsEarly)
++		 || (ma && haveStudentsMorningsEarly)
++		 || (ma && !subgroupsWithMaxAfternoonsPerWeekForActivities[ai].isEmpty())
++		 || (ma && !subgroupsWithMaxMorningsPerWeekForActivities[ai].isEmpty())
++		 || sbg(SBG_INTERVAL_MAX_DAYS)
++		 || sbg(SBG_MORNING_INTERVAL_MAX_DAYS)
++		 || sbg(SBG_AFTERNOON_INTERVAL_MAX_DAYS)
++		 || sbg(SBG_MAX_SPAN_PER_DAY)
++		 || sbg(SBG_MAX_SPAN_PER_REAL_DAY))
++			parts|=CHECKS_STUDENTS_DAYS;
++
++		if(sbg(SBG_MIN_RESTING_HOURS)
++		 || sbg(SBG_MIN_RESTING_HOURS_MORNING_AFTERNOON)
++		 || sbg(SBG_EARLY_MAX_BEGINNINGS)
++		 || sbg(SBG_MAX_GAPS_PER_WEEK)
++		 || std::any_of(act.iSubgroupsList.constBegin(), act.iSubgroupsList.constEnd(), [](int x){return subgroupsMaxGapsPerDayPercentage[x]>=0;})
++		 || (ma && haveStudentsMaxGapsPerRealDay)
++		 || sbg(SBG_MAX_HOURS_DAILY)
++		 || sbg(SBG_MAX_HOURS_DAILY_IN_INTERVAL)
++		 || sbg(SBG_MAX_HOURS_DAILY_REAL_DAYS)
++		 || sbg(SBG_MAX_HOURS_CONTINUOUSLY)
++		 || sbg(SBG_MAX_HOURS_CONTINUOUSLY_REAL_DAYS)
++		 || sbg(SBG_ACTIVITY_TAG_MAX_HOURS_DAILY)
++		 || (ma && haveStudentsActivityTagMaxHoursDailyRealDays)
++		 || sbg(SBG_ACTIVITY_TAG_MAX_HOURS_CONTINUOUSLY)
++		 || sbg(SBG_MIN_HOURS_DAILY)
++		 || sbg(SBG_MIN_HOURS_DAILY_HALF_DAYS)
++		 || sbg(SBG_MIN_MORNINGS_AFTERNOONS))
++			parts|=CHECKS_STUDENTS_HOURS;
++
++		if(haveStudentsMaxActivityTagsPerDayFromSet
++		 || (ma && haveStudentsMaxActivityTagsPerRealDayFromSet)
++		 || sbg(SBG_MAX_HOURS_ALL_AFTERNOONS)
++		 || haveStudentsActivityTagMinHoursDaily
++		 || !smgbopoatListForActivity[ai].isEmpty()
++		 || (ma && !smgbopoatprdListForActivity[ai].isEmpty())
++		 || (ma && !smgbopoatbmaaListForActivity[ai].isEmpty())
++		 || !smgbatListForActivity[ai].isEmpty()
++		 || (ma && !smgbatprdListForActivity[ai].isEmpty())
++		 || (ma && !smgbatbmaaListForActivity[ai].isEmpty())
++		 || haveStudentsMaxSingleEarlyGaps
++		 || haveStudentsMaxSingleGapsInSelectedTimeSlots
++		 || (ma && haveStudentsMaxSingleEarlyMorningGaps)
++		 || (ma && haveStudentsMaxSingleEarlyAfternoonGaps)
++		 || (ma && haveStudentsMaxSingleGapsBetweenMorningAndAfternoon))
++			parts|=CHECKS_STUDENTS_OTHER;
++
++		if(!teachersWithMaxDaysPerWeekForActivities[ai].isEmpty()
++		 || !teachersWithNoTwoConsecutiveDaysForActivities[ai].isEmpty()
++		 || (ma && !teachersWithMaxThreeConsecutiveDaysForActivities[ai].isEmpty())
++		 || (ma && !teachersWithMaxRealDaysPerWeekForActivities[ai].isEmpty())
++		 || (ma && haveTeachersAfternoonsEarly)
++		 || (ma && haveTeachersMorningsEarly)
++		 || (ma && !teachersWithMaxAfternoonsPerWeekForActivities[ai].isEmpty())
++		 || (ma && !teachersWithMaxMorningsPerWeekForActivities[ai].isEmpty())
++		 || tch(TCH_INTERVAL_MAX_DAYS)
++		 || tch(TCH_MORNING_INTERVAL_MAX_DAYS)
++		 || tch(TCH_AFTERNOON_INTERVAL_MAX_DAYS)
++		 || tch(TCH_MAX_SPAN_PER_DAY)
++		 || tch(TCH_MAX_SPAN_PER_REAL_DAY))
++			parts|=CHECKS_TEACHERS_DAYS;
++
++		if(tch(TCH_MIN_RESTING_HOURS)
++		 || tch(TCH_MIN_RESTING_HOURS_MORNING_AFTERNOON)
++		 || tch(TCH_MAX_GAPS_PER_WEEK)
++		 || tch(TCH_MAX_GAPS_PER_DAY)
++		 || tch(TCH_MAX_GAPS_PER_MORNING_AFTERNOON)
++		 || (ma && std::any_of(act.iTeachersList.constBegin(), act.iTeachersList.constEnd(), [](int x){return teacherConstrainedToZeroGapsPerAfternoon[x];}))
++		 || (ma && haveTeachersMaxGapsPerRealDay)
++		 || tch(TCH_MAX_HOURS_DAILY_REAL_DAYS)
++		 || tch(TCH_MAX_HOURS_DAILY)
++		 || tch(TCH_MAX_HOURS_DAILY_IN_INTERVAL)
++		 || tch(TCH_MAX_HOURS_CONTINUOUSLY)
++		 || haveTeachersActivityTagMaxHoursDaily
++		 || (ma && haveTeachersActivityTagMaxHoursDailyRealDays)
++		 || haveTeachersActivityTagMaxHoursContinuously
++		 || tch(TCH_MIN_HOURS_DAILY)
++		 || tch(TCH_MIN_HOURS_DAILY_HALF_DAYS)
++		 || tch(TCH_MIN_HOURS_DAILY_REAL_DAYS)
++		 || tch(TCH_MIN_DAYS_PER_WEEK)
++		 || tch(TCH_MIN_REAL_DAYS_PER_WEEK)
++		 || tch(TCH_MIN_MORNINGS_AFTERNOONS))
++			parts|=CHECKS_TEACHERS_HOURS;
++
++		if(haveTeachersMaxActivityTagsPerDayFromSet
++		 || (ma && haveTeachersMaxActivityTagsPerRealDayFromSet)
++		 || haveTeachersOccupyMaxSetsOfTimeSlotsFromSelection
++		 || haveStudentsOccupyMaxSetsOfTimeSlotsFromSelection
++		 || tch(TCH_MAX_HOURS_ALL_AFTERNOONS)
++		 || haveTeachersActivityTagMinHoursDaily
++		 || !tmgbopoatListForActivity[ai].isEmpty()
++		 || (ma && !tmgbopoatprdListForActivity[ai].isEmpty())
++		 || (ma && !tmgbopoatbmaaListForActivity[ai].isEmpty())
++		 || !tmgbatListForActivity[ai].isEmpty()
++		 || (ma && !tmgbatprdListForActivity[ai].isEmpty())
++		 || (ma && !tmgbatbmaaListForActivity[ai].isEmpty())
++		 || haveTeachersMaxSingleEarlyGaps
++		 || haveTeachersMaxSingleGapsInSelectedTimeSlots)
++			parts|=CHECKS_TEACHERS_OTHER;
++
++		if((terms && !teachersWithMaxHoursPerTermForActivities[ai].isEmpty())
++		 || (!act.iActivityTagsSet.isEmpty() && (tch(TCH_MAX_TAG_CHANGES_PER_DAY) || tch(TCH_MAX_TAG_CHANGES_PER_WEEK)
++		  || sbg(SBG_MAX_TAG_CHANGES_PER_DAY) || sbg(SBG_MAX_TAG_CHANGES_PER_WEEK)))
++		 || (haveActivitiesMaxSimultaneousConstraints && activityHasMaxSimultaneousConstraints[ai])
++		 || (haveActivitiesOccupyMaxConstraints && activityHasOccupyMaxConstraints[ai])
++		 || (haveActivitiesMaxTagsConstraints && activityHasMaxTagsConstraints[ai])
++		 || (haveActivitiesMaxNumberOfStudentsConstraints && activityHasMaxNumberOfStudentsConstraints[ai])
++		 || (blocks && !amtfsistsListForActivity[ai].isEmpty())
++		 || !aomintsListForActivity[ai].isEmpty()
++		 || !aminsistsListForActivity[ai].isEmpty()
++		 || (terms && !amiatListForActivity[ai].isEmpty())
++		 || (terms && !aminiatListForActivity[ai].isEmpty())
++		 || (terms && !aomtListForActivity[ai].isEmpty())
++		 || (blocks && haveTwoSetsOfActivitiesSameSections && activityHasTwoSetsOfActivitiesSameSections[ai]))
++			parts|=CHECKS_LAST;
++
++		checksOfActivity[ai]=parts;
++	}
++}
++
+ #endif

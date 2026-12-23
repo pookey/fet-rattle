@@ -1,0 +1,99 @@
+Teachers in common as bits
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -7506,7 +7506,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										int ai2=roomsTimetable(rm,d2,h2);
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+@@ -7522,7 +7522,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												}
+ 											}
+ 											else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+-												if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+@@ -7559,7 +7559,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 														QSet<int> ts=duplicateTeacherActivities.value(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0), QSet<int>());
+ 														ts.insert(ai2);
+@@ -7690,7 +7690,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												int ai2=roomsTimetable(rm2,d2,h2);
+ 												if(ai2>=0){
+ 													if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-														if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++														if(haveACommonTeacher(ai, ai2)){
+ 															if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+@@ -7704,7 +7704,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 														}
+ 													}
+ 													else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+-														if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
++														if(haveACommonTeacher(ai, ai2)){
+ 															if(!isGlobalConfl[ai2] && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -291,6 +291,9 @@ private:
+ 	Matrix1D<bool> isGlobalConfl; //used inside chooseRoom, all false outside it
+ 	Matrix1D<int> onlyTeacher; //-1 if the activity has no teacher, -2 if it has more than one
+ 	inline bool hasTeacher(int ai2, int tch);
++	Matrix2D<quint64> teachersBits; //one bit for each teacher, only if haveRoomsMaxActivitiesPerTeacher
++	int teachersWords;
++	inline bool haveACommonTeacher(int ai, int ai2);
+ 	QList<int> bestRooms;
+ 	QList<int> bestRoomsConfl;
+ 	QList<int> bestRoomsConflStart;
+--- a/src/engine/generate_bits.h
++++ b/src/engine/generate_bits.h
+@@ -66,6 +66,14 @@ inline quint64 dayToBits(const int* timetable, int nHours)
+ 	return busy;
+ }
+ 
++inline bool Generate::haveACommonTeacher(int ai, int ai2)
++{
++	for(int i=0; i<teachersWords; i++)
++		if(teachersBits(ai,i)&teachersBits(ai2,i))
++			return true;
++	return false;
++}
++
+ //Where to begin looking for the first or last activity of a day that has some.
+ inline int Generate::firstHourOf(quint64 dayBits)
+ {
+@@ -113,6 +121,17 @@ inline void Generate::initBits()
+ 
+ 	tooNearDay.resize(nDays);
+ 
++	if(haveRoomsMaxActivitiesPerTeacher){
++		teachersWords=std::max(1, (nTch+63)/64);
++		teachersBits.resize(nActs, teachersWords);
++		for(int ai=0; ai<nActs; ai++){
++			for(int i=0; i<teachersWords; i++)
++				teachersBits(ai,i)=0;
++			for(int tch : std::as_const(gt.rules.internalActivitiesList[ai].iTeachersList))
++				teachersBits(ai,tch>>6)|=quint64(1)<<(tch&63);
++		}
++	}
++
+ 	dayBitsUsed=(nHours<=64);
+ 	newTeachersDayBits.resize(nTch, nDays);
+ 	newSubgroupsDayBits.resize(nSbg, nDays);
