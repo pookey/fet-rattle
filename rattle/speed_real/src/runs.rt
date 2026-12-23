@@ -1,0 +1,149 @@
+//! The hours without a break, where an afternoon goes on from the end of its morning.
+//! Original: `generate.cpp`, `randomSwap`, "students max hours continuously real days" (line 21527).
+
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{MOST, ends, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// The hours before the activity without a free one between, on its own day and then on the morning before it, and the same after it.
+#[derive(Clone, Copy)]
+struct Around {
+    first: usize,
+    last: usize,
+    before: usize,
+    before_that: usize,
+    after: usize,
+    after_that: usize,
+}
+
+/// Takes activities out of the run until it is short enough. False if none of them can go.
+pub fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, weight: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { who < specs.people p.now.sizes }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    // Where the person has no free hour now, the activity makes no run longer: `increased` in the original.
+    if max == NONE || b.busy.get(who, t.day) & t.bits == t.bits {
+        return Ok(true);
+    }
+    let duration = p.duration.get(t.act);
+    let mut around = look_around(p, f, b, week, t, who)?;
+    if length(around, duration) <= max || skip(weight, rng) {
+        return Ok(true);
+    }
+    if duration > max {
+        return Ok(false);
+    }
+    while length(around, duration) > max {
+        let Some(gone) = pick_from(f, b, week, rng, t, who, around)? else {
+            return Ok(false);
+        };
+        week.insert(gone);
+        around = look_around(p, f, b, week, t, who)?;
+    }
+    Ok(true)
+}
+
+fn length(around: Around, duration: usize) -> usize {
+    duration.saturating_add(around.before).saturating_add(around.before_that).saturating_add(around.after).saturating_add(around.after_that)
+}
+
+fn look_around(p: &Problem, f: &Fixed, b: &Board, week: &Week, t: Trial, who: usize) -> Result<Around, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.now.sizes t.day × (who < specs.people p.now.sizes) }
+{
+    let hours = usize::min(p.sizes.hours, MOST);
+    let (first, last) = ends(t.bits);
+    let busy = week.left_of(p, f, b, who, t.day)?;
+    let (before, after) = (count_back(busy, first), count_on(busy, last + 1, hours));
+    let (mut before_that, mut after_that) = (0, 0);
+    if t.day % 2 == 1 && before >= first {
+        before_that = count_back(week.left_of(p, f, b, who, t.day - 1)?, hours);
+    }
+    let next = t.day.saturating_add(1);
+    if t.day % 2 == 0 && last.saturating_add(1).saturating_add(after) >= hours && next < p.sizes.days {
+        after_that = count_on(week.left_of(p, f, b, who, next)?, 0, hours);
+    }
+    Ok(Around { first, last, before, before_that, after, after_that })
+}
+
+/// How many hours right before this one are in `busy`.
+fn count_back(busy: u64, hour: usize) -> usize
+    requires { hour ≤ 64 }
+    ensures { result ≤ hour }
+{
+    for back in 0..hour {
+        if !has(busy, hour - 1 - back) {
+            return back;
+        }
+    }
+    hour
+}
+
+/// How many hours from this one up to `end` are in `busy`.
+fn count_on(busy: u64, hour: usize, end: usize) -> usize
+    requires { end ≤ 64 }
+{
+    for step in 0..end.saturating_sub(hour) {
+        if !has(busy, hour + step) {
+            return step;
+        }
+    }
+    end.saturating_sub(hour)
+}
+
+/// One of the activities in the run, in the original's order.
+fn pick_from(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, around: Around) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { t.day < week.old.sizes.days }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    let hours = usize::min(week.sizes.hours, MOST);
+    week.clear_choices();
+    add_back(f, b, week, t, who, t.day, usize::min(around.first, hours), around.before)?;
+    if t.day > 0 {
+        add_back(f, b, week, t, who, t.day - 1, hours, around.before_that)?;
+    }
+    add_on(f, b, week, t, who, t.day, around.last.saturating_add(1), around.after)?;
+    let next = t.day.saturating_add(1);
+    if next < week.sizes.days {
+        add_on(f, b, week, t, who, next, 0, around.after_that)?;
+    }
+    week.pick_choice(b, rng, t.level)
+}
+
+/// Adds so many hours of a day, from the one before `hour` back.
+fn add_back(f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, day: usize, hour: usize, count: usize) -> Result<(), Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (day < week.old.sizes.days) × (hour ≤ 64) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut before = week.sizes.acts;
+    for back in 0..usize::min(count, hour) {
+        let one = week.if_free(f, b, t, who, day, hour - 1 - back)?;
+        week.add_choice(one, before);
+        before = one;
+    }
+    Ok(())
+}
+
+/// The same from `hour` on.
+fn add_on(f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, day: usize, hour: usize, count: usize) -> Result<(), Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { day < week.old.sizes.days }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut before = week.sizes.acts;
+    for hour in hour..usize::min(hour.saturating_add(count), 64) {
+        let one = week.if_free(f, b, t, who, day, hour)?;
+        week.add_choice(one, before);
+        before = one;
+    }
+    Ok(())
+}

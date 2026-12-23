@@ -1,0 +1,199 @@
+//! The gaps of real days and of afternoons.
+//! Original: `generate.cpp`, `randomSwap`: for students "max gaps per week for real days" (line 20054) and "per real day" (20220); for teachers
+//! "max gaps per morning and afternoon" (30169), "max zero gaps per afternoon" (30270), and the first two too (30370, 30445).
+
+use crate::RealRule;
+use crate::pick::{Halves, count_real, halves, pick_of_halves, pick_outer};
+use generate_input::extra::NONE;
+use generate_input::real_weeks::RealWeekly;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::rules::{int, rules_of, signed};
+use speed_limits::week::Part;
+
+/// What a person's week needs: its hours, and the gaps that the limits don't take.
+#[derive(Clone, Copy)]
+struct Count {
+    limit: i64,
+    total: i64,
+    /// Whether the students should begin early, and how many days can still start late.
+    early: bool,
+    late_left: i64,
+    /// Whether a real day can still have one more gap.
+    extra: bool,
+}
+
+impl Count {
+    /// A real day that starts after its first hour: one that is allowed, or one more hour.
+    fn start_late(self) -> Count {
+        if self.late_left > 0 {
+            Count { late_left: self.late_left.saturating_sub(1), ..self }
+        } else {
+            self.plus(1)
+        }
+    }
+
+    fn plus(self, more: i64) -> Count {
+        Count { total: self.total.saturating_add(more), ..self }
+    }
+
+    /// All gaps count.
+    fn add_all(self, hours: usize, gaps: usize, before: usize) -> Count {
+        let sum = self.plus(int(hours)).plus(int(gaps));
+        if self.early && before > 0 { sum.start_late().plus(int(before).saturating_sub(1)) } else { sum }
+    }
+
+    /// Only the gaps above the limit count.
+    fn add_above(self, hours: usize, gaps: usize, before: usize) -> Count {
+        let (sum, gaps) = (self.plus(int(hours)), int(gaps));
+        let with_first = gaps.saturating_add(int(before)).saturating_sub(1);
+        if self.early && before >= 2 {
+            if with_first <= self.limit {
+                return sum.plus(1);
+            }
+            return sum.start_late().plus(with_first.saturating_sub(self.limit));
+        }
+        let sum = if self.early && before == 1 { sum.start_late() } else { sum };
+        if gaps <= self.limit {
+            return sum;
+        }
+        let over = gaps.saturating_sub(self.limit);
+        if self.extra { Count { extra: false, ..sum }.plus(over.saturating_sub(1)) } else { sum.plus(over) }
+    }
+}
+
+/// The limits of one person that count here.
+#[derive(Clone, Copy)]
+struct Gaps {
+    rule: RealRule,
+    limit: usize,
+    no_gaps: bool,
+    extra: bool,
+    early: bool,
+    early_limit: i64,
+    /// Whether the first activity of a morning can go when there are early beginnings.
+    from_start: bool,
+    /// The hours that the week can need.
+    most: i64,
+}
+
+/// Takes activities from the start or the end of days until the gaps that a limit doesn't take fit into the person's hours.
+pub fn close_gaps(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: RealRule, limits: &RealWeekly, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let Some(gaps) = gaps_of(p, rule, limits, one, who) else { return Ok(true) };
+    week.plan(f, b, t, who);
+    if hours_needed(f, week, who, gaps)? <= gaps.most {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while hours_needed(f, week, who, gaps)? > gaps.most {
+        let Some(gone) = next(f, b, week, rng, t, who, gaps)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// `None` if there is no such limit.
+fn gaps_of(p: &Problem, rule: RealRule, limits: &RealWeekly, one: usize, who: usize) -> Option<Gaps>
+    requires { specs.Person p.now.sizes limits.now.count one who }
+{
+    let no_gaps = limits.no_gaps.get(one) == 1;
+    let limit = match rule {
+        RealRule::WeekGaps => limits.week_gaps.get(one),
+        RealRule::Gaps => limits.gaps.get(one),
+        RealRule::HalfGaps => limits.half_gaps.get(one),
+        _ => if no_gaps { 0 } else { NONE },
+    };
+    if limit == NONE {
+        return None;
+    }
+    let (early, early_limit, hours) = person(p, who);
+    let none_at_all = limits.gaps.get(one) == 0 || limits.week_gaps.get(one) == 0;
+    let most = match rule {
+        RealRule::WeekGaps => int(hours).saturating_add(int(limit)),
+        _ => int(hours),
+    };
+    Some(Gaps { rule, limit, no_gaps, extra: limits.gaps_extra.get(one) == 1, early, early_limit, from_start: early_limit != 0 || !none_at_all, most })
+}
+
+/// Whether there are early beginnings, how many days can start late, and the hours of the week.
+fn person(p: &Problem, who: usize) -> (bool, i64, usize)
+    requires { who < specs.people p.now.sizes }
+{
+    if who < p.sizes.teachers {
+        return (false, signed(NONE), p.teacher_hours.get(who));
+    }
+    let group = who - p.sizes.teachers;
+    let rules = rules_of(p, group, 0);
+    (rules.early, rules.early_limit, p.extra.students.hours.get(group))
+}
+
+fn hours_needed(f: &Fixed, week: &Week, who: usize, gaps: Gaps) -> Result<i64, Stop>
+    requires { (f.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+{
+    let mut count = Count { limit: int(gaps.limit), total: 0, early: gaps.early, late_left: gaps.early_limit, extra: gaps.extra };
+    for real in 0..week.sizes.days / 2 {
+        let of = halves(week.sizes.days, real)?;
+        count = add_real(f, week, who, gaps, of, count);
+    }
+    Ok(count.total)
+}
+
+fn add_real(f: &Fixed, week: &Week, who: usize, gaps: Gaps, of: Halves, count: Count) -> Count
+    requires { (f.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    match gaps.rule {
+        RealRule::WeekGaps => {
+            let (hours, gaps, before) = count_real(f, week, who, of);
+            count.add_all(hours, gaps, before)
+        }
+        RealRule::Gaps => {
+            let (hours, gaps, before) = count_real(f, week, who, of);
+            count.add_above(hours, gaps, before)
+        }
+        _ => add_halves(week, gaps, of, count),
+    }
+}
+
+/// The gaps of each half, without those between them.
+fn add_halves(week: &Week, gaps: Gaps, of: Halves, count: Count) -> Count
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    let ((hours1, gaps1, _), (hours2, gaps2, _)) = (week.day(of.morning), week.day(of.afternoon));
+    let over = match gaps.rule {
+        RealRule::HalfGaps => {
+            if gaps.no_gaps { gaps1.saturating_sub(gaps.limit).saturating_add(gaps2) } else { (gaps1 + gaps2).saturating_sub(gaps.limit) }
+        }
+        _ => gaps2,
+    };
+    count.plus(int(hours1 + hours2)).plus(int(over))
+}
+
+/// The next activity to go.
+fn next(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, gaps: Gaps) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    match gaps.rule {
+        RealRule::WeekGaps | RealRule::Gaps => {}
+        _ => return week.pick(f, b, rng, t, who, Part::Ends),
+    }
+    if !gaps.early {
+        return pick_outer(f, b, week, rng, t, who);
+    }
+    let last = pick_of_halves(f, b, week, rng, t, who, true)?;
+    if last.is_some() || !gaps.from_start {
+        return Ok(last);
+    }
+    pick_of_halves(f, b, week, rng, t, who, false)
+}

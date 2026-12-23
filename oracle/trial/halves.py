@@ -5,8 +5,10 @@ KIND is `both` (teachers who can work both in the morning and in the afternoon o
 `near` (max half days, max days and max days between consecutive activities), `least` (students' min hours daily), `teachers` (min and max hours
 daily and min days per week of teachers), `gaps` (max gaps per week), `early` (early beginnings), `days` (max days per week, which are half days),
 `part` (max mornings and max afternoons per week), `real` (max real days per week), `runs` (max three consecutive days, and max two consecutive
-mornings or afternoons), `during` (max mornings and afternoons in an interval) or `pairs` (some activities with two teachers). Without it, some of
-the first eight are added by chance. Some of these schools have no timetable, which tests the search as well.
+mornings or afternoons), `during` (max mornings and afternoons in an interval), `pairs` (some activities with two teachers), or for real days
+`after` (max hours in all afternoons, and teachers' afternoons without gaps), `rest` (min resting hours between a morning and its afternoon),
+`unbroken` (max hours continuously), `span` (max span), `long` (max hours daily) or `loose` (max gaps per morning and afternoon, per real day and
+per week). Without it, some of the first eight are added by chance. Some of these schools have no timetable, which tests the search as well.
 """
 import random
 import sys
@@ -229,8 +231,59 @@ def during():
                     lambda n: body + number('Max_Days_Per_Week', n), lambda need: rnd.choice([1, 2, 2, 3, 3]) if real > 2 else 1, real)
 
 
+PEOPLE = (('Teacher', 'Teacher', 'Teachers'), ('Students', 'StudentsSet', 'Students'))
+EXCEPTION = 'Allow_One_Day_Exception_of_Plus_One'
+
+
+def after():
+    for name, one, all_ in PEOPLE:
+        few('%sMaxHoursPerAllAfternoons' % one, name, '%sMaxHoursPerAllAfternoons' % all_, lambda n: number('Maximum_Hours_Per_All_Afternoons', n),
+            lambda need: min(real * hours, max(0, need - real * hours) + rnd.choice([0, 1, 2, 4])), real * hours)
+    if rnd.random() < 0.15:
+        s.add('TeachersMaxZeroGapsPerAfternoon', '100', '')
+    for who in s.teachers:
+        if rnd.random() < 0.6:
+            s.add('TeacherMaxZeroGapsPerAfternoon', '100', '<Teacher>%s</Teacher>' % who)
+        if rnd.random() < 0.4:
+            s.add('TeacherMaxGapsPerDay', '100', '<Teacher>%s</Teacher>' % who + number('Max_Gaps', rnd.choice([0, 1, 1, 2])))
+
+
+def rest():
+    for name, one, all_ in PEOPLE:
+        few('%sMinRestingHoursBetweenMorningAndAfternoon' % one, name, '%sMinRestingHoursBetweenMorningAndAfternoon' % all_,
+            lambda n: number('Minimum_Resting_Hours', n), lambda need: 1, rnd.choice([1, 2, hours]))
+
+
+def unbroken():
+    few('StudentsSetMaxHoursContinuouslyRealDays', 'Students', 'StudentsMaxHoursContinuouslyRealDays',
+        lambda n: number('Maximum_Hours_Continuously', n), lambda need: rnd.randint(3, hours + 1), 2 * hours - 1, rnd.choice(['100', '100', '90', '60']))
+
+
+def span():
+    for name, one, all_ in PEOPLE:
+        few('%sMaxSpanPerRealDay' % one, name, '%sMaxSpanPerRealDay' % all_,
+            lambda n: number('Max_Span', n) + (flag(EXCEPTION) if name == 'Teacher' else ''),
+            lambda need: min(2 * hours, max(3, -(-need // real) + rnd.choice([0, 1, 2, 3]))), 2 * hours)
+
+
+def long():
+    for name, one, all_ in PEOPLE:
+        few('%sMaxHoursDailyRealDays' % one, name, '%sMaxHoursDailyRealDays' % all_, lambda n: number('Maximum_Hours_Daily', n),
+            lambda need: min(2 * hours, max(3, -(-need // real) + rnd.choice([0, 0, 1, 2]))), 2 * hours - 1, rnd.choice(['100', '100', '95', '60']))
+
+
+def loose():
+    few('TeacherMaxGapsPerMorningAndAfternoon', 'Teacher', 'TeachersMaxGapsPerMorningAndAfternoon', lambda n: number('Max_Gaps', n), lambda need: 0, 2)
+    for name, one, all_ in PEOPLE:
+        few('%sMaxGapsPerRealDay' % one, name, '%sMaxGapsPerRealDay' % all_,
+            lambda n: number('Max_Gaps', n) + (flag(EXCEPTION) if name == 'Teacher' else ''), lambda need: rnd.choice([0, 1, 2]), hours)
+        few('%sMaxGapsPerWeekForRealDays' % one, name, '%sMaxGapsPerWeekForRealDays' % all_, lambda n: number('Max_Gaps', n),
+            lambda need: rnd.choice([0, 2, 4]), 2 * hours)
+
+
 DO = {'both': lambda: None, 'pairs': lambda: None, 'apart': apart, 'near': near, 'least': least, 'teachers': of_teachers, 'gaps': gaps, 'early': early, 'days': in_days,
-      'part': part, 'real': whole, 'runs': runs, 'during': during}
+      'part': part, 'real': whole, 'runs': runs, 'during': during, 'after': after,
+      'rest': rest, 'unbroken': unbroken, 'span': span, 'long': long, 'loose': loose}
 for kind in kinds:
     DO[kind]()
 s.write(sys.argv[1])

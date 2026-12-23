@@ -6,7 +6,7 @@
 use crate::places;
 use crate::slots;
 use crate::tags;
-use crate::weeks::{write_halves, write_weeks};
+use crate::weeks::{flags, write_halves, write_weeks};
 use crate::weight::threshold;
 use crate::{Dense, FULL};
 use model::number::{digits, write_int};
@@ -16,6 +16,7 @@ use precompute_daily::max_hours::Two;
 use precompute_internal::real::has_virtual;
 use precompute_internal::{Internal, Stop};
 use precompute_limits::Pair;
+use precompute_real::RealWeeks;
 use precompute_pairs::Link;
 use precompute_pairs::ends::Gap;
 use precompute_pairs::links::Links;
@@ -111,6 +112,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 17 is version 16 and then the limits on real days, and on afternoons for their gaps and hours.
     // Version 16 is version 15 and then the limits that only the mode for mornings and afternoons has.
     // Version 15 is version 14 and then what the other modes add.
     // Version 14 is version 13 and then the virtual rooms.
@@ -122,7 +124,8 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let halved = d.teacher_halves.are_used() || d.subgroup_halves.are_used();
+    let by_real_day = d.teacher_real.are_used() || d.subgroup_real.are_used();
+    let halved = by_real_day || d.teacher_halves.are_used() || d.subgroup_halves.are_used();
     let moded = halved || mode_number(d.mode) > 0;
     let real = moded || d.rooms.are_used() && has_virtual(internal);
     let housed = real || places::are_used(internal);
@@ -139,7 +142,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if halved { 16 } else if moded { 15 } else if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if by_real_day { 17 } else if halved { 16 } else if moded { 15 } else if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -269,6 +272,10 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if halved {
         write_halves(&mut out, &d.teacher_halves);
         write_halves(&mut out, &d.subgroup_halves);
+    }
+    if by_real_day {
+        write_real_days(&mut out, &d.teacher_real)?;
+        write_real_days(&mut out, &d.subgroup_real)?;
     }
     if out.too_large {
         return Err(Stop::Internal(703));
@@ -601,6 +608,22 @@ fn weights(out: &mut Out, items: &Vec<i64>) -> Result<(), Stop> {
     Ok(())
 }
 
+/// The limits on real days of the teachers or of the subgroups.
+fn write_real_days(out: &mut Out, r: &RealWeeks) -> Result<(), Stop> {
+    ints(out, &r.afternoon_hours);
+    flags(out, &r.no_gaps);
+    ints(out, &r.rest);
+    write_two(out, &r.runs)?;
+    ints(out, &r.span.max);
+    flags(out, &r.span.extra);
+    write_two(out, &r.hours)?;
+    ints(out, &r.half_gaps);
+    ints(out, &r.gaps.day);
+    flags(out, &r.gaps.extra);
+    ints(out, &r.gaps.week);
+    Ok(())
+}
+
 fn write_two(out: &mut Out, two: &Two) -> Result<(), Stop> {
     ints(out, &two.max1);
     weights(out, &two.weight1)?;
@@ -644,8 +667,8 @@ fn students(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     for two in [&d.teacher_max, &d.subgroup_max] {
         write_two(out, two)?;
     }
-    item(out, flag(d.teacher_max.under_full));
-    item(out, flag(d.subgroup_max.under_full));
+    item(out, flag(d.teacher_max.under_full || d.teacher_real.hours.under_full));
+    item(out, flag(d.subgroup_max.under_full || d.subgroup_real.hours.under_full));
     end(out);
     ints(out, &d.max_days.max);
     weights(out, &d.max_days.weight)?;

@@ -10,6 +10,7 @@ rattle_library(
         "//speed_limits",
         "//speed_ties",
         "//speed_places",
+        "//speed_real",
         "//speed_rooms",
         "//speed_slots",
         "//speed_tags",

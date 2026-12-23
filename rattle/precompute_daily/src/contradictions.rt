@@ -1,6 +1,6 @@
 //! Min hours daily above max hours daily, which no timetable can keep.
 //! Original: `generate_pre.cpp`, `checkRelationshipBetweenMinMaxHoursDailyRealDays` (line 27411), new in 7.14.1. Of its five messages for a teacher
-//! and two for a subgroup, only the first can come without the constraints per real day, which are for the other modes.
+//! the three about min hours daily per real day need constraints that aren't ported.
 //! `checkRelationshipBetweenActivityTagMinMaxHoursDailyRealDays` needs constraints that aren't ported.
 
 use crate::max_hours::Two;
@@ -12,6 +12,16 @@ use precompute_internal::{Internal, Stop};
 
 const TEACHER: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
 const SUBGROUP: &[u8] = b"Cannot start the generation, because for the subgroup %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+
+const TEACHER_REAL: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily per real day (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+const SUBGROUP_REAL: &[u8] = b"Cannot start the generation, because for the subgroup %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily per real day (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+
+/// The most hours of a day and of a real day.
+#[derive(Clone, Copy)]
+pub struct MostHours<'a> {
+    pub day: &'a Two,
+    pub real_day: &'a Two,
+}
 
 /// The lower of the two limits of `i`, if one is lower than the hours of a day.
 fn most(max: &Two, i: usize) -> Result<Option<i32>, Stop> {
@@ -36,7 +46,7 @@ fn fits(message: &[u8], name: &Text, min: i32, max: &Two, i: usize, log: &mut Lo
 }
 
 pub fn check(
-    internal: &Internal, min: &MinHours, teacher_max: &Two, subgroup_max: &Two, teacher_hours: &Vec<usize>, subgroup_hours: &Vec<usize>, log: &mut Log,
+    internal: &Internal, min: &MinHours, teacher_max: MostHours, subgroup_max: MostHours, teacher_hours: &Vec<usize>, subgroup_hours: &Vec<usize>, log: &mut Log,
 ) -> Result<(), Stop> {
     let mut ok = true;
     for t in 0..teacher_hours.len() {
@@ -44,7 +54,8 @@ pub fn check(
             return Err(Stop::Internal(922));
         };
         if teacher_hours[t] > 0 && weight >= 0 {
-            ok = fits(TEACHER, name, least, teacher_max, t, log)? && ok;
+            ok = fits(TEACHER, name, least, teacher_max.day, t, log)? && ok;
+            ok = fits(TEACHER_REAL, name, least, teacher_max.real_day, t, log)? && ok;
         }
     }
     for s in 0..subgroup_hours.len() {
@@ -54,7 +65,8 @@ pub fn check(
             return Err(Stop::Internal(923));
         };
         if !(subgroup_hours[s] == 0 && empty) && weight >= 0 {
-            ok = fits(SUBGROUP, name, least, subgroup_max, s, log)? && ok;
+            ok = fits(SUBGROUP, name, least, subgroup_max.day, s, log)? && ok;
+            ok = fits(SUBGROUP_REAL, name, least, subgroup_max.real_day, s, log)? && ok;
         }
     }
     if ok { Ok(()) } else { Err(Stop::Refused) }

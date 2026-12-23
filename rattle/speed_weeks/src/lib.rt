@@ -13,7 +13,7 @@
 mod days;
 mod halves;
 mod intervals;
-mod rest;
+pub mod rest;
 mod span;
 
 use generate_input::extra::NONE;

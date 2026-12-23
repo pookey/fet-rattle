@@ -82,11 +82,11 @@ impl Week {
         tally
     }
 
-    /// The hours of the week, and the gaps of each day above `free`.
-    pub fn total(&self, free: usize) -> usize {
+    /// The hours of the week, and the gaps above `free.0` of days with an even number and above `free.1` of the others.
+    pub fn total(&self, free: (usize, usize)) -> usize {
         let mut total: usize = 0;
         for day in 0..self.sizes.days {
-            total = total.saturating_add(self.hours.get(day) + self.gaps.get(day).saturating_sub(free));
+            total = total.saturating_add(self.hours.get(day) + self.gaps.get(day).saturating_sub(if day % 2 == 0 { free.0 } else { free.1 }));
         }
         total
     }
@@ -178,7 +178,7 @@ impl Week {
 
     /// What the person has in an hour, if it can go, or else the number of activities.
     #[inline(always)]
-    fn if_free(&self, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, hour: usize) -> Result<usize, Stop>
+    pub fn if_free(&self, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, hour: usize) -> Result<usize, Stop>
         requires { (f.now.sizes ≡ self.now.sizes) × (b.now.sizes ≡ self.now.sizes) × (who < specs.people self.now.sizes) }
         requires { (day < self.now.sizes.days) × (hour < 64) }
         ensures { (act : ℕ) → result ≡ Ok act → act ≤ self.now.sizes.acts }
@@ -295,7 +295,8 @@ impl Week {
         self.ties.truncate(0);
     }
 
-    fn add_day(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, part: Part) -> Result<(), Stop>
+    /// Adds the activities of a part of a day that can go.
+    pub fn add_day(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, part: Part) -> Result<(), Stop>
         requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
         requires { day < self.old.sizes.days }
         ensures { self.new.sizes ≡ self.old.sizes }

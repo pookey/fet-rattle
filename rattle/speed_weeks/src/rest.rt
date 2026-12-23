@@ -44,7 +44,7 @@ pub fn keep_rest(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, l
 }
 
 /// How many hours of this day from `from` up to `to` are free, counted from the start or from the end until one that isn't.
-fn free_hours(f: &Fixed, b: &Board, found: &Row, t: Trial, who: usize, from: usize, to: usize, from_end: bool) -> Result<usize, Stop>
+pub fn free_hours(f: &Fixed, b: &Board, found: &Row, t: Trial, who: usize, from: usize, to: usize, from_end: bool) -> Result<usize, Stop>
     requires { (f.now.sizes ≡ b.now.sizes) × (who < specs.people b.now.sizes) × (t.day < b.now.sizes.days) × (to ≤ 64) }
 {
     let mut count: usize = 0;
@@ -74,7 +74,7 @@ fn is_busy(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usiz
 }
 
 /// Adds the activities in these hours to those that go, from the first hour on or from the last. False if one can't be moved.
-fn clear_part(
+pub fn clear_part(
     p: &Problem, f: &Fixed, b: &Board, week: &mut Week, who: usize, day: usize, from: usize, to: usize, from_end: bool,
 ) -> Result<bool, Stop>
     requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }

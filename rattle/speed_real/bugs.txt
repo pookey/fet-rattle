@@ -1,0 +1,16 @@
+# Each makes a bad index, an overflow or a value out of range possible, so the build must refuse it.
+# 5q, real days
+src/lib.rt | group, p.sizes.teachers + group)? | group, p.sizes.teachers + group + 1)?
+src/lib.rt | for place in of.start(t.act)..of.end(t.act) {\n        let group | for place in of.start(t.act)..of.end(t.act) + 1 {\n        let group
+src/pick.rt | if morning < days && afternoon < days { | if morning < days {
+src/pick.rt | let afternoon = morning.saturating_add(1); | let afternoon = morning + 2;
+src/pick.rt | return Ok(if two < none { Some(two) } else { None }); | return Ok(Some(two));
+src/runs.rt | for back in 0..hour {\n        if | for back in 0..hour + 1 {\n        if
+src/runs.rt | for hour in hour..usize::min(hour.saturating_add(count), 64) { | for hour in hour..hour.saturating_add(count) {
+src/runs.rt | if t.day > 0 {\n        add_back | if t.day < 9 {\n        add_back
+src/runs.rt | if next < week.sizes.days { | if next <= week.sizes.days {
+src/hours.rt | for other in 0..week.sizes.days / 2 {\n        if other != real {\n            let (hours, gaps) = count(week, halves(week.sizes.days, other)?, room.firsts); | for other in 0..week.sizes.days {\n        if other != real {\n            let (hours, gaps) = count(week, Halves { morning: other, afternoon: other + 1 }, room.firsts);
+src/gaps.rt | let group = who - p.sizes.teachers; | let group = who;
+src/afternoons.rt | for day in 0..week.sizes.days {\n        if day % 2 == 1 && has | for day in 0..week.sizes.days + 1 {\n        if day % 2 == 1 && has
+src/span.rt | rules_of(p, who - p.sizes.teachers, max) | rules_of(p, who, max)
+src/span.rt |     if need > hours {\n        return Ok(false);\n    }\n | 

@@ -10,7 +10,7 @@ mod days;
 pub mod halves;
 mod intervals;
 mod rest;
-mod span;
+pub mod span;
 
 pub use days::{gaps, min_days, no_two_days};
 pub use halves::HalfWeeks;
@@ -91,9 +91,14 @@ pub fn none(n: usize) -> Vec<i32> {
 }
 
 pub fn no(n: usize) -> Vec<bool> {
+    all(n, false)
+}
+
+/// The same value for each.
+pub fn all(n: usize, value: bool) -> Vec<bool> {
     let mut out = Vec::new();
     for _ in 0..n {
-        out.push(false);
+        out.push(value);
     }
     out
 }
@@ -125,7 +130,7 @@ pub fn name_in(who: &Option<(Text, Vec<usize>)>) -> Text {
 }
 
 /// The number at a place, or a fault of the port.
-fn at(items: &Vec<i32>, i: usize) -> Result<i32, Stop> {
+pub fn at(items: &Vec<i32>, i: usize) -> Result<i32, Stop> {
     match items.get(i) {
         Some(&n) => Ok(n),
         None => Err(Stop::Internal(1400)),

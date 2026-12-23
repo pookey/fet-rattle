@@ -23,7 +23,7 @@ from Rattle.speed_limits.crate.given use
     runs-limit_group_runs-given,
     runs-limit_teacher_runs-given,
     runs-shorten-given,
-    runs-impl-Week-left_of_day-given,
+    runs-impl-Week-left_of-given,
     teacher_hours-week_room-given,
     students-limit_early-given,
     students-start_early-given,
@@ -228,8 +228,8 @@ runs-limit_teacher_runs = record { loop-place = λ now. now.week.old.sizes ≡ n
 abbrev pub runs-shorten {𝓁} : runs-shorten-given {𝓁, _}
 runs-shorten = record { loop-busy = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }
 
-abbrev pub runs-impl-Week-left_of_day {𝓁} : runs-impl-Week-left_of_day-given {𝓁, _}
-runs-impl-Week-left_of_day = record { loop-i = λ now. ⊤; }
+abbrev pub runs-impl-Week-left_of {𝓁} : runs-impl-Week-left_of-given {𝓁, _}
+runs-impl-Week-left_of = record { loop-i = λ now. ⊤; }
 
 abbrev pub week-impl-Week-tally {𝓁} : week-impl-Week-tally-given {𝓁, _}
 week-impl-Week-tally = record { loop-day = λ now. ⊤; }

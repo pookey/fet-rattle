@@ -102,3 +102,7 @@ src/halves.rt | let near = Limits::read(from, sizes)?; | let near = Limits::none
 src/half_weeks.rt | let afternoons = from.limits(count, ANY)?; | let afternoons = from.limits(count + 1, ANY)?;
 src/half_weeks.rt | let two_mornings = from.row(count, 2)?; | let two_mornings = from.row(count, 3)?;
 src/half_weeks.rt | let teachers = HalfWeekly::read(from, sizes.teachers)?; | let teachers = HalfWeekly::read(from, sizes.subgroups)?;
+# 5q, real days
+src/real_weeks.rt | let no_gaps = from.row(count, 2)?; | let no_gaps = from.row(count, 3)?;
+src/real_weeks.rt | let subgroups = RealWeekly::read(from, sizes.subgroups)?; | let subgroups = RealWeekly::read(from, sizes.teachers)?;
+src/real_weeks.rt | hours: Two::none(count), | hours: Two::none(0),

@@ -60,7 +60,7 @@ pub fn span(
     if ok { Ok(out) } else { Err(Stop::Refused) }
 }
 
-fn lower(span: &mut Span, i: usize, most: i32, extra: bool) -> Result<(), Stop> {
+pub fn lower(span: &mut Span, i: usize, most: i32, extra: bool) -> Result<(), Stop> {
     let (Some(max), Some(one_more)) = (span.max.get_mut(i), span.extra.get_mut(i)) else { return Err(Stop::Internal(1411)) };
     if *max == -1 || *max > most {
         *max = most;
@@ -101,7 +101,7 @@ fn check(
     Ok(false)
 }
 
-fn signed(n: i64) -> Text {
+pub fn signed(n: i64) -> Text {
     let mut out = text(if n < 0 { b"-" } else { b"" });
     add(&mut out, &digits(n.unsigned_abs()));
     out

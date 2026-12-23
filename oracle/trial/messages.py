@@ -858,7 +858,13 @@ def half_cases(c):
     halves('min-day-count', [teacher_days(3, 'T0'), teacher_days(6, 'T2'), max_days(4, 'T0')])
     halves('gaps', [teachers_gaps(3), teacher_gaps('T0', 2), students_gaps(2), students_early(1)])
     halves('day-gaps', [day_gaps(2)])
-    kinds_of_halves(halves, acts, many, first, HALVES)
+    kinds_of_halves(halves, acts, many, first, dict(HALVES, **REAL_DAYS))
+    run = 'Students*MaxHoursContinuouslyRealDays'
+    halves('run-real', [weekly(run, FIELD('Maximum_Hours_Continuously')(n), who, w) for n, who, w in ((7, None, 90), (6, 'C1', 100), (5, 'C2', 60))])
+    halves('run-real-low', [weekly(run, FIELD('Maximum_Hours_Continuously')(1), 'C2', 100), weekly(run, FIELD('Maximum_Hours_Continuously')(1), None, 50)])
+    of_gaps = lambda kind, n, who: weekly('Teacher*' + kind, FIELD('Max_Gaps')(n), who)
+    halves('gaps-both', [of_gaps('MaxGapsPerWeekForRealDays', 3, 'T0'), of_gaps('MaxGapsPerRealDay', 4, 'T0'), of_gaps('MaxGapsPerRealDay', 0, 'T1'),
+                         of_gaps('MaxGapsPerWeekForRealDays', 30, 'T1'), of_gaps('MaxGapsPerWeekForRealDays', 0, 'T2')])
 
 
 def kinds_of_halves(halves, acts, many, first, kinds):
@@ -887,6 +893,18 @@ HALVES = {
     'two-afternoons': ('MaxTwoConsecutiveAfternoons', lambda n: '', 0, 3, True),
     'morning-in': ('MorningIntervalMaxDaysPerWeek', lambda n: between(1, 4, 'Max_Days_Per_Week', n), 0, 3, False),
     'afternoon-in': ('AfternoonIntervalMaxDaysPerWeek', lambda n: between(0, 6, 'Max_Days_Per_Week', n), 0, 3, False),
+}
+EXCEPTION = lambda n: '<Allow_One_Day_Exception_of_Plus_One>%s</Allow_One_Day_Exception_of_Plus_One>' % ('true' if n % 2 else 'false')
+FIELD = lambda tag: lambda n: '<%s>%d</%s>' % (tag, n, tag)
+REAL_DAYS = {
+    'afternoon-hours': ('MaxHoursPerAllAfternoons', FIELD('Maximum_Hours_Per_All_Afternoons'), 0, 10, False),
+    'no-gaps-late': ('MaxZeroGapsPerAfternoon', lambda n: '', 0, 3, True),
+    'rest-noon': ('MinRestingHoursBetweenMorningAndAfternoon', FIELD('Minimum_Resting_Hours'), 12, 2, False),
+    'span-real': ('MaxSpanPerRealDay', lambda n: FIELD('Max_Span')(n) + EXCEPTION(n), 2, 7, False),
+    'hours-real': ('MaxHoursDailyRealDays', FIELD('Maximum_Hours_Daily'), 1, 5, False),
+    'gaps-halves': ('MaxGapsPerMorningAndAfternoon', FIELD('Max_Gaps'), 0, 2, True),
+    'gaps-real': ('MaxGapsPerRealDay', lambda n: FIELD('Max_Gaps')(n) + EXCEPTION(n), 0, 2, False),
+    'gaps-week-real': ('MaxGapsPerWeekForRealDays', FIELD('Max_Gaps'), 0, 4, False),
 }
 
 

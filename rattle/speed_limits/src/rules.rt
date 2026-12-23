@@ -12,6 +12,14 @@ pub fn int(x: usize) -> i64 {
     i64::try_from(x).unwrap_or(i64::MAX)
 }
 
+/// The gaps that a teacher's limits allow in each day, or `NONE`. With no gaps in the afternoons, only mornings have more than 0:
+/// `teacherNoGapsPerAfternoon`.
+pub fn gaps_allowed(p: &Problem, who: usize, day: usize) -> usize
+    requires { who < p.now.sizes.teachers }
+{
+    if day % 2 == 1 && p.extra.real_weeks.teachers.no_gaps.get(who) == 1 { 0 } else { p.extra.runs.gaps.get(who) }
+}
+
 /// Whether a subgroup has early and gaps constraints, and their limits.
 #[derive(Clone, Copy)]
 pub struct Rules {

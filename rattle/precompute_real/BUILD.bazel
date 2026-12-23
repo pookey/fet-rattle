@@ -1,0 +1,7 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "precompute_real",
+    visibility = ["//visibility:public"],
+    deps = ["//model", "//precompute_daily", "//precompute_internal", "//precompute_limits", "//precompute_weeks", "@rattle//library/std"],
+)

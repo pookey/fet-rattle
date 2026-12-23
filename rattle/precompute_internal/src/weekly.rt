@@ -19,6 +19,45 @@ pub enum Half {
     Both,
 }
 
+/// What is limited in a real day, a morning with the afternoon after it, or in its afternoon alone.
+#[derive(Clone, Copy)]
+pub enum Real {
+    /// The hours of all afternoons of the week.
+    AfternoonHours,
+    /// No limit: an afternoon has no gaps.
+    NoAfternoonGaps,
+    /// The hours from the end of a morning to the start of its afternoon.
+    Rest,
+    /// The hours without a break, where an afternoon goes on from its morning.
+    Run,
+    /// The hours from the start to the end. With `true` one real day can have one more.
+    Span(bool),
+    Hours,
+    /// The gaps of the morning and those of the afternoon, together.
+    HalfGaps,
+    /// The gaps, with those between the morning and the afternoon. With `true` one real day can have one more.
+    Gaps(bool),
+    /// The same for the week.
+    WeekGaps,
+}
+
+impl Real {
+    /// The kinds are numbered, whether there is an exception or not.
+    pub fn number(self) -> usize {
+        match self {
+            Real::AfternoonHours => 0,
+            Real::NoAfternoonGaps => 1,
+            Real::Rest => 2,
+            Real::Run => 3,
+            Real::Span(_) => 4,
+            Real::Hours => 5,
+            Real::HalfGaps => 6,
+            Real::Gaps(_) => 7,
+            Real::WeekGaps => 8,
+        }
+    }
+}
+
 /// What is limited. An interval is from an hour up to, but not with, another one.
 #[derive(Clone, Copy)]
 pub enum Weekly {
@@ -42,6 +81,7 @@ pub enum Weekly {
     Three(bool),
     /// No limit: at most two mornings, or two afternoons, after each other have activities.
     Two(Half),
+    Real(Real),
 }
 
 /// One such constraint.
@@ -76,9 +116,11 @@ enum Type {
     MaxDays(Half),
     Three,
     Two(Half),
+    /// With `true` the field after the number says whether there is an exception.
+    Real(Real, bool),
 }
 
-const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 50] = [
+const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 80] = [
     (b"TeacherIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn(Half::Both)),
     (b"TeachersIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Both)),
     (b"StudentsSetIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Both)),
@@ -129,6 +171,36 @@ const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 50] = [
     (b"TeachersAfternoonIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Afternoon)),
     (b"StudentsSetAfternoonIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Afternoon)),
     (b"StudentsAfternoonIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn(Half::Afternoon)),
+    (b"TeacherMaxHoursPerAllAfternoons", true, Some(0), 1, Type::Real(Real::AfternoonHours, false)),
+    (b"TeachersMaxHoursPerAllAfternoons", true, None, 0, Type::Real(Real::AfternoonHours, false)),
+    (b"StudentsSetMaxHoursPerAllAfternoons", false, Some(0), 1, Type::Real(Real::AfternoonHours, false)),
+    (b"StudentsMaxHoursPerAllAfternoons", false, None, 0, Type::Real(Real::AfternoonHours, false)),
+    (b"TeacherMaxZeroGapsPerAfternoon", true, Some(0), 1, Type::Real(Real::NoAfternoonGaps, false)),
+    (b"TeachersMaxZeroGapsPerAfternoon", true, None, 0, Type::Real(Real::NoAfternoonGaps, false)),
+    (b"TeacherMinRestingHoursBetweenMorningAndAfternoon", true, Some(0), 1, Type::Real(Real::Rest, false)),
+    (b"TeachersMinRestingHoursBetweenMorningAndAfternoon", true, None, 0, Type::Real(Real::Rest, false)),
+    (b"StudentsSetMinRestingHoursBetweenMorningAndAfternoon", false, Some(1), 0, Type::Real(Real::Rest, false)),
+    (b"StudentsMinRestingHoursBetweenMorningAndAfternoon", false, None, 0, Type::Real(Real::Rest, false)),
+    (b"StudentsSetMaxHoursContinuouslyRealDays", false, Some(1), 0, Type::Real(Real::Run, false)),
+    (b"StudentsMaxHoursContinuouslyRealDays", false, None, 0, Type::Real(Real::Run, false)),
+    (b"TeacherMaxSpanPerRealDay", true, Some(0), 1, Type::Real(Real::Span(false), true)),
+    (b"TeachersMaxSpanPerRealDay", true, None, 0, Type::Real(Real::Span(false), true)),
+    (b"StudentsSetMaxSpanPerRealDay", false, Some(1), 0, Type::Real(Real::Span(false), false)),
+    (b"StudentsMaxSpanPerRealDay", false, None, 0, Type::Real(Real::Span(false), false)),
+    (b"TeacherMaxHoursDailyRealDays", true, Some(0), 1, Type::Real(Real::Hours, false)),
+    (b"TeachersMaxHoursDailyRealDays", true, None, 0, Type::Real(Real::Hours, false)),
+    (b"StudentsSetMaxHoursDailyRealDays", false, Some(1), 0, Type::Real(Real::Hours, false)),
+    (b"StudentsMaxHoursDailyRealDays", false, None, 0, Type::Real(Real::Hours, false)),
+    (b"TeacherMaxGapsPerMorningAndAfternoon", true, Some(0), 1, Type::Real(Real::HalfGaps, false)),
+    (b"TeachersMaxGapsPerMorningAndAfternoon", true, None, 0, Type::Real(Real::HalfGaps, false)),
+    (b"TeacherMaxGapsPerRealDay", true, Some(0), 1, Type::Real(Real::Gaps(false), true)),
+    (b"TeachersMaxGapsPerRealDay", true, None, 0, Type::Real(Real::Gaps(false), true)),
+    (b"StudentsSetMaxGapsPerRealDay", false, Some(1), 0, Type::Real(Real::Gaps(false), false)),
+    (b"StudentsMaxGapsPerRealDay", false, None, 0, Type::Real(Real::Gaps(false), false)),
+    (b"TeacherMaxGapsPerWeekForRealDays", true, Some(0), 1, Type::Real(Real::WeekGaps, false)),
+    (b"TeachersMaxGapsPerWeekForRealDays", true, None, 0, Type::Real(Real::WeekGaps, false)),
+    (b"StudentsSetMaxGapsPerWeekForRealDays", false, Some(1), 0, Type::Real(Real::WeekGaps, false)),
+    (b"StudentsMaxGapsPerWeekForRealDays", false, None, 0, Type::Real(Real::WeekGaps, false)),
 ];
 
 fn shape(c: &Constraint) -> Option<Shape> {
@@ -154,6 +226,7 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
         Type::NoTwoDays => Weekly::NoTwoDays,
         Type::Two(half) => Weekly::Two(half),
         Type::Three => Weekly::Three(flag(c, shape.first)?),
+        Type::Real(Real::NoAfternoonGaps, _) => Weekly::Real(Real::NoAfternoonGaps),
         Type::DaysIn(_) | Type::HoursIn => {
             most = int(c, shape.first.saturating_add(2))?;
             let (Ok(start), Ok(end)) = (usize::try_from(int(c, shape.first)?), usize::try_from(int(c, second)?)) else {
@@ -175,6 +248,7 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
                 Type::Gaps => Weekly::Gaps,
                 Type::MinDays => Weekly::MinDays,
                 Type::MaxDays(half) => Weekly::MaxDays(half),
+                Type::Real(real, exception) => Weekly::Real(with_exception(real, exception && flag(c, second)?)),
                 Type::Rest => rest(internal, flag(c, if shape.teachers || shape.name.is_none() { second } else { 2 })?)?,
                 _ => Weekly::Span(shape.teachers && flag(c, second)?),
             }
@@ -202,6 +276,14 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
     Ok(Some(Kept::Weekly(Limit { what, teachers: shape.teachers, who: Some((of.clone(), list)), most })))
 }
 
+fn with_exception(real: Real, exception: bool) -> Real {
+    match real {
+        Real::Span(_) => Real::Span(exception),
+        Real::Gaps(_) => Real::Gaps(exception),
+        other => other,
+    }
+}
+
 /// With a week of one day, a circle makes the original look for the activity that it tries among those in the way, which it asserts never happens.
 fn rest(internal: &Internal, circle: bool) -> Result<Weekly, Stop> {
     if circle && internal.days < 2 {
@@ -224,7 +306,21 @@ fn set_type(kind: Type) -> &'static [u8] {
         Type::MaxDays(Half::Morning) => b"students set max mornings per week",
         Type::MaxDays(Half::Afternoon) => b"students set max afternoons per week",
         Type::Three => b"students set max three consecutive days",
+        Type::Real(real, _) => set_type_of_real_days(real),
         Type::MinDays | Type::NoTwoDays | Type::Two(_) => b"",
+    }
+}
+
+fn set_type_of_real_days(real: Real) -> &'static [u8] {
+    match real {
+        Real::AfternoonHours => b"students set max hours per all afternoons",
+        Real::Rest => b"students set min resting hours between morning and afternoon",
+        Real::Run => b"students set max hours continuously",
+        Real::Span(_) => b"students set max span per real day",
+        Real::Hours => b"students set max hours daily",
+        Real::Gaps(_) => b"students set max gaps per real day",
+        Real::WeekGaps => b"students set max gaps per week for real days",
+        Real::NoAfternoonGaps | Real::HalfGaps => b"",
     }
 }
 

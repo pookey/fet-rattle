@@ -1,0 +1,189 @@
+//! The hours of a real day.
+//! Original: `generate.cpp`, `randomSwap`, "students max hours daily real days" (line 20931) and the same for teachers (30557).
+
+use crate::pick::{Halves, halves, pick_in_both, pick_side};
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::week::Part;
+
+/// What a person's other limits say about gaps, which can make a day longer.
+#[derive(Clone, Copy)]
+struct Room {
+    /// The most gaps that all other days together leave for this one.
+    week: usize,
+    /// The most in one real day.
+    day: usize,
+    /// Whether the free hours before the first activity count as gaps.
+    firsts: bool,
+    /// No gaps and only early beginnings: then nothing that goes could help.
+    strict: bool,
+}
+
+/// The ways to take an activity away. Each is closed once it finds none.
+#[derive(Clone, Copy)]
+struct Ways {
+    /// The teachers' first or last one of both halves.
+    ends: bool,
+    /// The students' last ones, and the first ones, which only can go once if some days can start late.
+    lasts: bool,
+    firsts: bool,
+    once: bool,
+    anywhere: bool,
+    /// At the ends of any day, if the hours of this one fit.
+    any_day: bool,
+}
+
+/// Takes activities away until the real day is short enough for a limit. False if none can go.
+pub fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, weight: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { who < specs.people p.now.sizes }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    // The original draws before it looks at anything else.
+    if max == NONE || skip(weight, rng) {
+        return Ok(true);
+    }
+    if max < p.duration.get(t.act) {
+        return Ok(false);
+    }
+    let (room, mut ways) = rules(p, who);
+    let of = halves(p.sizes.days, t.day / 2)?;
+    week.plan(f, b, t, who);
+    let fits = day_fits(week, of, t.day / 2, max, room)?;
+    if fits || room.strict {
+        return Ok(fits);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while !day_fits(week, of, t.day / 2, max, room)? {
+        let hours = week.day(of.morning).0 + week.day(of.afternoon).0;
+        let (gone, left) = next(f, b, week, rng, t, who, of, ways, hours <= max)?;
+        ways = left;
+        let Some(one) = gone else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, one)?;
+    }
+    Ok(true)
+}
+
+fn rules(p: &Problem, who: usize) -> (Room, Ways)
+    requires { who < specs.people p.now.sizes }
+{
+    if who < p.sizes.teachers {
+        let (weekly, daily) = (p.gap_weight.get(who) != 0, p.extra.runs.gaps.get(who));
+        let (limit, no_gaps) = (p.gap_limit.get(who), p.extra.real_weeks.teachers.no_gaps.get(who) == 1);
+        let day = if daily == NONE { usize::MAX } else if no_gaps { daily } else { daily.saturating_mul(2) };
+        return (
+            Room { week: if weekly { limit } else { usize::MAX }, day, firsts: false, strict: false },
+            Ways {
+                ends: true, lasts: false, firsts: false, once: false,
+                anywhere: (!weekly || limit != 0) && daily != 0,
+                any_day: no_gaps || weekly || daily != NONE,
+            },
+        );
+    }
+    let group = who - p.sizes.teachers;
+    let students = &p.extra.students;
+    let (weekly, limit) = (students.gaps_weight.get(group) != 0, students.gaps_limit.get(group));
+    let (early, late) = (students.early_weight.get(group) != 0, students.early_limit.get(group));
+    let daily = p.extra.weeks.subgroups.gaps.get(group);
+    let week = if !weekly { usize::MAX } else if early { limit.saturating_add(late) } else { limit };
+    (
+        Room { week, day: usize::MAX, firsts: early, strict: late == 0 && limit == 0 },
+        Ways {
+            ends: false, lasts: true, firsts: late != 0, once: late != NONE,
+            anywhere: limit != 0 && daily != 0,
+            any_day: limit != NONE || daily != NONE || late != NONE,
+        },
+    )
+}
+
+/// Whether the real day keeps the limit, counting the gaps that the limits on gaps can't take: `_ok` and `ok` in the original.
+fn day_fits(week: &Week, of: Halves, real: usize, max: usize, room: Room) -> Result<bool, Stop>
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    let (hours, gaps) = count(week, of, room.firsts);
+    if hours > max {
+        return Ok(false);
+    }
+    if room.strict {
+        return Ok(hours.saturating_add(gaps) <= max);
+    }
+    let mut left = room.week;
+    for other in 0..week.sizes.days / 2 {
+        if other != real {
+            let (hours, gaps) = count(week, halves(week.sizes.days, other)?, room.firsts);
+            left = left.saturating_sub(hours.saturating_add(gaps).saturating_sub(max));
+        }
+    }
+    Ok(hours.saturating_add(gaps.saturating_sub(usize::min(left, room.day))) <= max)
+}
+
+/// The hours of a real day, and the gaps of its halves.
+fn count(week: &Week, of: Halves, with_firsts: bool) -> (usize, usize)
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    let ((hours1, gaps1, before1), (hours2, gaps2, before2)) = (week.day(of.morning), week.day(of.afternoon));
+    (hours1 + hours2, gaps1 + gaps2 + if with_firsts { before1 + before2 } else { 0 })
+}
+
+/// The next activity to go, and the ways that are left after it.
+fn next(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves, ways: Ways, hours_fit: bool,
+) -> Result<(Option<usize>, Ways), Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (t.day < week.old.sizes.days) × (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → (left : types.hours-Ways) → result ≡ Ok (Some act , left) → act < week.old.sizes.acts }
+{
+    let other = if t.day == of.morning { of.afternoon } else { of.morning };
+    let (side, ways) = next_side(f, b, week, rng, t, who, other, ways)?;
+    if side.is_some() {
+        return Ok((side, ways));
+    }
+    if ways.anywhere {
+        let one = pick_in_both(f, b, week, rng, t, who, other, Part::All)?;
+        if one.is_some() {
+            return Ok((one, ways));
+        }
+    }
+    let ways = Ways { anywhere: false, ..ways };
+    if !ways.any_day || !hours_fit {
+        return Ok((None, ways));
+    }
+    let one = week.pick(f, b, rng, t, who, Part::Ends)?;
+    Ok((one, ways))
+}
+
+/// The ways that take the first or the last activity of one of the halves.
+fn next_side(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, other: usize, ways: Ways,
+) -> Result<(Option<usize>, Ways), Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (t.day < week.old.sizes.days) × (other < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → (left : types.hours-Ways) → result ≡ Ok (Some act , left) → act < week.old.sizes.acts }
+{
+    if ways.ends {
+        let one = pick_in_both(f, b, week, rng, t, who, other, Part::Ends)?;
+        return Ok((one, Ways { ends: one.is_some(), ..ways }));
+    }
+    if ways.lasts {
+        let one = pick_side(f, b, week, rng, t, who, other, true)?;
+        if one.is_some() {
+            return Ok((one, ways));
+        }
+    }
+    let ways = Ways { lasts: false, ..ways };
+    if !ways.firsts {
+        return Ok((None, ways));
+    }
+    let one = pick_side(f, b, week, rng, t, who, other, false)?;
+    Ok((one, Ways { firsts: one.is_some() && !ways.once, ..ways }))
+}

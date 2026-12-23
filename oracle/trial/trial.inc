@@ -231,6 +231,23 @@ static bool trialHasHalfWeeks(){
 	return false;
 }
 
+// Whether there is a limit on real days, or on the gaps or hours of afternoons.
+static bool trialHasRealDays(){
+	for(int i=0; i<gt.rules.nInternalTeachers; i++)
+		if(teachersMaxHoursPerAllAfternoonsMaxHours[i]>=0 || teacherConstrainedToZeroGapsPerAfternoon[i]
+		 || teachersMinRestingHoursBetweenMorningAndAfternoonMinHours[i]>=0 || teachersMaxSpanPerRealDayMaxSpan[i]>=0
+		 || teachersMaxHoursDailyRealDaysMaxHours1[i]>=0 || teachersMaxGapsPerMorningAndAfternoonMaxGaps[i]>=0
+		 || teachersMaxGapsPerRealDayMaxGaps[i]>=0 || teachersMaxGapsPerWeekForRealDaysMaxGaps[i]>=0)
+			return true;
+	for(int i=0; i<gt.rules.nInternalSubgroups; i++)
+		if(subgroupsMaxHoursPerAllAfternoonsMaxHours[i]>=0 || subgroupsMaxHoursContinuouslyRealDaysMaxHours1[i]>=0
+		 || subgroupsMinRestingHoursBetweenMorningAndAfternoonMinHours[i]>=0 || subgroupsMaxSpanPerRealDayMaxSpan[i]>=0
+		 || subgroupsMaxHoursDailyRealDaysMaxHours1[i]>=0
+		 || subgroupsMaxGapsPerRealDayMaxGaps[i]>=0 || subgroupsMaxGapsPerWeekForRealDaysMaxGaps[i]>=0)
+			return true;
+	return false;
+}
+
 static bool trialHasChosen(){
 	Rules& r=gt.rules;
 	for(int i=0; i<r.nInternalActivities; i++)
@@ -820,7 +837,23 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MORNING_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MORNING_INTERVAL_MAX_DAYS_PER_WEEK
 		 && c->type!=CONSTRAINT_TEACHER_MAX_TWO_CONSECUTIVE_AFTERNOONS && c->type!=CONSTRAINT_TEACHERS_MAX_TWO_CONSECUTIVE_AFTERNOONS
 		 && c->type!=CONSTRAINT_TEACHER_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK
-		 && c->type!=CONSTRAINT_STUDENTS_SET_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK)
+		 && c->type!=CONSTRAINT_STUDENTS_SET_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_AFTERNOON_INTERVAL_MAX_DAYS_PER_WEEK
+		 // Since 5q: the limits on real days and on the gaps and hours of afternoons, only in version 17.
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_PER_ALL_AFTERNOONS && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_PER_ALL_AFTERNOONS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_PER_ALL_AFTERNOONS && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_PER_ALL_AFTERNOONS
+		 && c->type!=CONSTRAINT_TEACHER_MAX_ZERO_GAPS_PER_AFTERNOON && c->type!=CONSTRAINT_TEACHERS_MAX_ZERO_GAPS_PER_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHER_MIN_RESTING_HOURS_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_TEACHERS_MIN_RESTING_HOURS_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MIN_RESTING_HOURS_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_STUDENTS_MIN_RESTING_HOURS_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_CONTINUOUSLY_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_CONTINUOUSLY_REAL_DAYS
+		 && c->type!=CONSTRAINT_TEACHER_MAX_SPAN_PER_REAL_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_SPAN_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_SPAN_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_MAX_SPAN_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_DAILY_REAL_DAYS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_DAILY_REAL_DAYS
+		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_REAL_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS)
 			trialRefuse("a time constraint");
 	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
@@ -904,7 +937,9 @@ static void trialDump(Generate& gen){
 	// Version 14 is version 13 and then the virtual rooms.
 	// Version 15 is version 14 and then what the other modes add.
 	// Version 16 is version 15 and then the limits that only the mode for mornings and afternoons has.
-	bool halved=r.mode==MORNINGS_AFTERNOONS && trialHasHalfWeeks();
+	// Version 17 is version 16 and then the limits on real days, and on afternoons for their gaps and hours.
+	bool byRealDay=r.mode==MORNINGS_AFTERNOONS && trialHasRealDays();
+	bool halved=byRealDay || (r.mode==MORNINGS_AFTERNOONS && trialHasHalfWeeks());
 	bool moded=r.mode!=OFFICIAL;
 	bool real=moded || trialHasReal();
 	bool places=real || trialHasPlaces();
@@ -931,7 +966,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", byRealDay ? 17 : halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -1373,6 +1408,50 @@ static void trialDump(Generate& gen){
 		 subgroupsMorningIntervalMaxDaysPerWeekIntervalEnd);
 		intervals(r.nInternalSubgroups, subgroupsAfternoonIntervalMaxDaysPerWeekMaxDays, subgroupsAfternoonIntervalMaxDaysPerWeekIntervalStart,
 		 subgroupsAfternoonIntervalMaxDaysPerWeekIntervalEnd);
+	}
+	if(byRealDay){
+		// For teachers and then for subgroups: max hours of all afternoons, whether afternoons have no gaps, min resting hours between morning
+		// and afternoon, max hours continuously, max span and whether one real day can have one more, max hours, max gaps of a morning and its
+		// afternoon, and max gaps per real day, with whether one can have one more, and per week for real days.
+		auto truths=[f](int count, Matrix1D<bool>* values){
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%d ", values!=nullptr && (*values)[i] ? 1 : 0);
+			std::fprintf(f, "\n");
+		};
+		auto noTwo=[f](int count){
+			for(int line=0; line<4; line++){
+				for(int i=0; i<count; i++)
+					std::fprintf(f, "%lld ", line%2==0 ? -1LL : trialWeight(-1));
+				std::fprintf(f, "\n");
+			}
+		};
+		int teachers=r.nInternalTeachers;
+		column(teachers, &teachersMaxHoursPerAllAfternoonsMaxHours);
+		truths(teachers, &teacherConstrainedToZeroGapsPerAfternoon);
+		column(teachers, &teachersMinRestingHoursBetweenMorningAndAfternoonMinHours);
+		noTwo(teachers);
+		column(teachers, &teachersMaxSpanPerRealDayMaxSpan);
+		truths(teachers, &teachersMaxSpanPerRealDayAllowOneDayExceptionPlusOne);
+		two(teachers, teachersMaxHoursDailyRealDaysMaxHours1, teachersMaxHoursDailyRealDaysPercentages1,
+		 teachersMaxHoursDailyRealDaysMaxHours2, teachersMaxHoursDailyRealDaysPercentages2);
+		column(teachers, &teachersMaxGapsPerMorningAndAfternoonMaxGaps);
+		column(teachers, &teachersMaxGapsPerRealDayMaxGaps);
+		truths(teachers, &teachersMaxGapsPerRealDayAllowException);
+		column(teachers, &teachersMaxGapsPerWeekForRealDaysMaxGaps);
+		int subgroups=r.nInternalSubgroups;
+		column(subgroups, &subgroupsMaxHoursPerAllAfternoonsMaxHours);
+		truths(subgroups, nullptr);
+		column(subgroups, &subgroupsMinRestingHoursBetweenMorningAndAfternoonMinHours);
+		two(subgroups, subgroupsMaxHoursContinuouslyRealDaysMaxHours1, subgroupsMaxHoursContinuouslyRealDaysPercentages1,
+		 subgroupsMaxHoursContinuouslyRealDaysMaxHours2, subgroupsMaxHoursContinuouslyRealDaysPercentages2);
+		column(subgroups, &subgroupsMaxSpanPerRealDayMaxSpan);
+		truths(subgroups, nullptr);
+		two(subgroups, subgroupsMaxHoursDailyRealDaysMaxHours1, subgroupsMaxHoursDailyRealDaysPercentages1,
+		 subgroupsMaxHoursDailyRealDaysMaxHours2, subgroupsMaxHoursDailyRealDaysPercentages2);
+		column(subgroups, nullptr);
+		column(subgroups, &subgroupsMaxGapsPerRealDayMaxGaps);
+		truths(subgroups, nullptr);
+		column(subgroups, &subgroupsMaxGapsPerWeekForRealDaysMaxGaps);
 	}
 	std::fclose(f);
 }

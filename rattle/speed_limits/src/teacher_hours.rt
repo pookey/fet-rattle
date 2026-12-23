@@ -1,7 +1,7 @@
 //! Teachers' max and min hours daily, as in `generate_teachers::max_hours` and `teacher_min`, which cite the original. Those don't know
 //! max gaps per day, which count here too (`generate.cpp`, lines 30849 and 32215).
 
-use crate::rules::int;
+use crate::rules::{gaps_allowed, int};
 use crate::week::{Part, Week};
 use generate_input::chance::{draw_small, skip};
 use generate_input::extra::NONE;
@@ -74,7 +74,7 @@ fn shorten(
         }
         if gone.is_none() {
             anywhere = false;
-            if with_gaps && week.day(t.day).0 <= max {
+            if (with_gaps || gaps_allowed(p, who, 1) == 0) && week.day(t.day).0 <= max {
                 gone = week.pick(f, b, rng, t, who, Part::Ends)?;
             }
         }
@@ -97,6 +97,9 @@ fn day_fits(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> boo
     }
     // A teacher without a limit per day has `NONE`, which is above all gaps.
     let mut room = p.extra.runs.gaps.get(who);
+    if room != NONE {
+        room = gaps_allowed(p, who, day);
+    }
     if p.gap_weight.get(who) != 0 {
         room = usize::min(room, week_room(p, who, max, day, week));
     }
@@ -200,7 +203,7 @@ fn days_fit(p: &Problem, who: usize, min: usize, week: &Week) -> bool
         if hours > 0 {
             used = used.saturating_add(1);
         }
-        let over = gaps.saturating_sub(p.extra.runs.gaps.get(who));
+        let over = gaps.saturating_sub(gaps_allowed(p, who, day));
         let (hours, gaps) = (int(hours + over), int(gaps - over));
         let missing = if hours > 0 && hours < min { min.saturating_sub(hours) } else { 0 };
         total = total.saturating_add(hours).saturating_add(missing);

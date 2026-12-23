@@ -27,7 +27,7 @@ pub fn write_halves(out: &mut Out, h: &HalfWeeks) {
     write_intervals(out, &h.afternoons_in);
 }
 
-fn flags(out: &mut Out, items: &Vec<bool>) {
+pub fn flags(out: &mut Out, items: &Vec<bool>) {
     for &b in items {
         item(out, flag(b));
     }
