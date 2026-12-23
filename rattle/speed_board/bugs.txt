@@ -40,3 +40,6 @@ src/related.rt | lists.push(before + who); | lists.push(before + who + 1);
 src/related.rt | &p.subgroups_of, p.sizes.subgroups, p.sizes.teachers), | &p.subgroups_of, p.sizes.subgroups, p.sizes.subgroups),
 src/related.rt | marks.set(people.get(place), 1); | marks.set(people.get(place), 2);
 src/fixed.rt | usable.set(0, day, usable.get(0, day) | usable.set(1, day, usable.get(0, day)
+# 5j
+src/days.rt | p.extra.weeks.teachers.no_two.get(who) == 1 | p.extra.weeks.subgroups.no_two.get(who) == 1
+src/limited.rt | let teacher_weeks = list_teachers(p, Kind::Weeks); | let teacher_weeks = list_groups(p, Kind::Weeks);

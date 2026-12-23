@@ -12,6 +12,7 @@ from Rattle.speed_limits.crate.given use
     week-impl-Week-pick-given,
     week-impl-Week-add_day-given,
     week-impl-Week-pick_choice-given,
+    week-impl-Week-pick_within-given,
     gaps-limit_gaps-given,
     gaps-thin_out-given,
     gaps-limit_day_gaps-given,
@@ -77,6 +78,11 @@ week-impl-Week-add_day = record {
 abbrev pub week-impl-Week-pick_choice {𝓁} : week-impl-Week-pick_choice-given {𝓁, _}
 week-impl-Week-pick_choice = record {
   loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub week-impl-Week-pick_within {𝓁} : week-impl-Week-pick_within-given {𝓁, _}
+week-impl-Week-pick_within = record {
+  loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
 
 abbrev pub gaps-limit_gaps {𝓁} : gaps-limit_gaps-given {𝓁, _}

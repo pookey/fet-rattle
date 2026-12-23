@@ -17,13 +17,36 @@ const INF: usize = 2000000000;
 /// whether all of those can go (`canEmptyDay`), how many they are (`_nConflActivities`), and for the top level the fewest and the
 /// sum of their recent removals and the first place of one in the order (`_minWrong`, `_nWrong`, `_minIndexAct`).
 #[derive(Clone, Copy)]
-struct Day {
-    occupied: bool,
-    can_empty: bool,
-    count: usize,
-    least: usize,
-    sum: usize,
-    rank: usize,
+pub struct Day {
+    pub occupied: bool,
+    pub can_empty: bool,
+    pub count: usize,
+    pub least: usize,
+    pub sum: usize,
+    pub rank: usize,
+}
+
+impl Day {
+    /// A day without activities, and one that every other is better than.
+    pub fn empty(acts: usize) -> Day {
+        Day { occupied: false, can_empty: false, count: 0, least: INF, sum: 0, rank: acts }
+    }
+
+    pub fn worst(acts: usize) -> Day {
+        Day { occupied: true, can_empty: true, count: acts, least: INF, sum: INF, rank: acts }
+    }
+
+    /// Counts an activity that can go.
+    pub fn add(&mut self, b: &Board, act: usize) -> Result<(), Stop>
+        requires { act < b.now.sizes.acts }
+    {
+        let removed = b.tried.get(act, b.slot_of(act)?);
+        self.least = usize::min(self.least, removed);
+        self.rank = usize::min(self.rank, b.ranks.get(act));
+        self.sum = self.sum.saturating_add(removed);
+        self.count = self.count.saturating_add(1);
+        Ok(())
+    }
 }
 
 /// Finds what else has to go so that the activity's teachers don't have too many days. False if that isn't possible.
@@ -80,7 +103,7 @@ fn empty_a_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial,
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     let mut occupied: usize = 1;
-    let mut best = Day { occupied: true, can_empty: true, count: p.sizes.acts, least: INF, sum: INF, rank: p.sizes.acts };
+    let mut best = Day::worst(p.sizes.acts);
     let mut ties = Row::empty(ANY);
     for day in 0..usize::min(p.sizes.days, ANY) {
         if day != t.day {
@@ -114,7 +137,7 @@ fn empty_a_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial,
 fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Result<Day, Stop>
     requires { b.now.sizes ≡ p.now.sizes }
 {
-    let mut stats = Day { occupied: false, can_empty: false, count: 0, least: INF, sum: 0, rank: p.sizes.acts };
+    let mut stats = Day::empty(p.sizes.acts);
     let mut stuck = false;
     let list = b.days.row(b.days.place(who, day)?);
     for i in 0..list.len() {
@@ -124,11 +147,7 @@ fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Resul
             if b.moved.get(act) == 1 {
                 stuck = true;
             } else {
-                let removed = b.tried.get(act, b.slot_of(act)?);
-                stats.least = usize::min(stats.least, removed);
-                stats.rank = usize::min(stats.rank, b.ranks.get(act));
-                stats.sum = stats.sum.saturating_add(removed);
-                stats.count = stats.count.saturating_add(1);
+                stats.add(b, act)?;
             }
         }
     }
@@ -138,7 +157,7 @@ fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Resul
 
 /// Below the top level the day with the fewest activities is the best, else the least by `_minWrong`, then `_nWrong`, then the count,
 /// then `_minIndexAct`.
-fn is_better(a: Day, b: Day, level: usize) -> bool {
+pub fn is_better(a: Day, b: Day, level: usize) -> bool {
     if level > 0 {
         return a.count < b.count;
     }
@@ -167,7 +186,7 @@ impl Week {
         Ok(())
     }
 
-    fn insert(&mut self, act: usize)
+    pub fn insert(&mut self, act: usize)
         requires { act < self.old.sizes.acts }
         ensures { self.new.sizes ≡ self.old.sizes }
     {

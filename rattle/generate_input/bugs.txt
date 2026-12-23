@@ -62,3 +62,8 @@ src/relations.rt | let most = from.row(links.of.total(), ANY)?; | let most = fro
 src/relations.rt | let of = from.lists(sizes.acts, count)?; | let of = from.lists(sizes.acts, count + 1)?;
 src/relations.rt | let circle = from.row(count, 2)?; | let circle = from.row(count, 3)?;
 src/relations.rt | let ends_teachers = from.row(n, ANY)?; | let ends_teachers = from.row(sizes.teachers, ANY)?;
+# 5j
+src/weeks.rt | let start = from.row(all, ANY)?; | let start = from.row(count, ANY)?;
+src/weeks.rt | let extra = from.row(count, 2)?; | let extra = from.row(count, 3)?;
+src/weeks.rt | no_two: Row::new(count, 2, 0), | no_two: Row::new(count, 2, 2),
+src/weeks.rt | let subgroups = Weekly::read(from, sizes.subgroups)?; | let subgroups = Weekly::read(from, sizes.teachers)?;

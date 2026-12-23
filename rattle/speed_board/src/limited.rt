@@ -30,6 +30,9 @@ pub struct Limited {
     pub some: Row,
     /// 1 for an activity whose limits draw no numbers, whatever has to go.
     pub quiet: Row,
+    /// Any limit of version 10, of teachers and of subgroups.
+    pub teacher_weeks: Lists,
+    pub group_weeks: Lists,
     ghost for_groups: {
         sized.ListsOf early sizes.acts sizes.subgroups × sized.ListsOf gaps sizes.acts sizes.subgroups
         × sized.ListsOf max_hours sizes.acts sizes.subgroups × sized.ListsOf min_hours sizes.acts sizes.subgroups
@@ -42,6 +45,7 @@ pub struct Limited {
         sized.ListsOf teacher_day_gaps sizes.acts sizes.teachers × sized.ListsOf teacher_runs sizes.acts sizes.teachers
         × sized.ListsOf group_runs sizes.acts sizes.subgroups
     },
+    ghost for_weeks: { sized.ListsOf teacher_weeks sizes.acts sizes.teachers × sized.ListsOf group_weeks sizes.acts sizes.subgroups },
     /// Whether the activity or one that shares a subgroup with it should be the last of the students' day: `NEVER`, `SURE` or `DRAWN`.
     pub ends: Row,
     /// The same for the relations of version 9.
@@ -58,6 +62,7 @@ enum Kind {
     Min,
     DayGaps,
     Runs,
+    Weeks,
 }
 
 impl Limited {
@@ -74,6 +79,8 @@ impl Limited {
         let teacher_day_gaps = list_teachers(p, Kind::DayGaps);
         let teacher_runs = list_teachers(p, Kind::Runs);
         let group_runs = list_groups(p, Kind::Runs);
+        let teacher_weeks = list_teachers(p, Kind::Weeks);
+        let group_weeks = list_groups(p, Kind::Weeks);
         let ends = list_edge(p, &p.extra.ends.last, &p.subgroups_of, p.sizes.subgroups);
         let related = Related::new(p);
         let mut some = Row::empty(2);
@@ -82,14 +89,14 @@ impl Limited {
             let limits = has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
                 || has_one(&teacher_max, act) || has_one(&teacher_min, act) || has_one(&p.extra.days.of, act)
                 || has_one(&p.extra.student_days.of, act) || has_one(&teacher_day_gaps, act) || has_one(&teacher_runs, act)
-                || has_one(&group_runs, act);
+                || has_one(&group_runs, act) || has_one(&teacher_weeks, act) || has_one(&group_weeks, act);
             let (relation, draws) = related.is_about(act);
             some.push(if limits || relation || is_tied(p, act) || ends.get(act) != NEVER { 1 } else { 0 });
             quiet.push(if limits || draws || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN { 0 } else { 1 });
         }
         Limited {
             sizes: p.sizes, early, gaps, max_hours, min_hours, teacher_gaps, teacher_max, teacher_min, teacher_day_gaps, teacher_runs, group_runs,
-            some, quiet, ends, related,
+            teacher_weeks, group_weeks, some, quiet, ends, related,
         }
     }
 }
@@ -170,6 +177,7 @@ fn is_group_limited(p: &Problem, kind: Kind, who: usize) -> bool
         Kind::Min => is_limit(min.subgroup1.get(who), min.subgroup_weight1.get(who)),
         Kind::DayGaps => false,
         Kind::Runs => p.extra.runs.subgroups.limits(who),
+        Kind::Weeks => p.extra.weeks.subgroups.limits(who),
     }
 }
 
@@ -186,6 +194,7 @@ fn is_teacher_limited(p: &Problem, kind: Kind, who: usize) -> bool
         Kind::Min => is_limit(min.teacher1.get(who), min.teacher_weight1.get(who)),
         Kind::DayGaps => p.extra.runs.gaps.get(who) != NONE,
         Kind::Runs => p.extra.runs.teachers.limits(who),
+        Kind::Weeks => p.extra.weeks.teachers.limits(who),
     }
 }
 
@@ -212,4 +221,5 @@ pub fn is_kept(p: &Problem, who: usize) -> bool
         || is_group_limited(p, Kind::Max, who)
         || is_group_limited(p, Kind::Min, who)
         || is_group_limited(p, Kind::Runs, who)
+        || is_group_limited(p, Kind::Weeks, who)
 }

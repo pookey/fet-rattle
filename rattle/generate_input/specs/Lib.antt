@@ -103,3 +103,15 @@ abbrev pub EdgesFit : Sizes → (begins_students begins_teachers ends_teachers e
 EdgesFit sizes begins_students begins_teachers ends_teachers either_students either_teachers =
     RowOf begins_students sizes.acts any × RowOf begins_teachers sizes.acts any × RowOf ends_teachers sizes.acts any
     × RowOf either_students sizes.acts any × RowOf either_teachers sizes.acts any
+
+-- For each of `count` people the limits in intervals of the day that it has, and for each of these its most days or hours, its first hour and
+-- the hour after it.
+abbrev pub IntervalsFit : (count : ℕ) → (of : Lists) → (most start end : Row) → Type 0
+IntervalsFit count of most start end =
+    ListsOf of count (length most.items) × (most.bound ≡ any) × RowOf start (length most.items) any × RowOf end (length most.items) any
+
+-- For each of `count` people the other limits of its week, and with 0 or 1 whether it has those without a number.
+abbrev pub WeeklyFit : (count : ℕ) → (gaps span extra circle line min_days no_two : Row) → Type 0
+WeeklyFit count gaps span extra circle line min_days no_two =
+    RowOf gaps count any × RowOf span count any × RowOf extra count 2 × RowOf circle count any × RowOf line count any × RowOf min_days count any
+    × RowOf no_two count 2

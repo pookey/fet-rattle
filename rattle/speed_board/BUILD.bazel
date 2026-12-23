@@ -6,6 +6,7 @@ rattle_library(
         "//speed_limits:__subpackages__",
         "//speed_search:__subpackages__",
         "//speed_ties:__subpackages__",
+        "//speed_weeks:__subpackages__",
     ],
     deps = [
         "//generate_input",

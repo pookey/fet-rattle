@@ -18,6 +18,7 @@ pub mod rooms;
 pub mod ends;
 pub mod runs;
 pub mod sizes;
+pub mod weeks;
 
 pub use numbers::{Numbers, ReadError};
 pub use problem::Problem;

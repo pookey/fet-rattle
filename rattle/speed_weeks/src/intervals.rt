@@ -1,0 +1,176 @@
+//! Max days per week with something in an interval of the day, and max hours per day in one.
+//! Original: `generate.cpp`, `randomSwap`, "students interval max days per week" (line 17806), "teachers interval max days per week" (28305),
+//! "students max hours daily in hourly interval" (20790) and the same for teachers (31371).
+
+use generate_input::chance::choose;
+use generate_input::weeks::Intervals;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::max_days::{Day, is_better};
+use speed_ties::claim;
+use table::{ANY, Row};
+
+/// The hours from `start` up to, but not with, `end`.
+fn mask(start: usize, end: usize) -> u64 {
+    let mut hours = 0;
+    for hour in start..usize::min(end, 64) {
+        hours |= 1u64 << (hour & 63);
+    }
+    hours
+}
+
+/// Each limit of the person on the hours of a day.
+pub fn keep_hours(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limits: &Intervals, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in limits.of.start(one)..limits.of.end(one) {
+        let i = limits.of.get(place);
+        let hours = mask(limits.start.get(i), limits.end.get(i));
+        if !thin_out(p, f, b, week, rng, t, who, hours, limits.most.get(i))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Takes activities away until the person has at most `most` of these hours on the day. Each hour of one that can go counts for the draw.
+fn thin_out(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, hours: u64, most: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if ((b.busy.get(who, t.day) | t.bits) & hours).count_ones() as usize <= most {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    while (week.busy_on(t.day) & hours).count_ones() as usize > most {
+        let Some(gone) = week.pick_within(f, b, rng, t, who, t.day, hours)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// Each limit of the person on the days with something in an interval.
+pub fn keep_days(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limits: &Intervals, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in limits.of.start(one)..limits.of.end(one) {
+        let i = limits.of.get(place);
+        let hours = mask(limits.start.get(i), limits.end.get(i));
+        if t.bits & hours != 0 && !free_a_day(p, f, b, week, rng, t, who, hours, limits.most.get(i))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// If this is one more day with something in the interval than allowed, picks another day whose activities there can all go, as
+/// `speed_limits::max_days` does for whole days. False if there is none.
+fn free_a_day(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, hours: u64, most: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if look_at(p, f, b, &week.found, who, t.day, hours & !t.bits)?.occupied {
+        return Ok(true);
+    }
+    let mut occupied: usize = 0;
+    let mut best = Day::worst(p.sizes.acts);
+    let mut ties = Row::empty(ANY);
+    for day in 0..usize::min(p.sizes.days, ANY) {
+        if day != t.day {
+            let stats = look_at(p, f, b, &week.found, who, day, hours)?;
+            if stats.occupied {
+                occupied = occupied.saturating_add(1);
+            }
+            if stats.can_empty {
+                if is_better(stats, best, t.level) {
+                    best = stats;
+                    ties.truncate(0);
+                }
+                if !is_better(best, stats, t.level) {
+                    ties.push(day);
+                }
+            }
+        }
+    }
+    if occupied < most {
+        return Ok(true);
+    }
+    if ties.len() == 0 {
+        return Ok(false);
+    }
+    let pick = choose(rng, ties.len())?;
+    clear(p, f, b, week, who, ties.get(pick), hours)
+}
+
+/// What a day has in these hours, without the activities in `found`.
+fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usize, hours: u64) -> Result<Day, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+{
+    let mut stats = Day::empty(p.sizes.acts);
+    if day >= p.sizes.days {
+        return Err(Stop::Internal(34));
+    }
+    let busy = b.busy.get(who, day) & hours;
+    let mut stuck = false;
+    // An activity has its hours one after the other.
+    let mut before = p.sizes.acts;
+    for hour in 0..64 {
+        if has(busy, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts && act != before && !found.contains(act) {
+                stats.occupied = true;
+                if b.moved.get(act) == 1 {
+                    stuck = true;
+                } else {
+                    stats.add(b, act)?;
+                }
+            }
+            before = act;
+        }
+    }
+    stats.can_empty = stats.occupied && !stuck;
+    Ok(stats)
+}
+
+/// Adds the activities in these hours of the day to those that go, from the first hour on.
+fn clear(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, who: usize, day: usize, hours: u64) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if day >= p.sizes.days {
+        return Err(Stop::Internal(34));
+    }
+    let busy = b.busy.get(who, day) & hours;
+    for hour in 0..64 {
+        if has(busy, hour) && !clear_hour(p, f, b, week, who, day, hour)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Adds what the person has in an hour. False if that can't be moved.
+pub fn clear_hour(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, who: usize, day: usize, hour: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    requires { (day < p.now.sizes.days) × (hour < 64) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let act = b.at(f, who, day, hour)?;
+    Ok(act >= p.sizes.acts || claim(b, act, &mut week.found))
+}

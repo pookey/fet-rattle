@@ -88,7 +88,19 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_TEACHERS_DAY
 		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_TEACHERS_DAY
 		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_STUDENTS_DAY
-		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_TEACHERS_DAY)
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_TEACHERS_DAY
+		 // Since 5j: more limits on the days and hours of a person's week, only in version 10.
+		 && c->type!=CONSTRAINT_TEACHER_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_INTERVAL_MAX_DAYS_PER_WEEK
+		 && c->type!=CONSTRAINT_STUDENTS_INTERVAL_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_SET_INTERVAL_MAX_DAYS_PER_WEEK
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_DAILY_IN_INTERVAL && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_DAILY_IN_INTERVAL
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_DAILY_IN_INTERVAL && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_DAILY_IN_INTERVAL
+		 && c->type!=CONSTRAINT_TEACHER_MAX_SPAN_PER_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_SPAN_PER_DAY
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_SPAN_PER_DAY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_SPAN_PER_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MIN_RESTING_HOURS && c->type!=CONSTRAINT_TEACHERS_MIN_RESTING_HOURS
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_RESTING_HOURS && c->type!=CONSTRAINT_STUDENTS_SET_MIN_RESTING_HOURS
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_DAY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MIN_DAYS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MIN_DAYS_PER_WEEK
+		 && c->type!=CONSTRAINT_TEACHER_NO_TWO_CONSECUTIVE_DAYS && c->type!=CONSTRAINT_TEACHERS_NO_TWO_CONSECUTIVE_DAYS)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
@@ -153,6 +165,20 @@ static void trialDump(Generate& gen){
 		 || activityBeginsStudentsDayPercentages[i]>=0 || activityBeginsTeachersDayPercentages[i]>=0 || activityEndsTeachersDayPercentages[i]>=0
 		 || activityBeginsOrEndsStudentsDayPercentages[i]>=0 || activityBeginsOrEndsTeachersDayPercentages[i]>=0)
 			relations=true;
+	// Version 10 is version 9 and then more limits on the days and hours of each teacher's and subgroup's week.
+	bool weeks=false;
+	for(int t=0; t<r.nInternalTeachers; t++)
+		if(teachersMaxSpanPerDayMaxSpan[t]>=0 || teachersMinRestingHoursCircularMinHours[t]>=0 || teachersMinRestingHoursNotCircularMinHours[t]>=0
+		 || teachersMinDaysPerWeekMinDays[t]>=0 || teachersNoTwoConsecutiveDaysPercentages[t]>=0
+		 || teachersIntervalMaxDaysPerWeekMaxDays[t].count()>0 || teachersMaxHoursDailyInIntervalMaxHours[t].count()>0)
+			weeks=true;
+	for(int s=0; s<r.nInternalSubgroups; s++)
+		if(subgroupsMaxGapsPerDayMaxGaps[s]>=0 || subgroupsMaxSpanPerDayMaxSpan[s]>=0 || subgroupsMinRestingHoursCircularMinHours[s]>=0
+		 || subgroupsMinRestingHoursNotCircularMinHours[s]>=0
+		 || subgroupsIntervalMaxDaysPerWeekMaxDays[s].count()>0 || subgroupsMaxHoursDailyInIntervalMaxHours[s].count()>0)
+			weeks=true;
+	if(weeks)
+		relations=true;
 	if(relations)
 		ends=true;
 	if(ends)
@@ -168,7 +194,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -478,6 +504,64 @@ static void trialDump(Generate& gen){
 				std::fprintf(f, "%lld ", trialWeight((*w)[i]));
 			std::fprintf(f, "\n");
 		}
+	}
+	if(weeks){
+		auto column=[f](int count, Matrix1D<int>* values){
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%d ", values==nullptr ? -1 : (*values)[i]);
+			std::fprintf(f, "\n");
+		};
+		// Limits for an interval of the day: how many there are, which of them each one has, and then their numbers of days or hours, the first
+		// hour of each and the hour after it.
+		auto intervals=[f, &list](int count, Matrix1D<QList<int>>& most, Matrix1D<QList<int>>& start, Matrix1D<QList<int>>& end){
+			int all=0;
+			for(int i=0; i<count; i++)
+				all+=int(most[i].count());
+			std::fprintf(f, "%d\n", all);
+			int next=0;
+			for(int i=0; i<count; i++){
+				QList<int> own;
+				for(int k=0; k<most[i].count(); k++)
+					own.append(next++);
+				list(own);
+			}
+			for(Matrix1D<QList<int>>* numbers : {&most, &start, &end}){
+				for(int i=0; i<count; i++)
+					for(int x : std::as_const((*numbers)[i]))
+						std::fprintf(f, "%d ", x);
+				std::fprintf(f, "\n");
+			}
+		};
+		// First for teachers, then for subgroups: max gaps per day, max span per day and whether one day can have one hour more, min resting hours
+		// with the first day after the last and without, min days per week, and no two consecutive days.
+		int count=r.nInternalTeachers;
+		column(count, nullptr);
+		column(count, &teachersMaxSpanPerDayMaxSpan);
+		for(int t=0; t<count; t++)
+			std::fprintf(f, "%d ", teachersMaxSpanPerDayMaxSpan[t]>=0 && teachersMaxSpanPerDayAllowOneDayExceptionPlusOne[t] ? 1 : 0);
+		std::fprintf(f, "\n");
+		column(count, &teachersMinRestingHoursCircularMinHours);
+		column(count, &teachersMinRestingHoursNotCircularMinHours);
+		column(count, &teachersMinDaysPerWeekMinDays);
+		for(int t=0; t<count; t++)
+			std::fprintf(f, "%d ", teachersNoTwoConsecutiveDaysPercentages[t]>=0 ? 1 : 0);
+		std::fprintf(f, "\n");
+		intervals(count, teachersIntervalMaxDaysPerWeekMaxDays, teachersIntervalMaxDaysPerWeekIntervalStart, teachersIntervalMaxDaysPerWeekIntervalEnd);
+		intervals(count, teachersMaxHoursDailyInIntervalMaxHours, teachersMaxHoursDailyInIntervalStartHour, teachersMaxHoursDailyInIntervalEndHour);
+		count=r.nInternalSubgroups;
+		column(count, &subgroupsMaxGapsPerDayMaxGaps);
+		column(count, &subgroupsMaxSpanPerDayMaxSpan);
+		for(int s=0; s<count; s++)
+			std::fprintf(f, "0 ");
+		std::fprintf(f, "\n");
+		column(count, &subgroupsMinRestingHoursCircularMinHours);
+		column(count, &subgroupsMinRestingHoursNotCircularMinHours);
+		column(count, nullptr);
+		for(int s=0; s<count; s++)
+			std::fprintf(f, "0 ");
+		std::fprintf(f, "\n");
+		intervals(count, subgroupsIntervalMaxDaysPerWeekMaxDays, subgroupsIntervalMaxDaysPerWeekIntervalStart, subgroupsIntervalMaxDaysPerWeekIntervalEnd);
+		intervals(count, subgroupsMaxHoursDailyInIntervalMaxHours, subgroupsMaxHoursDailyInIntervalStartHour, subgroupsMaxHoursDailyInIntervalEndHour);
 	}
 	std::fclose(f);
 }

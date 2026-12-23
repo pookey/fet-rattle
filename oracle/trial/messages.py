@@ -332,6 +332,64 @@ def relation_cases(c, own_school, own, with_inactive):
     c['ends-inactive'] = with_inactive([edge('Activity' + e % k, i, 100 - i) for e in ends for k in ('Begins', 'Ends', 'BeginsOrEnds') for i in (3, 2)])
 
 
+def weekly(kind, fields, who=None, w=100):
+    """A limit on days or hours of a week, for a teacher or set or for all."""
+    tag = 'Teacher' if kind.startswith('Teacher') else 'Students'
+    kind = kind.replace('*', ('' if tag == 'Teacher' else 'Set') if who else ('s' if tag == 'Teacher' else ''))
+    return relation(kind, ('<%s>%s</%s>' % (tag, who, tag) if who else '') + fields, w)
+
+
+def between(start, end, field, most):
+    """An interval from an hour up to, but not with, another one. 6 is the end of the day."""
+    return '<Interval_Start_Hour>%s</Interval_Start_Hour><Interval_End_Hour>%s</Interval_End_Hour><%s>%d</%s>' % (
+        HOURS[start], HOURS[end] if end < 6 else '', field, most, field)
+
+
+def weekly_cases(c, acts):
+    """Limits on the days and hours of a week. Numbers too large for the week never get here, since reading the file refuses or lowers them. T0 to T3 and C0, C1, C1b, C1b2, C2 are teachers and students of the base school."""
+    def case(name, time, more=()):
+        c[name] = school(acts + list(more), [basic_time()] + time)
+
+    days_in = lambda s, e, n: between(s, e, 'Max_Days_Per_Week', n)
+    hours_in = lambda s, e, n: between(s, e, 'Maximum_Hours_Daily', n)
+    max_span = lambda n, extra=None: '<Max_Span>%d</Max_Span>' % n + (
+        '' if extra is None else '<Allow_One_Day_Exception_of_Plus_One>%s</Allow_One_Day_Exception_of_Plus_One>' % str(extra).lower())
+    rest = lambda n, circle: '<Minimum_Resting_Hours>%d</Minimum_Resting_Hours><Circular>%s</Circular>' % (n, str(circle).lower())
+    gaps = lambda n: '<Max_Gaps>%d</Max_Gaps>' % n
+    least = lambda n: '<Minimum_Days_Per_Week>%d</Minimum_Days_Per_Week>' % n
+    T, S = 'Teacher*', 'Students*'
+    for kind, inner in (('IntervalMaxDaysPerWeek', days_in), ('MaxHoursDailyInInterval', hours_in)):
+        name = 'days-in' if inner is days_in else 'hours-in'
+        case(name, [weekly(T + kind, inner(0, 2, 3)), weekly(T + kind, inner(0, 2, 3), 'T1'), weekly(T + kind, inner(4, 6, 1), 'T1'),
+                    weekly(S + kind, inner(5, 6, 1)), weekly(S + kind, inner(0, 1, 2), 'C1b'), weekly(S + kind, inner(0, 1, 2), 'C1')])
+        case(name + '-weights', [weekly(p + kind, inner(0, 2, 3), who, w) for p, who in ((T, 'T1'), (S, 'C1b')) for who, w in ((None, 95), (who, 90))])
+        case(name + '-wrong', [weekly(p + kind, inner(s, e, 3), who) for p, who in ((T, 'T1'), (S, 'C1b')) for who in (None, who) for s, e in ((3, 2), (2, 2), (1, 3))])
+    case('span', [weekly(T + 'MaxSpanPerDay', max_span(5, True)), weekly(T + 'MaxSpanPerDay', max_span(5, False), 'T0'),
+                  weekly(T + 'MaxSpanPerDay', max_span(4, True), 'T1'), weekly(S + 'MaxSpanPerDay', max_span(5)), weekly(S + 'MaxSpanPerDay', max_span(4), 'C1b')])
+    case('span-weights', [weekly(T + 'MaxSpanPerDay', max_span(5, True), w=95), weekly(T + 'MaxSpanPerDay', max_span(5, False), 'T0', 90),
+                          weekly(S + 'MaxSpanPerDay', max_span(5), w=80), weekly(S + 'MaxSpanPerDay', max_span(4), 'C1b', 70)])
+    case('span-students-weights', [weekly(S + 'MaxSpanPerDay', max_span(5), w=80), weekly(S + 'MaxSpanPerDay', max_span(4), 'C1b', 70)])
+    full = [activity(70 + i, 'T2', 'C2') for i in range(9)]
+    case('span-slots', [weekly(T + 'MaxSpanPerDay', max_span(1, True), 'T2')], full)
+    case('span-slots-days', [weekly(T + 'MaxSpanPerDay', max_span(3, True), 'T2'), max_days(2, 'T2')], full)
+    case('span-slots-students', [weekly(S + 'MaxSpanPerDay', max_span(1), 'C2')], full)
+    case('rest', [weekly(p + 'MinRestingHours', rest(n, circle), who) for p, one in ((T, 'T1'), (S, 'C1b')) for who, n, circle in
+                  ((None, 2, True), (None, 1, False), (one, 3, False), (one, 1, True))])
+    case('rest-wrong', [weekly(p + 'MinRestingHours', rest(n, True), who, w) for p, one in ((T, 'T1'), (S, 'C1b')) for who in (None, one) for n, w in ((2, 90), (6, 50))])
+    case('rest-students-wrong', [weekly(S + 'MinRestingHours', rest(n, False), who, w) for who in (None, 'C1b') for n, w in ((2, 90), (6, 50))])
+    case('gaps-per-day', [weekly(S + 'MaxGapsPerDay', gaps(2)), weekly(S + 'MaxGapsPerDay', gaps(1), 'C1b'), students_gaps(4, 'C1')])
+    case('gaps-per-day-weights', [weekly(S + 'MaxGapsPerDay', gaps(2), w=90), weekly(S + 'MaxGapsPerDay', gaps(1), 'C1b')])
+    case('gaps-per-day-weights-other', [weekly(S + 'MaxGapsPerDay', gaps(2)), weekly(S + 'MaxGapsPerDay', gaps(1), 'C1b', 80)])
+    case('least-days', [weekly(T + 'MinDaysPerWeek', least(1)), weekly(T + 'MinDaysPerWeek', least(2), 'T0'), max_days(2, 'T0')])
+    case('least-days-wrong', [weekly(T + 'MinDaysPerWeek', least(2), w=90), weekly(T + 'MinDaysPerWeek', least(5)), weekly(T + 'MinDaysPerWeek', least(3), 'T0', 95),
+                              weekly(T + 'MinDaysPerWeek', least(4), 'T1', 80)])
+    case('least-days-hours', [weekly(T + 'MinDaysPerWeek', least(4), 'T0'), teacher_min(3, 'T0'), max_days(2, 'T0'), weekly(T + 'MinDaysPerWeek', least(2), 'T1'),
+                              teacher_off('T1', [(d, h) for d in range(4) for h in range(6)])])
+    case('least-days-free', [weekly(T + 'MinDaysPerWeek', least(3), 'T0'), teacher_min(1, 'T0'), teacher_off('T0', [(d, h) for d in range(3) for h in range(6)])])
+    case('no-two-days', [weekly(T + 'NoTwoConsecutiveDays', '', 'T0'), weekly(T + 'NoTwoConsecutiveDays', '', 'T1')])
+    case('no-two-days-weights', [weekly(T + 'NoTwoConsecutiveDays', '', 'T0', 95), weekly(T + 'NoTwoConsecutiveDays', '', w=90)])
+
+
 def cases():
     acts = base_acts()
     c = {}
@@ -439,6 +497,8 @@ def cases():
     c['min-gaps-inactive'] = school(inactive, [basic_time(), min_gaps([3, 1], 2), min_gaps([3, 1, 2], 1, 75)])
 
     relation_cases(c, own_school, own, lambda time: school(inactive, [basic_time()] + time))
+
+    weekly_cases(c, acts)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

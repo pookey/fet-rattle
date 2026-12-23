@@ -24,6 +24,7 @@ use speed_ties::ends::{End, keep_end};
 use speed_ties::three::keep_three;
 use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
+use speed_weeks::{Rule, keep_week};
 use table::{ANY, Lists, Row};
 
 /// From this level on, FET's own search tries only the best slot.
@@ -233,13 +234,21 @@ impl Work {
             && self.keep_teacher_ends(p, f, b, rng, t, slot)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::DaysIn, false)?
+            && self.keep_week(p, f, b, rng, t, Rule::Span, false)?
+            && self.keep_week(p, f, b, rng, t, Rule::Rest, false)?
             && limit_early(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::Gaps, false)?
             && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b))
+            && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::NoTwoDays, true)?
+            && self.keep_week(p, f, b, rng, t, Rule::DaysIn, true)?
+            && self.keep_week(p, f, b, rng, t, Rule::Span, true)?
+            && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?)
     }
 
     /// The kinds of tie one after the other. Those of the input's version 9 are only looked at if the activity has one.
@@ -352,6 +361,7 @@ impl Work {
     {
         Ok(limit_group_hours(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::HoursIn, false)?
             && limit_group_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_group_min(p, f, b, &mut self.week, rng, t)?
@@ -368,10 +378,26 @@ impl Work {
             && !self.is_useless(b)
             && limit_teacher_hours(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::HoursIn, true)?
             && limit_teacher_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_teacher_min(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b))
+            && !self.is_useless(b)
+            && self.keep_week(p, f, b, rng, t, Rule::MinDays, true)?)
+    }
+
+    /// One kind of the limits of version 10, for the activity's teachers or for its subgroups.
+    fn keep_week(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Rule, teachers: bool,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+            return Ok(true);
+        }
+        Ok(keep_week(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     #[inline(always)]

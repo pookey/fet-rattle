@@ -30,3 +30,5 @@ src/swap.rt | keep_tie(p, f, b, rng, tie, t.act, slot, | keep_tie(p, f, b, rng, 
 # 5i
 src/swap.rt | if !has_one(people, t.act) { | if !has_one(people, slot) {
 src/swap.rt | related.begins_teachers.get(t.act) == NEVER | related.begins_teachers.get(slot) == NEVER
+# 5j
+src/swap.rt | &f.limited.group_weeks }, t.act) | &f.limited.group_weeks }, t.act + 1)
