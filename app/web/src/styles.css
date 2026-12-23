@@ -51,7 +51,7 @@
   .sheet-head { display: flex; align-items: center; gap: 4mm; font-size: var(--head); }
   .sheet-logo { height: var(--logo); max-width: calc(var(--logo) * 3); object-fit: contain; }
   .sheet-school { flex: 1; min-width: 0; }
-  .sheet-school-name { font-weight: 600; }
+  .sheet-school-name { font-size: 1.25em; font-weight: 600; }
   .sheet-heading { white-space: pre-line; }
   .sheet-who { max-width: 60%; text-align: end; }
   .sheet-who h2 { font-size: 1.7em; font-weight: 700; line-height: 1.15; }

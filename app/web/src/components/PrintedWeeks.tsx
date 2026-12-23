@@ -290,8 +290,7 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
             <li key={i}>
               <b>{explained("subjects", n.subject)}</b>
               {n.teachers.length > 0 && `, ${n.teachers.map((t) => explained("teachers", t)).join(", ")}`}
-              {": "}
-              {n.classes.map((c) => (c.students.length ? `${c.students.map((t) => explained("students", t)).join(" + ")}\u00a0×\u00a0${c.periods}` : c.periods)).join(", ")}
+              {n.classes.map((c, k) => (c.students.length ? `${k ? "," : ":"} ${c.students.map((t) => explained("students", t)).join(" + ")}` : "") + `\u00a0×\u00a0${c.periods}`)}
             </li>
           ))}
         </ul>
@@ -299,7 +298,7 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
       <footer className="sheet-foot">
         <span className="sheet-heading">{s.footer}</span>
         <span>
-          {[notes.length > 0 ? "× the number of periods" : "", stamp].filter(Boolean).join(" · ")}
+          {[notes.length > 0 ? "× number of periods" : "", stamp].filter(Boolean).join(" · ")}
         </span>
       </footer>
     </section>
