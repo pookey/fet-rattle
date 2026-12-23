@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, Shapes, Tags, UserRound, Users } from "lucide-react";
+import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, SearchCheck, Shapes, Tags, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
@@ -10,6 +10,7 @@ import { HistoryPage } from "./tt/History";
 import { StatisticsPage } from "./tt/Statistics";
 import { PlanningPage } from "./tt/Planning";
 import { GeneratePage } from "./tt/Generate";
+import { FindRulePage } from "./tt/FindRule";
 import { GridPage } from "./tt/Grid";
 import { ComparePage } from "./tt/Compare";
 import { Overview } from "./tt/Overview";
@@ -35,7 +36,8 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "pupils", label: "Pupils", icon: <UserRound className="size-4" /> },
   { to: "data/rooms", label: "Rooms and buildings", icon: <Building2 className="size-4" /> },
   { to: "data/activities", label: "Activities", icon: <Shapes className="size-4" /> },
-  { to: "data/time-constraints", label: "Time constraints", icon: <CalendarClock className="size-4" />, section: "Constraints" },
+  { to: "find-rule", label: "Find a rule", icon: <SearchCheck className="size-4" />, section: "Constraints" },
+  { to: "data/time-constraints", label: "Time constraints", icon: <CalendarClock className="size-4" /> },
   { to: "data/space-constraints", label: "Space constraints", icon: <ListChecks className="size-4" /> },
   { to: "data/generation-order", label: "Generation order", icon: <ListOrdered className="size-4" /> },
 ];
@@ -137,6 +139,7 @@ export function TimetablePage() {
         <Routes>
           <Route index element={<Overview info={t} />} />
           <Route path="generate" element={<GeneratePage info={t} />} />
+          <Route path="find-rule" element={<FindRulePage />} />
           <Route path="view" element={<GridPage />} />
           <Route path="compare" element={<ComparePage />} />
           <Route path="data/:section" element={<DataPage />} />
