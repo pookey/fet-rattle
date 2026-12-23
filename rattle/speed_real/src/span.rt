@@ -155,14 +155,18 @@ fn shorten_group(
     requires { (of.morning < p.now.sizes.days) × (of.afternoon < p.now.sizes.days) × (p.now.sizes.teachers ≤ who) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
-    let rules = rules_of(p, who - p.sizes.teachers, max);
+    let group = who - p.sizes.teachers;
+    let rules = rules_of(p, group, max);
+    let least = &p.extra.least.subgroups;
+    let half = if t.day == of.morning { least.early_mornings.get(group) } else { least.early_afternoons.get(group) };
+    let late = usize::min(if rules.early { p.extra.students.early_limit.get(group) } else { NONE }, half);
     week.plan(f, b, t, who);
     if length_for(f, week, who, of, rules) <= max {
         return Ok(true);
     }
     week.drop_found(p, f, b, t, who)?;
     while length_for(f, week, who, of, rules) > max {
-        let Some(gone) = next_of_group(f, b, week, rng, t, who, of, rules)? else {
+        let Some(gone) = next_of_group(f, b, week, rng, t, who, of, late)? else {
             return Ok(false);
         };
         week.remove(p, f, b, t, who, gone)?;
@@ -170,10 +174,10 @@ fn shorten_group(
     Ok(true)
 }
 
-/// In an afternoon with a morning before it, either end can go. Else with early beginnings the first activity only goes if some days can start late
+/// In an afternoon with a morning before it, either end can go. `late` is how many days, or such halves of days, can start late. With early beginnings the first activity only goes if some days can start late
 /// and this one starts at the first hour that is open.
 fn next_of_group(
-    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves, rules: Rules,
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves, late: usize,
 ) -> Result<Option<usize>, Stop>
     requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
     requires { (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) × (t.day < week.old.sizes.days) }
@@ -181,14 +185,14 @@ fn next_of_group(
     ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
 {
     let alone = t.day == of.afternoon && week.busy_on(of.morning) == 0;
-    if t.day == of.afternoon && !alone || !rules.early && !alone {
+    if t.day == of.afternoon && !alone || late == NONE && !alone {
         return pick_end(f, b, week, rng, t, who, of);
     }
-    if !rules.early {
+    if late == NONE {
         return pick_first_or_last(f, b, week, rng, t, who, t.day);
     }
     let last = if alone { found(week, week.end_of(f, b, t, who, t.day, true)?) } else { pick_last(f, b, week, rng, t, who, of)? };
-    if last.is_some() || rules.early_limit == 0 {
+    if last.is_some() || late == 0 {
         return Ok(last);
     }
     let open = f.idle.get(who, t.day);

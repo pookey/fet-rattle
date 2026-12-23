@@ -10,6 +10,7 @@ rattle_library(
         "//speed_rooms:__subpackages__",
         "//speed_slots:__subpackages__",
         "//speed_tags:__subpackages__",
+        "//speed_least:__subpackages__",
         "//speed_real:__subpackages__",
         "//speed_weeks:__subpackages__",
     ],

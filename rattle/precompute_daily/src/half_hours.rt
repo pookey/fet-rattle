@@ -1,0 +1,121 @@
+//! Min hours per morning and per afternoon, for teachers and for students.
+//! Original: `generate_pre.cpp`, the parts of `computeTeachersMinHoursDaily` (line 10150) and `computeSubgroupsMinHoursDaily` (6992) for the mode for
+//! mornings and afternoons.
+
+use model::number::{digits, write_int};
+use model::text::{Text, fill};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::{Half, Limit, Weekly};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_limits::days::places;
+
+/// For each teacher or subgroup the least hours of a morning that has any, the same for an afternoon, or -1, and whether they can be empty:
+/// `...MinHoursDailyMinHours[0]`, `...MinHoursPerAfternoonMinHours`, `...AllowEmptyMornings` and `...AllowEmptyAfternoons`.
+#[derive(Drop)]
+pub struct HalfHours {
+    pub morning: Vec<i32>,
+    pub afternoon: Vec<i32>,
+    pub empty_mornings: Vec<bool>,
+    pub empty_afternoons: Vec<bool>,
+}
+
+impl HalfHours {
+    pub fn none(n: usize) -> HalfHours {
+        let mut out = HalfHours { morning: Vec::new(), afternoon: Vec::new(), empty_mornings: Vec::new(), empty_afternoons: Vec::new() };
+        for _ in 0..n {
+            out.morning.push(-1);
+            out.afternoon.push(-1);
+            out.empty_mornings.push(true);
+            out.empty_afternoons.push(true);
+        }
+        out
+    }
+}
+
+const WEIGHT: &[u8] = b"Cannot optimize, because you have constraint %1 with weight (percentage) below 100. Starting with FET version 5.4.0 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const LONG: &[u8] = b"Cannot optimize, because you have constraint %1 with %2 min hours per %3, and the number of working hours per day is only %4. Please correct and try again";
+const TEACHER_DAILY: &[u8] = b"Cannot optimize, because you have constraint %1 min hours per %2 for teacher %3 but not also min hours daily for him/her. Please add a constraint teacher(s) min hours daily affecting this teacher.";
+const STUDENTS_DAILY: &[u8] = b"Cannot optimize, because you have constraint students set min hours per %1 for subgroup %2 but not also min hours daily for it. Please add a constraint students (set) min hours daily affecting this subgroup.";
+
+const ONE_TEACHER: &[u8] = b"teacher min hours per %1 for teacher %2";
+const TEACHERS: &[u8] = b"teachers min hours per %1";
+const ONE_SET: &[u8] = b"students set min hours per %1 for students set %2";
+const STUDENTS: &[u8] = b"students min hours per %1";
+
+/// How the messages name the constraint.
+fn title(limit: &Limit, half: &[u8]) -> Text {
+    match (&limit.who, limit.teachers) {
+        (Some((name, _)), true) => fill(ONE_TEACHER, &[half, name]),
+        (Some((name, _)), false) => fill(ONE_SET, &[half, name]),
+        (None, true) => fill(TEACHERS, &[half]),
+        (None, false) => fill(STUDENTS, &[half]),
+    }
+}
+
+/// The weight and the hours. True if both are good.
+fn check(internal: &Internal, limit: &Limit, weight: u32, half: &[u8], log: &mut Log) -> bool {
+    let mut ok = true;
+    if weight as i64 != FULL {
+        ok = false;
+        log.confirm(true, b"FET warning", fill(WEIGHT, &[&title(limit, half)]), skip_or_next());
+    }
+    if limit.most > 0 && (limit.most as u64) > (internal.hours as u64) {
+        ok = false;
+        let message = fill(LONG, &[&title(limit, half), &write_int(limit.most), half, &digits(internal.hours as u64)]);
+        log.confirm(true, b"FET warning", message, skip_or_next());
+    }
+    ok
+}
+
+fn no_daily(internal: &Internal, limit: &Limit, i: usize, half: &[u8]) -> Result<Text, Stop> {
+    let names = if limit.teachers { &internal.teacher_names } else { &internal.students.subgroups };
+    let Some(name) = names.get(i) else { return Err(Stop::Internal(931)) };
+    if !limit.teachers {
+        return Ok(fill(STUDENTS_DAILY, &[half, name]));
+    }
+    let whose: &[u8] = if limit.who.is_some() { b"teacher" } else { b"teachers" };
+    Ok(fill(TEACHER_DAILY, &[whose, half, name]))
+}
+
+/// One person of a constraint, who has at least `daily` hours on a day.
+fn raise(out: &mut HalfHours, i: usize, daily: i32, limit: &Limit, afternoon: bool, empty: bool) -> Result<(), Stop> {
+    let (mins, empties) = if afternoon { (&mut out.afternoon, &mut out.empty_afternoons) } else { (&mut out.morning, &mut out.empty_mornings) };
+    let (Some(min), Some(can_be_empty)) = (mins.get_mut(i), empties.get_mut(i)) else { return Err(Stop::Internal(932)) };
+    if *min == -1 || *min < limit.most {
+        *min = if afternoon { limit.most.max(daily) } else { limit.most };
+    }
+    *can_be_empty = *can_be_empty && empty;
+    Ok(())
+}
+
+/// The limits of the teachers or the subgroups, whose min hours daily are `daily`: mornings have at least those. False if there was a message.
+pub fn half_hours(internal: &Internal, teachers: bool, daily: &Vec<i32>, log: &mut Log) -> Result<(HalfHours, bool), Stop> {
+    let mut out = HalfHours::none(daily.len());
+    out.morning = daily.clone();
+    let mut ok = true;
+    for afternoon in [false, true] {
+        let half: &[u8] = if afternoon { b"afternoon" } else { b"morning" };
+        for used in &internal.time {
+            let Kept::Weekly(limit) = &used.kept else { continue };
+            let empty = match (limit.what, afternoon) {
+                (Weekly::MinHours(Half::Morning, empty), false) => empty,
+                (Weekly::MinHours(Half::Afternoon, empty), true) => empty,
+                _ => continue,
+            };
+            if limit.teachers != teachers {
+                continue;
+            }
+            ok = check(internal, limit, used.weight, half, log) && ok;
+            for &i in &places(&limit.who, daily.len()) {
+                let Some(&least) = daily.get(i) else { return Err(Stop::Internal(933)) };
+                if least == -1 {
+                    ok = false;
+                    log.confirm(true, b"FET warning", no_daily(internal, limit, i, half)?, skip_or_next());
+                }
+                raise(&mut out, i, least, limit, afternoon, empty)?;
+            }
+        }
+    }
+    Ok((out, ok))
+}

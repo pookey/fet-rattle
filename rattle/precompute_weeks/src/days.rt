@@ -118,7 +118,7 @@ pub fn min_days(
             *least = (*least).max(limit.most);
         }
     }
-    let acts = count_acts(internal)?;
+    let acts = count_acts(internal, true)?;
     for t in 0..n {
         ok = check_hours(internal, t, at(&out, t)?, &acts, hours, at(min_hours, t)?, log)? && ok;
     }
@@ -129,14 +129,14 @@ pub fn min_days(
     if ok { Ok(out) } else { Err(Stop::Refused) }
 }
 
-/// How many activities each teacher has.
-fn count_acts(internal: &Internal) -> Result<Vec<usize>, Stop> {
+/// How many activities each teacher or subgroup has.
+pub fn count_acts(internal: &Internal, teachers: bool) -> Result<Vec<usize>, Stop> {
     let mut out: Vec<usize> = Vec::new();
-    for _ in 0..internal.teachers {
+    for _ in 0..count(internal, teachers) {
         out.push(0);
     }
     for act in &internal.activities {
-        for &t in &act.teachers {
+        for &t in if teachers { &act.teachers } else { &act.subgroups } {
             let Some(count) = out.get_mut(t) else { return Err(Stop::Internal(1437)) };
             *count = (*count).saturating_add(1);
         }

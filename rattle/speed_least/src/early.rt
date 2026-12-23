@@ -1,0 +1,58 @@
+//! The mornings, or the afternoons, that begin after the first hour.
+//! Original: `generate.cpp`, `randomSwap`, for students "afternoons early max beginnings at second hour" (line 16921) and "mornings early max
+//! beginnings at second hour" (17146), and the same for teachers (27100, 27350), who also have both together (27600).
+
+use crate::half_days::missing;
+use crate::need::Need;
+use speed_limits::Week;
+use speed_limits::rules::int;
+
+/// The hours that the week needs. A half day that begins at the second hour counts as late, or is filled, if its hours are too few.
+pub fn hours_needed(need: Need, week: &Week, of_mornings: bool, of_afternoons: bool) -> i64 {
+    let mut total: i64 = 0;
+    let (mut late, mut mornings, mut afternoons) = (0i64, 0i64, 0i64);
+    for day in 0..week.sizes.days {
+        let (hours, gaps, first) = week.day(day);
+        if hours > 0 {
+            let morning = day % 2 == 0;
+            if morning {
+                mornings = mornings.saturating_add(1);
+            } else {
+                afternoons = afternoons.saturating_add(1);
+            }
+            let gaps_count = if morning { need.gaps_count.0 } else { need.gaps_count.1 };
+            let half = Half {
+                hours: int(if gaps_count { hours + gaps } else { hours }),
+                least: if morning { need.floors.morning } else { need.floors.afternoon },
+                late: 0,
+            };
+            let half = if (if morning { of_mornings } else { of_afternoons }) { half.begin(first, gaps_count) } else { half };
+            late = late.saturating_add(half.late);
+            total = total.saturating_add(i64::max(half.hours, half.least));
+        }
+    }
+    total.saturating_add(i64::max(0, late.saturating_sub(need.late))).saturating_add(missing(need, mornings, afternoons))
+}
+
+/// A morning or an afternoon that isn't empty.
+#[derive(Clone, Copy)]
+struct Half {
+    hours: i64,
+    least: i64,
+    /// 1 if it counts as late.
+    late: i64,
+}
+
+impl Half {
+    /// With `first` free hours before the first activity. Without gaps each of them but the first has to be filled.
+    fn begin(self, first: usize, gaps_count: bool) -> Half {
+        if first == 0 {
+            return self;
+        }
+        if first >= 2 && !gaps_count {
+            return Half { hours: self.hours.saturating_add(1), ..self };
+        }
+        let hours = self.hours.saturating_add(int(first)).saturating_sub(1);
+        if hours < self.least { Half { hours: self.least, ..self } } else { Half { hours, late: 1, ..self } }
+    }
+}

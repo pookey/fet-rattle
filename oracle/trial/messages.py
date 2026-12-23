@@ -859,6 +859,8 @@ def half_cases(c):
     halves('gaps', [teachers_gaps(3), teacher_gaps('T0', 2), students_gaps(2), students_early(1)])
     halves('day-gaps', [day_gaps(2)])
     kinds_of_halves(halves, acts, many, first, dict(HALVES, **REAL_DAYS))
+    kinds_of_halves(halves, acts, many, first, LEAST)
+    least_cases(halves, acts, many, first)
     run = 'Students*MaxHoursContinuouslyRealDays'
     halves('run-real', [weekly(run, FIELD('Maximum_Hours_Continuously')(n), who, w) for n, who, w in ((7, None, 90), (6, 'C1', 100), (5, 'C2', 60))])
     halves('run-real-low', [weekly(run, FIELD('Maximum_Hours_Continuously')(1), 'C2', 100), weekly(run, FIELD('Maximum_Hours_Continuously')(1), None, 50)])
@@ -906,6 +908,50 @@ REAL_DAYS = {
     'gaps-real': ('MaxGapsPerRealDay', lambda n: FIELD('Max_Gaps')(n) + EXCEPTION(n), 0, 2, False),
     'gaps-week-real': ('MaxGapsPerWeekForRealDays', FIELD('Max_Gaps'), 0, 4, False),
 }
+
+
+def allow_empty(what, n):
+    return '<Allow_Empty_%s>%s</Allow_Empty_%s>' % (what, 'true' if n % 2 else 'false', what)
+
+
+LEAST = {
+    'early-mornings': ('MorningsEarlyMaxBeginningsAtSecondHour', FIELD('Max_Beginnings_At_Second_Hour'), 0, 2, False),
+    'early-afternoons': ('AfternoonsEarlyMaxBeginningsAtSecondHour', FIELD('Max_Beginnings_At_Second_Hour'), 0, 2, False),
+    'min-morning': ('MinHoursPerMorning', lambda n: FIELD('Minimum_Hours_Per_Morning')(n) + allow_empty('Mornings', n), 6, 3, False),
+    'min-afternoon': ('MinHoursPerAfternoon', lambda n: FIELD('Minimum_Hours_Per_Afternoon')(n) + allow_empty('Afternoons', n), 6, 3, False),
+    'min-mornings': ('MinMorningsPerWeek', lambda n: FIELD('Minimum_Mornings_Per_Week')(n) + FIELD('Min_Mornings_Per_Week')(n), 5, 1, False),
+    'min-afternoons': ('MinAfternoonsPerWeek', lambda n: FIELD('Minimum_Afternoons_Per_Week')(n) + FIELD('Min_Afternoons_Per_Week')(n), 5, 1, False),
+    'min-real-hours': ('MinHoursDailyRealDays', lambda n: FIELD('Minimum_Hours_Daily')(n) + allow_empty('Days', n), 7, 3, True),
+    'min-real-days': ('MinRealDaysPerWeek', FIELD('Minimum_Days_Per_Week'), 5, 2, True),
+}
+
+
+def least_cases(halves, acts, many, first):
+    """Those that need min hours daily too, or that go against each other."""
+    def least(name, n, who, teachers=True):
+        kind, fields = LEAST[name][:2]
+        return weekly(('Teacher*' if teachers else 'Students*') + kind, fields(n), who)
+
+    daily, hours = [teacher_min(2), students_min(1)], [('min-morning', 'morning'), ('min-afternoon', 'afternoon')]
+    for name, short in hours:
+        halves(short + '-daily', daily + [least(name, 3, 'T0'), least(name, 3, 'C2', False), least(name, 5, 'T1'), least(name, 2, 'C1', False)])
+        halves(short + '-below-daily', [teacher_min(4), students_min(3), least(name, 3, 'T0'), least(name, 3, 'C2', False)], acts + many(6))
+        halves(short + '-below-two', daily + [least(name, 1, 'T0'), least(name, 1, 'C2', False)])
+        halves(short + '-few', daily + [least(name, 5, 'T0'), least(name, 5, 'C0', False), least(name, 5, None), least(name, 5, None, False)])
+        halves(short + '-above-max', daily + [max_hours(2, 'T0'), max_hours(2, 'C1', 80, True), least(name, 3, 'T0'), least(name, 3, 'C1', False)], acts + many(6))
+        halves(short + '-off', daily + [teacher_off('T0', first(5)), students_off('C2', first(4)), least(name, 5, 'T0'), least(name, 5, 'C2', False),
+                                       least(name + 's', 2, 'T0'), least(name + 's', 2, 'C2', False)], acts + many(12))
+        halves(short + '-no-empty', daily + [least(name, 2, 'C2', False)], acts + many(12))
+        halves(short + '-days-above-max', [weekly(kind, fields(1), who) for who, one in (('T0', 'Teacher*'), ('C2', 'Students*')) for kind, fields in [
+            (one + HALVES[name[4:] + 's'][0], HALVES[name[4:] + 's'][1])]] + [least(name + 's', 3, 'T0'), least(name + 's', 3, 'C2', False)], acts + many(12))
+    halves('early-both', [students_early(1), least('early-mornings', 1, 'C1', False), least('early-afternoons', 0, 'C1', False), least('early-mornings', 1, 'C2', False),
+                          least('early-afternoons', 1, None, False), least('early-mornings', 1, 'T0'), least('early-afternoons', 2, None)])
+    halves('real-least', [teacher_min(3), least('min-real-hours', 3, 'T0'), least('min-real-hours', 5, 'T1'), least('min-real-days', 2, 'T0'), least('min-real-days', 3, 'T1'),
+                          weekly('Teacher*MinDaysPerWeek', FIELD('Minimum_Days_Per_Week')(3), 'T0')], acts + many(6))
+    halves('real-least-above-max', [weekly('Teacher*' + REAL_DAYS['hours-real'][0], REAL_DAYS['hours-real'][1](2), 'T0'), least('min-real-hours', 3, 'T0'),
+                                    max_hours(1, 'T0'), max_days(2, 'T0'), least('min-real-days', 3, 'T0')], acts + many(6))
+    halves('real-days-above-max', [weekly('Teacher*' + HALVES['real-days'][0], HALVES['real-days'][1](1), 'T0'), least('min-real-days', 3, 'T0')], acts + many(6))
+    halves('real-days-off', [teacher_off('T0', first(5)), least('min-real-days', 4, 'T0'), least('min-real-hours', 3, 'T0')], acts + many(14))
 
 
 def cases():

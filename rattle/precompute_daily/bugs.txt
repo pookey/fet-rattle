@@ -17,3 +17,5 @@ src/max_hours.rt | let Some(name) = internal.teacher_names.get(t) else { return 
 src/max_run.rt | if weight >= 0 && (max < 0 || (duration as u64) > (max as u64)) { | if weight >= 0 && (duration as u64) > (max as u64) {
 src/max_run.rt | let Some(name) = names.get(i) else { return Err(Stop::Internal(1011)) }; | let name = &names[i];
 src/max_run.rt | let (Some(&max), Some(&weight)) = (limits.get(i), weights.get(i)) else { return Err(Stop::Internal(1012)) }; | let (max, weight) = (limits[i], weights[i]);
+# 5r, the least hours of mornings and afternoons
+src/half_hours.rt | let Some(name) = names.get(i) else { return Err(Stop::Internal(931)) }; | let name = &names[i];

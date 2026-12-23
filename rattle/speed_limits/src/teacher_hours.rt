@@ -1,7 +1,7 @@
 //! Teachers' max and min hours daily, as in `generate_teachers::max_hours` and `teacher_min`, which cite the original. Those don't know
 //! max gaps per day, which count here too (`generate.cpp`, lines 30849 and 32215).
 
-use crate::rules::{gaps_allowed, int};
+use crate::rules::{Floors, gaps_allowed, int, signed, teacher_floors};
 use crate::week::{Part, Week};
 use generate_input::chance::{draw_small, skip};
 use generate_input::extra::NONE;
@@ -156,26 +156,34 @@ pub fn limit_teacher_min(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng
     let of = &f.limited.teacher_min;
     for place in of.start(t.act)..of.end(t.act) {
         let who = of.get(place);
-        if !skip(p.extra.min.teacher_weight1.get(who), rng) && !fill_days(p, f, b, week, rng, t, who, p.extra.min.teacher1.get(who))? {
+        let days = Days { days: p.extra.weeks.teachers.min_days.get(who), real_days: p.extra.least.teachers.real_days.get(who) };
+        if !skip(p.extra.min.teacher_weight1.get(who), rng) && !fill_days(p, f, b, week, rng, t, who, teacher_floors(p, who), days)? {
             return Ok(false);
         }
     }
     Ok(true)
 }
 
-/// The same for one teacher with at least `min` hours on each day that isn't empty, and the teacher's min days per week.
+/// The least days and real days of a teacher's week, or `NONE`.
+#[derive(Clone, Copy)]
+pub struct Days {
+    pub days: usize,
+    pub real_days: usize,
+}
+
+/// The same for one teacher with at least the hours of `min` on each day that isn't empty, and so many days.
 pub fn fill_days(
-    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, min: usize,
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, min: Floors, days: Days,
 ) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < p.now.sizes.teachers) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     week.plan(f, b, t, who);
-    if days_fit(p, who, min, week) {
+    if days_fit(p, who, min, days, week) {
         return Ok(true);
     }
     week.drop_found(p, f, b, t, who)?;
-    while !days_fit(p, who, min, week) {
+    while !days_fit(p, who, min, days, week) {
         let mut gone = week.pick(f, b, rng, t, who, Part::Ends)?;
         if gone.is_none() {
             gone = week.pick(f, b, rng, t, who, Part::All)?;
@@ -189,20 +197,16 @@ pub fn fill_days(
 }
 
 /// Whether the teacher has enough hours to raise each day that isn't empty to the limit, and not too many gaps then. Gaps above the limit
-/// of a day count as hours of it. The days that are missing for the min days per week need that many hours too.
-fn days_fit(p: &Problem, who: usize, min: usize, week: &Week) -> bool
+/// of a day count as hours of it. The days that are missing for the least days per week need the hours of a day too.
+fn days_fit(p: &Problem, who: usize, min: Floors, days: Days, week: &Week) -> bool
     requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
 {
-    let min = int(min);
     let limit = int(p.teacher_hours.get(who));
     let mut rest: i64 = 0;
     let mut total: i64 = 0;
-    let mut used: usize = 0;
     for day in 0..p.sizes.days {
         let (hours, gaps, _) = week.day(day);
-        if hours > 0 {
-            used = used.saturating_add(1);
-        }
+        let min = if day % 2 == 0 { min.morning } else { min.afternoon };
         let over = gaps.saturating_sub(gaps_allowed(p, who, day));
         let (hours, gaps) = (int(hours + over), int(gaps - over));
         let missing = if hours > 0 && hours < min { min.saturating_sub(hours) } else { 0 };
@@ -211,12 +215,26 @@ fn days_fit(p: &Problem, who: usize, min: usize, week: &Week) -> bool
             rest = rest.saturating_add(gaps.saturating_sub(missing));
         }
     }
-    let days = p.extra.weeks.teachers.min_days.get(who);
-    if days != NONE {
-        total = total.saturating_add(int(days.saturating_sub(used)).saturating_mul(min));
-    }
+    total = total.saturating_add(days_missing(days, week).saturating_mul(min.day));
     if p.gap_weight.get(who) == 0 {
         return total <= limit;
     }
     rest.saturating_add(total) <= limit.saturating_add(int(p.gap_limit.get(who))) && total <= limit
+}
+
+/// The days or the real days that are missing, whichever are more.
+fn days_missing(days: Days, week: &Week) -> i64 {
+    let (mut used, mut used_real) = (0i64, 0i64);
+    let mut morning = false;
+    for day in 0..week.sizes.days {
+        let is_used = week.day(day).0 > 0;
+        if is_used {
+            used = used.saturating_add(1);
+        }
+        if day % 2 == 1 && (is_used || morning) {
+            used_real = used_real.saturating_add(1);
+        }
+        morning = is_used;
+    }
+    i64::max(0, i64::max(signed(days.days).saturating_sub(used), signed(days.real_days).saturating_sub(used_real)))
 }

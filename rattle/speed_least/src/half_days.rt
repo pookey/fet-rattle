@@ -1,0 +1,34 @@
+//! The least mornings and afternoons per week.
+//! Original: `generate.cpp`, `randomSwap`, "students min mornings/afternoons per week" (line 23270) and the same for teachers (34229).
+
+use crate::need::Need;
+use speed_limits::Week;
+use speed_limits::rules::int;
+
+/// The hours that the week needs, where a half day that isn't empty needs its least hours too.
+pub fn hours_needed(need: Need, week: &Week) -> i64 {
+    let mut total: i64 = 0;
+    let (mut mornings, mut afternoons) = (0i64, 0i64);
+    for day in 0..week.sizes.days {
+        let (hours, gaps, first) = week.day(day);
+        let morning = day % 2 == 0;
+        let gaps = if need.gaps_count.0 { gaps } else { 0 };
+        let hours = int(hours + gaps + if need.firsts_count { first } else { 0 });
+        if hours > 0 {
+            if morning {
+                mornings = mornings.saturating_add(1);
+            } else {
+                afternoons = afternoons.saturating_add(1);
+            }
+            total = total.saturating_add(i64::max(hours, if morning { need.floors.morning } else { need.floors.afternoon }));
+        }
+    }
+    total.saturating_add(missing(need, mornings, afternoons))
+}
+
+/// The hours of the mornings and afternoons that are missing.
+pub fn missing(need: Need, mornings: i64, afternoons: i64) -> i64 {
+    let more_mornings = i64::max(0, need.mornings.saturating_sub(mornings)).saturating_mul(need.floors.morning);
+    let more_afternoons = i64::max(0, need.afternoons.saturating_sub(afternoons)).saturating_mul(need.floors.afternoon);
+    more_mornings.saturating_add(more_afternoons)
+}

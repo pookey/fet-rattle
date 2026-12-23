@@ -52,7 +52,9 @@ from Rattle.speed_limits.crate.given use
     min_hours-count_real_days-given,
     min_hours-add_early-given,
     max_days-empty_a_day-given,
-    max_days-impl-Week-take_hours-given
+    max_days-impl-Week-take_hours-given,
+    min_hours-count_halves-given,
+    teacher_hours-days_missing-given
 from Rattle.generate_input.specs use any
 from std.Path use ◌≡◌
 
@@ -267,4 +269,14 @@ max_days-empty_a_day = record {
 abbrev pub max_days-impl-Week-take_hours {𝓁} : max_days-impl-Week-take_hours-given {𝓁, _}
 max_days-impl-Week-take_hours = record {
   loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub min_hours-count_halves {𝓁} : min_hours-count_halves-given {𝓁, _}
+min_hours-count_halves = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub teacher_hours-days_missing {𝓁} : teacher_hours-days_missing-given {𝓁, _}
+teacher_hours-days_missing = record {
+  loop-day = λ now. ⊤;
 }

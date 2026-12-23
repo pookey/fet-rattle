@@ -1,0 +1,124 @@
+//! What the limits of one person need, and which activities can go for that.
+
+use crate::LeastRule;
+use generate_input::Problem;
+use generate_input::extra::NONE;
+use generate_input::least::Least;
+use speed_limits::rules::{Floors, gaps_allowed, group_floors, int, signed, teacher_floors};
+use speed_limits::week::Part;
+
+#[derive(Clone, Copy)]
+pub struct Need {
+    pub rule: LeastRule,
+    /// The least hours of a morning, an afternoon and a day that aren't empty.
+    pub floors: Floors,
+    /// The hours of the week.
+    pub hours: i64,
+    /// Whether the gaps of mornings, and of afternoons, count as hours.
+    pub gaps_count: (bool, bool),
+    /// Whether the hours before the first activity do.
+    pub firsts_count: bool,
+    /// The most mornings or afternoons that begin late.
+    pub late: i64,
+    pub mornings: i64,
+    pub afternoons: i64,
+    pub real: Real,
+    pub ends: Part,
+    pub anywhere: bool,
+}
+
+/// What only the least hours of a real day look at.
+#[derive(Clone, Copy)]
+pub struct Real {
+    pub least: i64,
+    pub days: i64,
+    /// Whether there are min hours daily, which count for each half then.
+    pub halves: bool,
+    /// The most gaps of a morning, and of an afternoon.
+    pub gaps: (usize, usize),
+    /// Those of the week, if there is a limit.
+    pub weekly: bool,
+    pub week_gaps: i64,
+}
+
+pub fn need_of(p: &Problem, rule: LeastRule, limits: &Least, one: usize, who: usize) -> Need
+    requires { specs.Person p.now.sizes limits.now.count one who }
+{
+    let (of_mornings, of_afternoons) = (signed(limits.early_mornings.get(one)), signed(limits.early_afternoons.get(one)));
+    let late = match rule {
+        LeastRule::MorningsEarly => of_mornings,
+        LeastRule::BothEarly => of_mornings.saturating_add(of_afternoons),
+        _ => of_afternoons,
+    };
+    let (mornings, afternoons) = (signed(limits.mornings.get(one)), signed(limits.afternoons.get(one)));
+    if who < p.sizes.teachers { teacher_need(p, rule, limits, one, who, late, mornings, afternoons) } else {
+        group_need(p, rule, who - p.sizes.teachers, late, mornings, afternoons)
+    }
+}
+
+fn teacher_need(
+    p: &Problem, rule: LeastRule, limits: &Least, one: usize, who: usize, late: i64, mornings: i64, afternoons: i64,
+) -> Need
+    requires { (who < p.now.sizes.teachers) × (one < limits.now.count) }
+{
+    let real = &p.extra.real_weeks.teachers;
+    let weekly = p.gap_weight.get(who) != 0;
+    let not_all_weeks = weekly && p.gap_limit.get(who) == 0 || p.extra.runs.gaps.get(who) == 0
+        || real.gaps.get(who) == 0 && real.gaps_extra.get(who) == 0;
+    let no_gaps_in_real_weeks = real.week_gaps.get(who) == 0;
+    let none = not_all_weeks || no_gaps_in_real_weeks;
+    let (gaps_count, anywhere) = match rule {
+        LeastRule::RealHours => ((false, false), true),
+        // The original's parentheses leave the last of the four limits out of the "not".
+        LeastRule::HalfDays => ((none, none), !not_all_weeks || no_gaps_in_real_weeks),
+        _ => ((none, none || real.no_gaps.get(who) == 1), !none),
+    };
+    Need {
+        rule,
+        floors: teacher_floors(p, who),
+        hours: int(p.teacher_hours.get(who)),
+        gaps_count,
+        firsts_count: false,
+        late,
+        mornings,
+        afternoons,
+        real: Real {
+            least: int(limits.real_hours.get(one)),
+            days: signed(limits.real_days.get(one)),
+            halves: p.extra.min.teacher1.get(who) != NONE,
+            gaps: (gaps_allowed(p, who, 0), gaps_allowed(p, who, 1)),
+            weekly,
+            week_gaps: int(p.gap_limit.get(who)),
+        },
+        ends: match rule {
+            LeastRule::BothEarly => Part::Last,
+            _ => Part::Ends,
+        },
+        anywhere,
+    }
+}
+
+fn group_need(p: &Problem, rule: LeastRule, group: usize, late: i64, mornings: i64, afternoons: i64) -> Need
+    requires { group < p.now.sizes.subgroups }
+{
+    let (students, real) = (&p.extra.students, &p.extra.real_weeks.subgroups);
+    let none = students.gaps_limit.get(group) == 0 || p.extra.weeks.subgroups.gaps.get(group) == 0 || real.gaps.get(group) == 0
+        || real.week_gaps.get(group) == 0;
+    let from_first = match rule {
+        LeastRule::HalfDays => students.early_limit.get(group) == 0,
+        _ => false,
+    };
+    Need {
+        rule,
+        floors: group_floors(p, group),
+        hours: int(students.hours.get(group)),
+        gaps_count: (none, none),
+        firsts_count: from_first,
+        late,
+        mornings,
+        afternoons,
+        real: Real { least: 0, days: 0, halves: false, gaps: (0, 0), weekly: false, week_gaps: 0 },
+        ends: if from_first { Part::Last } else { Part::Ends },
+        anywhere: !none,
+    }
+}

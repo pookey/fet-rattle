@@ -1,0 +1,10 @@
+# Each makes a bad index, an overflow or a value out of range possible, so the build must refuse it.
+# 5r, the least hours and days, and early beginnings
+src/lib.rt | p.sizes.teachers + group)? { | p.sizes.teachers + group + 1)? {
+src/lib.rt | for place in of.start(t.act)..of.end(t.act) {\n            let who | for place in of.start(t.act)..of.end(t.act) + 1 {\n            let who
+src/need.rt | group_need(p, rule, who - p.sizes.teachers, | group_need(p, rule, who,
+src/half_days.rt | total = total.saturating_add(i64::max(hours, if morning { need.floors.morning } else { need.floors.afternoon })); | total = total + i64::max(hours, if morning { need.floors.morning } else { need.floors.afternoon });
+src/half_days.rt | for day in 0..week.sizes.days { | for day in 0..week.sizes.days + 1 {
+src/early.rt | if gaps_count { hours + gaps } | if gaps_count { hours - gaps }
+src/real_hours.rt | half(week.day(morning), real.gaps.0) | half(week.day(afternoon + 1), real.gaps.0)
+src/real_hours.rt | let over = day.1.saturating_sub(allowed); | let over = day.1 - allowed;

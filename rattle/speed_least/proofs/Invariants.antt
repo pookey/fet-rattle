@@ -1,0 +1,40 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤, Some
+from Rattle.speed_least.crate.given use
+    keep_least-given,
+    make_room-given,
+    early-hours_needed-given,
+    half_days-hours_needed-given,
+    real_hours-fits-given
+from std.Path use ◌≡◌
+
+abbrev pub keep_least {𝓁} : keep_least-given {𝓁, _}
+keep_least = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-place-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub make_room {𝓁} : make_room-given {𝓁, _}
+make_room = record {
+  loop-need = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub early-hours_needed {𝓁} : early-hours_needed-given {𝓁, _}
+early-hours_needed = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub half_days-hours_needed {𝓁} : half_days-hours_needed-given {𝓁, _}
+half_days-hours_needed = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub real_hours-fits {𝓁} : real_hours-fits-given {𝓁, _}
+real_hours-fits = record {
+  loop-one = λ now. ⊤;
+}

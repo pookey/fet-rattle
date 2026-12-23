@@ -1,0 +1,142 @@
+//! Early beginnings of mornings and of afternoons, and the least hours and days of real days, mornings and afternoons, which only the mode for
+//! mornings and afternoons has. All ask the same: whether a teacher or a subgroup has enough hours in the week for what the limits still need. If
+//! not, activities have to go.
+//!
+//! They make the same choices and draws as the original, which each file cites. The proofs say that nothing here panics or reads outside its
+//! tables. That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod early;
+mod half_days;
+mod need;
+mod real_hours;
+
+use crate::need::{Need, need_of};
+use generate_input::extra::NONE;
+use generate_input::least::Least;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::rules::ONE_EACH;
+use speed_limits::teacher_hours::{Days, fill_days};
+use speed_limits::week::Part;
+
+/// The kinds of limit.
+#[derive(Clone, Copy)]
+pub enum LeastRule {
+    /// The most afternoons, or mornings, that begin after the first hour.
+    AfternoonsEarly,
+    MorningsEarly,
+    /// Both together, for a teacher who has both limits.
+    BothEarly,
+    /// The least hours of a teacher's real day, and the least real days.
+    RealHours,
+    RealDays,
+    /// The least mornings and afternoons.
+    HalfDays,
+}
+
+/// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
+/// possible.
+pub fn keep_least(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: LeastRule, teachers: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if teachers {
+        let of = &f.limited.teacher_weeks;
+        for place in of.start(t.act)..of.end(t.act) {
+            let who = of.get(place);
+            if !keep_one(p, f, b, week, rng, t, rule, &p.extra.least.teachers, who, who)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let of = &f.limited.group_weeks;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !keep_one(p, f, b, week, rng, t, rule, &p.extra.least.subgroups, group, p.sizes.teachers + group)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for one person: `one` is its place in `limits`, and `who` that among all people.
+fn keep_one(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: LeastRule, limits: &Least, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if !has_limit(rule, limits, one) {
+        return Ok(true);
+    }
+    match rule {
+        LeastRule::RealDays => {
+            // The least hours of a day or of a real day have looked at the days already.
+            if who >= p.sizes.teachers || p.extra.min.teacher1.get(who) != NONE || limits.real_hours.get(one) != NONE {
+                return Ok(true);
+            }
+            fill_days(p, f, b, week, rng, t, who, ONE_EACH, Days { days: NONE, real_days: limits.real_days.get(one) })
+        }
+        _ => {
+            let need = need_of(p, rule, limits, one, who);
+            make_room(p, f, b, week, rng, t, who, need)
+        }
+    }
+}
+
+fn has_limit(rule: LeastRule, limits: &Least, one: usize) -> bool
+    requires { one < limits.now.count }
+{
+    match rule {
+        LeastRule::AfternoonsEarly => limits.early_afternoons.get(one) != NONE,
+        LeastRule::MorningsEarly => limits.early_mornings.get(one) != NONE,
+        LeastRule::BothEarly => limits.early_afternoons.get(one) != NONE && limits.early_mornings.get(one) != NONE,
+        LeastRule::RealHours => limits.real_hours.get(one) != NONE,
+        LeastRule::RealDays => limits.real_days.get(one) != NONE,
+        LeastRule::HalfDays => limits.mornings.get(one) != NONE || limits.afternoons.get(one) != NONE,
+    }
+}
+
+/// Takes activities away until the person has the hours for what the limits need: first at the ends of days, then anywhere, if that can help.
+fn make_room(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, need: Need) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    week.plan(f, b, t, who);
+    if fits(need, week) {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while !fits(need, week) {
+        let mut gone = week.pick(f, b, rng, t, who, need.ends)?;
+        if gone.is_none() && need.anywhere {
+            gone = week.pick(f, b, rng, t, who, Part::All)?;
+        }
+        let Some(one) = gone else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, one)?;
+    }
+    Ok(true)
+}
+
+fn fits(need: Need, week: &Week) -> bool {
+    match need.rule {
+        LeastRule::AfternoonsEarly => early::hours_needed(need, week, false, true) <= need.hours,
+        LeastRule::MorningsEarly => early::hours_needed(need, week, true, false) <= need.hours,
+        LeastRule::BothEarly => early::hours_needed(need, week, true, true) <= need.hours,
+        LeastRule::HalfDays => half_days::hours_needed(need, week) <= need.hours,
+        _ => real_hours::fits(need, week),
+    }
+}
