@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, Shapes, Tags, UserRound, Users } from "lucide-react";
+import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, Shapes, Tags, UserRound, UserRoundCog, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
@@ -13,6 +13,7 @@ import { GeneratePage } from "./tt/Generate";
 import { GridPage } from "./tt/Grid";
 import { ComparePage } from "./tt/Compare";
 import { Overview } from "./tt/Overview";
+import { ChooseTeachersPage } from "./tt/ChooseTeachers";
 import { PupilsPage } from "./tt/Pupils";
 import type { Message } from "../api";
 import { useMe } from "../App";
@@ -27,6 +28,7 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "history", label: "History", icon: <History className="size-4" /> },
   { to: "statistics", label: "Statistics", icon: <BarChart3 className="size-4" /> },
   { to: "planning", label: "Activity planning", icon: <Grid3x3 className="size-4" /> },
+  { to: "choose-teachers", label: "Choose teachers", icon: <UserRoundCog className="size-4" /> },
   { to: "data/time", label: "Days and hours", icon: <Clock className="size-4" />, section: "Data" },
   { to: "data/subjects", label: "Subjects", icon: <BookMarked className="size-4" /> },
   { to: "data/tags", label: "Activity tags", icon: <Tags className="size-4" /> },
@@ -143,6 +145,7 @@ export function TimetablePage() {
           <Route path="history" element={<HistoryPage />} />
           <Route path="statistics" element={<StatisticsPage />} />
           <Route path="planning" element={<PlanningPage />} />
+          <Route path="choose-teachers" element={<ChooseTeachersPage />} />
           <Route path="pupils" element={<PupilsPage />} />
         </Routes>
       </div>

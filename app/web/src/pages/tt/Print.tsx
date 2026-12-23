@@ -6,7 +6,7 @@ import { Link, useSearchParams } from "react-router";
 import { api, type Job } from "../../api";
 import { AllWeeks, namesOf, PrintButton, useLightWhilePrinting, ViewTabs, type PrintView } from "../../components/AllWeeks";
 import { Alert, Spinner } from "../../components/ui";
-import { useModel, useModelAt, useTimetableIds, useTimetableInfo } from "../../useTimetable";
+import { useJobModel, useModel, useTimetableIds, useTimetableInfo } from "../../useTimetable";
 import { placementsOfFile } from "./Grid";
 
 export function PrintPage() {
@@ -18,7 +18,7 @@ export function PrintPage() {
   const info = useTimetableInfo();
   const head = useModel();
   const job = useQuery({ queryKey: ["job", org, jobId], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${jobId}`), enabled: !!jobId });
-  const atJob = useModelAt(jobId ? job.data?.revision : undefined);
+  const atJob = useJobModel(jobId ? job.data : undefined);
   const model = jobId ? atJob.data?.model : head.data?.model;
   const placements = jobId ? (job.data?.result?.placements ?? []) : head.data ? placementsOfFile(head.data.model) : [];
   if (!model || (jobId && !job.data)) {

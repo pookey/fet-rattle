@@ -43,6 +43,13 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Changed the unavailable times of ${s("teacher")}`;
     case "allWishes":
       return e.active ? "Turned on every teacher's wishes" : "Turned off every teacher's wishes";
+    case "teacherOptions": {
+      const n = (e.ids as unknown[]).length;
+      const who = e.options as string[];
+      return who.length ? `Listed ${who.length} possible teachers for ${n === 1 ? "an activity" : `${n} activities`}` : `Took away the possible teachers of ${n === 1 ? "an activity" : `${n} activities`}`;
+    }
+    case "shareTeachers":
+      return `Shared out the teachers of ${(e.given as unknown[]).length === 1 ? "one activity" : `${(e.given as unknown[]).length} activities`}`;
     case "addConstraintForEach":
       return `Added a ${e.space ? "space" : "time"} constraint for each of ${(e.names as string[]).length}`;
     case "changeConstraint":

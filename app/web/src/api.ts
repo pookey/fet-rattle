@@ -80,6 +80,8 @@ export interface TimetableInfo extends TimetableListItem {
   publishedLink: string | null;
   publishedJobId: string | null;
   publishedAt: string | null;
+  /** Lessons with a list of possible teachers, one of whom the app chooses, and how many have no teacher yet. */
+  choices: { total: number; without: number };
 }
 
 export interface Message {
@@ -109,6 +111,9 @@ export interface JobResult {
   warnings?: string[];
   /** What the check beside FET found; none if FET made a timetable or refused the data. */
   finding?: Finding;
+  /** The teachers the app chose for this timetable, and after how many goes (src/engine/choosing.ts). */
+  teachers?: { id: number; teacher: string | null }[];
+  goes?: number;
   /** Only the files the app needs were kept of FET's files (src/worker/main.ts, trimSeries), with why if it was the disk. */
   trimmed?: boolean;
   trimmedForSpace?: string;
@@ -119,10 +124,10 @@ export interface Job {
   revision: number;
   state: JobState;
   outcome: string | null;
-  progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding } | null;
+  progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding; go?: { number: number; of: number } } | null;
   /** restarts: how many times it started over after its worker stopped (src/worker/main.ts, requeue). */
   /** series: which of several timetables generated one after another this is (src/engine/series.ts). */
-  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings };
+  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings; chooseTeachers?: boolean };
   /** FET's total of soft conflicts; in the list of jobs only. */
   softTotal?: string | null;
   softBroken?: number | null;

@@ -16,6 +16,8 @@ import { enoughDisk, LOW_DISK } from "./disk.js";
 import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
+import { choices } from "../edit/teacherchoice.js";
+import { chooses } from "../engine/choosing.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
 import { linesOf } from "../edit/importcsv-format.js";
 import { filterProblem, hasRegexp } from "../edit/activityfilter.js";
@@ -364,7 +366,7 @@ export function makeApp(data: Data) {
   api.get("/orgs/:org/timetables/:tt", (c) => {
     const s = scope(c, "view");
     const r = data.getRevision(s, c.req.param("tt"));
-    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role });
+    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role, choices: choiceCounts(r.model) });
   });
 
   api.patch("/orgs/:org/timetables/:tt", async (c) => {
@@ -385,7 +387,10 @@ export function makeApp(data: Data) {
   };
 
   api.get("/orgs/:org/timetables/:tt/model", (c) => {
-    const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    // With `job`, the data that generation's timetable was made from: its revision, with the teachers the app chose for it.
+    const job = c.req.query("job");
+    const r = job ? data.getJobModel(scope(c, "view"), job) : data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    if (r.timetable.id !== c.req.param("tt")) throw new HttpError(404, "No such job");
     const ctx = contextOf(r.model);
     // FET's own descriptions of the constraints, so the app shows them as FET does.
     const describe = (list: typeof r.model.timeConstraints) => list.map((x) => shortDescription(ctx, x));
@@ -418,15 +423,13 @@ export function makeApp(data: Data) {
       if (!jobId) throw new HttpError(422, "This timetable hasn't been generated yet");
     }
     let placements: Placement[] | null = null;
-    let rev: number | undefined;
     if (jobId) {
       const j = data.getJob(s, jobId);
       if (j.timetableId !== tt) throw new HttpError(404, "No such job");
       placements = (j.result as { placements?: Placement[] } | null)?.placements ?? null;
       if (!placements?.length) throw new HttpError(422, "That generation has no timetable");
-      rev = j.revision;
     }
-    const r = data.getRevision(s, tt, rev);
+    const r = jobId ? data.getJobModel(s, jobId) : data.getRevision(s, tt);
     const files = exportCsv(r.model, placements, {
       fieldSeparator: ({ comma: ",", semicolon: ";", verticalbar: "|" } as const)[q.sep],
       textQuote: ({ double: '"', single: "'", none: "" } as const)[q.quote],
@@ -534,6 +537,8 @@ export function makeApp(data: Data) {
         count: z.number().int().min(1).max(Math.min(MAX_TIMETABLES, config.maxSeries)).default(1),
         /** FET's settings for its files (src/engine/fetoutput.ts). */
         output: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
+        /** Choose the teachers of lessons that have a list of possible ones (src/engine/choosing.ts). */
+        chooseTeachers: z.boolean().default(true),
       })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
@@ -549,7 +554,7 @@ export function makeApp(data: Data) {
     if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) throw new HttpError(507, LOW_DISK);
     const seeds = body.seeds ?? randomSeeds();
     const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}) };
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}), ...(body.chooseTeachers && chooses(r.model) ? { chooseTeachers: true } : {}) };
     const id = data.startJob(s, r.timetable.id, settings, series ? seriesSeeds(seeds, 1, series.count) : seeds, config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });
@@ -731,6 +736,12 @@ export function publicModel(m: FetModel) {
     rooms: m.rooms.map((r) => ({ name: r.name })),
     activities,
   };
+}
+
+/** How many lessons (a split one counts once) have a list of possible teachers, and how many of those have no teacher yet. */
+function choiceCounts(m: FetModel) {
+  const list = choices(m).filter((c) => !c.byHand && c.hours > 0);
+  return { total: list.length, without: list.filter((c) => c.teacher === null).length };
 }
 
 const iso = (d: Date | string | number) => new Date(d).toISOString();

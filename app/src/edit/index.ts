@@ -16,6 +16,7 @@ import { resize, type Resized } from "./dayhour-run.js";
 import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { setAllWishes, setTeacherTimes, teacherTimesProblem } from "./unavailable.js";
+import { changeInOptions, evaluate, givenProblem, give, keepIf, optionsProblem, setOptions, shareOut, withOptions, type Shared } from "./teacherchoice.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 import { type PlanAsk, planAsk, planChange, SHOWN } from "./planning.js";
@@ -32,6 +33,8 @@ const activityData = z.object({
   duration: z.number().int().min(1).max(1000),
   active: z.boolean(),
   comments: z.string(),
+  /** The app's own: the possible teachers, one of whom it chooses (teacherchoice.ts); empty for none. */
+  options: z.array(z.string()).optional(),
 });
 /** The parts of a split activity, in order: each one's duration and whether it is active (AddActivityForm's tabs). */
 const parts = z.array(z.object({ duration: z.number().int().min(1).max(1000), active: z.boolean() })).min(1).max(1000);
@@ -109,6 +112,14 @@ export const Edit = z.discriminatedUnion("op", [
     wishActive: z.boolean(),
   }),
   z.object({ op: z.literal("allWishes"), active: z.boolean() }),
+  // The app's own: lessons with several possible teachers, and sharing them out (teacherchoice.ts). A preview with `plan` works out
+  // who gets what; what is saved is `given`, so that it is what the person saw.
+  z.object({ op: z.literal("teacherOptions"), ids: z.array(z.number().int()).min(1).max(100000), options: z.array(z.string()) }),
+  z.object({
+    op: z.literal("shareTeachers"),
+    given: z.array(z.object({ id: z.number().int(), teacher: z.string().nullable() })).max(100000).optional(),
+    plan: z.object({ again: z.boolean(), seed: z.number().int().min(0).max(1e9) }).optional(),
+  }),
   z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
   z.object({ op: z.literal("removeConstraint"), space: z.boolean(), at: z.number().int().min(0) }),
   z.object({ op: z.literal("details"), what: z.enum(["subject", "tag", "teacher", "students", "room", "building"]), name: z.string(), longName: z.string(), code: z.string(), comments: z.string() }),
@@ -218,6 +229,7 @@ function rename(m: FetModel, w: z.infer<typeof what>, old: string, name: string)
   } else if (w === "teacher") {
     for (const t of m.teachers) if (t.name === old) t.name = name;
     for (const a of m.activities) a.teachers = swap(a.teachers);
+    changeInOptions(m, old, name);
   } else {
     renameSet(m, old, name);
     for (const a of m.activities) a.students = swap(a.students);
@@ -243,6 +255,7 @@ export function nextId(m: FetModel) {
 
 function fill(a: Activity, d: ActivityData) {
   Object.assign(a, { teachers: [...d.teachers], subject: d.subject, tags: [...d.tags], students: [...d.students], duration: d.duration, totalDuration: d.duration, active: d.active, comments: d.comments });
+  if (d.options) Object.assign(a, { comments: withOptions(d.comments, d.options), ...(d.options.length ? { teachers: keepIf(d.teachers, d.options) } : {}) });
 }
 
 /** ModifyActivityForm's help: "'Split' means 'Is split into ... activities per week'. This value cannot be changed." */
@@ -291,7 +304,7 @@ function changeSplit(m: FetModel, a: Activity, d: ActivityData, ps: z.infer<type
   group.forEach((x, i) => {
     const comments = x.comments;
     fill(x, d);
-    Object.assign(x, { duration: given[i].duration, totalDuration: total, active: given[i].active, comments: x === a ? d.comments : comments });
+    Object.assign(x, { duration: given[i].duration, totalDuration: total, active: given[i].active, comments: x === a ? x.comments : d.options ? withOptions(comments, d.options) : comments });
   });
 }
 
@@ -542,6 +555,7 @@ function change(m: FetModel, e: Edit) {
       if (!e.subgroup) return refuse(removeGroup(m, e.year, e.group));
       return refuse(removeSubgroup(m, e.year, e.group, e.subgroup));
     case "addActivity":
+      refuse(optionsProblem(m, e.activity.options ?? []));
       if (e.split && e.split.parts.length > 1) return addSplit(m, e.activity, e.split);
       {
         // Rules::addSimpleActivityFast (rules.cpp 11575): a new id and group id 0, at the end. Whether its names exist is left to the
@@ -555,6 +569,7 @@ function change(m: FetModel, e: Edit) {
     case "changeActivity": {
       const a = m.activities.find((x) => x.id === e.id);
       if (!a) refuse("Invalid selected activity");
+      refuse(optionsProblem(m, e.activity.options ?? []));
       if (a!.groupId === 0) {
         if (e.parts && e.parts.length !== 1) refuse(SPLIT_FIXED);
         fill(a!, e.activity);
@@ -577,6 +592,14 @@ function change(m: FetModel, e: Edit) {
     case "allWishes":
       if (!setAllWishes(m, e.active)) refuse(e.active ? "Every wish is already on" : "There are no wishes on to turn off");
       return;
+    case "teacherOptions":
+      return refuse(setOptions(m, e.ids, e.options));
+    case "shareTeachers": {
+      if (!e.given?.length) refuse("There is nothing to share out");
+      refuse(givenProblem(m, e.given!));
+      m.activities = give(m, e.given!).activities;
+      return;
+    }
     case "addConstraintForEach": {
       // As if each were added in turn in FET's dialog, in the order given: all are added, or none if one is refused.
       const type = TYPES[e.constraint.type];
@@ -735,7 +758,7 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object; planning?: PlanAsk } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object; planning?: PlanAsk; shared?: Shared | { refused: string } } | null {
   if ((edit.op === "lockMany" || edit.op === "unlockMany") && edit.which.kind === "filter") {
     // The list FET's dialog shows, with its numbers: "No: active / all" and "Dur: active / all".
     const problem = filterProblem(edit.which.filter);
@@ -758,6 +781,11 @@ export function preview(model: FetModel, edit: Edit): { activities: number; time
       spaceConstraints: Math.abs(copy.spaceConstraints.length - model.spaceConstraints.length),
       picked: { number: [active.length, acts.length], duration: [sum(active), sum(acts)], list: acts.slice(0, 500).map((a) => ({ id: a.id, text: describeActivity(a), active: a.active })) },
     };
+  }
+  if (edit.op === "shareTeachers") {
+    const why = edit.given ? givenProblem(model, edit.given) : null;
+    const shared = why ? { refused: why } : edit.given ? evaluate(model, edit.given) : shareOut(model, { again: edit.plan?.again ?? false, seed: edit.plan?.seed ?? 0, maxMs: 1000 });
+    return { activities: 0, timeConstraints: 0, spaceConstraints: 0, shared };
   }
   if (edit.op === "planning") {
     // What FET would ask, and, with the answers given, how many activities and constraints go.
