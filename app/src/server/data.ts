@@ -573,27 +573,27 @@ export function makeData(db: Db) {
       if (j.timetableId !== t.id) throw new HttpError(404, "No such job");
       if (!placements.length) throw new HttpError(422, "That generation has no timetable to publish");
       const link = randomBytes(18).toString("base64url");
-      db.update(timetables).set({ publishedJobId: j.id, publishedLink: link, publishedAt: new Date() }).where(eq(timetables.id, t.id)).run();
+      db.update(timetables).set({ publishedJobId: j.id, publishedLink: link, publishedAt: new Date(), feedKey: t.feedKey ?? randomBytes(18).toString("base64url") }).where(eq(timetables.id, t.id)).run();
       log(s.orgId, s.personId, "timetable.publish", t.id);
       return link;
     },
 
     unpublish(s: Scope, timetableId: string) {
       const t = this.getTimetable(s, timetableId);
-      db.update(timetables).set({ publishedJobId: null, publishedLink: null, publishedAt: null }).where(eq(timetables.id, t.id)).run();
+      db.update(timetables).set({ publishedJobId: null, publishedLink: null, publishedAt: null, feedKey: null }).where(eq(timetables.id, t.id)).run();
       log(s.orgId, s.personId, "timetable.unpublish", t.id);
     },
 
-    /** A published timetable, by its link alone: no sign-in. Only what /p/LINK shows leaves here; a suspended organisation's
+    /** A published timetable, by its link or its feeds' key alone: no sign-in. Only what /p/LINK shows leaves here; a suspended organisation's
      * links show nothing. */
-    getPublished(link: string) {
-      const t = db.select().from(timetables).where(eq(timetables.publishedLink, link)).get();
+    getPublished(by: { link: string } | { feedKey: string }) {
+      const t = db.select().from(timetables).where("link" in by ? eq(timetables.publishedLink, by.link) : eq(timetables.feedKey, by.feedKey)).get();
       if (!t || !t.publishedJobId) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const o = db.select({ name: orgs.name, suspendedAt: orgs.suspendedAt, logoVersion: orgs.logoVersion }).from(orgs).where(eq(orgs.id, t.orgId)).get();
       const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
       if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
-      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
+      return { id: t.id, feedKey: t.feedKey, org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
     },
 
     /** The logo a published timetable prints with, if it does. */

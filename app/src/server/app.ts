@@ -6,7 +6,7 @@ import { zipSync } from "fflate";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { offeredEngines } from "../engine/available.js";
@@ -15,8 +15,9 @@ import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { enoughDisk, LOW_DISK } from "./disk.js";
 import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { fitCalendar, MAX_WEEKS } from "../calendar/calendar.js";
+import { feed, feedReady, isTimeZone, readFeedName } from "../calendar/feed.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
-import { PAPERS, type Paper, type PrintSettings } from "../print/settings.js";
+import { PAPERS, schoolName, type Paper, type PrintSettings } from "../print/settings.js";
 import { logoType, MAX_LOGO_BYTES } from "../print/logo.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { choices } from "../edit/teacherchoice.js";
@@ -414,6 +415,7 @@ export function makeApp(data: Data) {
       closed: z.array(z.object({ name, start: date, end: date })).max(500),
       days: z.array(z.object({ name: z.string().max(1000), week: z.number().int().min(0).max(MAX_WEEKS - 1), weekday: z.number().int().min(0).max(6).nullable(), bell: z.number().int().min(0).max(19) })).max(1000),
       bells: z.array(z.object({ name, hours: z.array(z.object({ name: z.string().max(1000), start: time, end: time })).max(1440) })).min(1).max(20),
+      timeZone: z.string().max(64).refine(isTimeZone, "That isn't a time zone").optional(),
     });
     const body = z.object({ version: z.number().int().min(0), calendar: Dates.nullable() }).parse(await c.req.json());
     const byStart = (a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start);
@@ -785,10 +787,24 @@ export function makeApp(data: Data) {
   api.get("/p/:link", (c) => {
     const link = c.req.param("link");
     if (!/^[A-Za-z0-9_-]{10,64}$/.test(link)) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
-    const p = data.getPublished(link);
+    const p = data.getPublished({ link });
     c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex");
-    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements });
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements, feed: feedReady(p.calendar) ? p.feedKey : null });
+  });
+
+  // A calendar feed (src/calendar/feed.ts): fetched by Google, Outlook and phones, which can't sign in. It says no more than the link.
+  api.get("/feed/:key/:file", (c) => {
+    c.header("X-Robots-Tag", "noindex");
+    const key = c.req.param("key");
+    const what = readFeedName(c.req.param("file"));
+    if (!what || !/^[A-Za-z0-9_-]{10,64}$/.test(key)) throw new HttpError(404, "There is no such calendar");
+    const p = data.getPublished({ feedKey: key });
+    const model = publicModel(p.model, p.print);
+    // People share events, so the timetable's id isn't in them as it is.
+    const id = createHash("sha256").update(p.id).digest("hex").slice(0, 24);
+    const body = feed({ id, school: schoolName({ school: p.print?.school ?? "" }, model.institution, p.org), timetable: p.name, model, placements: p.placements as Placement[], calendar: p.calendar, long: p.print?.names === "long" }, what.view, what.of);
+    return c.body(body, 200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="lessons.ics"', "Cache-Control": "private, max-age=900" });
   });
 
   api.get("/p/:link/logo", (c) => {

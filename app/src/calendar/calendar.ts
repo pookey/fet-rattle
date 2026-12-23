@@ -5,7 +5,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import type { Mode, NamePair } from "../translator/model.js";
 
-/** Dates are "2027-01-05" and times "08:30" throughout: they belong to the school's own place, so no time zone is involved. */
+/** Dates are "2027-01-05" and times "08:30" throughout: they belong to the school's own place. Only feed.ts turns them into moments. */
 export interface Term {
   name: string;
   start: string;
@@ -43,6 +43,8 @@ export interface Calendar {
   closed: Closed[];
   days: DayRule[];
   bells: Bell[];
+  /** Where the school is, such as "Europe/London". Only calendar feeds need it (feed.ts); older calendars have none. */
+  timeZone?: string;
 }
 
 /** As much of a timetable as its dates need, which a published link has too. */

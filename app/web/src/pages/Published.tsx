@@ -10,6 +10,7 @@ import { PRINT_DEFAULTS, schoolName, type PrintSettings } from "../../../src/pri
 import type { PrintModel, WeekView } from "../../../src/print/week";
 import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../components/PrintedWeeks";
 import { useDatedWeeks, weekAt, WeekPicker } from "../components/DatedWeeks";
+import { Subscribe } from "../components/Subscribe";
 import { EmptyState, Spinner } from "../components/ui";
 import { WeekGrid } from "../components/WeekGrid";
 
@@ -22,6 +23,8 @@ interface PublishedTimetable {
   logo: string | null;
   /** The terms, holidays and lesson times, if the school has set them. */
   calendar: Calendar | null;
+  /** For the addresses of its calendar feeds; null when there is nothing to subscribe to. */
+  feed: string | null;
   model: PrintModel & DatedModel & { institution: string };
   placements: Placement[];
 }
@@ -92,6 +95,7 @@ export function Published({ link }: { link: string }) {
                 <input type="checkbox" className="size-4 accent-accent-600" checked={all} onChange={(e) => setAll(e.target.checked)} /> Show all at once
               </label>
               <div className="flex-1" />
+              {p.data.feed && chosen && !all && <Subscribe feedKey={p.data.feed} view={shownView} of={chosen} />}
               <PrintButton />
             </div>
             {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={setWeek} />}

@@ -25,7 +25,7 @@ possible teachers, and the app picks one of them.
 
 ## Checks (real results)
 
-- `npx vitest run`: 404 passed, 30 of them in `test/teacherchoice.test.ts`.
+- `npx vitest run`: 459 passed, 30 of them in `test/teacherchoice.test.ts`.
 - `npm run check:choose-teachers-browser`, with FET: passed, 16 accessibility checks.
 - The trial, `scripts/share-trial.ts --limit 10`: 25 of FET's example schools that FET solves with their own teachers. Every subject with
   two or more teachers was opened to up to six of them, far more than a school would, so this is a hard test. Placed in full:
@@ -43,7 +43,8 @@ possible teachers, and the app picks one of them.
 - Several goes through the real worker (shc-prelim-08, 40 s limit): one seed was placed at the first go in 12 s; another used all three
   goes, stopped at 46 s in all, and kept the go with the most placed (698 of 714).
 - Planted bugs, in a copy: 23 tried. 16 were refused at once and 7 were missed (breaks, over target, lessons already had, days, same
-  time with fixed and with chosen lessons, class fit). The tests were strengthened and now refuse all 23.
+  time with fixed and with chosen lessons, class fit). The tests were strengthened and now refuse all 23. A 24th, the published link and
+  calendar feeds ignoring the chosen teacher, is refused by `test/feed.test.ts`.
 
 ## Limits
 

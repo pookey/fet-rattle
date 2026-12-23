@@ -113,6 +113,7 @@ const ROWS: Row[] = [
   { method: "DELETE", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish` },
   { method: "GET", route: "/orgs/:org/export", need: "manage", url: (i) => `/orgs/${i.org}/export` },
   { method: "GET", route: "/p/:link", need: "anyone", url: () => "/p/no-such-link-at-all" },
+  { method: "GET", route: "/feed/:key/:file", need: "anyone", url: () => "/feed/no-such-key-at-all/teachers-QQ.ics" },
   { method: "GET", route: "/p/:link/logo", need: "anyone", url: () => "/p/no-such-link-at-all/logo" },
 ];
 
