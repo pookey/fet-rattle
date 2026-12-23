@@ -15,6 +15,21 @@ import { ImportCsvDialog } from "./ImportCsv";
 import type { CsvKind } from "../../../../src/edit/importcsv-format";
 import { RedundantDialog, SpreadDialog } from "./SpreadTools";
 import { GenerationOrder } from "./GenerationOrder";
+import { TeacherTimesDialog } from "./TeacherTimes";
+import { readTeacherTimes, WISH_MARK } from "../../../../src/edit/unavailable";
+
+const wishConstraints = (m: FetModel) => m.timeConstraints.filter((c) => c.type === "ActivitiesPreferredTimeSlots" && c.comments.split("\n")[0] === WISH_MARK);
+const wishCount = (m: FetModel) => wishConstraints(m).length;
+/** Whether any teacher's wishes are in force. */
+const wishesOn = (m: FetModel) => wishConstraints(m).some((c) => c.active);
+function unavailableText(m: FetModel, teacher: string) {
+  const t = readTeacherTimes(m, teacher);
+  const parts = [t.must.length ? `${t.must.length} can't` : "", t.wish.length ? `${t.wish.length} rather not${t.wishActive ? "" : " (off)"}` : ""].filter(Boolean);
+  return parts.join(", ");
+}
+function Unavailable({ model, teacher }: { model: FetModel; teacher: string }) {
+  return <span className="text-sm whitespace-nowrap">{unavailableText(model, teacher)}</span>;
+}
 
 interface Column<T> {
   label: string;
@@ -162,6 +177,7 @@ type Open =
   | { kind: "constraint"; space: boolean; at?: number }
   | { kind: "details"; what: "subject" | "tag" | "teacher" | "students" | "room" | "building"; name: string }
   | { kind: "teacher"; name: string }
+  | { kind: "times"; name: string }
   | { kind: "room"; name?: string }
   | { kind: "virtual"; name: string }
   | { kind: "real"; name: string }
@@ -482,7 +498,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             items={[
               { label: "Rename", onSelect: () => setOpen({ kind: "rename", what, name: r.name }) },
               { label: "Details", onSelect: () => setOpen({ kind: "details", what, name: r.name }) },
-              ...(what === "teacher" ? [{ label: "Subjects and hours", onSelect: () => setOpen({ kind: "teacher", name: r.name }) }] : []),
+              ...(what === "teacher" ? [{ label: "Subjects and hours", onSelect: () => setOpen({ kind: "teacher", name: r.name }) }, { label: "Unavailable times", onSelect: () => setOpen({ kind: "times", name: r.name }) }] : []),
               ...(what === "tag" ? [{ label: (m.activityTags.find((t) => t.name === r.name)?.printable ? "Don't print" : "Print") + " in timetables", onSelect: () => toggle.mutate({ op: "tagPrintable", name: r.name, printable: !m.activityTags.find((t) => t.name === r.name)?.printable }) }] : []),
               ...(what === "students" ? [] : [{ label: "Remove", danger: true, onSelect: () => setOpen({ kind: "remove", label: `${WHAT_NAMES[what]} ${r.name}`, edit: { op: "remove", what: what as "subject" | "tag" | "teacher", name: r.name } }) }]),
             ]}
@@ -513,7 +529,17 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           title="Teachers"
           rows={m.teachers}
           {...named("teacher", "teachers")}
-          columns={[...basics, long, code, ...(m.mode === "Mornings_Afternoons" ? [{ label: "Behavior", value: (r: (typeof m.teachers)[number]) => r.behavior }] : []), { label: "Target hours", value: (r) => r.target || "" }, { label: "Qualified subjects", value: (r) => <Chips items={r.qualified} />, text: (r) => r.qualified.join(" ") }, comments]}
+          actions={
+            <>
+              {can && wishCount(m) > 0 && (
+                <button className="btn-secondary shrink-0" onClick={() => toggle.mutate({ op: "allWishes", active: !wishesOn(m) })}>
+                  {wishesOn(m) ? "Turn off every wish" : "Turn every wish back on"}
+                </button>
+              )}
+              {named("teacher", "teachers").actions}
+            </>
+          }
+          columns={[...basics, long, code, ...(m.mode === "Mornings_Afternoons" ? [{ label: "Behavior", value: (r: (typeof m.teachers)[number]) => r.behavior }] : []), { label: "Target hours", value: (r) => r.target || "" }, { label: "Unavailable", value: (r) => <Unavailable model={m} teacher={r.name} />, text: (r) => unavailableText(m, r.name) }, { label: "Qualified subjects", value: (r) => <Chips items={r.qualified} />, text: (r) => r.qualified.join(" ") }, comments]}
         />
       );
       break;
@@ -745,6 +771,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       {open?.kind === "redundant" && <RedundantDialog onClose={close} descriptions={data.descriptions.time} />}
       {open?.kind === "remove" && <RemoveDialog open onOpenChange={(x) => !x && close()} what={open.label} edit={open.edit} />}
       {open?.kind === "activity" && <ActivityDialog open onOpenChange={(x) => !x && close()} model={m} id={open.id} />}
+      {open?.kind === "times" && <TeacherTimesDialog model={m} teacher={open.name} onClose={close} />}
       {open?.kind === "constraint" && <ConstraintDialog open onOpenChange={(x) => !x && close()} model={m} space={open.space} at={open.at} />}
     </>
   );
