@@ -11,6 +11,7 @@ pub mod chance;
 pub mod chosen;
 pub mod extra;
 mod fixed;
+pub mod half_weeks;
 pub mod halves;
 pub mod links;
 pub mod modes;

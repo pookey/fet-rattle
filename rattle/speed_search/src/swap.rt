@@ -29,7 +29,7 @@ use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
 use speed_slots::{keep_early, keep_slots, keep_term_hours};
 use speed_tags::{Rule as Tags, keep_tags};
-use speed_weeks::{Rule, keep_week};
+use speed_weeks::{HalfRule, Rule, break_threes, keep_half_week, keep_week};
 use table::{ANY, Lists, Row};
 
 /// From this level on, FET's own search tries only the best slot.
@@ -242,7 +242,13 @@ impl Work {
             && self.keep_halves(p, f, b, rng, t)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Three, false)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::RealDays, false)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, false)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, false)?
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, false)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, false)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, false)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, false)?
             && self.keep_week(p, f, b, rng, t, Rule::Rest, false)?
             && limit_early(p, f, b, &mut self.week, rng, t)?
@@ -254,12 +260,18 @@ impl Work {
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::NoTwoDays, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Three, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::RealDays, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, true)?
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, true)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, true)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, true)?
             && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?)
     }
 
-    /// The halves of the real days in which the activity's teachers can work.
+    /// The halves of the real days in which the activity's teachers can work, and no more than two mornings or afternoons after each other.
     fn keep_halves(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
@@ -268,7 +280,10 @@ impl Work {
         if !p.extra.modes.halves.used {
             return Ok(true);
         }
-        Ok(limit_halves(p, f, b, &mut self.week, rng, t)? && !self.is_useless(b))
+        Ok(limit_halves(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b)
+            && break_threes(p, f, b, &mut self.week, rng, t)?
+            && !self.is_useless(b))
     }
 
     /// The kinds of tie one after the other. Those of the input's version 9 are only looked at if the activity has one.
@@ -512,6 +527,20 @@ impl Work {
             return Ok(true);
         }
         Ok(keep_tags(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
+    }
+
+    /// One kind of the limits of version 16, for the activity's teachers or for its subgroups.
+    fn keep_half_week(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: HalfRule, teachers: bool,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !p.extra.modes.halves.used || !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+            return Ok(true);
+        }
+        Ok(keep_half_week(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 10, for the activity's teachers or for its subgroups.

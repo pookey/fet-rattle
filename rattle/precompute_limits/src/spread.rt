@@ -3,7 +3,7 @@
 //! (18606) and `checkMinHalfDaysMaxTwoOnSameDay` (18770).
 
 use crate::FULL;
-use crate::hours::{free, number};
+use crate::hours::{MostDays, free, number};
 use crate::times::{Off, wanted};
 use model::number::{digits, write_int};
 use model::rules::Rules;
@@ -19,12 +19,12 @@ enum Unit {
     HalfDays,
 }
 
-/// For teachers and then for subgroups: the free times, and the most days per week, or -1.
+/// For teachers and then for subgroups: the free times, and the most days per week.
 #[derive(Clone, Copy)]
 pub struct Limits<'a> {
     pub off: &'a Off,
-    pub teacher_days: &'a Vec<i32>,
-    pub subgroup_days: &'a Vec<i32>,
+    pub teachers: MostDays<'a>,
+    pub subgroups: MostDays<'a>,
 }
 
 /// The four checks, each of which gives a message for every constraint that can't be kept.
@@ -46,24 +46,30 @@ fn is_half(unit: Unit) -> bool {
     }
 }
 
-/// How many days, or real days, each teacher and each subgroup has with a free time, at most their max days per week.
-fn available(limits: Limits, real: bool) -> Result<(Vec<usize>, Vec<usize>), Stop> {
+/// How many days each teacher and each subgroup has with a free time, or real days with `real`, at most their max days per week, and for a check
+/// in the unit of real days at most their max real days.
+fn available(limits: Limits, unit: Unit, real: bool) -> Result<(Vec<usize>, Vec<usize>), Stop> {
     let off = limits.off;
-    Ok((days_of(&off.teacher_off, &off.breaks, limits.teacher_days, real)?, days_of(&off.subgroup_off, &off.breaks, limits.subgroup_days, real)?))
+    Ok((days_of(&off.teacher_off, &off.breaks, limits.teachers, unit, real)?, days_of(&off.subgroup_off, &off.breaks, limits.subgroups, unit, real)?))
 }
 
-fn days_of(grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>, max_days: &Vec<i32>, real: bool) -> Result<Vec<usize>, Stop> {
+fn days_of(grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>, most: MostDays, unit: Unit, real: bool) -> Result<Vec<usize>, Stop> {
     let mut out = Vec::new();
     for i in 0..grids.len() {
-        let (Some(grid), Some(&nd)) = (grids.get(i), max_days.get(i)) else { return Err(Stop::Internal(528)) };
+        let (Some(grid), Some(&nd), Some(&nr)) = (grids.get(i), most.days.get(i), most.real.get(i)) else { return Err(Stop::Internal(528)) };
         let days = if real { real_days(breaks, grid)? } else { free(breaks, grid)?.1 };
-        if nd >= 0 && (nd as u64) < (days as u64) {
-            out.push(nd as usize);
-        } else {
-            out.push(days);
-        }
+        let days = least(days, nd);
+        out.push(match unit {
+            Unit::RealDays => least(days, nr),
+            _ => days,
+        });
     }
     Ok(out)
+}
+
+/// The days, but at most the limit if there is one.
+fn least(days: usize, limit: i32) -> usize {
+    if limit >= 0 && (limit as u64) < (days as u64) { limit as usize } else { days }
 }
 
 /// The real days with a free time in the morning or the afternoon.
@@ -118,7 +124,7 @@ fn description(rules: &Rules, used: &Used) -> Result<Text, Stop> {
 
 /// Constraints of weight 100%.
 fn check_full(rules: &Rules, internal: &Internal, limits: Limits, unit: Unit, log: &mut Log) -> Result<(), Stop> {
-    let (teacher_days, subgroup_days) = available(limits, false)?;
+    let (teacher_days, subgroup_days) = available(limits, unit, false)?;
     let mut ok = true;
     for used in &internal.time {
         let Some((acts, min, _)) = wanted(&used.kept, is_half(unit)) else { continue };
@@ -189,7 +195,7 @@ fn check_two(rules: &Rules, internal: &Internal, limits: Limits, unit: Unit, log
         Unit::RealDays => true,
         _ => false,
     };
-    let (teacher_days, subgroup_days) = available(limits, real)?;
+    let (teacher_days, subgroup_days) = available(limits, unit, real)?;
     let mut rest = text(match unit {
         Unit::Days => b" available days. Currently FET cannot put more than 2 activities on the same day.",
         Unit::RealDays => b" available real days. Currently FET cannot put more than 2 activities in the same real day.",

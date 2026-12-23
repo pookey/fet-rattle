@@ -16,3 +16,8 @@ src/span.rt | who - p.sizes.teachers, max | who - p.sizes.teachers + 1, max
 src/rest.rt | t.day + 1 < days { t.day + 1 } | t.day < days { t.day + 1 }
 src/rest.rt | let hour = if from_end { to - 1 - step } else { from + step };\n        if | let hour = if from_end { to - step } else { from + step };\n        if
 src/rest.rt | usize::min(after_it, hours), hours | after_it, hours
+# 5p, mornings, afternoons and real days
+src/halves.rt | while first > 0 && look_at | while look_at
+src/halves.rt |     if day >= p.sizes.days {\n        return Err(Stop::Internal(79));\n    }\n | 
+src/halves.rt | if t.day >= 2 && after < p.sizes.days { | if after < p.sizes.days {
+src/halves.rt | if further.0 && t.day >= 4 && is_stuck | if further.0 && is_stuck

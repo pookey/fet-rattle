@@ -8,3 +8,5 @@ src/span.rt | (max as i64).saturating_add(1) | (max + 1) as i64
 src/span.rt | digits(n.unsigned_abs()) | digits(n.abs() as u64)
 src/rest.rt | let Some(least) = (if circle { out.circle.get_mut(i) } else { out.line.get_mut(i) }) else { return Err(Stop::Internal(1421)) }; | let least = if circle { &mut out.circle[i] } else { &mut out.line[i] };
 src/lib.rt | if let Some(list) = self.hours_in.get(i) {\n                any = any || list.len() > 0;\n            } | any = any || self.hours_in[i].len() > 0;
+# 5p, mornings, afternoons and real days
+src/halves.rt | if let Some(list) = self.afternoons_in.get(i) {\n                any = any || list.len() > 0;\n            } | any = any || self.afternoons_in[i].len() > 0;

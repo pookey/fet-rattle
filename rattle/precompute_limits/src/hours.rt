@@ -66,13 +66,44 @@ fn halves_fit(internal: &Internal, hours: &Vec<usize>, log: &mut Log) -> Result<
     Ok(ok)
 }
 
-/// The four checks that the original makes for each subgroup, then for each teacher. `who` is "subgroup" or "teacher";
-/// `off_text` names the constraint that makes a time not free, `days_text` the one of max days per week; `max_days` is -1 for
-/// no such limit.
-fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>,
-    max_days: &Vec<i32>, teachers: bool, texts: [&[u8]; 4], log: &mut Log) -> Result<bool, Stop>
+/// The most days, and the most real days, per week of each subgroup or teacher, or -1.
+#[derive(Clone, Copy)]
+pub struct MostDays<'a> {
+    pub days: &'a Vec<i32>,
+    pub real: &'a Vec<i32>,
+}
+
+/// Whether the hours fit in the real days that a subgroup or teacher can have.
+fn fit_real_days(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, real: &Vec<i32>, who: &[u8], real_text: &[u8], log: &mut Log)
+    -> Result<bool, Stop>
 {
-    let [who, off_text, limits_text, days_text] = texts;
+    let mut ok = true;
+    let per_day = internal.hours.saturating_mul(2);
+    for i in 0..hours.len() {
+        let (Some(&n), Some(name), Some(&nd)) = (hours.get(i), names.get(i), real.get(i)) else { return Err(Stop::Internal(538)) };
+        if nd >= 0 && (n as u64) > (nd as u64).saturating_mul(per_day as u64) {
+            ok = false;
+            let mut t = text(b"Cannot optimize for ");
+            add(&mut t, who);
+            add(&mut t, b" %1, because the number of hours for ");
+            add(&mut t, who);
+            add(&mut t, b" is %2 and you have only %3 allowed real days from constraint ");
+            add(&mut t, real_text);
+            add(&mut t, b" x %4 hours in a real day. Probably there is an error in your data");
+            let s = fill(&t, &[name, &number(n), &write_int(nd), &number(per_day)]);
+            log.confirm(true, b"FET warning", s, skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
+/// The checks that the original makes for each subgroup, then for each teacher. `who` is "subgroup" or "teacher";
+/// `off_text` names the constraint that makes a time not free, `days_text` the one of max days per week and `real_text` the one of real days.
+fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>,
+    most: MostDays, teachers: bool, texts: [&[u8]; 5], log: &mut Log) -> Result<bool, Stop>
+{
+    let [who, off_text, limits_text, days_text, real_text] = texts;
+    let max_days = most.days;
     let week = internal.days.saturating_mul(internal.hours);
     let days = number(internal.days);
     let per_day = number(internal.hours);
@@ -124,6 +155,7 @@ fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids
             log.confirm(true, b"FET warning", s, skip_or_next());
         }
     }
+    ok = fit_real_days(internal, hours, names, most.real, who, real_text, log)? && ok;
     for i in 0..hours.len() {
         let (Some(&n), Some(name), Some(grid), Some(&nd)) = (hours.get(i), names.get(i), grids.get(i), max_days.get(i))
         else { return Err(Stop::Internal(505)) };
@@ -147,8 +179,8 @@ fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids
     Ok(ok)
 }
 
-/// `nHoursPerSubgroup`, `computeNHoursPerSubgroup` (line 14357). `max_days` is each subgroup's max days per week, -1 for none.
-pub fn subgroup_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: &mut Log) -> Result<Vec<usize>, Stop> {
+/// `nHoursPerSubgroup`, `computeNHoursPerSubgroup` (line 14357).
+pub fn subgroup_hours(internal: &Internal, off: &Off, most: MostDays, log: &mut Log) -> Result<Vec<usize>, Stop> {
     let mut hours: Vec<usize> = Vec::new();
     for _ in 0..internal.students.subgroups.len() {
         hours.push(0);
@@ -159,9 +191,9 @@ pub fn subgroup_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: 
             *n = n.saturating_add(act.duration);
         }
     }
-    let texts: [&[u8]; 4] = [b"subgroup", b"students set not available", b"students (set) max days per week, students set not available",
-        b"students (set) max days per week"];
-    let ok = check_hours(internal, &hours, &internal.students.subgroups, &off.subgroup_off, &off.breaks, max_days, false, texts, log)?;
+    let texts: [&[u8]; 5] = [b"subgroup", b"students set not available", b"students (set) max days per week, students set not available",
+        b"students (set) max days per week", b"students (set) max real days per week"];
+    let ok = check_hours(internal, &hours, &internal.students.subgroups, &off.subgroup_off, &off.breaks, most, false, texts, log)?;
     if !ok {
         return Err(Stop::Refused);
     }
@@ -169,7 +201,7 @@ pub fn subgroup_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: 
 }
 
 /// `nHoursPerTeacher`.
-pub fn teacher_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: &mut Log) -> Result<Vec<usize>, Stop> {
+pub fn teacher_hours(internal: &Internal, off: &Off, most: MostDays, log: &mut Log) -> Result<Vec<usize>, Stop> {
     let mut hours: Vec<usize> = Vec::new();
     for _ in 0..internal.teachers {
         hours.push(0);
@@ -180,9 +212,9 @@ pub fn teacher_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: &
             *n = n.saturating_add(act.duration);
         }
     }
-    let texts: [&[u8]; 4] = [b"teacher", b"teacher not available", b"teacher max days per week, teacher not available",
-        b"teacher max days per week"];
-    let ok = check_hours(internal, &hours, &internal.teacher_names, &off.teacher_off, &off.breaks, max_days, true, texts, log)?;
+    let texts: [&[u8]; 5] = [b"teacher", b"teacher not available", b"teacher max days per week, teacher not available",
+        b"teacher max days per week", b"teacher max real days per week"];
+    let ok = check_hours(internal, &hours, &internal.teacher_names, &off.teacher_off, &off.breaks, most, true, texts, log)?;
     if !ok {
         return Err(Stop::Refused);
     }

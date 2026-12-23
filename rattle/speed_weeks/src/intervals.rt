@@ -1,6 +1,7 @@
 //! Max days per week with something in an interval of the day, and max hours per day in one.
 //! Original: `generate.cpp`, `randomSwap`, "students interval max days per week" (line 17806), "teachers interval max days per week" (28305),
-//! "students max hours daily in hourly interval" (20790) and the same for teachers (31371).
+//! "students max hours daily in hourly interval" (20790) and the same for teachers (31371). For mornings
+//! and afternoons "students morning interval max days per week" (18102), "afternoon" (18312), and for teachers (28605, 28814).
 
 use generate_input::chance::choose;
 use generate_input::weeks::Intervals;
@@ -60,9 +61,10 @@ fn thin_out(
     Ok(true)
 }
 
-/// Each limit of the person on the days with something in an interval.
+/// Each limit of the person on the days with something in an interval. With `half` only the mornings count if the activity is tried in a
+/// morning, and only the afternoons in an afternoon.
 pub fn keep_days(
-    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limits: &Intervals, one: usize, who: usize,
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limits: &Intervals, one: usize, who: usize, half: bool,
 ) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
     ensures { week.new.sizes ≡ week.old.sizes }
@@ -70,7 +72,7 @@ pub fn keep_days(
     for place in limits.of.start(one)..limits.of.end(one) {
         let i = limits.of.get(place);
         let hours = mask(limits.start.get(i), limits.end.get(i));
-        if t.bits & hours != 0 && !free_a_day(p, f, b, week, rng, t, who, hours, limits.most.get(i))? {
+        if t.bits & hours != 0 && !free_a_day(p, f, b, week, rng, t, who, hours, limits.most.get(i), half)? {
             return Ok(false);
         }
     }
@@ -80,7 +82,7 @@ pub fn keep_days(
 /// If this is one more day with something in the interval than allowed, picks another day whose activities there can all go, as
 /// `speed_limits::max_days` does for whole days. False if there is none.
 fn free_a_day(
-    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, hours: u64, most: usize,
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, hours: u64, most: usize, half: bool,
 ) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
     ensures { week.new.sizes ≡ week.old.sizes }
@@ -92,7 +94,7 @@ fn free_a_day(
     let mut best = Day::worst(p.sizes.acts);
     let mut ties = Row::empty(ANY);
     for day in 0..usize::min(p.sizes.days, ANY) {
-        if day != t.day {
+        if day != t.day && (!half || day % 2 == t.day % 2) {
             let stats = look_at(p, f, b, &week.found, who, day, hours)?;
             if stats.occupied {
                 occupied = occupied.saturating_add(1);

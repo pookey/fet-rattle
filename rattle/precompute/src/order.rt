@@ -22,18 +22,33 @@ use precompute_rooms::difficulty::difficulty;
 /// The original's `THRESHOLD=80.0`, in millionths of a percent.
 const THRESHOLD: i64 = 80000000;
 
-/// The hours that the max days per week of each of `who` takes, for those of weight at least `THRESHOLD`.
-fn days_lost(internal: &Internal, who: &Vec<usize>, max_days: &MaxDays) -> Result<u64, Stop> {
+/// The max days per week, and the max real days or -1.
+#[derive(Clone, Copy)]
+pub struct Days<'a> {
+    pub teachers: &'a MaxDays,
+    pub teachers_real: &'a Vec<i32>,
+    pub students: &'a MaxDays,
+    pub students_real: &'a Vec<i32>,
+}
+
+/// The hours that the max days per week of each of `who` takes, for those of weight at least `THRESHOLD`, or that their max real days per week
+/// takes if that is more. `real` is -1 for no such limit, and its weight is always 100%.
+fn days_lost(internal: &Internal, who: &Vec<usize>, max_days: &MaxDays, real: &Vec<i32>) -> Result<u64, Stop> {
     let mut total: u64 = 0;
     for &t in who {
-        let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) };
+        let (Some(&max), Some(&w), Some(&most)) = (max_days.max.get(t), max_days.weight.get(t), real.get(t)) else { return Err(Stop::Internal(611)) };
+        let mut lost: u64 = 0;
         if w >= THRESHOLD {
             if max < 0 || (max as u64) > (internal.days as u64) {
                 return Err(Stop::Internal(612));
             }
-            let lost = (internal.days as u64).saturating_sub(max as u64).saturating_mul(internal.hours as u64);
-            total = total.saturating_add(lost);
+            lost = (internal.days as u64).saturating_sub(max as u64).saturating_mul(internal.hours as u64);
         }
+        if most >= 0 {
+            let days = (internal.days as u64 / 2).saturating_sub(most as u64).saturating_mul(2);
+            lost = lost.max(days.saturating_mul(internal.hours as u64));
+        }
+        total = total.saturating_add(lost);
     }
     Ok(total)
 }
@@ -76,7 +91,7 @@ fn hours_of(internal: &Internal, classes: &Classes, class: usize) -> Result<u64,
 
 /// `nIncompatible` before the classes are made equal: the activity's conflicts and its forbidden times, times its duration.
 fn weights(
-    internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
+    internal: &Internal, not_allowed: &Vec<Vec<i64>>, days: Days, classes: &Classes,
     conflicts: &Vec<Vec<Link>>, slots: &Vec<Option<usize>>, rooms: &Rooms,
 ) -> Result<Vec<u64>, Stop> {
     let n = internal.activities.len();
@@ -102,8 +117,8 @@ fn weights(
             }
         }
         // Students, then teachers, max days per week (line 26719): the days that the limit takes, in hours.
-        total = total.saturating_add(days_lost(internal, &act.subgroups, students_days)?);
-        total = total.saturating_add(days_lost(internal, &act.teachers, max_days)?);
+        total = total.saturating_add(days_lost(internal, &act.subgroups, days.students, days.students_real)?);
+        total = total.saturating_add(days_lost(internal, &act.teachers, days.teachers, days.teachers_real)?);
         let Some(&of_rooms) = of_rooms.get(i) else { return Err(Stop::Internal(615)) };
         total = total.saturating_add(of_rooms);
         let key = fixed::later_key(total.saturating_mul(act.duration as u64))?;
@@ -138,11 +153,11 @@ pub struct Order {
 }
 
 pub fn initial_order(
-    internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
+    internal: &Internal, not_allowed: &Vec<Vec<i64>>, days: Days, classes: &Classes,
     conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, half: &Vec<Vec<Pair>>, rooms: &Rooms, log: &mut Log,
 ) -> Result<Order, Stop> {
     let slots = fixed::fixed_slots(internal, not_allowed)?;
-    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots, rooms)?;
+    let mut keys = weights(internal, not_allowed, days, classes, conflicts, &slots, rooms)?;
     for members in &with_followers(internal, classes)?.members {
         level(&mut keys, members)?;
     }

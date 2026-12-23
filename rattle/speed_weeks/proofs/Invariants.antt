@@ -22,7 +22,13 @@ from Rattle.speed_weeks.crate.given use
     span-longer_day-given,
     rest-free_hours-given,
     rest-is_busy-given,
-    rest-clear_part-given
+    rest-clear_part-given,
+    keep_half_week-given,
+    halves-free_a_half-given,
+    halves-free_a_real_day-given,
+    halves-break_run-given,
+    halves-run_around-given,
+    halves-break_threes-given
 from Rattle.generate_input.specs use any
 from std.Path use ◌≡◌
 
@@ -110,4 +116,37 @@ rest-is_busy = record {
 abbrev pub rest-clear_part {𝓁} : rest-clear_part-given {𝓁, _}
 rest-clear_part = record {
   loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub keep_half_week {𝓁} : keep_half_week-given {𝓁, _}
+keep_half_week = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-place-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub halves-free_a_half {𝓁} : halves-free_a_half-given {𝓁, _}
+halves-free_a_half = record {
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub halves-free_a_real_day {𝓁} : halves-free_a_real_day-given {𝓁, _}
+halves-free_a_real_day = record {
+  loop-real = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub halves-break_run {𝓁} : halves-break_run-given {𝓁, _}
+halves-break_run = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub halves-run_around {𝓁} : halves-run_around-given {𝓁, _}
+halves-run_around = record {
+  loop-first = λ now. ⊤;
+  loop-last = λ now. ⊤;
+}
+
+abbrev pub halves-break_threes {𝓁} : halves-break_threes-given {𝓁, _}
+halves-break_threes = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }

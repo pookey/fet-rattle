@@ -10,6 +10,7 @@ use precompute_internal::log::{Log, skip_or_next};
 use precompute_internal::{Internal, Kept, Stop};
 use precompute_limits::FULL;
 use precompute_limits::days::{best_days, free_per_day};
+use precompute_limits::hours::MostDays;
 use precompute_limits::times::Off;
 use precompute_tags::{Most, check_duration};
 
@@ -126,7 +127,7 @@ fn check_slots(two: &Two, grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>, 
 }
 
 /// `teachersMaxHoursDaily...`.
-pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, max_days: &Vec<i32>, log: &mut Log) -> Result<Two, Stop> {
+pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, most: MostDays, log: &mut Log) -> Result<Two, Stop> {
     let n = internal.teachers;
     let mut two = none(n);
     let mut ok = true;
@@ -146,14 +147,14 @@ pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, max_
         };
         ok = apply(&mut two, &who, n, *limit, weight, &internal.teacher_names, T_TOO_MANY, log)? && ok;
     }
-    ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, max_days, &internal.teacher_names, T_SLOTS, log)? && ok;
+    ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, most.days, &internal.teacher_names, T_SLOTS, log)? && ok;
     if internal.halves {
-        // Again with max real days per week (line 8309), which no constraint sets yet.
-        let mut any_days = Vec::new();
-        for _ in 0..n {
-            any_days.push(-1);
+        // Again with max real days per week as so many half days (line 8309), whether there are such limits or not.
+        let mut halves = Vec::new();
+        for &days in most.real {
+            halves.push(if days < 0 { -1 } else { days.saturating_mul(2) });
         }
-        ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, &any_days, &internal.teacher_names, T_SLOTS, log)? && ok;
+        ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, &halves, &internal.teacher_names, T_SLOTS, log)? && ok;
     }
     if !ok {
         return Err(Stop::Refused);
