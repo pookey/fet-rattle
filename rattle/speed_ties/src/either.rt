@@ -1,0 +1,197 @@
+//! Activities that should be the first or the last of a day, one of the two: `generate.cpp`, `randomSwap`, "allowed from activity begins or ends
+//! students day" (line 12487) and "begins or ends teachers day" (13108). The second is a copy without the limit on early beginnings.
+
+use crate::ends::{latest, nth};
+use crate::rank::{Rank, claim};
+use crate::Spare;
+use generate_input::chance::{choose, skip};
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use table::{Lists, Row};
+
+/// What a person has on one side of an activity that should be at an end of the day.
+#[derive(Clone, Copy)]
+enum Side {
+    /// Nothing, so it's at that end.
+    Free,
+    /// Activities that can be moved.
+    Movable,
+    /// One that can't, or the activity can't be at that end.
+    Stuck,
+}
+
+/// Finds what has to go because `act` or another activity of its people should be at one end of the day. False if that isn't possible. `people` has
+/// those of each activity's people with such an activity, and `weights` how sure it is for each activity. The original draws for each person.
+pub fn keep_either(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, weights: &Row, people: &Lists, t: Trial, first: usize, spare: &mut Spare,
+    found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (spare.old.sizes ≡ p.now.sizes) }
+    requires { specs.PeopleOf p.now.sizes people.now × (length weights.now.items ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let weight = weights.get(t.act);
+    if weight != 0 && !skip(weight, rng) {
+        for place in people.start(t.act)..people.end(t.act) {
+            if !keep_own(p, f, b, rng, people.get(place), t, first, spare, found)? {
+                return Ok(false);
+            }
+        }
+    }
+    for place in people.start(t.act)..people.end(t.act) {
+        if !keep_others(p, f, b, rng, weights, people.get(place), t, first, spare, found)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// `act` has to be at an end of this person's day.
+fn keep_own(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, who: usize, t: Trial, first: usize, spare: &mut Spare, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (spare.old.sizes ≡ p.now.sizes) }
+    requires { who < specs.people p.now.sizes }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let before = if can_begin(p, f, who, t.day, first) {
+        list_side(f, b, who, t.day, 0, first, true, &mut spare.first, found)?
+    } else {
+        Side::Stuck
+    };
+    let end = first + p.duration.get(t.act);
+    let after = list_side(f, b, who, t.day, end, p.sizes.hours, false, &mut spare.second, found)?;
+    settle(b, rng, t.level, before, after, spare, found)
+}
+
+/// The activities that the person already has on this day and that should be at an end of it, in the order of their hours.
+fn keep_others(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, weights: &Row, who: usize, t: Trial, first: usize, spare: &mut Spare,
+    found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (spare.old.sizes ≡ p.now.sizes) }
+    requires { (who < specs.people p.now.sizes) × (length weights.now.items ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let mut last = p.sizes.acts;
+    for hour in 0..p.sizes.hours {
+        let other = b.at(f, who, t.day, hour)?;
+        if other < p.sizes.acts && other != last {
+            last = other;
+            let weight = weights.get(other);
+            if weight != 0 && !found.contains(other) && !skip(weight, rng) {
+                if !keep_other(p, f, b, rng, who, other, hour, t, first, spare, found)? {
+                    return Ok(false);
+                }
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// `other`, which starts at `hour`, has to stay at an end of the person's day, or go. It can't be at the end where `act` would come after it.
+fn keep_other(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, who: usize, other: usize, hour: usize, t: Trial, first: usize, spare: &mut Spare,
+    found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (first < p.now.sizes.hours) × (found.old.bound ≡ p.now.sizes.acts) × (spare.old.sizes ≡ p.now.sizes) }
+    requires { (who < specs.people p.now.sizes) × (other < p.now.sizes.acts) × (hour < p.now.sizes.hours) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let end = hour + p.duration.get(other);
+    let itself = if b.moved.get(other) == 0 { Side::Movable } else { Side::Stuck };
+    if end <= first && can_begin(p, f, who, t.day, hour) {
+        let before = list_side(f, b, who, t.day, 0, hour, true, &mut spare.first, found)?;
+        spare.second.truncate(0);
+        spare.second.push(other);
+        return settle(b, rng, t.level, before, itself, spare, found);
+    }
+    let after = if first + p.duration.get(t.act) <= hour {
+        list_side(f, b, who, t.day, end, p.sizes.hours, false, &mut spare.second, found)?
+    } else {
+        Side::Stuck
+    };
+    spare.first.truncate(0);
+    spare.first.push(other);
+    settle(b, rng, t.level, itself, after, spare, found)
+}
+
+/// Whether the person's day can begin at this hour. Only subgroups have a limit on that.
+fn can_begin(p: &Problem, f: &Fixed, who: usize, day: usize, hour: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    who < p.sizes.teachers || hour <= latest(p, f, who - p.sizes.teachers, day)
+}
+
+/// The activities that the person has from hour `from` to `to` and that don't have to go already, from the last on if `back`. They are in the list
+/// only if all can be moved.
+fn list_side(
+    f: &Fixed, b: &Board, who: usize, day: usize, from: usize, to: usize, back: bool, list: &mut Row, found: &Row,
+) -> Result<Side, Stop>
+    requires { (f.now.sizes ≡ b.now.sizes) × (who < specs.people b.now.sizes) × (day < b.now.sizes.days) × (to ≤ b.now.sizes.hours) }
+    requires { list.old.bound ≡ b.now.sizes.acts }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    list.truncate(0);
+    for k in 0..to.saturating_sub(from) {
+        let other = b.at(f, who, day, nth(from, to, back, k))?;
+        if other < b.sizes.acts && !found.contains(other) {
+            if b.moved.get(other) == 1 {
+                return Ok(Side::Stuck);
+            }
+            list.insert(other);
+        }
+    }
+    Ok(if list.len() == 0 { Side::Free } else { Side::Movable })
+}
+
+/// If both sides have something, one side has to go: the first or the second list. False if neither can.
+fn settle(b: &Board, rng: &mut Rng, level: usize, before: Side, after: Side, spare: &Spare, found: &mut Row) -> Result<bool, Stop>
+    requires { (spare.now.sizes ≡ b.now.sizes) × (found.old.bound ≡ b.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let use_second = match (before, after) {
+        (Side::Free, _) => return Ok(true),
+        (_, Side::Free) => return Ok(true),
+        (Side::Stuck, Side::Stuck) => return Ok(false),
+        (Side::Stuck, Side::Movable) => true,
+        (Side::Movable, Side::Stuck) => false,
+        (Side::Movable, Side::Movable) => prefers_second(b, rng, level, &spare.first, &spare.second)?,
+    };
+    Ok(claim_all(b, if use_second { &spare.second } else { &spare.first }, found))
+}
+
+/// Which side to empty: in the levels below the first the one with fewer activities, and at the first level the one with the better rank. A draw
+/// decides between equals.
+fn prefers_second(b: &Board, rng: &mut Rng, level: usize, first: &Row, second: &Row) -> Result<bool, Stop>
+    requires { (first.now.bound ≡ b.now.sizes.acts) × (second.now.bound ≡ b.now.sizes.acts) }
+{
+    let (one, two) = (rank(b, level, first)?, rank(b, level, second)?);
+    if one.is_better(&two) {
+        return Ok(false);
+    }
+    Ok(two.is_better(&one) || choose(rng, 2)? == 1)
+}
+
+fn rank(b: &Board, level: usize, list: &Row) -> Result<Rank, Stop>
+    requires { list.now.bound ≡ b.now.sizes.acts }
+{
+    if level == 0 { Rank::of(b, list, 0, list.len()) } else { Ok(Rank { least: 0, sum: 0, count: list.len(), first: 0 }) }
+}
+
+fn claim_all(b: &Board, list: &Row, found: &mut Row) -> bool
+    requires { (list.now.bound ≡ b.now.sizes.acts) × (found.old.bound ≡ b.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for i in 0..list.len() {
+        if !claim(b, list.get(i), found) {
+            return false;
+        }
+    }
+    true
+}

@@ -5,6 +5,7 @@ rattle_library(
     visibility = [
         "//speed_limits:__subpackages__",
         "//speed_search:__subpackages__",
+        "//speed_ties:__subpackages__",
     ],
     deps = [
         "//generate_input",

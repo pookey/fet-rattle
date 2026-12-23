@@ -89,3 +89,17 @@ TwoFit count max1 weight1 max2 weight2 = RowOf max1 count any × RowOf weight1 c
 -- Gaps between activities, one for each place in `of`, and for each activity the weight of being the last of its students' day.
 abbrev pub EndsFit : Sizes → (of : Lists) → (gaps last : Row) → Type 0
 EndsFit sizes of gaps last = RowOf gaps (length of.items.items) any × RowOf last sizes.acts any
+
+-- Sets of activities, and for each activity the numbers of the sets that it is in.
+abbrev pub SetsFit : Sizes → (acts of : Lists) → Type 0
+SetsFit sizes acts of = (acts.items.bound ≡ sizes.acts) × ListsOf of sizes.acts (length acts.ends)
+
+-- For each of `count` sets, a weight, a number of days, and whether the week is a circle.
+abbrev pub ChainsFit : (count : ℕ) → (weight days circle : Row) → Type 0
+ChainsFit count weight days circle = RowOf weight count any × RowOf days count any × RowOf circle count 2
+
+-- For each activity, the weights of being the first or last of a day.
+abbrev pub EdgesFit : Sizes → (begins_students begins_teachers ends_teachers either_students either_teachers : Row) → Type 0
+EdgesFit sizes begins_students begins_teachers ends_teachers either_students either_teachers =
+    RowOf begins_students sizes.acts any × RowOf begins_teachers sizes.acts any × RowOf ends_teachers sizes.acts any
+    × RowOf either_students sizes.acts any × RowOf either_teachers sizes.acts any

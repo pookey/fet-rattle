@@ -1,0 +1,112 @@
+//! Three activities grouped: `generate.cpp`, `randomSwap`, "allowed from three activities grouped" (line 11766).
+
+use crate::Spare;
+use crate::rank::{claim, pick, stays};
+use crate::relations::between;
+use generate_input::chance::skip;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::span;
+use speed_board::{Board, Fixed, Trial};
+use table::Row;
+
+/// The three should be next to each other. One that is alone with another may leave room for the third between them. False if one that has to go
+/// can't be moved. The original draws for each constraint, even if the others have no time.
+pub fn keep_three(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize, spare: &mut Spare, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (spare.old.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let links = &p.extra.relations.three;
+    let start = links.of.start(t.act);
+    for k in 0..links.of.end(t.act).saturating_sub(start) / 2 {
+        let place = start + 2 * k;
+        if place + 1 >= links.of.total() {
+            return Err(Stop::Internal(33));
+        }
+        let ignored = skip(links.weight.get(place), rng);
+        if !ignored && !keep_two(p, f, b, rng, t, slot, links.of.get(place), links.of.get(place + 1), spare, found)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for one constraint, with the two other activities.
+fn keep_two(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize, one: usize, two: usize, spare: &mut Spare, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (one < p.now.sizes.acts) × (two < p.now.sizes.acts) × (spare.old.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let (one_stays, two_stays) = (stays(b, one, found), stays(b, two, found));
+    if !one_stays && !two_stays {
+        return Ok(true);
+    }
+    if !one_stays || !two_stays {
+        let (there, gone) = if one_stays { (one, two) } else { (two, one) };
+        return Ok(fits_with(p, f, b, t.act, slot, there, gone) || claim(b, there, found));
+    }
+    if fit(p, f, b, t.act, slot, one, two) {
+        return Ok(true);
+    }
+    let Some(gone) = choose_one(b, rng, t.level, one, two, spare)? else { return Ok(false) };
+    if !claim(b, gone, found) {
+        return Ok(false);
+    }
+    let there = if gone == one { two } else { one };
+    Ok(fits_with(p, f, b, t.act, slot, there, gone) || claim(b, there, found))
+}
+
+/// Which of the two goes, or `None` if neither can be moved. If only one can, nothing is drawn.
+fn choose_one(b: &Board, rng: &mut Rng, level: usize, one: usize, two: usize, spare: &mut Spare) -> Result<Option<usize>, Stop>
+    requires { (one < b.now.sizes.acts) × (two < b.now.sizes.acts) × (spare.old.sizes ≡ b.now.sizes) }
+    ensures sizes { spare.new.sizes ≡ spare.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < b.now.sizes.acts }
+{
+    let (one_moves, two_moves) = (b.moved.get(one) == 0, b.moved.get(two) == 0);
+    if one_moves && two_moves {
+        spare.first.truncate(0);
+        spare.first.push(one);
+        spare.first.push(two);
+        return Ok(Some(pick(b, rng, level, &spare.first, &mut spare.ties)?));
+    }
+    Ok(if one_moves { Some(one) } else if two_moves { Some(two) } else { None })
+}
+
+/// The hours of a placed activity, if it is on this day.
+fn bits_on(p: &Problem, f: &Fixed, b: &Board, act: usize, day: usize) -> u64
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
+{
+    let at = b.times.get(act);
+    if at < p.sizes.slots && f.day_of.get(at) == day { f.bits(p, act, at) } else { 0 }
+}
+
+/// Whether the three are on the same day, don't overlap, and have only breaks between them.
+fn fit(p: &Problem, f: &Fixed, b: &Board, act: usize, slot: usize, one: usize, two: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (one < p.now.sizes.acts) × (two < p.now.sizes.acts) }
+{
+    let day = f.day_of.get(slot);
+    let own = f.bits(p, act, slot);
+    let (first, second) = (bits_on(p, f, b, one, day), bits_on(p, f, b, two, day));
+    first != 0 && second != 0 && own & first == 0 && own & second == 0 && first & second == 0
+        && between(own | first | second, f.usable.get(0, day)) == 0
+}
+
+/// Whether `act` and `there` are on the same day with either nothing but breaks between them, or just the hours that `third` needs, in one run.
+fn fits_with(p: &Problem, f: &Fixed, b: &Board, act: usize, slot: usize, there: usize, third: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (there < p.now.sizes.acts) × (third < p.now.sizes.acts) }
+{
+    let day = f.day_of.get(slot);
+    let (own, other) = (f.bits(p, act, slot), bits_on(p, f, b, there, day));
+    if other == 0 || own & other != 0 {
+        return false;
+    }
+    let free = between(own | other, f.usable.get(0, day));
+    free == 0 || free.count_ones() as usize == p.duration.get(third) && span(free) == free
+}

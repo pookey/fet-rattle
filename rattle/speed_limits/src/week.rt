@@ -7,27 +7,8 @@ use generate_input::chance::choose;
 use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
 use speed_board::masks::{MOST, Tally, count_day, ends, has};
-use speed_board::{Board, Fixed, Masks};
+use speed_board::{Board, Fixed, Masks, Trial};
 use table::{ANY, Row};
-
-/// The place that is being tried for an activity.
-#[derive(Clone, Copy)]
-pub struct Trial {
-    /// How many activities were moved before this one, each because of the one before.
-    pub level: usize,
-    pub act: usize,
-    pub day: usize,
-    /// The hours that the activity would have on that day.
-    pub bits: u64,
-}
-
-impl Trial {
-    /// Those of its hours that are on this day.
-    #[inline(always)]
-    pub fn on(&self, day: usize) -> u64 {
-        if day == self.day { self.bits } else { 0 }
-    }
-}
 
 /// Which activities of a day can be chosen.
 #[derive(Clone, Copy)]

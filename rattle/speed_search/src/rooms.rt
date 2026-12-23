@@ -10,50 +10,8 @@ use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
 use speed_board::Board;
 use speed_board::board::NO_ROOM;
+use speed_ties::{Rank, WORST};
 use table::{ANY, Lists, Row};
-
-/// How good a slot or a room is: the fewest removals of one of the activities that have to go, the sum of their removals, how many
-/// they are, and the first place in the order of one of them.
-#[derive(Clone, Copy)]
-pub struct Rank {
-    pub least: usize,
-    pub sum: usize,
-    pub count: usize,
-    pub first: usize,
-}
-
-/// Worse than any.
-pub const WORST: Rank = Rank { least: usize::MAX, sum: usize::MAX, count: usize::MAX, first: usize::MAX };
-
-impl Rank {
-    /// The rank of the activities from `start` to `end` in the list.
-    pub fn of(b: &Board, list: &Row, start: usize, end: usize) -> Result<Rank, Stop>
-        requires { (end ≤ length list.now.items) × (list.now.bound ≡ b.now.sizes.acts) }
-    {
-        let mut rank = Rank { least: usize::MAX, sum: 0, count: end.saturating_sub(start), first: b.sizes.acts };
-        for i in start..end {
-            let act = list.get(i);
-            let removed = b.tried.get(act, b.slot_of(act)?);
-            rank.sum = rank.sum.saturating_add(removed);
-            rank.least = usize::min(rank.least, removed);
-            rank.first = usize::min(rank.first, b.ranks.get(act));
-        }
-        Ok(rank)
-    }
-
-    pub fn is_better(&self, other: &Rank) -> bool {
-        if self.least != other.least {
-            return self.least < other.least;
-        }
-        if self.sum != other.sum {
-            return self.sum < other.sum;
-        }
-        if self.count != other.count {
-            return self.count < other.count;
-        }
-        self.first < other.first
-    }
-}
 
 /// The rooms with the best rank so far, and what has to go for each of them.
 #[derive(Drop)]

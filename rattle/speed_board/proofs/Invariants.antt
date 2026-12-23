@@ -25,7 +25,11 @@ from Rattle.speed_board.crate.given use
     limited-impl-Limited-new-given,
     limited-draws_for-given,
     limited-list_groups-given,
-    limited-list_ends-given,
+    related-impl-Related-new-given,
+    related-list_edge-given,
+    related-mark-given,
+    related-list_either-given,
+    fixed-list_usable-given,
     limited-list_teachers-given,
     days-impl-DayLists-clear-given,
     days-impl-DayLists-add-given,
@@ -169,10 +173,31 @@ days-list_people = record {
   loop-place-2 = λ now. ListsOf now.people now.act (people now.p.now.sizes);
 }
 
-abbrev pub limited-list_ends {𝓁} : limited-list_ends-given {𝓁, _}
-limited-list_ends = record {
-  loop-act = λ now. RowOf now.of_groups now.p.now.sizes.subgroups 3;
-  loop-place = λ now. RowOf now.of_groups now.p.now.sizes.subgroups 3;
-  loop-act-2 = λ now. RowOf now.ends now.act 3;
-  loop-place-2 = λ now. (RowOf now.ends now.act 3) × (now.most < 3);
+abbrev pub related-list_edge {𝓁} : related-list_edge-given {𝓁, _}
+related-list_edge = record {
+  loop-act = λ now. RowOf now.of_people now.count 3;
+  loop-place = λ now. RowOf now.of_people now.count 3;
+  loop-act-2 = λ now. RowOf now.edges now.act 3;
+  loop-place-2 = λ now. (RowOf now.edges now.act 3) × (now.most < 3);
+}
+
+abbrev pub related-impl-Related-new {𝓁} : related-impl-Related-new-given {𝓁, _}
+related-impl-Related-new = record { loop-act = λ now. RowOf now.tied now.act 2 × RowOf now.draws now.act 2; }
+
+abbrev pub related-mark {𝓁} : related-mark-given {𝓁, _}
+related-mark = record {
+  loop-act = λ now. RowOf now.marks now.count 2;
+  loop-place = λ now. RowOf now.marks now.count 2;
+}
+
+abbrev pub related-list_either {𝓁} : related-list_either-given {𝓁, _}
+related-list_either = record {
+  loop-act = λ now. ListsOf now.lists now.act (people now.p.now.sizes);
+  loop-place = λ now. ListsOf now.lists now.act (people now.p.now.sizes);
+}
+
+abbrev pub fixed-list_usable {𝓁} : fixed-list_usable-given {𝓁, _}
+fixed-list_usable = record {
+  loop-day = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
+  loop-hour = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
 }

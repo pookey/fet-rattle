@@ -1,0 +1,46 @@
+//! What activities have to do with each other: which start together, follow each other, are grouped or in an order, and which should be the
+//! first or the last of a day. Each function says whether an activity can be where it is tried, and adds what else has to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+pub mod chain;
+pub mod either;
+pub mod ends;
+pub mod rank;
+mod relations;
+pub mod three;
+pub mod ties;
+
+pub use rank::{Rank, WORST, claim};
+
+ghost { use Rattle.generate_input.specs as given };
+
+use generate_input::Sizes;
+use table::{ANY, Row};
+
+/// Space that is used again and again.
+#[derive(Drop)]
+pub struct Spare {
+    pub sizes: Sizes,
+    /// The activities that a draw was made for in this slot.
+    pub seen: Row,
+    /// Two lists of activities, and places in one of them.
+    pub first: Row,
+    pub second: Row,
+    pub ties: Row,
+    ghost fits: { (seen.bound ≡ sizes.acts) × (first.bound ≡ sizes.acts) × (second.bound ≡ sizes.acts) × (ties.bound ≡ given.any) },
+}
+
+impl Spare {
+    pub fn new(sizes: Sizes) -> Spare
+        ensures { result.sizes ≡ sizes }
+    {
+        Spare { sizes, seen: Row::empty(sizes.acts), first: Row::empty(sizes.acts), second: Row::empty(sizes.acts), ties: Row::empty(ANY) }
+    }
+}

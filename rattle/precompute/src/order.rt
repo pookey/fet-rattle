@@ -1,6 +1,6 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
-//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without grouped pairs and grouping in the
-//! initial order, which aren't ported, an activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
+//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without grouping in the initial order, which isn't
+//! ported, an activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
 //! start together or follow each other. Those with a fixed time come first (`fixed.rt`).
 
 use crate::fixed;
@@ -141,13 +141,16 @@ pub fn initial_order(
                 level(&mut keys, acts)?;
             }
         }
-        if let Kept::Follow(first, second) = &used.kept {
-            if used.weight as i64 >= THRESHOLD {
-                let mut both = Vec::new();
-                both.push(*first);
-                both.push(*second);
-                level(&mut keys, &both)?;
-            }
+        let (first, second) = match &used.kept {
+            Kept::Follow(first, second) => (*first, *second),
+            Kept::Two(first, second) => (*first, *second),
+            _ => continue,
+        };
+        if used.weight as i64 >= THRESHOLD {
+            let mut both = Vec::new();
+            both.push(first);
+            both.push(second);
+            level(&mut keys, &both)?;
         }
     }
     fixed::settle(internal, &slots, rooms, &mut keys)?;

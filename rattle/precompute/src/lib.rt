@@ -18,13 +18,14 @@ mod tests;
 use model::rules::Rules;
 use model::text::{Text, text};
 use precompute_internal::log::{Buttons, Log};
-use precompute_internal::{Internal, Stop};
+use precompute_internal::{Edge, Internal, Stop};
 
 pub use precompute_limits::{FULL, NONE, Pair};
 use precompute_daily::{contradictions, max_hours, max_run, min_hours};
 use precompute_limits::{days, gaps, hours, students, times};
-use precompute_pairs::ends::{self, Gap};
+use precompute_pairs::ends::{self, Between, Gap};
 use precompute_pairs::links::{self, Links};
+use precompute_pairs::relations::{self, Relations};
 use precompute_pairs::{conflicts, same_time};
 use precompute_rooms::{Rooms, wishes};
 
@@ -72,6 +73,12 @@ pub struct Dense {
     /// For each activity, those with gaps to it, and the weight of being the last of its students' day, or -1.
     pub act_gaps: Vec<Vec<Gap>>,
     pub last: Vec<i64>,
+    /// The same with the most days between and the most hours from start to end.
+    pub act_days: Vec<Vec<Gap>>,
+    pub act_span: Vec<Vec<Gap>>,
+    pub relations: Relations,
+    /// The weights of beginning the students' day, beginning and ending the teachers', and either end of the students' and teachers'.
+    pub edges: Vec<Vec<i64>>,
     pub rooms: Rooms,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
@@ -95,8 +102,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     front::check_modes(rules, log)?;
     front::equivalent_subgroups(internal, log)?;
     front::basic_time(internal, log)?;
+    relations::check_tags(rules, internal, log)?;
     let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
-    let act_gaps = ends::gaps(rules, internal, log)?;
+    let act_days = ends::gaps(rules, internal, Between::MaxDays, log)?;
+    let act_span = ends::gaps(rules, internal, Between::Span, log)?;
+    let act_gaps = ends::gaps(rules, internal, Between::MinGaps, log)?;
     let off = times::not_allowed(internal, log)?;
     let students_days = days::students(internal, log)?;
     let subgroup_hours = hours::subgroup_hours(internal, &off, &students_days.max, log)?;
@@ -115,6 +125,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let subgroup_run = max_run::subgroups(internal, log)?;
     max_hours::check_durations(internal, &teacher_max, &teacher_run, &subgroup_max, &subgroup_run, log)?;
     let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
+    let relations = relations::relations(internal, log)?;
     hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     front::basic_space(internal, log)?;
@@ -127,6 +138,10 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let (teacher_counted, counted_of) =
         hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1])?;
     let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms)?;
+    let mut edges = Vec::new();
+    for edge in [Edge::BeginsStudents, Edge::BeginsTeachers, Edge::EndsTeachers, Edge::EitherStudents, Edge::EitherTeachers] {
+        edges.push(ends::edge(internal, edge)?);
+    }
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }
@@ -159,7 +174,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         students_days,
         links,
         act_gaps,
-        last: ends::last(internal)?,
+        last: ends::edge(internal, Edge::EndsStudents)?,
+        act_days,
+        act_span,
+        relations,
+        edges,
         rooms,
         breaks: off.breaks,
         teacher_off: off.teacher_off,

@@ -1,19 +1,16 @@
 //! Finds a slot for an activity, and new slots for those that have to go: `randomSwap`, as in `generate_trial::swap`, `clashes` and `days`.
 
+ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::ends::{clear_after, clear_before};
-use crate::rooms::{Rank, WORST};
-use crate::ties::{keep_tie, Tie};
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
 use generate_input::{LEVELS, Problem, Stop};
 use rng::Rng;
-use speed_board::Board;
-use speed_board::Fixed;
+use speed_board::{Board, Fixed, Trial};
 use speed_board::learn;
-use speed_board::limited::NEVER;
 use speed_board::masks::has;
+use speed_board::related::{NEVER, has_one};
 use speed_limits::gaps::{limit_day_gaps, limit_gaps};
 use speed_limits::max_days::{limit_group_days, limit_teacher_days};
 use speed_limits::max_hours::limit_group_hours;
@@ -21,8 +18,13 @@ use speed_limits::min_hours::limit_group_min;
 use speed_limits::runs::{limit_group_runs, limit_teacher_runs};
 use speed_limits::students::{limit_early, limit_week_gaps};
 use speed_limits::teacher_hours::{limit_teacher_hours, limit_teacher_min};
-use speed_limits::Trial;
-use table::{ANY, Row};
+use speed_ties::chain::keep_chains;
+use speed_ties::either::keep_either;
+use speed_ties::ends::{End, keep_end};
+use speed_ties::three::keep_three;
+use speed_ties::ties::{Tie, keep_tie};
+use speed_ties::{Rank, WORST, claim};
+use table::{ANY, Lists, Row};
 
 /// From this level on, FET's own search tries only the best slot.
 const BEST_ONLY_FROM: usize = 5;
@@ -226,8 +228,9 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(self.keep_ties(p, f, b, rng, t, slot)
-            && (f.limited.ends.get(t.act) == NEVER || self.keep_ends(p, f, b, rng, t, slot)?)
+        Ok(self.keep_ties(p, f, b, rng, t, slot)?
+            && self.keep_student_ends(p, f, b, rng, t, slot)?
+            && self.keep_teacher_ends(p, f, b, rng, t, slot)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_early(p, f, b, &mut self.week, rng, t)?
@@ -239,18 +242,47 @@ impl Work {
             && !self.is_useless(b))
     }
 
-    /// The kinds of tie one after the other.
-    fn keep_ties(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> bool
+    /// The kinds of tie one after the other. Those of the input's version 9 are only looked at if the activity has one.
+    fn keep_ties(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
-        requires { (t.act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.keep_one_tie(p, f, b, rng, Tie::Gaps, t, slot)
+        let tied = f.limited.related.tied.get(t.act) == 1;
+        Ok((!tied || self.keep_near(p, f, b, rng, t, slot)?)
+            && self.keep_one_tie(p, f, b, rng, Tie::Gaps, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Hour, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Day, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Apart, t, slot)
+            && (!tied || self.keep_one_tie(p, f, b, rng, Tie::Whole, t, slot))
             && self.keep_one_tie(p, f, b, rng, Tie::Following, t, slot)
+            && (!tied || self.keep_beside(p, f, b, rng, t, slot)?))
+    }
+
+    /// The limits on how far apart activities are.
+    fn keep_near(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(self.keep_one_tie(p, f, b, rng, Tie::MaxDays, t, slot)
+            && keep_chains(p, f, b, rng, t, &mut self.spare, &mut self.week.found)?
+            && !self.is_useless(b)
+            && self.keep_one_tie(p, f, b, rng, Tie::Span, t, slot))
+    }
+
+    /// Those that are grouped or in an order.
+    fn keep_beside(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(self.keep_one_tie(p, f, b, rng, Tie::Grouped, t, slot)
+            && keep_three(p, f, b, rng, t, slot, &mut self.spare, &mut self.week.found)?
+            && !self.is_useless(b)
+            && self.keep_one_tie(p, f, b, rng, Tie::Ordered, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::OrderedOnDay, t, slot))
     }
 
     #[inline(always)]
@@ -262,17 +294,54 @@ impl Work {
         keep_tie(p, f, b, rng, tie, t.act, slot, &mut self.week.found) && !self.is_useless(b)
     }
 
-    /// The activities that should be the last of the students' day.
-    fn keep_ends(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+    /// The activities that should be the first or the last of the students' day.
+    fn keep_student_ends(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let related = &f.limited.related;
+        Ok((related.begins_students.get(t.act) == NEVER || self.keep_one_end(p, f, b, rng, End::BeginsStudents, t, slot)?)
+            && (f.limited.ends.get(t.act) == NEVER || self.keep_one_end(p, f, b, rng, End::EndsStudents, t, slot)?)
+            && self.keep_one_either(p, f, b, rng, &p.extra.relations.edges.either_students, &related.either_students, t, slot)?)
+    }
+
+    /// The same for the teachers' day.
+    fn keep_teacher_ends(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, slot: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let related = &f.limited.related;
+        Ok((related.begins_teachers.get(t.act) == NEVER || self.keep_one_end(p, f, b, rng, End::BeginsTeachers, t, slot)?)
+            && (related.ends_teachers.get(t.act) == NEVER || self.keep_one_end(p, f, b, rng, End::EndsTeachers, t, slot)?)
+            && self.keep_one_either(p, f, b, rng, &p.extra.relations.edges.either_teachers, &related.either_teachers, t, slot)?)
+    }
+
+    fn keep_one_end(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, end: End, t: Trial, slot: usize,
+    ) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         let first = f.hour_of.get(slot);
-        let end = first + p.duration.get(t.act);
-        Ok(clear_after(p, f, b, rng, t.act, t.day, end, &mut self.week.found)?
-            && clear_before(p, f, b, rng, t.act, t.day, first, &mut self.seen, &mut self.week.found)?
-            && !self.is_useless(b))
+        Ok(keep_end(p, f, b, rng, end, t, first, &mut self.spare.seen, &mut self.week.found)? && !self.is_useless(b))
+    }
+
+    fn keep_one_either(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, weights: &Row, people: &Lists, t: Trial, slot: usize,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
+        requires { sized.RowOf weights.now p.now.sizes.acts given.any × sized.ListsOf people.now p.now.sizes.acts (specs.people p.now.sizes) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !has_one(people, t.act) {
+            return Ok(true);
+        }
+        let first = f.hour_of.get(slot);
+        Ok(keep_either(p, f, b, rng, weights, people, t, first, &mut self.spare, &mut self.week.found)? && !self.is_useless(b))
     }
 
     /// The limits on the hours of a subgroup's day.
@@ -379,19 +448,6 @@ fn add_clash(b: &Board, slot: usize, who: usize, found: &mut Row)
     if other < b.sizes.acts {
         found.insert(other);
     }
-}
-
-/// Adds an activity to those that have to go. False if it can't be moved.
-#[inline(always)]
-pub fn claim(b: &Board, act: usize, found: &mut Row) -> bool
-    requires { (act < b.now.sizes.acts) × (found.old.bound ≡ b.now.sizes.acts) }
-    ensures { found.new.bound ≡ found.old.bound }
-{
-    if b.moved.get(act) == 1 {
-        return false;
-    }
-    found.insert(act);
-    true
 }
 
 /// Finds which of the activities that should be on other days are too near. False if one can't be moved.

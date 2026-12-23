@@ -2,12 +2,12 @@
 
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::week::{Trial, Week};
+use crate::week::Week;
 use generate_input::chance::{choose, skip};
 use generate_input::extra::NONE;
 use generate_input::{Problem, Stop};
 use rng::Rng;
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 use table::{ANY, Row};
 
 /// The original's `INF`.

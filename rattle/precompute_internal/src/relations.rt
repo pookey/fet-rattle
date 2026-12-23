@@ -1,0 +1,228 @@
+//! Relations between activities, but for those of `together.rt` and `runs.rt`: the most days or hours between them, those that are grouped or
+//! in an order, and tags whose activities must not overlap.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintMaxDaysBetweenActivities`,
+//! `ConstraintMaxDaysBetweenEachPairOfConsecutiveActivities` (line 83263), `ConstraintActivitiesMaxHourlySpan`,
+//! `ConstraintActivitiesOverlapCompletelyOrDoNotOverlap`, `ConstraintTwoActivitiesGrouped`, `ConstraintThreeActivitiesGrouped`,
+//! `ConstraintTwoActivitiesOrdered`, `ConstraintTwoSetsOfActivitiesOrdered`, `ConstraintTwoActivitiesOrderedIfSameDay` and
+//! `ConstraintActivityTagsNotOverlapping`.
+
+use crate::constraints::{Kept, flag, int, ints, texts, two_or_more};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::rules::{Constraint, Rules};
+use model::text::{Text, add, contains, fill, same};
+use model_schema::kind;
+
+#[derive(Clone, Copy)]
+pub enum About {
+    MaxDays,
+    Chain,
+    Span,
+    Whole,
+    Two,
+    Three,
+    Ordered,
+    OrderedSets,
+    OrderedOnDay,
+    Tags,
+}
+
+const TYPES: [(&[u8], About); 10] = [
+    (b"MaxDaysBetweenActivities", About::MaxDays),
+    (b"MaxDaysBetweenEachPairOfConsecutiveActivities", About::Chain),
+    (b"ActivitiesMaxHourlySpan", About::Span),
+    (b"ActivitiesOverlapCompletelyOrDoNotOverlap", About::Whole),
+    (b"TwoActivitiesGrouped", About::Two),
+    (b"ThreeActivitiesGrouped", About::Three),
+    (b"TwoActivitiesOrdered", About::Ordered),
+    (b"TwoSetsOfActivitiesOrdered", About::OrderedSets),
+    (b"TwoActivitiesOrderedIfSameDay", About::OrderedOnDay),
+    (b"ActivityTagsNotOverlapping", About::Tags),
+];
+
+/// What a constraint of these types is about.
+pub fn about(c: &Constraint) -> Option<About> {
+    let k = kind(c.kind)?;
+    for (name, about) in TYPES {
+        if same(k.name, name) {
+            return Some(about);
+        }
+    }
+    None
+}
+
+/// Whether the constraint is left out because activities of it are inactive.
+pub fn has_inactive(internal: &Internal, c: &Constraint, about: About) -> Result<bool, Stop> {
+    let ids: usize = match about {
+        About::MaxDays | About::Chain | About::Span | About::Whole => return crate::constraints::one_left(internal, ints(c, 0)?),
+        About::OrderedSets => return Ok(none_left(internal, ints(c, 0)?) || none_left(internal, ints(c, 1)?)),
+        About::Tags => return Ok(false),
+        About::Three => 3,
+        About::Two | About::Ordered | About::OrderedOnDay => 2,
+    };
+    for i in 0..ids {
+        if internal.inactive.has(int(c, i)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn none_left(internal: &Internal, ids: &Vec<i32>) -> bool {
+    for &id in ids {
+        if !internal.inactive.has(id) {
+            return false;
+        }
+    }
+    true
+}
+
+fn wrong(rules: &Rules, c: &Constraint, start: &[u8], log: &mut Log) {
+    let description = model_describe::long(rules, c);
+    log.inform(true, b"FET error in data", with_description(start, &description));
+}
+
+/// The internal structure, or `None` after the original's message.
+pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    match about {
+        About::MaxDays | About::Chain | About::Span | About::Whole => of_many(rules, internal, c, about, log),
+        About::Two | About::Ordered | About::OrderedOnDay | About::Three => of_few(rules, internal, c, about, log),
+        About::OrderedSets => of_sets(rules, internal, c, log),
+        About::Tags => of_tags(rules, internal, c, log),
+    }
+}
+
+fn of_many(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    if let About::Chain = about {
+        if int(c, 1)? < 1 {
+            wrong(rules, c, b"Following constraint is wrong (because max days must be greater than or equal to 1). Please correct it:\n", log);
+            return Ok(None);
+        }
+    }
+    if let About::Whole = about {
+        if !same_durations(rules, internal, c, log)? {
+            return Ok(None);
+        }
+    }
+    let Some(acts) = two_or_more(rules, internal, c, ints(c, 0)?, log) else { return Ok(None) };
+    Ok(match about {
+        About::MaxDays => Some(Kept::MaxDays(acts, int(c, 1)?)),
+        About::Chain => Some(Kept::Chain(acts, int(c, 1)?, flag(c, 2)?)),
+        About::Span => Some(Kept::Span(acts, int(c, 1)?)),
+        _ => Some(Kept::Whole(acts)),
+    })
+}
+
+/// Whether the active activities have one duration, which isn't an hour.
+fn same_durations(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<bool, Stop> {
+    let mut duration: usize = 0;
+    for &id in ints(c, 0)? {
+        let Some(a) = internal.active.find(id) else { continue };
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(30)) };
+        if duration != 0 && act.duration != duration {
+            wrong(rules, c, b"Following constraint is wrong, because the activities have different durations. Please correct it:\n", log);
+            return Ok(false);
+        }
+        duration = act.duration;
+    }
+    if duration == 1 {
+        wrong(rules, c, b"Following constraint is useless, because the durations of the activities are 1. Please correct it or remove it:\n", log);
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+fn of_few(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let count: usize = if let About::Three = about { 3 } else { 2 };
+    let mut acts = Vec::new();
+    let mut twice = false;
+    for i in 0..count {
+        let Some(a) = internal.active.find(int(c, i)?) else {
+            wrong(rules, c, b"Following constraint is wrong (refers to nonexistent activity ids):\n", log);
+            return Ok(None);
+        };
+        twice = twice || acts.contains(&a);
+        acts.push(a);
+    }
+    if twice {
+        wrong(rules, c, b"Following constraint is wrong (refers to same activities):\n", log);
+        return Ok(None);
+    }
+    let (Some(&first), Some(&second)) = (acts.get(0), acts.get(1)) else { return Err(Stop::Internal(31)) };
+    Ok(match about {
+        About::Two => Some(Kept::Two(first, second)),
+        About::Ordered => {
+            let (mut before, mut after) = (Vec::new(), Vec::new());
+            before.push(first);
+            after.push(second);
+            Some(Kept::Ordered(before, after))
+        }
+        About::OrderedOnDay => Some(Kept::OrderedOnDay(first, second)),
+        _ => {
+            let Some(&third) = acts.get(2) else { return Err(Stop::Internal(32)) };
+            Some(Kept::Three(first, second, third))
+        }
+    })
+}
+
+/// The original stops looking at the second set at the first activity that is in both.
+fn of_sets(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let mut before: Vec<usize> = Vec::new();
+    for &id in ints(c, 0)? {
+        if let Some(a) = internal.active.find(id) {
+            before.push(a);
+        }
+    }
+    if before.len() == 0 {
+        wrong(rules, c, b"Following constraint is wrong (its first set of activities is empty/incorrect). Please correct it:\n", log);
+        return Ok(None);
+    }
+    let mut after: Vec<usize> = Vec::new();
+    for &id in ints(c, 1)? {
+        if let Some(a) = internal.active.find(id) {
+            if before.contains(&a) {
+                wrong(rules, c, b"Following constraint is wrong (the first set of activities has activities in common with the second set of activities). Please correct it:\n", log);
+                return Ok(None);
+            }
+            after.push(a);
+        }
+    }
+    if after.len() == 0 {
+        wrong(rules, c, b"Following constraint is wrong (its second set of activities is empty/incorrect). Please correct it:\n", log);
+        return Ok(None);
+    }
+    Ok(Some(Kept::Ordered(before, after)))
+}
+
+/// The activities that have a tag.
+pub fn with_tag(rules: &Rules, internal: &Internal, tag: &Text) -> Result<Vec<usize>, Stop> {
+    let mut acts = Vec::new();
+    for a in 0..internal.activities.len() {
+        let act = &internal.activities[a];
+        let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(33)) };
+        if contains(&activity.tags, tag) {
+            acts.push(a);
+        }
+    }
+    Ok(acts)
+}
+
+fn of_tags(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let tags = texts(c, 0)?;
+    if tags.len() < 2 {
+        wrong(rules, c, b"The following constraint is wrong (because it needs at least two activity tags). Please correct it:\n", log);
+        return Ok(None);
+    }
+    let mut lists = Vec::new();
+    for tag in tags {
+        let acts = with_tag(rules, internal, tag)?;
+        if acts.len() < 1 {
+            let mut message = fill(b"Following constraint is wrong (because you need at least one activity for each activity tag, but no activity has activity tag %1). Please correct it:\n", &[tag]);
+            add(&mut message, &model_describe::long(rules, c));
+            log.inform(true, b"FET error in data", message);
+            return Ok(None);
+        }
+        lists.push(acts);
+    }
+    Ok(Some(Kept::TagsApart(lists)))
+}

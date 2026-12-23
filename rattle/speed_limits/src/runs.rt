@@ -1,14 +1,14 @@
 //! Max hours continuously, for teachers and for students: how many hours without a break an activity can be part of.
 //! Original: `generate.cpp`, `randomSwap`, "allowed from students max hours continuously" (line 21342) and the same for teachers (31508).
 
-use crate::week::{Trial, Week};
+use crate::week::Week;
 use generate_input::chance::skip;
 use generate_input::extra::NONE;
 use generate_input::runs::Two;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::masks::run;
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 
 /// Finds what else has to go for the activity's subgroups. False if that isn't possible.
 pub fn limit_group_runs(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>

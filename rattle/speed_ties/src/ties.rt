@@ -1,9 +1,11 @@
 //! Activities that have to start at the same time, hour or day, and activities that must not overlap, as in `generate_trial::ties`, which
 //! cites the original, and activities that must follow each other or need hours between.
+//! Those in `relations` are chosen here too.
 
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::swap::claim;
+use crate::rank::claim;
+use crate::relations::{keep_grouped, keep_near, keep_order, keep_whole};
 use generate_input::chance::skip;
 use generate_input::links::Links;
 use generate_input::Problem;
@@ -22,12 +24,18 @@ enum Common {
 /// The kinds of tie, in the original's order.
 #[derive(Clone, Copy)]
 pub enum Tie {
+    MaxDays,
+    Span,
     Gaps,
     Time,
     Hour,
     Day,
     Apart,
+    Whole,
     Following,
+    Grouped,
+    Ordered,
+    OrderedOnDay,
 }
 
 /// Finds what else has to go because of one kind of tie if `act` has this slot. False if that isn't possible.
@@ -36,16 +44,28 @@ pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act:
     requires { found.old.bound ≡ p.now.sizes.acts }
     ensures { found.new.bound ≡ found.old.bound }
 {
-    let (ties, runs) = (&p.extra.ties, &p.extra.runs);
+    let (ties, runs, relations) = (&p.extra.ties, &p.extra.runs, &p.extra.relations);
     match tie {
+        Tie::MaxDays => keep_near(p, f, b, rng, &relations.days, true, act, slot, found),
+        Tie::Span => keep_near(p, f, b, rng, &relations.span, false, act, slot, found),
         Tie::Gaps => keep_gaps(p, f, b, rng, act, slot, found),
         Tie::Time => keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found),
         Tie::Hour => keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found),
         Tie::Day => keep_together(p, f, b, rng, &ties.same_day, Common::Day, act, slot, found),
         Tie::Apart => keep_from_overlapping(p, f, b, rng, &ties.apart, act, slot, found),
+        Tie::Whole => keep_whole(p, f, b, act, slot, found),
         Tie::Following => {
             keep_following(p, f, b, rng, &runs.after, true, act, slot, found)
                 && keep_following(p, f, b, rng, &runs.before, false, act, slot, found)
+        }
+        Tie::Grouped => keep_grouped(p, f, b, rng, act, slot, found),
+        Tie::Ordered => {
+            keep_order(p, f, b, rng, &relations.after, true, false, act, slot, found)
+                && keep_order(p, f, b, rng, &relations.before, false, false, act, slot, found)
+        }
+        Tie::OrderedOnDay => {
+            keep_order(p, f, b, rng, &relations.after_on_day, true, true, act, slot, found)
+                && keep_order(p, f, b, rng, &relations.before_on_day, false, true, act, slot, found)
         }
     }
 }

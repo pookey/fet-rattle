@@ -14,8 +14,6 @@ src/run.rt | slot >= p.sizes.slots { | slot > p.sizes.slots {
 src/run.rt | self.put(b, place + 1 + i, self.lost.get(i)); | self.put(b, place + 2 + i, self.lost.get(i));
 src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
-src/ties.rt | if at < p.sizes.slots {\n            let ignored = skip(links.weight.get(place), rng);\n            let agree = match | if at <= p.sizes.slots {\n            let ignored = skip(links.weight.get(place), rng);\n            let agree = match
-src/ties.rt | if at < p.sizes.slots && f.day_of | if at <= p.sizes.slots && f.day_of
 src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;
 # 5f: rooms with any weight, and activities whose time is fixed
 src/rooms.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots || room > rooms.count {
@@ -28,13 +26,7 @@ src/rooms.rt | for place in lists.start(list)..lists.end(list) {\n            se
 src/rooms.rt | return Ok(Some(NO_ROOM));\n        }\n        self.start(); | return Ok(Some(ANY));\n        }\n        self.start();
 src/swap.rt | if fixed < p.sizes.slots { | if fixed <= p.sizes.slots {
 # 5g
-src/ties.rt | for hour in end..start { | for hour in end..start + 2 {
-src/ties.rt | if after { follows(p, f, act, slot, at) } | if after { follows(p, f, act, slot, b.times.get(act)) }
-src/ties.rt | && !claim(b, other, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot | && !claim(b, p.sizes.acts, found) {\n                return false;\n            }\n        }\n    }\n    true\n}\n\n/// Whether slot
 src/swap.rt | keep_tie(p, f, b, rng, tie, t.act, slot, | keep_tie(p, f, b, rng, tie, slot, t.act,
-# 5h
-src/ends.rt | for hour in end..p.sizes.hours { | for hour in end..p.sizes.hours + 2 {
-src/ends.rt | first - 1 - back)? | first - 2 - back)?
-src/ends.rt | if other < p.sizes.acts && other != next | if other <= p.sizes.acts && other != next
-src/ties.rt | && are_near(p, f, act, slot, other, at, ends.gaps.get(place)) | && are_near(p, f, act, slot, other, at, ends.gaps.get(at))
-src/swap.rt | let end = first + p.duration.get(t.act); | let end = first + p.duration.get(slot);
+# 5i
+src/swap.rt | if !has_one(people, t.act) { | if !has_one(people, slot) {
+src/swap.rt | related.begins_teachers.get(t.act) == NEVER | related.begins_teachers.get(slot) == NEVER

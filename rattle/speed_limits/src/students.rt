@@ -1,12 +1,12 @@
 //! Students' early max beginnings at second hour and max gaps per week, as in `generate_students::students`.
 
 use crate::rules::{Rules, int, rules_of};
-use crate::week::{Part, Trial, Week};
+use crate::week::{Part, Week};
 use generate_input::chance::skip;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::masks::Tally;
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 
 /// Finds what else has to go so that the activity's subgroups don't start late too often. False if that isn't possible.
 pub fn limit_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>

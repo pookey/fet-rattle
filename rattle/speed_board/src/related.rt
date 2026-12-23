@@ -1,0 +1,165 @@
+//! Which activities the relations of the input's version 9 are about, so that the search only looks where there is something.
+
+ghost { use Rattle.table.specs as sized };
+
+use generate_input::problem::ALWAYS;
+use generate_input::{Problem, Sizes};
+use table::{Lists, Row};
+
+#[derive(Drop)]
+pub struct Related {
+    pub sizes: Sizes,
+    /// 1 for an activity with a relation to others, and for one for which a relation can draw a number.
+    pub tied: Row,
+    pub draws: Row,
+    /// Whether the activity or one that shares a subgroup or a teacher with it should be the first or the last of their day: `NEVER`, `SURE` or
+    /// `DRAWN`.
+    pub begins_students: Row,
+    pub begins_teachers: Row,
+    pub ends_teachers: Row,
+    /// Those of an activity's subgroups, then of its teachers, that have an activity which should be the first or the last, one of the two. The
+    /// subgroups are numbered after the teachers.
+    pub either_students: Lists,
+    pub either_teachers: Lists,
+    ghost for_acts: { sized.RowOf tied sizes.acts 2 × sized.RowOf draws sizes.acts 2 },
+    ghost for_edges: { sized.RowOf begins_students sizes.acts 3 × sized.RowOf begins_teachers sizes.acts 3 × sized.RowOf ends_teachers sizes.acts 3 },
+    ghost for_lists: {
+        sized.ListsOf either_students sizes.acts (specs.people sizes) × sized.ListsOf either_teachers sizes.acts (specs.people sizes)
+    },
+}
+
+/// No activity has to be at that end, all that have to be have the weight 100%, or a draw decides for one.
+pub const NEVER: usize = 0;
+pub const SURE: usize = 1;
+pub const DRAWN: usize = 2;
+
+impl Related {
+    pub fn new(p: &Problem) -> Related
+        ensures { result.sizes ≡ p.now.sizes }
+    {
+        let edges = &p.extra.relations.edges;
+        let mut tied = Row::empty(2);
+        let mut draws = Row::empty(2);
+        for act in 0..p.sizes.acts {
+            tied.push(if is_tied(p, act) { 1 } else { 0 });
+            draws.push(if is_tied(p, act) && can_draw(p, act) { 1 } else { 0 });
+        }
+        Related {
+            sizes: p.sizes,
+            tied,
+            draws,
+            begins_students: list_edge(p, &edges.begins_students, &p.subgroups_of, p.sizes.subgroups),
+            begins_teachers: list_edge(p, &edges.begins_teachers, &p.teachers_of, p.sizes.teachers),
+            ends_teachers: list_edge(p, &edges.ends_teachers, &p.teachers_of, p.sizes.teachers),
+            either_students: list_either(p, &edges.either_students, &p.subgroups_of, p.sizes.subgroups, p.sizes.teachers),
+            either_teachers: list_either(p, &edges.either_teachers, &p.teachers_of, p.sizes.teachers, 0),
+        }
+    }
+
+    /// Whether anything here is about the activity, and whether that can draw a number.
+    pub fn is_about(&self, act: usize) -> (bool, bool)
+        requires { act < self.now.sizes.acts }
+    {
+        let most = self.begins_students.get(act).max(self.begins_teachers.get(act)).max(self.ends_teachers.get(act));
+        let either = has_one(&self.either_students, act) || has_one(&self.either_teachers, act);
+        (self.tied.get(act) == 1 || most > NEVER || either, self.draws.get(act) == 1 || most == DRAWN || either)
+    }
+}
+
+pub fn has_one(lists: &Lists, act: usize) -> bool
+    requires { act < length lists.now.ends }
+{
+    lists.start(act) < lists.end(act)
+}
+
+fn is_tied(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let r = &p.extra.relations;
+    has_one(&r.days.links.of, act) || has_one(&r.span.links.of, act) || has_one(&r.grouped.of, act) || has_one(&r.after.of, act)
+        || has_one(&r.before.of, act) || has_one(&r.after_on_day.of, act) || has_one(&r.before_on_day.of, act) || has_one(&r.three.of, act)
+        || has_one(&r.whole.of, act) || has_one(&r.chains.sets.of, act)
+}
+
+/// True unless only sets of activities that overlap completely or not at all are about it, which is all that surely draws nothing.
+fn can_draw(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let r = &p.extra.relations;
+    has_one(&r.days.links.of, act) || has_one(&r.span.links.of, act) || has_one(&r.grouped.of, act) || has_one(&r.after.of, act)
+        || has_one(&r.before.of, act) || has_one(&r.after_on_day.of, act) || has_one(&r.before_on_day.of, act) || has_one(&r.three.of, act)
+        || has_one(&r.chains.sets.of, act)
+}
+
+/// Whether the weight of being at an end of a day counts never, always or by a draw.
+pub fn how(weight: usize) -> usize
+    ensures { result < 3 }
+{
+    if weight == 0 {
+        NEVER
+    } else if weight >= ALWAYS {
+        SURE
+    } else {
+        DRAWN
+    }
+}
+
+/// For each activity the most of `how` for it and for the activities that it shares one of its `people` with.
+pub fn list_edge(p: &Problem, weights: &Row, people: &Lists, count: usize) -> Row
+    requires { sized.RowOf weights.now p.now.sizes.acts weights.now.bound × sized.ListsOf people.now p.now.sizes.acts count }
+    ensures { sized.RowOf result p.now.sizes.acts 3 }
+{
+    let mut of_people = Row::new(count, 3, NEVER);
+    for act in 0..p.sizes.acts {
+        let own = how(weights.get(act));
+        for place in people.start(act)..people.end(act) {
+            let who = people.get(place);
+            of_people.set(who, own.max(of_people.get(who)));
+        }
+    }
+    let mut edges = Row::empty(3);
+    for act in 0..p.sizes.acts {
+        let mut most = how(weights.get(act));
+        for place in people.start(act)..people.end(act) {
+            most = most.max(of_people.get(people.get(place)));
+        }
+        edges.push(most);
+    }
+    edges
+}
+
+/// 1 for each of `count` people who have an activity with a weight.
+pub fn mark(p: &Problem, weights: &Row, people: &Lists, count: usize) -> Row
+    requires { sized.RowOf weights.now p.now.sizes.acts weights.now.bound × sized.ListsOf people.now p.now.sizes.acts count }
+    ensures { sized.RowOf result count 2 }
+{
+    let mut marks = Row::new(count, 2, 0);
+    for act in 0..p.sizes.acts {
+        if weights.get(act) > 0 {
+            for place in people.start(act)..people.end(act) {
+                marks.set(people.get(place), 1);
+            }
+        }
+    }
+    marks
+}
+
+/// For each activity those of its people who have an activity with a weight, numbered from `before` on.
+fn list_either(p: &Problem, weights: &Row, people: &Lists, count: usize, before: usize) -> Lists
+    requires { sized.RowOf weights.now p.now.sizes.acts weights.now.bound × sized.ListsOf people.now p.now.sizes.acts count }
+    requires { before + count ≤ specs.people p.now.sizes }
+    ensures { sized.ListsOf result p.now.sizes.acts (specs.people p.now.sizes) }
+{
+    let marks = mark(p, weights, people, count);
+    let mut lists = Lists::new(p.sizes.teachers + p.sizes.subgroups);
+    for act in 0..p.sizes.acts {
+        for place in people.start(act)..people.end(act) {
+            let who = people.get(place);
+            if marks.get(who) == 1 {
+                lists.push(before + who);
+            }
+        }
+        lists.close();
+    }
+    lists
+}

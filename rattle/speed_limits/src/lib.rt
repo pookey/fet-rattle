@@ -19,4 +19,4 @@ pub mod students;
 pub mod teacher_hours;
 pub mod week;
 
-pub use week::{Trial, Week};
+pub use week::Week;

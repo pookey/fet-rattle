@@ -2,13 +2,13 @@
 //! max gaps per day, which count here too (`generate.cpp`, lines 30849 and 32215).
 
 use crate::rules::int;
-use crate::week::{Part, Trial, Week};
+use crate::week::{Part, Week};
 use generate_input::chance::{draw_small, skip};
 use generate_input::extra::NONE;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::masks::count_day;
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 
 /// Finds what else has to go for the two limits of each of the activity's teachers. False if that isn't possible.
 pub fn limit_teacher_hours(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>

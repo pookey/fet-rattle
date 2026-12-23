@@ -12,6 +12,7 @@ use precompute_internal::{Internal, Stop};
 use precompute_pairs::Link;
 use precompute_pairs::ends::Gap;
 use precompute_pairs::links::Links;
+use precompute_pairs::relations::places;
 use precompute_rooms::Rooms;
 
 /// `trialWeight`: 0 for no constraint, 2^32 - 1 for 100%, else what `threshold` says.
@@ -103,10 +104,12 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 9 is version 8 and then the other relations between activities and the other ends of a day.
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let ends = has_ends(d);
+    let relations = has_relations(d);
+    let ends = relations || has_ends(d);
     let more = ends || has_more(d);
     let roomy = more || d.rooms.are_used();
     let linked = roomy || has_links(&d.links);
@@ -115,7 +118,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -255,6 +258,9 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         write_gaps(&mut out, &d.act_gaps)?;
         weights(&mut out, &d.last)?;
     }
+    if relations {
+        write_relations(&mut out, d)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
@@ -276,7 +282,7 @@ fn has_ends(d: &Dense) -> bool {
     false
 }
 
-/// For each activity the others, then all their weights and then all the least hours between.
+/// For each activity the others, then all their weights and then all the limits.
 fn write_gaps(out: &mut Out, gaps: &Vec<Vec<Gap>>) -> Result<(), Stop> {
     let mut links: Vec<Vec<Link>> = Vec::new();
     for of in gaps {
@@ -289,10 +295,100 @@ fn write_gaps(out: &mut Out, gaps: &Vec<Vec<Gap>>) -> Result<(), Stop> {
     write_links(out, &links)?;
     for of in gaps {
         for gap in of {
-            int(out, gap.hours);
+            int(out, gap.limit);
         }
     }
     end(out);
+    Ok(())
+}
+
+/// Whether something needs version 9.
+fn has_relations(d: &Dense) -> bool {
+    let r = &d.relations;
+    if r.chains.len() > 0 || r.whole.len() > 0 {
+        return true;
+    }
+    for a in 0..r.grouped.len() {
+        if r.grouped[a].len() > 0 || is_filled(&r.after, a) || is_filled(&r.after_on_day, a) || is_filled(&r.three, a)
+            || is_filled(&d.act_days, a) || is_filled(&d.act_span, a)
+        {
+            return true;
+        }
+    }
+    for weights in &d.edges {
+        for &weight in weights {
+            if weight >= 0 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+fn is_filled<T: Drop>(lists: &Vec<Vec<T>>, a: usize) -> bool {
+    match lists.get(a) {
+        Some(list) => list.len() > 0,
+        None => false,
+    }
+}
+
+fn write_relations(out: &mut Out, d: &Dense) -> Result<(), Stop> {
+    let r = &d.relations;
+    write_gaps(out, &d.act_days)?;
+    write_gaps(out, &d.act_span)?;
+    for links in [&r.grouped, &r.after, &r.before, &r.after_on_day, &r.before_on_day] {
+        write_links(out, links)?;
+    }
+    // Of three activities the two others, one after the other, with the weight for both.
+    let mut links: Vec<Vec<Link>> = Vec::new();
+    for of in &r.three {
+        let mut list = Vec::new();
+        for trio in of {
+            for other in [trio.first, trio.second] {
+                list.push(Link { other, weight: trio.weight });
+            }
+        }
+        links.push(list);
+    }
+    write_links(out, &links)?;
+    let mut whole = Vec::new();
+    for acts in &r.whole {
+        whole.push(acts);
+    }
+    write_sets(out, &whole, d.order.len())?;
+    let mut chains = Vec::new();
+    for chain in &r.chains {
+        chains.push(&chain.acts);
+    }
+    write_sets(out, &chains, d.order.len())?;
+    for chain in &r.chains {
+        item(out, weight(chain.weight)?);
+    }
+    end(out);
+    for chain in &r.chains {
+        int(out, chain.days);
+    }
+    end(out);
+    for chain in &r.chains {
+        item(out, flag(chain.circle));
+    }
+    end(out);
+    for edge in &d.edges {
+        weights(out, edge)?;
+    }
+    Ok(())
+}
+
+/// How many sets of activities there are, the sets, and for each activity those that it is in.
+fn write_sets(out: &mut Out, sets: &Vec<&Vec<usize>>, count: usize) -> Result<(), Stop> {
+    num(out, sets.len() as u64);
+    end(out);
+    for &set in sets {
+        list(out, set);
+    }
+    for of in &places(sets, count)? {
+        list(out, of);
+    }
     Ok(())
 }
 

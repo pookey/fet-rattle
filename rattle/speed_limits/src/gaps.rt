@@ -1,12 +1,12 @@
 //! Teachers' maximum gaps per week, as in `generate_teachers::gaps`, and per day: `generate.cpp`, `randomSwap`, "not causing more than
 //! teachersMaxGapsPerDay teachers gaps" (line 30004).
 
-use crate::week::{Part, Trial, Week};
+use crate::week::{Part, Week};
 use generate_input::chance::skip;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::masks::{cost, count_day};
-use speed_board::{Board, Fixed};
+use speed_board::{Board, Fixed, Trial};
 
 /// Finds what else has to go. False if that isn't possible.
 #[inline(always)]
