@@ -5,7 +5,7 @@ downsides. Anyone can read it without signing in.
 
 - `app/web/src/pages/About.tsx` has the text. `about-fet/parts.tsx` has the chart and diagrams. `about-fet/excerpts.ts` has the code, copied from the patches.
 - **`about-fet/pick.ts` is the list from which FET's developers can pick**: each change, idea or tool by itself, with its gain, needs, size and risk. Anything new
-  that could be useful to FET goes there first. Its patches: `patches/fet-7.14.1`, `-single` (each goes on plain FET) and `-fixes` (mistakes in FET).
+  that could be useful to FET goes there first. Its patches: `patches/fet-7.14.1`, `-single` (each goes on plain FET) `-fixes` (mistakes in FET) and `-features` (additions to its windows).
 - **`about-fet/changes.ts` is the page's list of changes.** Add a line with every change to the page that a returning reader would want to know of. The first date is shown at the top.
 - Only mistakes in FET that a run has shown go on the page. Other oddities are in the status files `5p` to `5t`.
 - **`about-fet/status.ts` says which parts are in the app.** Change `newSearch` when `patches/fet-7.14.1-search` is merged, and `impossibleCheck`
