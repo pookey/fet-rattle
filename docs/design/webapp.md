@@ -147,7 +147,9 @@ How it is built (W5, `app/src/server/signin.ts`, `data.ts`):
   students sets, rooms and subjects, and the active activities (`publicModel` in `app/src/server/app.ts`), but no constraints,
   comments, or pupils.
 - Downloads: the `.fet` of any revision, and all of a generation's files (FET's HTML, CSV and XML) as one zip.
-- Printing: every week of one kind, one to a page, always light (in the app and on a published link).
+- Printing: every week of one kind, or those chosen, as sheets of paper that they fill, always light (`docs/status/printing.md`). How is
+  saved with the timetable (`src/print/settings.ts`), and the logo with the organisation; a published link prints the same way. It
+  carries long names and comments only if someone saved settings that show them.
 
 ## Pupils and their classes (W4p)
 FET has no record of individual pupils. Its students are years, which hold groups, which hold subgroups, each with a number of

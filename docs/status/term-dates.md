@@ -37,13 +37,11 @@ Code: `app/src/calendar/calendar.ts` (all the date logic, shared by server and b
 
 - Block planning says "not supported yet": there FET's days are teachers (`DaysForm::help` in `src/interface/daysform.cpp`).
 - Cycles that don't follow weekdays, such as a six-day cycle that carries on after a holiday.
-- "Print all" prints the repeating week. A published link prints the dated week it shows.
 - Changes to the dates aren't in History, and restoring an older revision leaves them as they are.
 - A calendar file for Google or Outlook. The dates and times it needs are now there. Volker Dirr, FET's co-author, sells that in TiTiTo
   (forum topic 4298), so it is Ian's choice.
 
 ## What could go to FET
 
-Nothing has been sent. Liviu's advice in topic 6855 is to type each date as a day's long name by hand. A small patch could do that: a
-"Fill in dates" button in the Days dialog that asks for a first day, weekdays and holidays, and fills in the names. It wouldn't touch
-the engine. The rest belongs in the app, since FET has no place to keep terms.
+`patches/fet-7.14.1-features/fill-in-dates.patch`: a "Fill in dates" button in FET's window for the days, since Liviu's advice in topic 6855 is to type
+each date by hand. It's on the About page's pick list, and hasn't been sent to anyone. The rest belongs in the app, since FET has no place to keep terms.

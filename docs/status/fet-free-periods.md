@@ -11,11 +11,13 @@ About page's list. Nobody has offered it to FET's authors.
 `build.sh` applies the patch to a copy of FET and adds `try.inc`, which drives the real dialog without a screen: it opens each example, generates, opens the dialog from the
 menu, and selects each teacher alone and 20 random groups for 1 to 3 hours. `check.py` works out every cell again from FET's own "Teachers' Free Periods" page.
 
-- RESULT
+- On FET's 267 examples: 117 with teachers were solved within 2 seconds, and every cell was as on the page (7,197 selections, 339,159 cells, 66 examples with
+  breaks). In 5 more, without teachers, the dialog opened empty. The other 145 weren't solved in that time, so they weren't compared.
 - Built with Qt 6.12.1 and GCC through CMake, on Linux. The patch goes on without fuzz and gives no compiler warnings in its files.
 - With Qt 5.15 the new files compile, checked by themselves. FET's `.pro` files list them, but no whole build was made from those.
 - A picture of the dialog was looked at, with 4 teachers of the Hopwood example: the app's page gives the same times.
-- MUTANTS
+- Planted bugs, 3 of 3 found by `check.py`: a teacher who isn't available counted as free, only the first hour of a meeting looked at, breaks ignored.
+- It goes on FET together with `fill-in-dates.patch`, in either order. The two weren't built together.
 
 ## Missing
 

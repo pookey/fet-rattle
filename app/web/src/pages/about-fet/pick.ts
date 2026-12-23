@@ -37,19 +37,15 @@ export const FIXES: Pick[] = [
     files: ["patches/fet-7.14.1-fixes/two-consecutive-12-teachers.fet", "patches/fet-7.14.1-fixes/two-consecutive-6-teachers.fet"],
     more: "two-consecutive",
   },
-];
-
-export const FEATURES: Pick[] = [
   {
-    id: "pick-free-periods",
-    title: "When is a chosen group of teachers free?",
-    what: "A dialog in the graphical program, under Timetable > View teachers. Select teachers and the duration of a meeting, and it shows when all of them are free, and otherwise who isn't. Somebody asked for it on the forum in 2017.",
-    gain: "Saves searching the page of teachers' free periods by eye. It gave the same answers as that page on the 116 examples that we compared.",
+    id: "pick-tags-description",
+    title: "A constraint described by another one's name",
+    what: "The detailed description of \"activities max activity tags from set in selected time slots\" starts with \"Activities occupy max time slots from selection\".",
+    gain: "The description names the right constraint, in the plain and the rich text.",
     needs: "Works alone",
-    cost: "Nearly all of it is three new files. Its new texts need translating, except the kinds of free period, which are the page's own. We tried it on Linux, without a screen.",
-    patch: "patches/fet-7.14.1-features/common-free-periods-of-teachers.patch",
-    size: [432, 0],
-    files: ["patches/fet-7.14.1-features/README.md"],
+    cost: "Only text changes. The name is a new one for the translators.",
+    patch: "patches/fet-7.14.1-fixes/max-activity-tags-description.patch",
+    size: [2, 2],
   },
 ];
 
@@ -210,6 +206,32 @@ export const OTHER: Pick[] = [
   },
 ];
 
+export const FEATURES: Pick[] = [
+  {
+    id: "pick-dates",
+    title: "Fill in dates",
+    what: "A button in the window for the days of the week. It asks for a first and a last date, the weekdays and the days off, and replaces the days in the list by the dates that remain.",
+    gain: "A term planned by date needs no typing of dates. In the forum, the advice for this was to enter each one by hand.",
+    needs: "Works alone",
+    cost: "It adds one dialog and about 15 new texts to translate. Nothing in the search or in the file format changes. We tested it only on Linux.",
+    patch: "patches/fet-7.14.1-features/fill-in-dates.patch",
+    size: [292, 0],
+    more: "dates",
+    files: ["patches/fet-7.14.1-features/README.md"],
+  },
+  {
+    id: "pick-free-periods",
+    title: "When is a chosen group of teachers free?",
+    what: "A dialog in the graphical program, under Timetable > View teachers. Select teachers and the duration of a meeting, and it shows when all of them are free, and otherwise who isn't. Somebody asked for it on the forum in 2017.",
+    gain: "Saves searching the page of teachers' free periods by eye. It gave the same answers as that page on the 117 examples that we compared.",
+    needs: "Works alone",
+    cost: "Nearly all of it is three new files. Its new texts need translating, except the kinds of free period, which are the page's own. We tried it on Linux, without a screen.",
+    patch: "patches/fet-7.14.1-features/common-free-periods-of-teachers.patch",
+    size: [432, 0],
+    files: ["patches/fet-7.14.1-features/README.md"],
+  },
+];
+
 export const TOOLS: Pick[] = [
   {
     id: "pick-same",
@@ -248,6 +270,24 @@ export const TOOLS: Pick[] = [
     needs: "Nothing to read it, Python 3 to make it again",
     cost: "The script stops when it meets C++ that it doesn't recognise, so a new version of FET can need a change to it.",
     files: ["tools/schema/README.md", "tools/schema/schema.json"],
+  },
+  {
+    id: "pick-guide",
+    title: "Common questions in plain words",
+    what: "Answers to the questions that come up most often on the forum, each naming the FET menu to use. One HTML page with no scripts, and the Markdown it is made from.",
+    gain: "Each answer has its own address, so a reply on the forum could link to it. It covers things that FET's own list of questions doesn't, such as why a home room is ignored.",
+    needs: "Nothing",
+    cost: "In English only. We checked it against FET 7.14.1, so later versions need another look.",
+    files: ["docs/guide/fet-questions.html", "app/src/help/questions.md"],
+  },
+  {
+    id: "pick-needs",
+    title: "Everyday needs, and the constraint for each",
+    what: "A list of 68 things people ask for, such as a couple who can't work the same shift, with other ways to say them and the constraint that does it. A small search finds them from a person's own words.",
+    gain: "FET's Quick search needs every word to be in a menu's name. On 62 titles from the forum that we hadn't used to tune it, this put a fitting answer first for 29, and among the first six for 51.",
+    needs: "Nothing to read it. The search is about 240 lines of TypeScript, so it would need writing again in C++",
+    cost: "In English only. We labelled the titles ourselves. FET's timetables were checked against 61 of the needs.",
+    files: ["app/src/needs/catalog.ts", "app/src/needs/search.ts", "app/scripts/needs-check.ts"],
   },
 ];
 
