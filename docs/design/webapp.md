@@ -87,6 +87,8 @@ the stock program and a Rattle binary are interchangeable.
 - `people`, `orgs`, `memberships` (role), `invitations`, `audit`.
 - `timetables` (org, name, head revision, published, the published link's id), `revisions` (number, author, time, the whole model as
   JSON, and the edit that made it), `jobs` (state, settings, seed, progress, log, result).
+- Real dates (`timetables.calendar`): terms, holidays, weekdays and lesson times, which FET has no place for. Beside the revisions and
+  never in the `.fet` file (`docs/status/term-dates.md`).
 - The model inside a revision follows `docs/design/model.md`: entities in the order of the file, since order decides FET's output
   and its tie-breaking. Constraints are `{type, weight, fields, active, comments}`, with `fields` checked against `schema.json`.
 - A revision holds the whole model: a school's data is a few megabytes at most, so this keeps history, compare and restore simple.

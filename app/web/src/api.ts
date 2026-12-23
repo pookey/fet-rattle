@@ -1,4 +1,5 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
+import type { Calendar } from "../../src/calendar/calendar";
 import type { EngineId } from "../../src/engine/engines";
 import type { Series } from "../../src/engine/series";
 import type { OutputSettings } from "../../src/engine/fetoutput";
@@ -80,6 +81,9 @@ export interface TimetableInfo extends TimetableListItem {
   publishedLink: string | null;
   publishedJobId: string | null;
   publishedAt: string | null;
+  /** Terms, holidays, weekdays and lesson times; null until they are set (src/calendar/calendar.ts). */
+  calendar: Calendar | null;
+  calendarVersion: number;
 }
 
 export interface Message {

@@ -4,6 +4,7 @@ import { clsx } from "clsx";
 import { Printer } from "lucide-react";
 import { useEffect } from "react";
 import type { Placement } from "../api";
+import type { Dated } from "./DatedWeeks";
 import { WeekGrid, type View, type WeekModel } from "./WeekGrid";
 
 export type PrintView = Exclude<View, "pupils">;
@@ -56,11 +57,11 @@ export function PrintButton() {
   );
 }
 
-export function AllWeeks({ model, placements, view, names }: { model: WeekModel; placements: Placement[]; view: PrintView; names: string[] }) {
+export function AllWeeks({ model, placements, view, names, dated }: { model: WeekModel; placements: Placement[]; view: PrintView; names: string[]; dated?: Dated }) {
   return (
     <div className="space-y-6 print:space-y-0">
       {names.map((n) => (
-        <WeekGrid key={n} model={model} placements={placements} view={view} of={n} printing />
+        <WeekGrid key={n} model={model} placements={placements} view={view} of={n} printing dated={dated} />
       ))}
     </div>
   );

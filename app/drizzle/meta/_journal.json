@@ -36,6 +36,13 @@
       "when": 1797936165209,
       "tag": "0004_publishing",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798031872710,
+      "tag": "0005_calendar",
+      "breakpoints": true
     }
   ]
 }
