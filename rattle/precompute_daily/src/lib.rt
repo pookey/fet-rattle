@@ -1,10 +1,12 @@
 //! The limits on hours in a day, for teachers and students: steps of `processTimeSpaceConstraints` in `generate_pre.cpp` that
 //! `precompute` calls after the teachers' gaps. Each file says which.
 //!
-//! Derived from FET 7.14.0 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
 
 #![targets("x86_64-linux")]
 #![total]
 
+pub mod contradictions;
 pub mod max_hours;
+pub mod max_run;
 pub mod min_hours;

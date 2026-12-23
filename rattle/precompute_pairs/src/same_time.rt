@@ -123,6 +123,11 @@ pub fn classes(rules: &Rules, internal: &Internal, conflicts: &Vec<Vec<Link>>, l
     if !ok {
         return Err(Stop::Refused);
     }
+    with_members(first)
+}
+
+fn with_members(first: Vec<usize>) -> Result<Classes, Stop> {
+    let n = first.len();
     let mut members: Vec<Vec<usize>> = empty(n);
     for a in 0..n {
         let Some(&f) = first.get(a) else { return Err(Stop::Internal(1228)) };
@@ -130,4 +135,20 @@ pub fn classes(rules: &Rules, internal: &Internal, conflicts: &Vec<Vec<Link>>, l
         list.push(a);
     }
     Ok(Classes { first, members })
+}
+
+/// These classes, joined where one activity must follow another at 100%. Only the initial order uses them (`sortActivities` line 26843).
+pub fn with_followers(internal: &Internal, classes: &Classes) -> Result<Classes, Stop> {
+    let mut first = classes.first.clone();
+    for used in &internal.time {
+        if let Kept::Follow(a, b) = &used.kept {
+            if used.weight as i64 == FULL {
+                let mut two = Vec::new();
+                two.push(*a);
+                two.push(*b);
+                join(&mut first, &two)?;
+            }
+        }
+    }
+    with_members(first)
 }

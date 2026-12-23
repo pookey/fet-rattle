@@ -15,3 +15,10 @@ src/preferred.rt | all = all.saturating_add(1); | all += 1;
 src/preferred.rt | if slot.day < 0 || slot.hour < 0 || | if slot.hour < 0 ||
 src/log.rt | if b.texts[i].len() > 0 { | if b.texts[i + 1].len() > 0 {
 src/log.rt | line(&mut out, labels[i], &b.texts[i]); | line(&mut out, labels[i + 1], &b.texts[i]);
+# 5g
+src/runs.rt | let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(23)) }; | let teacher = teachers.find(name(c, 0)?).unwrap();
+# 5h
+src/preferred.rt | i64::from(number) == i64::from(activity.id) - i64::from(activity.group) + 1 | number == activity.id - activity.group + 1
+# 5i
+src/relations.rt | let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(33)) }; | let activity = &rules.activities[act.source];
+src/relations.rt | let Some(&third) = acts.get(2) else { return Err(Stop::Internal(32)) }; | let third = acts[2];

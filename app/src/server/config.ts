@@ -19,6 +19,16 @@ export const config = {
   origins: (process.env.FET_ORIGINS ?? "").split(",").filter(Boolean),
   maxUploadBytes: Number(process.env.FET_MAX_UPLOAD_BYTES ?? 20 * 1024 * 1024),
   maxTimeLimitSeconds: Number(process.env.FET_MAX_TIME_LIMIT ?? 3600),
+  /** A generation starts only with this much free on the database's disk, and its files are kept whole only if this much stays
+   * free after them (src/server/disk.ts). 0 turns the check off. */
+  minFreeBytes: Number(process.env.FET_MIN_FREE_MB ?? 2048) * 1024 * 1024,
+  /** And with this much free in the temporary folder, where FET writes its files while it runs (a few hundred MB for the
+   * largest examples). The worker's is a 2 GB memory disk in compose.yaml. */
+  minFreeTmpBytes: Number(process.env.FET_MIN_FREE_TMP_MB ?? 1536) * 1024 * 1024,
+  /** The most timetables one "generate several" may ask for (FET's own form allows 1,000). */
+  maxSeries: Math.min(1000, Number(process.env.FET_MAX_SERIES ?? 100)),
+  /** In a series, FET's full files are kept for this many of the best timetables; the others keep only what the app needs. */
+  seriesKeepFiles: Number(process.env.FET_SERIES_KEEP_FILES ?? 5),
   /** Generations waiting or running at once, per organisation: more are refused until one ends. */
   maxActiveJobsPerOrg: Number(process.env.FET_MAX_ACTIVE_JOBS ?? 3),
   /** The address people open the app at, such as http://localhost:8080: for sign-in callbacks and links in emails. */

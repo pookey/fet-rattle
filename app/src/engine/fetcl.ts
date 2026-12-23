@@ -13,6 +13,10 @@ import { randomInt } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { DEFAULT_ENGINE, ENGINES, type EngineId } from "./engines.js";
+import { M1, M2 } from "./mrg.js";
+import { outputArgs, type OutputSettings } from "./fetoutput.js";
+
+export { M1, M2 };
 
 export type Outcome = "solved" | "impossible" | "timed out" | "interrupted" | "rejected" | "error";
 
@@ -31,6 +35,8 @@ export interface GenerateRequest {
   /** Called every second with the most activities placed so far. */
   onProgress?: (placed: number) => void;
   shouldStop?: () => boolean;
+  /** FET's settings for the files it writes, the changes from its defaults only (fetoutput.ts). */
+  output?: OutputSettings;
   /** Extra seconds after the time limit before the run is ended by force. */
   graceSeconds?: number;
 }
@@ -45,9 +51,6 @@ export interface GenerateResult {
   files: string[];
   outDir: string;
 }
-
-const M1 = 4294967087;
-const M2 = 4294944443;
 
 /** Six seed components that fet-cl accepts (MRG32k3a: the first three below m1, the others below m2, none all zero). */
 export function randomSeeds(): number[] {
@@ -118,7 +121,7 @@ export async function generate(req: GenerateRequest): Promise<GenerateResult> {
   const input = path.join(inDir, req.baseName + ".fet");
   writeFileSync(input, req.fet);
   const names = ["s10", "s11", "s12", "s20", "s21", "s22"];
-  const args = [`--inputfile=${input}`, `--outputdir=${outDir}`, `--timelimitseconds=${Math.floor(req.timeLimitSeconds)}`, "--exportcsv=true", ...names.map((k, i) => `--randomseed${k}=${req.seeds[i]}`)];
+  const args = [`--inputfile=${input}`, `--outputdir=${outDir}`, `--timelimitseconds=${Math.floor(req.timeLimitSeconds)}`, "--exportcsv=true", ...names.map((k, i) => `--randomseed${k}=${req.seeds[i]}`), ...outputArgs(req.output ?? {})];
   const child = spawn(engineBinary(req.engine), args, {
     cwd: req.workDir,
     env: { PATH: process.env.PATH ?? "/usr/bin:/bin", LANG: "C.UTF-8", HOME: req.workDir },

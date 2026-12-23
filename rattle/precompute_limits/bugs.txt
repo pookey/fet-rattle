@@ -20,3 +20,9 @@ src/hours.rt | if nd >= 0 && (n as u64) > (nd as u64).saturating_mul(internal.ho
 src/hours.rt | if nd >= 0 && (n as u64) > | if (n as u64) >
 src/hours.rt |         if total < 0 {\n            return Err(Stop::Internal(529));\n        }\n | 
 src/hours.rt | if nd >= 0 && (nd as u64) < (days as u64) { | if (nd as u64) < (days as u64) {
+# 5g
+src/gaps.rt | let (Some(l), Some(w)) = (limits.get_mut(t), weights.get_mut(t)) else { return Err(Stop::Internal(510)) }; | let (l, w) = (&mut limits[t], &mut weights[t]);
+src/gaps.rt | let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(511)) }; | let name = &internal.teacher_names[t];
+src/hours.rt | let Some(&limit) = of.get(t) else { return Err(Stop::Internal(526)) }; | let limit = of[t];
+src/hours.rt | let (Some(&c), Some(b)) = (counted.get(t), busy.get_mut(t)) else { return Err(Stop::Internal(525)) }; | let (c, b) = (counted[t], &mut busy[t]);
+src/students.rt | let Some(&limit) = of.get(s) else { return Err(Stop::Internal(806)) }; | let limit = of[s];

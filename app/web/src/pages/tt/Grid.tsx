@@ -1,11 +1,12 @@
 import { useQuery } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CalendarX2, Lock, Printer, Search } from "lucide-react";
+import { CalendarX2, FileSpreadsheet, Lock, Printer, Search } from "lucide-react";
 import { Publish } from "./Publish";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { engineName } from "../../../../src/engine/engines";
 import { api, type FetModel, type Job, type Placement, type PupilsResponse } from "../../api";
+import { CsvDialog } from "../../components/CsvDialog";
 import { EmptyState, Spinner } from "../../components/ui";
 import { useModel, useModelAt, useTimetableIds } from "../../useTimetable";
 import { WeekGrid, type View, type WeekActions } from "../../components/WeekGrid";
@@ -77,6 +78,7 @@ export function GridPage() {
   const send = useEdit();
   const [opened, setOpened] = useState<number | null>(null);
   const [unlocking, setUnlocking] = useState(false);
+  const [csv, setCsv] = useState(false);
   // Locks are the latest revision's. A lesson locked at one other time than the timetable gave it has been moved there, and is
   // shown where it was moved to until the next generation.
   const locks = useMemo(() => (head.data ? locksOf(head.data.model) : new Map()), [head.data]);
@@ -184,11 +186,15 @@ export function GridPage() {
             <Lock className="size-4" /> Lock or unlock
           </button>
         )}
+        <button type="button" className="btn-secondary" onClick={() => setCsv(true)}>
+          <FileSpreadsheet className="size-4" /> CSV
+        </button>
         <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view })}`} relative="path">
           <Printer className="size-4" /> Print all
         </Link>
       </div>
       {jobId && <Publish jobId={jobId} />}
+      <CsvDialog open={csv} onOpenChange={setCsv} org={org} tt={tt} job={jobId} />
       {moved.size > 0 && (
         <div className="card flex flex-wrap items-center gap-3 border-accent-300 px-4 py-3 text-sm">
           <span className="flex-1">

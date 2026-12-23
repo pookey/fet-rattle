@@ -1,8 +1,8 @@
 //! Max hours daily, for teachers and for students, and activities longer than such a limit.
 //! Original: `generate_pre.cpp`, `computeTeachersMaxHoursDaily` (line 8025), `computeSubgroupsMaxHoursDaily` (3403) and
 //! `checkMaxHoursForActivityDuration` (6541), their parts for the Official mode. A teacher's days are chosen with max days per
-//! week; students' max days isn't ported, so every day is available to a subgroup. The parts on max hours continuously and on
-//! activity tags have no constraint to check.
+//! week; students' max days isn't ported, so every day is available to a subgroup. The part on
+//! activity tags has no constraint to check.
 
 use model::number::{digits, write_int};
 use model::text::{Text, add, fill, text};
@@ -23,7 +23,7 @@ pub struct Two {
     pub under_full: bool,
 }
 
-fn none(n: usize) -> Two {
+pub fn none(n: usize) -> Two {
     let mut two = Two { max1: Vec::new(), weight1: Vec::new(), max2: Vec::new(), weight2: Vec::new(), under_full: false };
     for _ in 0..n {
         two.max1.push(-1);
@@ -77,7 +77,7 @@ const S_TOO_MANY: &[u8] = b"Cannot optimize for subgroup %1, because there are t
 const S_SLOTS: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint of type max %2 hours daily with 100% weight which cannot be respected because of number of days per week, number of hours per day, students (set) max days per week, students set not available and/or breaks. The number of total hours for this subgroup is %3 and the number of available slots is, considering max hours daily and all other constraints, %4.\n\nPlease modify your data accordingly and try again";
 
 /// The constraints of one kind, for all or for some: `who` is `None` for all of the `n`.
-fn apply(two: &mut Two, who: &Option<Vec<usize>>, n: usize, limit: i32, weight: i64, names: &Vec<Text>, too_many: &[u8], log: &mut Log)
+pub fn apply(two: &mut Two, who: &Option<Vec<usize>>, n: usize, limit: i32, weight: i64, names: &Vec<Text>, too_many: &[u8], log: &mut Log)
     -> Result<bool, Stop>
 {
     let mut all: Vec<usize> = Vec::new();
@@ -175,6 +175,9 @@ pub fn subgroups(internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, ma
 const TEACHER_LONGER: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint teacher(s) max %3 hours daily with weight = 100% for the teacher %4. The activity's duration is higher than the teacher's max hours daily. Please correct and try again.";
 const SUBGROUP_LONGER: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint students (set) max %3 hours daily with weight = 100% for the subgroup %4. The activity's duration is higher than the subgroup's max hours daily. Please correct and try again.";
 
+const TEACHER_LONGER_RUN: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint teacher(s) max %3 hours continuously with weight = 100% for the teacher %4. The activity's duration is higher than the teacher's max hours continuously. Please correct and try again.";
+const SUBGROUP_LONGER_RUN: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint students (set) max %3 hours continuously with weight = 100% for the subgroup %4. The activity's duration is higher than the subgroup's max hours continuously. Please correct and try again.";
+
 /// The two limits of one teacher or subgroup against one activity.
 fn longer(two: &Two, i: usize, id: i32, duration: usize, template: &[u8], name: &Text, log: &mut Log) -> Result<bool, Stop> {
     let mut ok = true;
@@ -189,17 +192,19 @@ fn longer(two: &Two, i: usize, id: i32, duration: usize, template: &[u8], name: 
     Ok(ok)
 }
 
-/// `checkMaxHoursForActivityDuration`.
-pub fn check_durations(internal: &Internal, teachers: &Two, subgroups: &Two, log: &mut Log) -> Result<(), Stop> {
+/// `checkMaxHoursForActivityDuration`: the limits on a day and then those on hours continuously (`..._run`).
+pub fn check_durations(internal: &Internal, teachers: &Two, teacher_run: &Two, subgroups: &Two, subgroup_run: &Two, log: &mut Log) -> Result<(), Stop> {
     let mut ok = true;
     for act in &internal.activities {
         for &t in &act.teachers {
             let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1007)) };
             ok = longer(teachers, t, act.id, act.duration, TEACHER_LONGER, name, log)? && ok;
+            ok = longer(teacher_run, t, act.id, act.duration, TEACHER_LONGER_RUN, name, log)? && ok;
         }
         for &s in &act.subgroups {
             let Some(name) = internal.students.subgroups.get(s) else { return Err(Stop::Internal(1008)) };
             ok = longer(subgroups, s, act.id, act.duration, SUBGROUP_LONGER, name, log)? && ok;
+            ok = longer(subgroup_run, s, act.id, act.duration, SUBGROUP_LONGER_RUN, name, log)? && ok;
         }
     }
     if !ok {

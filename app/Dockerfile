@@ -26,6 +26,13 @@ RUN cmake -G Ninja -S /fet -B /b -DCOMMAND_LINE_ONLY=ON -DCMAKE_BUILD_TYPE=Relea
  && cmake --build /b --parallel \
  && find /b -name fet-cl -type f -exec cp {} /fet-cl \;
 
+# ---- FET's translations, for the language of the files it writes (--language). fet-cl looks for them in ../share/fet/translations
+# beside itself (src/cl/fetcl.cpp, setLanguage).
+FROM ubuntu:26.04 AS translations
+RUN apt-get update && apt-get install -y --no-install-recommends qt6-l10n-tools && rm -rf /var/lib/apt/lists/*
+COPY --from=fet-source /fet/translations /src
+RUN mkdir /qm && for f in /src/fet_*.ts; do /usr/lib/qt6/bin/lrelease -silent "$f" -qm "/qm/$(basename "$f" .ts).qm"; done && ls /qm | wc -l
+
 # ---- the two faster engines, built with Clang guided by a profile of real runs. They train here, so the profile suits this
 # processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.1: the same results as the original, about twice
 # as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.1-search: other results, faster still
@@ -80,6 +87,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs python3 
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
 COPY --from=engine-fast /fet-cl /fet-cl-search /usr/local/bin/
 COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl-original
+COPY --from=translations /qm /usr/local/share/fet/translations
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING
 COPY patches /opt/fet/patches

@@ -3,13 +3,14 @@
 ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
-use crate::board::Board;
-use crate::learn::{Bar, Rates};
-use crate::masks::Masks;
 use crate::rooms::{Choice, append, shuffle};
 use crate::view::View;
 use generate_input::{Sizes, Stop};
 use rng::Rng;
+use speed_board::Board;
+use speed_board::learn::{Bar, Rates};
+use speed_limits::Week;
+use speed_ties::Spare;
 use std::num::MaybeNan;
 use table::{ANY, Row};
 
@@ -18,9 +19,10 @@ pub struct Work {
     pub sizes: Sizes,
     /// The slots in a random order.
     pub slots: Row,
-    /// What has to go if the activity gets the slot that is being tried.
-    pub found: Row,
+    /// What has to go if the activity gets the slot that is being tried, and the week of a person whose limits are looked at.
     pub week: Week,
+    /// Space for the relations between activities.
+    pub spare: Spare,
     pub view: View,
     pub bar: Bar,
     /// In FET's own search, a slot with this many conflicts can't be chosen any more.
@@ -29,7 +31,7 @@ pub struct Work {
     pub learns: bool,
     pub fallback: usize,
     tries: usize,
-    ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) × (found.bound ≡ sizes.acts) },
+    ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) × (spare.sizes ≡ sizes) },
     ghost for_parts: { (week.sizes ≡ sizes) × (view.sizes ≡ sizes) × (choice.sizes ≡ sizes) },
 }
 
@@ -40,8 +42,8 @@ impl Work {
         Some(Work {
             sizes,
             slots: Row::new(sizes.slots, sizes.slots + 1, 0),
-            found: Row::empty(sizes.acts),
             week: Week::new(sizes)?,
+            spare: Spare::new(sizes),
             view: View::new(sizes)?,
             bar: Bar::new(learns),
             enough: usize::MAX,
@@ -86,38 +88,6 @@ impl Work {
         }
         self.tries -= 1;
         true
-    }
-}
-
-/// One teacher's week with the activity that is being tried and without what has to go.
-#[derive(Drop)]
-pub struct Week {
-    pub sizes: Sizes,
-    /// For each day, the hours with an activity.
-    pub days: Masks,
-    /// The hours and gaps of each day, and in the week.
-    pub costs: Row,
-    pub total: usize,
-    /// The activities that can go, and the places in that list of the best ones.
-    pub choices: Row,
-    pub ties: Row,
-    ghost fits: {
-        specs.MasksOf days 1 sizes.days × sized.RowOf costs sizes.days given.any × (choices.bound ≡ sizes.acts) × (ties.bound ≡ given.any)
-    },
-}
-
-impl Week {
-    pub fn new(sizes: Sizes) -> Option<Week>
-        ensures { (week : types.work-Week) → result ≡ Some week → week.sizes ≡ sizes }
-    {
-        Some(Week {
-            sizes,
-            days: Masks::new(1, sizes.days)?,
-            costs: Row::new(sizes.days, ANY, 0),
-            total: 0,
-            choices: Row::empty(sizes.acts),
-            ties: Row::empty(ANY),
-        })
     }
 }
 

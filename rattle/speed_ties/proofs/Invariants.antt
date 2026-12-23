@@ -1,0 +1,146 @@
+-- What stays true in each loop: nearly always that the bounds are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_ties.crate.given use
+    rank-impl-Rank-of-given,
+    ties-keep_together-given,
+    ties-keep_from_overlapping-given,
+    ties-keep_following-given,
+    ties-follows-given,
+    ties-keep_gaps-given,
+    rank-pick-given,
+    ends-can_begin-given,
+    ends-clear-given,
+    ends-clear_marked-given,
+    relations-keep_near-given,
+    relations-keep_grouped-given,
+    relations-keep_order-given,
+    relations-keep_whole-given,
+    three-keep_three-given,
+    chain-keep_chains-given,
+    chain-keep_chain-given,
+    chain-count_needed-given,
+    chain-count_between-given,
+    chain-sink_last-given,
+    either-keep_either-given,
+    either-keep_others-given,
+    either-list_side-given,
+    either-claim_all-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub rank-impl-Rank-of {𝓁} : rank-impl-Rank-of-given {𝓁, _}
+rank-impl-Rank-of = record { loop-i = λ now. ⊤; }
+
+abbrev pub ties-keep_together {𝓁} : ties-keep_together-given {𝓁, _}
+ties-keep_together = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-keep_from_overlapping {𝓁} : ties-keep_from_overlapping-given {𝓁, _}
+ties-keep_from_overlapping = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-keep_following {𝓁} : ties-keep_following-given {𝓁, _}
+ties-keep_following = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub ties-follows {𝓁} : ties-follows-given {𝓁, _}
+ties-follows = record { loop-hour = λ now. ⊤; }
+
+abbrev pub ties-keep_gaps {𝓁} : ties-keep_gaps-given {𝓁, _}
+ties-keep_gaps = record { loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub rank-pick {𝓁} : rank-pick-given {𝓁, _}
+rank-pick = record {
+  loop-i = λ now. now.ties.old.bound ≡ now.args.ties.old.bound;
+}
+
+abbrev pub ends-can_begin {𝓁} : ends-can_begin-given {𝓁, _}
+ends-can_begin = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub ends-clear {𝓁} : ends-clear-given {𝓁, _}
+ends-clear = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-k = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub ends-clear_marked {𝓁} : ends-clear_marked-given {𝓁, _}
+ends-clear_marked = record {
+  loop-place = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.seen.old.bound ≡ now.args.seen.old.bound);
+  loop-k = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.seen.old.bound ≡ now.args.seen.old.bound);
+}
+
+abbrev pub relations-keep_near {𝓁} : relations-keep_near-given {𝓁, _}
+relations-keep_near = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub relations-keep_grouped {𝓁} : relations-keep_grouped-given {𝓁, _}
+relations-keep_grouped = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub relations-keep_order {𝓁} : relations-keep_order-given {𝓁, _}
+relations-keep_order = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub relations-keep_whole {𝓁} : relations-keep_whole-given {𝓁, _}
+relations-keep_whole = record {
+  loop-own = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub three-keep_three {𝓁} : three-keep_three-given {𝓁, _}
+three-keep_three = record {
+  loop-k = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+}
+
+abbrev pub chain-keep_chains {𝓁} : chain-keep_chains-given {𝓁, _}
+chain-keep_chains = record {
+  loop-own = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+}
+
+abbrev pub chain-keep_chain {𝓁} : chain-keep_chain-given {𝓁, _}
+chain-keep_chain = record {
+  loop-k = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+}
+
+abbrev pub chain-count_needed {𝓁} : chain-count_needed-given {𝓁, _}
+chain-count_needed = record {
+  loop-place = λ now. now.spare.old.sizes ≡ now.args.spare.old.sizes;
+}
+
+abbrev pub chain-count_between {𝓁} : chain-count_between-given {𝓁, _}
+chain-count_between = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub chain-sink_last {𝓁} : chain-sink_last-given {𝓁, _}
+chain-sink_last = record {
+  loop-at = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub either-keep_either {𝓁} : either-keep_either-given {𝓁, _}
+either-keep_either = record {
+  loop-place = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+  loop-place-2 = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+}
+
+abbrev pub either-keep_others {𝓁} : either-keep_others-given {𝓁, _}
+either-keep_others = record {
+  loop-hour = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.spare.old.sizes ≡ now.args.spare.old.sizes);
+}
+
+abbrev pub either-list_side {𝓁} : either-list_side-given {𝓁, _}
+either-list_side = record {
+  loop-k = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub either-claim_all {𝓁} : either-claim_all-given {𝓁, _}
+either-claim_all = record {
+  loop-i = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}

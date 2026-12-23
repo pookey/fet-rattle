@@ -28,6 +28,11 @@ services:
       FET_BACKUP_DIR: /backups
       FET_BACKUP_KEEP: ${FET_BACKUP_KEEP:-14}
       FET_BACKUP_HOURS: ${FET_BACKUP_HOURS:-24}
+      # Generating stops while the disk is short of space, and a series keeps all of FET's files for its best few (README, "Disk space").
+      FET_MIN_FREE_MB: ${FET_MIN_FREE_MB:-2048}
+      FET_MIN_FREE_TMP_MB: ${FET_MIN_FREE_TMP_MB:-1536}
+      FET_MAX_SERIES: ${FET_MAX_SERIES:-100}
+      FET_SERIES_KEEP_FILES: ${FET_SERIES_KEEP_FILES:-5}
     volumes:
       - data:/data
       - ${FET_BACKUPS:-./backups}:/backups
@@ -49,6 +54,9 @@ services:
     # The check for impossible timetables, which runs beside FET, ends when it uses more than this. Empty FET_CHECK turns it off.
     environment:
       FET_CHECK_MEMORY_MB: ${FET_CHECK_MEMORY_MB:-450}
+      FET_MIN_FREE_MB: ${FET_MIN_FREE_MB:-2048}
+      FET_MIN_FREE_TMP_MB: ${FET_MIN_FREE_TMP_MB:-1536}
+      FET_SERIES_KEEP_FILES: ${FET_SERIES_KEEP_FILES:-5}
     volumes:
       - data:/data
     tmpfs:

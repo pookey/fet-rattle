@@ -94,7 +94,7 @@ pub fn limits(internal: &Internal, log: &mut Log) -> Result<Limits, Stop> {
 
 /// `mustComputeTimetableSubgroup` and `mustComputeTimetableSubgroups`: of the ported constraints, these two and min hours
 /// daily need a subgroup's timetable.
-pub fn counted(internal: &Internal, l: &Limits, min_weight: &Vec<i64>) -> Result<(Vec<bool>, Vec<Vec<usize>>), Stop> {
+pub fn counted(internal: &Internal, l: &Limits, limits: &[&Vec<i32>], min_weight: &Vec<i64>) -> Result<(Vec<bool>, Vec<Vec<usize>>), Stop> {
     let mut counted: Vec<bool> = Vec::new();
     for _ in 0..internal.students.subgroups.len() {
         counted.push(false);
@@ -104,7 +104,12 @@ pub fn counted(internal: &Internal, l: &Limits, min_weight: &Vec<i64>) -> Result
         let mut list = Vec::new();
         for &s in &act.subgroups {
             let (Some(&gw), Some(&ew), Some(&mw)) = (l.gaps_weight.get(s), l.early_weight.get(s), min_weight.get(s)) else { return Err(Stop::Internal(804)) };
-            if gw >= 0 || ew >= 0 || mw >= 0 {
+            let mut limited = false;
+            for of in limits {
+                let Some(&limit) = of.get(s) else { return Err(Stop::Internal(806)) };
+                limited = limited || limit >= 0;
+            }
+            if limited || gw >= 0 || ew >= 0 || mw >= 0 {
                 list.push(s);
                 let Some(c) = counted.get_mut(s) else { return Err(Stop::Internal(805)) };
                 *c = true;

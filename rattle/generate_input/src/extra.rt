@@ -1,11 +1,16 @@
 //! What version 3 of the input adds: the limits of the constraints that task 5b ported, one struct for each kind; and what
-//! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`.
+//! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`, and
+//! version 6 the rooms of `rooms.rt`, version 7 the runs of `runs.rt`, and version 8 the ends of `ends.rt`, and version 9 the relations of `relations.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
 ghost { use Rattle.table.specs as sized };
 
+use crate::ends::Ends;
 use crate::links::Ties;
+use crate::relations::Relations;
+use crate::rooms::Rooms;
+use crate::runs::Runs;
 use crate::{Numbers, ReadError, Sizes};
 use table::{ANY, Lists, Row};
 
@@ -21,7 +26,14 @@ pub struct Extra {
     pub days: MaxDays,
     pub student_days: StudentDays,
     pub ties: Ties,
-    ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) },
+    pub rooms: Rooms,
+    pub runs: Runs,
+    pub ends: Ends,
+    pub relations: Relations,
+    /// The version of the input, which says what there can be in it.
+    pub version: usize,
+    ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) × (rooms.sizes ≡ sizes) × (runs.sizes ≡ sizes) },
+    ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -101,10 +113,10 @@ pub struct StudentDays {
 
 impl Extra {
     /// Version 2 has none of these.
-    pub fn none(sizes: Sizes) -> Extra
-        ensures { result.sizes ≡ sizes }
+    pub fn none(sizes: Sizes) -> Result<Extra, ReadError>
+        ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
-        Extra {
+        Ok(Extra {
             sizes,
             students: Students::none(sizes),
             min: MinHours::none(sizes),
@@ -112,10 +124,16 @@ impl Extra {
             days: MaxDays::none(sizes),
             student_days: StudentDays::none(sizes),
             ties: Ties::none(sizes),
-        }
+            rooms: no_rooms(sizes)?,
+            runs: Runs::none(sizes),
+            ends: Ends::none(sizes),
+            relations: Relations::none(sizes),
+            version: 2,
+        })
     }
 
-    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5.
+    /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the
+    /// runs since 7, the ends since 8, the relations since 9.
     pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
@@ -125,7 +143,20 @@ impl Extra {
         let days = MaxDays::read(from, sizes)?;
         let student_days = if version >= 4 { StudentDays::read(from, sizes)? } else { StudentDays::none(sizes) };
         let ties = if version >= 5 { Ties::read(from, sizes)? } else { Ties::none(sizes) };
-        Ok(Extra { sizes, students, min, max, days, student_days, ties })
+        let rooms = if version >= 6 { Rooms::read(from, sizes)? } else { no_rooms(sizes)? };
+        let runs = if version >= 7 { Runs::read(from, sizes)? } else { Runs::none(sizes) };
+        let ends = if version >= 8 { Ends::read(from, sizes)? } else { Ends::none(sizes) };
+        let relations = if version >= 9 { Relations::read(from, sizes)? } else { Relations::none(sizes) };
+        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, version })
+    }
+}
+
+fn no_rooms(sizes: Sizes) -> Result<Rooms, ReadError>
+    ensures { (rooms : types.rooms-Rooms) → result ≡ Ok rooms → rooms.sizes ≡ sizes }
+{
+    match Rooms::none(sizes) {
+        Some(rooms) => Ok(rooms),
+        None => Err(ReadError::OtherFormat),
     }
 }
 

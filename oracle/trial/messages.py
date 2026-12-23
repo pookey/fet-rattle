@@ -4,6 +4,7 @@
 Every name is made up. Each case is a base school with one change; the comments say which message it is for.
 """
 import os
+import re
 import sys
 
 DAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri']
@@ -154,24 +155,181 @@ def together(kind, ids, w=100):
             '</ConstraintActivities%s>' % (kind, weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), kind))
 
 
-def school(acts, time, space=None, years=None, teachers=4):
+def day_gaps(n, t=None, w=100):
+    kind, who = ('TeacherMaxGapsPerDay', '<Teacher_Name>%s</Teacher_Name>' % t) if t else ('TeachersMaxGapsPerDay', '')
+    return '<Constraint%s>%s%s<Max_Gaps>%d</Max_Gaps><Active>true</Active><Comments></Comments></Constraint%s>' % (kind, weight(w), who, n, kind)
+
+
+def max_run(n, who=None, w=100, students_=False):
+    return max_hours(n, who, w, students_).replace('MaxHoursDaily', 'MaxHoursContinuously').replace('Maximum_Hours_Daily', 'Maximum_Hours_Continuously')
+
+
+def follow(first, second, w=100):
+    return ('<ConstraintTwoActivitiesConsecutive>%s<First_Activity_Id>%d</First_Activity_Id><Second_Activity_Id>%d</Second_Activity_Id>'
+            '<Active>true</Active><Comments></Comments></ConstraintTwoActivitiesConsecutive>' % (weight(w), first, second))
+
+
+def part_times(number, slots, starts, teacher='', students_='', subject='', duration='', w=100):
+    name, one, day = ('Starting_Times', 'Starting_Time', 'Preferred_Starting_') if starts else ('Time_Slots', 'Time_Slot', 'Preferred_')
+    return ('<ConstraintSubactivitiesPreferred{4}>{0}<Component_Number>{1}</Component_Number>{2}<Number_of_Preferred_{5}>{3}</Number_of_Preferred_{5}>{6}'
+            '<Active>true</Active><Comments></Comments></ConstraintSubactivitiesPreferred{4}>').format(
+                weight(w), number, about(teacher, students_, subject) + '<Duration>%s</Duration>' % duration, len(slots), name.replace('_', ''), name,
+                re.sub(r'(</?)(Day|Hour)>', r'\1%s\2>' % day, times('Preferred_' + one, slots)))
+
+
+def about(teacher='', students_='', subject='', tag=''):
+    return ('<Teacher_Name>%s</Teacher_Name><Students_Name>%s</Students_Name><Subject_Name>%s</Subject_Name><Activity_Tag_Name>%s</Activity_Tag_Name>'
+            % (teacher, students_, subject, tag))
+
+
+def last(i, w=100):
+    return ('<ConstraintActivityEndsStudentsDay>%s<Activity_Id>%d</Activity_Id><Active>true</Active><Comments></Comments>'
+            '</ConstraintActivityEndsStudentsDay>' % (weight(w), i))
+
+
+def all_last(teacher='', students_='', subject='', w=100):
+    return ('<ConstraintActivitiesEndStudentsDay>%s%s<Active>true</Active><Comments></Comments></ConstraintActivitiesEndStudentsDay>'
+            % (weight(w), about(teacher, students_, subject)))
+
+
+def min_gaps(ids, n, w=100):
+    return ('<ConstraintMinGapsBetweenActivities>%s<Number_of_Activities>%d</Number_of_Activities>%s<MinGaps>%d</MinGaps><Active>true</Active>'
+            '<Comments></Comments></ConstraintMinGapsBetweenActivities>' % (weight(w), len(ids), ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids), n))
+
+
+def preferred_room(kind, about, rooms, w=100):
+    """`about` has the fields before the rooms, as in <Subject>S0</Subject>. One room, or the kind with a list."""
+    if isinstance(rooms, str):
+        locked = '<Permanently_Locked>false</Permanently_Locked>' if kind == 'ActivityPreferredRoom' else ''
+        return ('<Constraint%s>%s%s<Room>%s</Room>%s<Active>true</Active><Comments></Comments></Constraint%s>'
+                % (kind, weight(w), about, rooms, locked, kind))
+    return ('<Constraint%ss>%s%s<Number_of_Preferred_Rooms>%d</Number_of_Preferred_Rooms>%s<Active>true</Active><Comments></Comments></Constraint%ss>'
+            % (kind, weight(w), about, len(rooms), ''.join('<Preferred_Room>%s</Preferred_Room>' % n for n in rooms), kind))
+
+
+def activity_room(i, rooms, w=100):
+    return preferred_room('ActivityPreferredRoom', '<Activity_Id>%d</Activity_Id>' % i, rooms, w)
+
+
+def students_home(s, rooms, w=100):
+    return preferred_room('StudentsSetHomeRoom', '<Students>%s</Students>' % s, rooms, w)
+
+
+def teacher_home(t, rooms, w=100):
+    return preferred_room('TeacherHomeRoom', '<Teacher>%s</Teacher>' % t, rooms, w)
+
+
+def room_off(room, slots, w=100):
+    return ('<ConstraintRoomNotAvailableTimes>%s<Room>%s</Room><Number_of_Not_Available_Times>%d</Number_of_Not_Available_Times>%s'
+            '<Active>true</Active><Comments></Comments></ConstraintRoomNotAvailableTimes>' % (weight(w), room, len(slots), times('Not_Available_Time', slots)))
+
+
+def relation(kind, inner, w=100):
+    return '<Constraint%s>%s%s<Active>true</Active><Comments></Comments></Constraint%s>' % (kind, weight(w), inner, kind)
+
+
+def id_list(ids):
+    return '<Number_of_Activities>%d</Number_of_Activities>' % len(ids) + ''.join('<Activity_Id>%d</Activity_Id>' % i for i in ids)
+
+
+def days_between(ids, n, w=100):
+    return relation('MaxDaysBetweenActivities', id_list(ids) + '<MaxDays>%d</MaxDays>' % n, w)
+
+
+def chain(ids, n, circle=False, w=100):
+    return relation('MaxDaysBetweenEachPairOfConsecutiveActivities', id_list(ids) + '<MaxDays>%d</MaxDays><Circular>%s</Circular>'
+                    % (n, str(circle).lower()), w)
+
+
+def span(ids, n, w=100):
+    return relation('ActivitiesMaxHourlySpan', id_list(ids) + '<MaxHourlySpan>%d</MaxHourlySpan>' % n, w)
+
+
+def whole(ids, w=100):
+    return relation('ActivitiesOverlapCompletelyOrDoNotOverlap', id_list(ids), w)
+
+
+def few(kind, ids, w=100):
+    """`kind` is TwoActivitiesGrouped, ThreeActivitiesGrouped, TwoActivitiesOrdered or TwoActivitiesOrderedIfSameDay."""
+    return relation(kind, ''.join('<%s_Activity_Id>%d</%s_Activity_Id>' % (n, i, n) for n, i in zip(('First', 'Second', 'Third'), ids)), w)
+
+
+def two_sets(first, second, w=100):
+    return relation('TwoSetsOfActivitiesOrdered', ''.join('<%s_Activities_Ids_Set>%s</%s_Activities_Ids_Set>' % (n, id_list(ids), n)
+                                                          for n, ids in (('First', first), ('Second', second))), w)
+
+
+def tags_apart(tags, w=100):
+    return relation('ActivityTagsNotOverlapping', '<Number_of_Activity_Tags>%d</Number_of_Activity_Tags>' % len(tags)
+                    + ''.join('<Activity_Tag>%s</Activity_Tag>' % t for t in tags), w)
+
+
+def tagged(act, *tags):
+    return act.replace('</Subject>', '</Subject>' + ''.join('<Activity_Tag>%s</Activity_Tag>' % t for t in tags))
+
+
+def edge(kind, i, w=100):
+    """`kind` is ActivityBeginsStudentsDay and the like."""
+    return relation(kind, '<Activity_Id>%d</Activity_Id>' % i, w)
+
+
+def edges(kind, teacher='', students_='', subject='', w=100):
+    """`kind` is ActivitiesBeginStudentsDay and the like."""
+    return relation(kind, about(teacher, students_, subject).replace('_Name>', '>'), w)
+
+
+# R4 and R5 have few seats.
+ROOMS = ''.join('<Room><Name>R%d</Name><Building></Building><Capacity>%d</Capacity><Virtual>false</Virtual><Comments></Comments></Room>' % (i, n)
+                for i, n in enumerate([30, 30, 100, 20, 9, 4]))
+
+
+def school(acts, time, space=None, years=None, teachers=4, rooms=''):
     years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] if years is None else years
     space = [basic_space()] if space is None else space
-    return ('<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.0">\n<Mode>Official</Mode>\n<Institution_Name>Example</Institution_Name>\n'
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n<fet version="7.14.1">\n<Mode>Official</Mode>\n<Institution_Name>Example</Institution_Name>\n'
             '<Comments></Comments>\n<Days_List><Number_of_Days>%d</Number_of_Days>%s</Days_List>\n'
             '<Hours_List><Number_of_Hours>%d</Number_of_Hours>%s</Hours_List>\n'
             '<Subjects_List><Subject><Name>S0</Name></Subject><Subject><Name>S1</Name></Subject></Subjects_List>\n'
-            '<Activity_Tags_List><Activity_Tag><Name>A0</Name></Activity_Tag></Activity_Tags_List>\n'
+            '<Activity_Tags_List>%s</Activity_Tags_List>\n'
             '<Teachers_List>%s</Teachers_List>\n<Students_List>%s</Students_List>\n'
-            '<Activities_List>%s</Activities_List>\n<Buildings_List></Buildings_List>\n<Rooms_List></Rooms_List>\n'
+            '<Activities_List>%s</Activities_List>\n<Buildings_List></Buildings_List>\n<Rooms_List>%s</Rooms_List>\n'
             '<Time_Constraints_List>%s</Time_Constraints_List>\n<Space_Constraints_List>%s</Space_Constraints_List>\n</fet>\n'
             % (len(DAYS), ''.join('<Day><Name>%s</Name></Day>' % d for d in DAYS), len(HOURS), ''.join('<Hour><Name>%s</Name></Hour>' % h for h in HOURS),
-               ''.join('<Teacher><Name>T%d</Name></Teacher>' % t for t in range(teachers)), students(years), ''.join(acts), ''.join(time), ''.join(space)))
+               ''.join('<Activity_Tag><Name>A%d</Name></Activity_Tag>' % t for t in range(4)),
+               ''.join('<Teacher><Name>T%d</Name></Teacher>' % t for t in range(teachers)), students(years), ''.join(acts), rooms, ''.join(time), ''.join(space)))
 
 
 def base_acts():
     return [activity(1, 'T0', 'C0', 1, 3, 1), activity(2, 'T0', 'C0', 1, 3, 1), activity(3, 'T0', 'C0', 1, 3, 1),
             activity(4, 'T1', 'C1', 2), activity(5, 'T2', ['C1a', 'C2']), activity(6, ['T2', 'T3'], 'C1b1'), activity(7, 'T3', 'C1b2', 2)]
+
+
+def relation_cases(c, own_school, own, with_inactive):
+    """Relations between activities and the ends of a day. 99 is inactive, and 60 to 67 have a duration of 1 or 2."""
+    two, order, on_day, three = 'TwoActivitiesGrouped', 'TwoActivitiesOrdered', 'TwoActivitiesOrderedIfSameDay', 'ThreeActivitiesGrouped'
+    c['apart'] = own_school([days_between([1, 60, 62], 1), days_between([60, 1], 0, 90), chain([1, 2, 3, 60], 1, True), chain([61, 63], 2, w=80),
+                             span([60, 61], 3), span([61, 60, 65], 2, 70), whole([61, 63, 65])])
+    c['apart-wrong'] = own_school([whole([60, 61]), whole([60, 62])])
+    c['apart-inactive'] = own_school([days_between([1, 99], 1), chain([1, 99], 1), span([99, 60], 3), whole([99, 61]), days_between([99, 1, 60], 2),
+                                      whole([99, 61, 63])])
+    c['whole-weak'] = own_school([whole([61, 63], 95), whole([63, 65], 50)])
+    c['few-inactive'] = own_school([few(two, [1, 99]), few(order, [99, 1]), few(on_day, [99, 60]), few(three, [60, 99, 1])])
+    c['few-order'] = own_school([few(two, [66, 1]), few(two, [62, 64], 80), few(two, [64, 66], 85), few(two, [63, 1], 79.9), few(three, [65, 67, 60]),
+                                 few(order, [67, 61]), few(on_day, [61, 65]), few(two, [1, 66], 90)])
+    c['sets-wrong'] = own_school([two_sets([99, 60], [99]), two_sets([99], [60]), two_sets([60, 61], [62, 61, 60])])
+    c['sets'] = own_school([two_sets([60, 99, 61], [62, 99]), two_sets([1], [2, 60], 90)])
+    marked = [tagged(a, *t) for a, t in zip(own, [('A0',), ('A1',), (), ('A0', 'A1', 'A2'), ('A1', 'A2')] + [()] * len(own))]
+    c['tags'] = own_school([tags_apart(['A0', 'A3'], 90)], marked[:3] + own[3:4] + [tagged(own[4], 'A3')] + own[5:])
+    c['tags-both'] = own_school([tags_apart(['A0', 'A1', 'A2']), tags_apart(['A1', 'A2'], 50)], marked)
+    c['tags-unused'] = own_school([tags_apart(['A0', 'A3']), tags_apart(['A3', 'A1'], 80)], marked)
+    c['tags-clash'] = own_school([tags_apart(['A0', 'A3']), together('SameStartingTime', [60, 1])], [tagged(own[0], 'A0')] + own[1:7] + [tagged(own[7], 'A3')] + own[8:])
+    ends = ['%sStudentsDay', '%sTeachersDay']
+    c['ends'] = own_school([k for e in ends for k in [
+        edge('Activity' + e % 'Begins', 60), edge('Activity' + e % 'Ends', 61, 90), edge('Activity' + e % 'BeginsOrEnds', 62, 70),
+        edges('Activities' + e % 'Begin', 'T1'), edges('Activities' + e % 'End', students_='C1b', w=95),
+        edges('Activities' + e % 'BeginOrEnd', subject='S0', w=60)]])
+    c['ends-useless'] = own_school([edges('Activities' + e % k, 'T1', 'C0') for e in ends for k in ('Begin', 'End', 'BeginOrEnd')])
+    c['ends-inactive'] = with_inactive([edge('Activity' + e % k, i, 100 - i) for e in ends for k in ('Begins', 'Ends', 'BeginsOrEnds') for i in (3, 2)])
 
 
 def cases():
@@ -239,8 +397,8 @@ def cases():
     own = acts + [activity(60 + i, 'T%d' % (4 + i), 'D%d' % i, duration=1 + i % 2) for i in range(8)] + [activity(99, 'T0', 'C0', active=False)]
     own_years = [('C0', []), ('C1', [('C1a', []), ('C1b', ['C1b1', 'C1b2'])]), ('C2', [])] + [('D%d' % i, []) for i in range(8)]
 
-    def own_school(time):
-        return school(own, [basic_time()] + time, teachers=12, years=own_years)
+    def own_school(time, of=own):
+        return school(of, [basic_time()] + time, teachers=12, years=own_years)
 
     c['same-time-clash'] = own_school([together('SameStartingTime', [1, 2])])
     c['same-time-clash-weak'] = own_school([together('SameStartingTime', [1, 60, 2, 3], 95)])
@@ -254,6 +412,51 @@ def cases():
                                        together('NotOverlapping', [66, 60], 81)])
     c['together-inactive'] = own_school([together(k, [1, 99]) for k in ('SameStartingTime', 'SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
     c['together'] = own_school([together(k, [60, 62, 64]) for k in ('SameStartingHour', 'SameStartingDay', 'NotOverlapping')])
+
+    c['day-gaps-weights'] = school(acts, [basic_time(), day_gaps(3), day_gaps(2, 'T0', 90), day_gaps(1, w=80), teacher_gaps('T0', 2, 90)])
+    c['day-gaps'] = school(acts, [basic_time(), day_gaps(3), day_gaps(2, 'T0'), day_gaps(5, 'T1'), teachers_gaps(1)])
+    c['run-too-many'] = school(acts, [basic_time(), max_run(6), max_run(5, 'T1', 95), max_run(4, 'T1', 90),
+                                      max_run(6, students_=True), max_run(5, 'C1', 95, True), max_run(4, 'C1b', 90, True)])
+    c['run-duration'] = school(acts + [activity(20, 'T3', 'C1b1', duration=3)], [basic_time(), max_run(2, 'T3'), max_hours(2, 'T3'), max_run(1, 'T3', 100),
+                               max_run(2, 'C1', students_=True), max_hours(2, 'C1', students_=True), max_run(1, 'C1b1', 90, True)])
+    c['run-duration-weak'] = school(acts, [basic_time(), max_run(1, w=95), max_run(1, 'C1', 50, True)])
+    c['run'] = school(acts, [basic_time(), max_run(5), max_run(4, 'T0', 99), max_run(5, 'C0', 90, True), max_run(3, students_=True)])
+    c['follow-inactive'] = own_school([follow(1, 99), follow(99, 60), follow(60, 61)])
+    c['follow-itself'] = own_school([follow(60, 60), follow(61, 62)])
+    c['follow-order'] = own_school([follow(66, 1), follow(62, 64, 80), follow(64, 66, 85), follow(63, 1, 79.9), follow(65, 67),
+                                    together('SameStartingTime', [67, 61]), follow(63, 65, 90)])
+
+    c['parts'] = school(acts, [basic_time(), part_times(1, week, True), part_times(2, week[:9], False, w=90), part_times(3, week, True, teacher='T0', w=80),
+                               part_times(1, week[5:], False, students_='C1', duration='2', w=95)])
+    c['parts-useless'] = school(acts, [basic_time(), part_times(4, week, True), part_times(2, week, False, teacher='T1', subject='S0', w=90),
+                                       part_times(0, week, False)])
+    c['parts-inactive'] = school(inactive, [basic_time(), part_times(3, week, True, w=80), part_times(2, week, False), part_times(1, week, True)])
+    c['last'] = school(acts, [basic_time(), last(4), last(1, 90), all_last('T0', w=95), all_last('T2', 'C1', w=70), last(5, 60)])
+    c['last-useless'] = school(acts, [basic_time(), all_last('T1', 'C0'), all_last(subject='S1', w=50), all_last(students_='C1b')])
+    c['last-inactive'] = school(inactive, [basic_time(), last(3), last(2), all_last('T0', w=80)])
+    c['min-gaps'] = school(acts, [basic_time(), min_gaps([1, 2, 4], 2), min_gaps([4, 1], 3, 90), min_gaps([5, 6], 1, 50)])
+    c['min-gaps-duplicate'] = school(acts, [basic_time(), min_gaps([1, 2, 1], 2), min_gaps([4, 4], 1)])
+    c['min-gaps-inactive'] = school(inactive, [basic_time(), min_gaps([3, 1], 2), min_gaps([3, 1, 2], 1, 75)])
+
+    relation_cases(c, own_school, own, lambda time: school(inactive, [basic_time()] + time))
+
+    def roomy(space, time=(), of=acts):
+        return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)
+
+    c['min-above-max'] = school(acts, [basic_time(), teacher_min(2, 'T1'), max_hours(1, 'T1', 90), teacher_min(2, 'T0'), max_hours(1, w=95),
+                                       students_min(2, 'C1'), max_hours(1, 'C1b', 80, True)])
+    c['rooms'] = roomy([students_home('C0', 'R0'), teacher_home('T0', ['R1', 'R0'], 95), activity_room(4, ['R2', 'R0', 'R3']), activity_room(4, 'R0', 90),
+                        activity_room(4, ['R3', 'R2']), room_off('R0', [(0, 0), (1, 1)]), room_off('R0', [(0, 0), (2, 1)], 80)])
+    c['rooms-home-twice'] = roomy([students_home('C0', 'R0'), students_home('C0', ['R1']), teacher_home('T1', 'R1'), teacher_home('T1', 'R1', 50)])
+    c['rooms-no-home'] = roomy([students_home('C0', 'R0'), teacher_home('T0', ['R1', 'R2'], 70)])
+    c['rooms-no-preferred'] = roomy([activity_room(4, ['R0', 'R1']), activity_room(4, ['R2']), activity_room(5, 'R2')])
+    c['rooms-too-small'] = roomy([activity_room(4, ['R3', 'R4']), activity_room(6, 'R4', 60), activity_room(7, 'R5'), students_home('C0', ['R4', 'R5'])])
+    c['rooms-home-full'] = roomy([students_home('C0', 'R0'), room_off('R0', [(d, h) for d in range(5) for h in range(6) if (d, h) not in [(0, 0), (3, 3)]])])
+    c['rooms-inactive'] = roomy([activity_room(3, 'R0'), activity_room(3, ['R0', 'R1'], 50), activity_room(4, 'R0')], of=inactive)
+    c['rooms-order'] = roomy([activity_room(5, 'R2'), activity_room(4, ['R0', 'R1', 'R2'], 85), activity_room(4, ['R1', 'R2'], 85), activity_room(7, 'R2', 79.9),
+                              activity_room(1, ['R0', 'R1'], 99), room_off('R2', [(0, 0), (0, 1), (1, 1)], 80), room_off('R1', [(4, 4)], 79)])
+    c['rooms-fixed'] = roomy([activity_room(4, 'R0'), activity_room(5, ['R1', 'R2'])],
+                             [preferred_start(4, 0, 0, 100), preferred_start(5, 1, 1, 100), preferred_start(1, 1, 1, 100)])
     return c
 
 

@@ -1,5 +1,7 @@
 // The app's calls to its API. Types are shared with the server where they describe the same data.
 import type { EngineId } from "../../src/engine/engines";
+import type { Series } from "../../src/engine/series";
+import type { OutputSettings } from "../../src/engine/fetoutput";
 import type { Activity, FetModel, Summary } from "../../src/translator/model";
 import type { Finding, Placement, SoftConflicts } from "../../src/translator/results";
 
@@ -52,6 +54,9 @@ export interface AppConfig {
   providers: { id: string; name: string }[];
   sourceUrl: string;
   maxTimeLimitSeconds: number;
+  /** The most timetables one series may have, and how many of its best keep all of FET's files (src/server/config.ts). */
+  maxSeries?: number;
+  seriesKeepFiles?: number;
 }
 
 
@@ -102,6 +107,9 @@ export interface JobResult {
   warnings?: string[];
   /** What the check beside FET found; none if FET made a timetable or refused the data. */
   finding?: Finding;
+  /** Only the files the app needs were kept of FET's files (src/worker/main.ts, trimSeries), with why if it was the disk. */
+  trimmed?: boolean;
+  trimmedForSpace?: string;
 }
 
 export interface Job {
@@ -111,7 +119,11 @@ export interface Job {
   outcome: string | null;
   progress: { placed: number; total: number; at: number; proved?: boolean; finding?: Finding } | null;
   /** restarts: how many times it started over after its worker stopped (src/worker/main.ts, requeue). */
-  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number };
+  /** series: which of several timetables generated one after another this is (src/engine/series.ts). */
+  settings: { timeLimitSeconds: number; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings };
+  /** FET's total of soft conflicts; in the list of jobs only. */
+  softTotal?: string | null;
+  softBroken?: number | null;
   seeds?: number[];
   log?: string;
   error?: string | null;

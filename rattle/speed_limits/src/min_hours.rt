@@ -1,0 +1,125 @@
+//! Students' min hours daily, as in `generate_students::group_min`, which cites the original.
+
+use crate::rules::{Rules, int, rules_of};
+use crate::week::{Part, Week};
+use generate_input::chance::skip;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+
+/// Finds what else has to go so that the activity's subgroups can have enough hours on each day. False if that isn't possible.
+pub fn limit_group_min(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.min_hours;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        if !skip(p.extra.min.subgroup_weight1.get(who), rng) && !fill_days(p, f, b, week, rng, t, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+#[derive(Clone, Copy)]
+struct Need {
+    rules: Rules,
+    min: i64,
+    empty_ok: bool,
+    limit: i64,
+}
+
+fn fill_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, group: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (group < p.now.sizes.subgroups) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let who = p.sizes.teachers + group;
+    let need = Need {
+        rules: rules_of(p, group, 0),
+        min: int(p.extra.min.subgroup1.get(group)),
+        empty_ok: p.extra.min.empty.get(group) == 1,
+        limit: int(p.extra.students.hours.get(group)),
+    };
+    week.plan(f, b, t, who);
+    if fits(need, week) {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while !fits(need, week) {
+        let mut gone = week.pick(f, b, rng, t, who, Part::Last)?;
+        if gone.is_none() {
+            gone = week.pick(f, b, rng, t, who, Part::First)?;
+        }
+        if gone.is_none() {
+            gone = week.pick(f, b, rng, t, who, Part::All)?;
+        }
+        let Some(one) = gone else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, one)?;
+    }
+    Ok(true)
+}
+
+/// What the days need: `_remG` and `_totalH`, the gaps that raising each day to the limit can't fill, and the hours.
+#[derive(Clone, Copy)]
+struct Sum {
+    rest: i64,
+    total: i64,
+}
+
+/// `_ok` and `ok` of the original: whether that fits in the subgroup's hours and the gaps that its other constraints allow.
+fn fits(need: Need, week: &Week) -> bool {
+    let rules = need.rules;
+    let mut sum = Sum { rest: 0, total: 0 };
+    for day in 0..week.sizes.days {
+        let counts = week.day(day);
+        sum = if rules.early && !rules.gaps { add_early(need, sum, counts) } else { add_day(need, sum, counts) };
+    }
+    let mut room = need.limit;
+    if rules.early {
+        room = room.saturating_add(rules.early_limit);
+    }
+    if rules.gaps {
+        room = room.saturating_add(rules.gaps_limit);
+    }
+    sum.rest.saturating_add(sum.total) <= room && sum.total <= need.limit
+}
+
+/// With early beginnings and no max gaps.
+fn add_early(need: Need, sum: Sum, day: (usize, usize, usize)) -> Sum {
+    let hours = int(day.0);
+    if need.empty_ok && hours == 0 {
+        return sum;
+    }
+    if hours < need.min {
+        return Sum { rest: sum.rest, total: sum.total.saturating_add(need.min) };
+    }
+    let total = sum.total.saturating_add(hours);
+    if day.2 == 1 {
+        return Sum { rest: sum.rest.saturating_add(1), total };
+    }
+    Sum { rest: sum.rest, total: if day.2 >= 2 { total.saturating_add(1) } else { total } }
+}
+
+fn add_day(need: Need, sum: Sum, day: (usize, usize, usize)) -> Sum {
+    let hours = int(day.0);
+    let mut rest: i64 = 0;
+    if need.rules.early {
+        rest = rest.saturating_add(int(day.2));
+    }
+    if need.rules.gaps {
+        rest = rest.saturating_add(int(day.1));
+    }
+    let mut total = sum.total;
+    if !need.empty_ok || hours > 0 {
+        if hours < need.min {
+            rest = rest.saturating_sub(need.min.saturating_sub(hours));
+            total = total.saturating_add(need.min);
+        } else {
+            total = total.saturating_add(hours);
+        }
+    }
+    Sum { rest: if rest > 0 { sum.rest.saturating_add(rest) } else { sum.rest }, total }
+}

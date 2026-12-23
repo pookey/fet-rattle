@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, Settings2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { DEFAULT_ENGINE, ENGINES, engineName, type EngineId } from "../../../../src/engine/engines";
+import { MAX_TIMETABLES, seriesOrder } from "../../../../src/engine/series";
 import { api, type Job, type TimetableInfo } from "../../api";
 import { useConfig } from "../../App";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
 import { Clash, CheckNote } from "./Finding";
+import { FetOutputDialog, lastOutput, rememberOutput } from "./FetOutput";
+import { languageName } from "../../../../src/engine/fetlang";
+import type { OutputSettings } from "../../../../src/engine/fetoutput";
 import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
 const LIMITS = [
@@ -50,6 +54,9 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   const qc = useQueryClient();
   const config = useConfig();
   const [limit, setLimit] = useState(120);
+  const [count, setCount] = useState(1);
+  const maxCount = Math.min(MAX_TIMETABLES, config.data?.maxSeries ?? MAX_TIMETABLES);
+  const countOk = Number.isInteger(count) && count >= 1 && count <= maxCount;
   const jobs = useQuery({
     queryKey: ["jobs", org, tt],
     queryFn: () => api.get<Job[]>(`/orgs/${org}/timetables/${tt}/jobs`),
@@ -58,14 +65,23 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   // The engine this timetable last used, until another is picked. None while that is still loading, so that a quick click can't start the wrong one.
   const [picked, setPicked] = useState<EngineId | null>(null);
   const engine = picked ?? (jobs.isPending ? null : (jobs.data?.[0]?.settings.engine ?? DEFAULT_ENGINE));
+  // FET's settings for its files: as this timetable last used them, or as last saved in this browser, until changed here.
+  const [pickedOutput, setPickedOutput] = useState<OutputSettings | null>(null);
+  const output = pickedOutput ?? (jobs.data?.length ? (jobs.data[0].settings.output ?? {}) : lastOutput());
+  const [outputOpen, setOutputOpen] = useState(false);
+  const outputChanges = Object.keys(output).length;
   const start = useMutation({
-    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs", org, tt] }),
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined, count, output }),
+    onSuccess: (r) => {
+      setSelected(r.id);
+      return qc.invalidateQueries({ queryKey: ["jobs", org, tt] });
+    },
   });
   const canEdit = info.role !== "viewer";
   const active = jobs.data?.find((j) => j.state === "queued" || j.state === "running");
   const [selected, setSelected] = useState<string | null>(null);
   const shown = selected ?? jobs.data?.[0]?.id ?? null;
+  const shownJob = jobs.data?.find((j) => j.id === shown);
 
   return (
     <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_22rem]">
@@ -118,9 +134,52 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
               ))}
             </div>
           </fieldset>
+          <div className="mt-4">
+            <span className="label" id="fet-files">
+              FET's files
+            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="muted text-sm">{outputChanges ? `${outputChanges} setting${outputChanges === 1 ? "" : "s"} changed from FET's defaults.` : "FET's default settings for its HTML timetables and other files."}</span>
+              <button type="button" className="btn-secondary" onClick={() => setOutputOpen(true)} disabled={!canEdit} aria-describedby="fet-files">
+                <Settings2 className="size-4" /> Settings for FET's files
+              </button>
+            </div>
+            <FetOutputDialog
+              open={outputOpen}
+              onOpenChange={setOutputOpen}
+              value={output}
+              onSave={(o) => {
+                setPickedOutput(o);
+                rememberOutput(o);
+              }}
+            />
+          </div>
+          <fieldset className="mt-4" disabled={!canEdit}>
+            <legend className="label">How many timetables</legend>
+            <div className="flex flex-wrap items-center gap-3">
+              <input
+                type="number"
+                className="input w-24"
+                min={1}
+                max={maxCount}
+                value={Number.isNaN(count) ? "" : count}
+                onChange={(e) => setCount(e.target.valueAsNumber)}
+                aria-label="How many timetables"
+                aria-describedby="count-help"
+                aria-invalid={!countOk}
+              />
+              <span id="count-help" className="muted text-sm">
+                {countOk && count > 1
+                  ? `${count} timetables, one after another, each from its own random start, so the longest it can take is ${duration(count * limit * 1000)}. They are listed from the fewest soft conflicts to the most, as FET does when it generates multiple, and you keep the one you like.`
+                  : countOk
+                    ? "Make more than one to compare them and keep the best."
+                    : `Give a whole number from 1 to ${maxCount.toLocaleString()}.`}
+              </span>
+            </div>
+          </fieldset>
           <div className="mt-5 flex items-center gap-3">
-            <button className="btn-primary" disabled={!canEdit || !engine || start.isPending || !!active || info.summary.activities === 0} onClick={() => start.mutate()}>
-              {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} Start generating
+            <button className="btn-primary" disabled={!canEdit || !engine || start.isPending || !!active || info.summary.activities === 0 || !countOk} onClick={() => start.mutate()}>
+              {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} {count > 1 && countOk ? `Generate ${count} timetables` : "Start generating"}
             </button>
             {active && <span className="muted text-sm">A generation is already running.</span>}
             {!canEdit && <span className="muted text-sm">Viewers can't start a generation.</span>}
@@ -131,6 +190,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
             </div>
           )}
         </div>
+        {shownJob?.settings.series && <SeriesCard jobs={jobs.data!} seriesId={shownJob.settings.series.id} shown={shown!} onPick={setSelected} />}
         {shown && <JobCard id={shown} canEdit={canEdit} />}
       </div>
       <div className="card h-fit">
@@ -147,6 +207,7 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
                     <span className="muted text-xs">
                       revision {j.revision} · limit {duration(j.settings.timeLimitSeconds * 1000)}
                       {engineName(j.settings.engine) && ` · ${engineName(j.settings.engine)}`}
+                      {j.settings.series && ` · timetable ${j.settings.series.number} of ${j.settings.series.count}`}
                     </span>
                   </span>
                   <OutcomeBadge job={j} />
@@ -160,7 +221,63 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   );
 }
 
+/** FET's list of the timetables it generated in a series, from the best to the worst (src/engine/series.ts, seriesOrder). */
+function SeriesCard({ jobs, seriesId, shown, onPick }: { jobs: Job[]; seriesId: string; shown: string; onPick: (id: string) => void }) {
+  const mine = jobs.filter((j) => j.settings.series?.id === seriesId);
+  const count = mine[0]?.settings.series?.count ?? 0;
+  const ordered = seriesOrder(mine.map((j) => ({ ...j, number: j.settings.series!.number, placed: j.progress?.placed ?? 0, softTotal: j.softTotal ?? null })));
+  const done = mine.filter((j) => j.state !== "queued" && j.state !== "running").length;
+  const going = mine.some((j) => j.state === "queued" || j.state === "running");
+  const ended = !going && done < count;
+  const complete = mine.filter((j) => j.outcome === "solved").length;
+  return (
+    <div className="card">
+      <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-slate-200 px-5 py-3 dark:border-slate-800">
+        <h2 className="font-semibold">
+          {count} timetables, best first
+        </h2>
+        <span className="muted text-sm" aria-live="polite">
+          {done} of {count} done{complete ? `, ${complete} complete` : ""}
+          {ended ? ". The rest weren't made, because one was stopped or failed." : ""}
+        </span>
+      </div>
+      <ol className="max-h-80 divide-y divide-slate-100 overflow-y-auto dark:divide-slate-800">
+        {ordered.map((j, i) => (
+          <li key={j.id}>
+            <button onClick={() => onPick(j.id)} aria-current={j.id === shown ? "true" : undefined} className={clsx("flex w-full items-center justify-between gap-3 px-5 py-2.5 text-left text-sm hover:bg-slate-50 dark:hover:bg-slate-800/50", j.id === shown && "bg-slate-50 dark:bg-slate-800/50")}>
+              <span>
+                <span className="font-medium" data-series-name>
+                  Timetable {j.number}
+                </span>
+                {i === 0 && j.outcome === "solved" && <span className="ml-2 text-xs font-medium text-emerald-700 dark:text-emerald-300">{going ? "best so far" : "best"}</span>}
+                <span className="muted block text-xs">
+                  {j.outcome === "solved"
+                    ? j.softBroken
+                      ? `${j.softBroken} soft constraint${j.softBroken === 1 ? "" : "s"} not fully met, total ${j.softTotal ?? "0"}`
+                      : "every soft constraint met"
+                    : j.state === "queued"
+                      ? "waiting"
+                      : j.progress
+                        ? `${j.progress.placed.toLocaleString()} of ${j.progress.total.toLocaleString()} activities placed`
+                        : ""}
+                </span>
+              </span>
+              <OutcomeBadge job={j} />
+            </button>
+          </li>
+        ))}
+        {Array.from({ length: Math.max(0, count - mine.length) }, (_, k) => (
+          <li key={`not-yet-${k}`} className="muted px-5 py-2.5 text-sm">
+            Timetable {mine.length + k + 1}: {ended ? "not made" : "not started yet"}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
+
 function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
+  const config = useConfig();
   const { org, tt } = useTimetableIds();
   const qc = useQueryClient();
   const job = useQuery({
@@ -201,11 +318,13 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
           <span className="muted text-sm">
             {j.state === "queued" ? `Waiting for the engine${j.queuePosition ? ` (number ${j.queuePosition} in the queue)` : ""}` : `${duration(elapsed)} of at most ${duration(j.settings.timeLimitSeconds * 1000)}`}
             {engineName(j.settings.engine) && ` · ${engineName(j.settings.engine)}`}
+            {j.settings.output && Object.keys(j.settings.output).length > 0 && ` · ${Object.keys(j.settings.output).length} of FET's file settings changed`}
+            {typeof j.settings.output?.language === "string" && ` · FET's files in ${languageName(j.settings.output.language)}`}
           </span>
         </div>
         {(running || j.state === "queued") && (
           <button className="btn-secondary" onClick={() => stop.mutate()} disabled={stop.isPending}>
-            <CircleStop className="size-4" /> Stop
+            <CircleStop className="size-4" /> {j.settings.series && j.settings.series.number < j.settings.series.count ? "Stop them all" : "Stop"}
           </button>
         )}
       </div>
@@ -222,7 +341,7 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
               {p ? `${p.placed.toLocaleString()} of ${p.total.toLocaleString()}` : "…"}
             </span>
           </div>
-          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+          <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-label="Activities placed" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-accent-600 transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>
           <p className="muted mt-2 text-xs">FET goes back and forth as it searches, so this number can fall as well as rise. Stopping keeps the best timetable found so far.</p>
@@ -274,6 +393,12 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             )}
           </div>
           <JobActions job={j} canEdit={canEdit} />
+          {j.result?.trimmed && (
+            <p className="muted text-sm">
+              {j.result.trimmedForSpace ??
+                `Only some of FET's files were kept for this one, to save space: all of them are kept for the best ${config.data?.seriesKeepFiles ?? 5} of its series. Its timetable can still be opened and kept, and generating it again with the same seeds gives back every file.`}
+            </p>
+          )}
           {!!files.data?.length && (
             <details className="text-sm">
               <summary className="cursor-pointer font-medium">All {files.data.length} files FET wrote</summary>

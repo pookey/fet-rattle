@@ -1,5 +1,5 @@
 # Level 1 and 2 only, as in the other precompute crates: an index instead of `get`, or `+` and `-` instead of a saturating one.
-src/links.rt | let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };\n                    list.push(place); | constraints[a].push(place);
+src/links.rt | let Some(list) = constraints.get_mut(a) else { return Err(Stop::Internal(1201)) };\n        list.push(place); | constraints[a].push(place);
 src/links.rt | let Some(used) = internal.time.get(place) else { return Err(Stop::Internal(1203)) }; | let used = &internal.time[place];
 src/links.rt | let Some(place) = self.places.get_mut(other) else { return Err(Stop::Internal(1204)) }; | let place = &mut self.places[other];
 src/links.rt | self.links.get_mut(*place - 1) | self.links.get_mut(*place - 2)
@@ -10,3 +10,12 @@ src/same_time.rt | for k in j..acts.len() { | for k in j..acts.len() + 1 {
 src/same_time.rt | let Some(c) = rules.time_constraints.get(source) else { return Err(Stop::Internal(1222)) }; | let c = &rules.time_constraints[source];
 src/same_time.rt | let Some(&mark) = joined.get(*f) else { return Err(Stop::Internal(1230)) }; | let mark = joined[*f];
 src/same_time.rt | let Some(list) = members.get_mut(f) else { return Err(Stop::Internal(1229)) };\n        list.push(a); | members[f].push(a);
+# 5g
+src/links.rt | let Some(list) = out.get_mut(a) else { return Err(Stop::Internal(1207)) }; | let list = &mut out[a];
+src/same_time.rt | let Some(mark) = joined.get_mut(f) else { return Err(Stop::Internal(1224)) }; | let mark = &mut joined[f];
+# 5h
+src/ends.rt | for k in 0..acts.len() { | for k in 0..acts.len() + 1 {
+# 5i
+src/relations.rt | let Some(list) = lists.get_mut(a) else { return Err(Stop::Internal(1251)) }; | let list = &mut lists[a];
+src/relations.rt | let Some(list) = out.get_mut(a) else { return Err(Stop::Internal(1253)) }; | let list = &mut out[a];
+src/relations.rt | *count = count.saturating_add(1); | *count = *count + 1;

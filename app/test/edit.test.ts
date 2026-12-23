@@ -52,6 +52,25 @@ describe("split activities", () => {
     expect(a.model.timeConstraints[2]).toMatchObject({ type: "MinDaysBetweenActivities", weight: 95, values: { ActivityIds: [1, 2], MinDays: 1, ConsecutiveIfSameDay: true } });
   });
 
+  it("adds FET's second constraint, min days minus one, when asked (SecondMinDaysDialog), and min half days in mornings-afternoons", () => {
+    const week = { ...m, days: ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat"].map((name) => ({ name, longName: "" })) };
+    const a = applyEdit(week, { op: "addActivity", activity: data, split: { parts, minDays: 3, weight: 90, consecutive: false, second: 97.5 } });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.timeConstraints.slice(2)).toEqual([
+      { type: "MinDaysBetweenActivities", weight: 90, active: true, comments: "", values: { ConsecutiveIfSameDay: false, ActivityIds: [1, 2], MinDays: 3 } },
+      { type: "MinDaysBetweenActivities", weight: 97.5, active: true, comments: "", values: { ConsecutiveIfSameDay: false, ActivityIds: [1, 2], MinDays: 2 } },
+    ]);
+    // FET asks only for min days above 1 and a weight under 100%.
+    for (const [minDays, weight] of [[1, 90], [3, 100]]) expect(applyEdit(week, { op: "addActivity", activity: data, split: { parts, minDays, weight, consecutive: false, second: 95 } }).ok).toBe(false);
+    expect(applyEdit(week, { op: "addActivity", activity: data, split: { parts, minDays: 2, weight: 95, consecutive: true, half: true } })).toEqual({ ok: false, refusal: "Min half days are only for the mornings and afternoons mode" });
+    const ma = { ...week, mode: "Mornings_Afternoons" as const };
+    // Six days are three real days: min days up to 2, min half days up to 5 (halfCheckBoxToggled).
+    expect(applyEdit(ma, { op: "addActivity", activity: data, split: { parts, minDays: 3, weight: 95, consecutive: true } }).ok).toBe(false);
+    const h = applyEdit(ma, { op: "addActivity", activity: data, split: { parts, minDays: 5, weight: 95, consecutive: true, half: true, second: 100 } });
+    if (!h.ok) throw new Error(h.refusal);
+    expect(h.model.timeConstraints.slice(2).map((c) => [c.type, c.weight, c.values.MinDays])).toEqual([["MinHalfDaysBetweenActivities", 95, 5], ["MinHalfDaysBetweenActivities", 100, 4]]);
+  });
+
   it("refuses more min days than the week allows, and a new number of parts, as FET's dialogs can't make them", () => {
     expect(applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 2, weight: 95, consecutive: true } })).toEqual({ ok: false, refusal: "The min days between the parts can be at most 1" });
     const a = applyEdit(m, { op: "addActivity", activity: data, split: { parts, minDays: 0, weight: 95, consecutive: true } });

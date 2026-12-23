@@ -6,16 +6,25 @@ import { zipSync } from "fflate";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
+import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
+import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
+import { enoughDisk, LOW_DISK } from "./disk.js";
+import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
+import { linesOf } from "../edit/importcsv-format.js";
+import { filterProblem, hasRegexp } from "../edit/activityfilter.js";
+import { pickSafely } from "../edit/filter-safely.js";
 import { compareModels } from "../edit/compare.js";
 import DEFAULTS from "../edit/defaults.json" with { type: "json" };
 import { readFet } from "../translator/read.js";
 import { CONSTRAINT_TYPES } from "../translator/schema.js";
+import { exportCsv } from "../translator/csv.js";
+import type { Placement } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "./config.js";
 import { arrive, hereNow } from "./live.js";
@@ -111,6 +120,8 @@ export function makeApp(data: Data) {
       providers: config.oidc.map((p) => ({ id: p.id, name: p.name })),
       sourceUrl: config.sourceUrl,
       maxTimeLimitSeconds: config.maxTimeLimitSeconds,
+      maxSeries: config.maxSeries,
+      seriesKeepFiles: config.seriesKeepFiles,
     }),
   );
 
@@ -385,14 +396,64 @@ export function makeApp(data: Data) {
     return c.body(writeFet(r.model), 200, { "Content-Type": "application/xml; charset=utf-8", "Content-Disposition": `attachment; filename="${fileName}"` });
   });
 
+  /** FET's CSV export (src/translator/csv.ts) as a zip: the data of the latest revision, or with `job` (an id, or "latest" for the
+   * newest generation that made a timetable) that generation's revision and its timetable too. FET's three choices are `sep`,
+   * `quote` and `head`. */
+  api.get("/orgs/:org/timetables/:tt/csv", (c) => {
+    const s = scope(c, "view");
+    const tt = c.req.param("tt");
+    const q = z
+      .object({
+        sep: z.enum(["comma", "semicolon", "verticalbar"]).default("comma"),
+        quote: z.enum(["double", "single", "none"]).default("double"),
+        head: z.enum(["1", "0"]).default("1"),
+        job: z.string().max(100).optional(),
+      })
+      .parse(c.req.query());
+    let jobId = q.job;
+    if (jobId === "latest") {
+      jobId = data.listJobs(s, tt).find((j) => (data.getJob(s, j.id).result as { placements?: unknown[] } | null)?.placements?.length)?.id;
+      if (!jobId) throw new HttpError(422, "This timetable hasn't been generated yet");
+    }
+    let placements: Placement[] | null = null;
+    let rev: number | undefined;
+    if (jobId) {
+      const j = data.getJob(s, jobId);
+      if (j.timetableId !== tt) throw new HttpError(404, "No such job");
+      placements = (j.result as { placements?: Placement[] } | null)?.placements ?? null;
+      if (!placements?.length) throw new HttpError(422, "That generation has no timetable");
+      rev = j.revision;
+    }
+    const r = data.getRevision(s, tt, rev);
+    const files = exportCsv(r.model, placements, {
+      fieldSeparator: ({ comma: ",", semicolon: ";", verticalbar: "|" } as const)[q.sep],
+      textQuote: ({ double: '"', single: "'", none: "" } as const)[q.quote],
+      head: q.head === "1",
+    });
+    const base = r.timetable.name.replace(/[^A-Za-z0-9 _-]+/g, "").trim().replaceAll(" ", "_") || "timetable";
+    const enc = new TextEncoder();
+    const tree: Record<string, Uint8Array> = {};
+    for (const [name, text] of Object.entries(files)) if (name !== "timetable.csv" || placements) tree[`${base}_${name}`] = enc.encode(text);
+    return c.body(zipSync(tree, { level: 6 }), 200, { "Content-Type": "application/zip", "Content-Disposition": `attachment; filename="${base}-csv.zip"` });
+  });
+
   // ---- editing (docs/design/webapp.md, "Editing together")
   api.post("/orgs/:org/timetables/:tt/edits", async (c) => {
     const s = scope(c, "edit");
     const body = z.object({ base: z.number().int().min(1).optional(), edit: Edit }).parse(await c.req.json());
-    const revision = data.addRevision(s, c.req.param("tt"), (model) => {
+    // A filter with a regular expression is run first where it can be stopped, on the head revision; if another edit lands
+    // meanwhile, this one is refused rather than run on a model the filter didn't see.
+    const at = await pickFirst(data.getRevision(s, c.req.param("tt")), body.edit);
+    if (typeof at === "string") throw new HttpError(422, at);
+    const revision = data.addRevision(s, c.req.param("tt"), (model, number) => {
+      if (at !== null && number !== at) throw new HttpError(409, "The timetable changed while the filter ran. Please try again.");
       const r = applyEdit(model, body.edit);
       if (!r.ok) throw new HttpError(422, r.refusal);
-      return { model: r.model, edit: body.edit };
+      // The ids the filter picked aren't kept with the history: the filter is.
+      if ((body.edit.op === "lockMany" || body.edit.op === "unlockMany") && body.edit.which.kind === "filter") delete body.edit.which.filter.picked;
+      // A CSV file's text isn't kept with the history: what it changed is in the revision itself.
+      const kept = body.edit.op === "importCsv" ? { ...body.edit, text: undefined, lines: linesOf(body.edit.text).length } : body.edit;
+      return { model: r.model, edit: kept };
     });
     return c.json({ revision }, 201);
   });
@@ -401,6 +462,8 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/edits/preview", async (c) => {
     const body = z.object({ edit: Edit }).parse(await c.req.json());
     const r = data.getRevision(scope(c, "edit"), c.req.param("tt"));
+    const at = await pickFirst(r, body.edit);
+    if (typeof at === "string") return c.json({ takes: { activities: 0, timeConstraints: 0, spaceConstraints: 0, picked: { refused: at } } });
     const takes = preview(r.model, body.edit);
     // The spreading's new constraints, as FET describes them in its last confirmation.
     const sp = takes?.spread as { ok: boolean; added?: Parameters<typeof shortDescription>[1][] } | undefined;
@@ -461,16 +524,30 @@ export function makeApp(data: Data) {
   api.post("/orgs/:org/timetables/:tt/jobs", async (c) => {
     const s = scope(c, "edit");
     const body = z
-      .object({ timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60), seeds: z.array(z.number()).optional(), engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE) })
+      .object({
+        timeLimitSeconds: z.number().int().min(1).max(config.maxTimeLimitSeconds).default(60),
+        seeds: z.array(z.number()).optional(),
+        engine: z.enum(ENGINE_IDS).default(DEFAULT_ENGINE),
+        /** FET's "Generate multiple": how many timetables, one after another (src/engine/series.ts). */
+        count: z.number().int().min(1).max(Math.min(MAX_TIMETABLES, config.maxSeries)).default(1),
+        /** FET's settings for its files (src/engine/fetoutput.ts). */
+        output: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
+      })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
       const p = seedProblem(body.seeds);
       if (p) throw new HttpError(422, p);
     }
+    const outputIssue = body.output ? outputProblem(body.output) : null;
+    if (outputIssue) throw new HttpError(422, outputIssue);
+    const output = changedOutput(body.output ?? {});
     const r = data.getRevision(s, c.req.param("tt"));
     if (!r.model.activities.some((a) => a.active)) throw new HttpError(422, "Add at least one active activity before generating");
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name) };
-    const id = data.startJob(s, r.timetable.id, settings, body.seeds ?? randomSeeds(), config.maxActiveJobsPerOrg);
+    if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) throw new HttpError(507, LOW_DISK);
+    const seeds = body.seeds ?? randomSeeds();
+    const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}) };
+    const id = data.startJob(s, r.timetable.id, settings, series ? seriesSeeds(seeds, 1, series.count) : seeds, config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });
 
@@ -483,7 +560,7 @@ export function makeApp(data: Data) {
     if (!folder) throw new HttpError(422, "This generation has no timetable to keep");
     const name = folder.split("/").pop()!.replace(/-(highest|current)$/, "");
     const f = data.getJobFile(s, j.id, `${folder}/${name}_data_and_timetable.fet`);
-    const read = readFet(Buffer.from(f.data));
+    const read = readFet(f.data);
     if (!read.ok) throw new HttpError(422, "FET's file of this timetable could not be read: " + read.error);
     const model = read.model;
     const revision = data.addRevision(s, j.timetableId, () => ({ model, edit: { op: "keepTimetable", job: j.id, revision: j.revision } }));
@@ -667,4 +744,20 @@ function plainLabel(name: string, label: string) {
   if (!label.includes("{")) return label;
   const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
+}
+
+/**
+ * For a lock or unlock by an advanced filter with a regular expression, the activities it picks, worked out in a worker thread
+ * that is stopped if it runs too long (src/edit/filter-safely.ts), and kept on the edit for lock.ts. Returns the revision it was
+ * worked out on, null when there was nothing to work out, or why the filter can't be run.
+ */
+async function pickFirst(head: { number: number; model: FetModel }, edit: Edit): Promise<number | null | string> {
+  if ((edit.op !== "lockMany" && edit.op !== "unlockMany") || edit.which.kind !== "filter") return null;
+  const f = edit.which.filter;
+  delete f.picked;
+  if (filterProblem(f) || !hasRegexp(f)) return null;
+  const picked = await pickSafely(head.model, f);
+  if (typeof picked === "string") return picked;
+  f.picked = picked;
+  return head.number;
 }

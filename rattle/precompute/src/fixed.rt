@@ -7,9 +7,12 @@ use crate::weight::{ONE, one_minus, rank, share, times};
 use model::text::text;
 use precompute_internal::{Internal, Stop};
 use precompute_limits::Pair;
+use precompute_rooms::Rooms;
 
 /// The original's `INF`: every weight of an activity that isn't fixed is below it.
 const FIRST: u64 = 1500000000;
+/// `INF2`, for those whose room is fixed too.
+const BEFORE: u64 = 2000000000;
 
 /// For each activity, its slot if it has only one. An activity with no allowed time gets a message that describes it, which isn't
 /// ported.
@@ -47,12 +50,13 @@ pub fn later_key(key: u64) -> Result<u64, Stop> {
 }
 
 /// Activities that start together have the same weight by now, so one that isn't fixed can have that of one that is: it gets
-/// `FIRST`, just after the fixed ones, and those get their own weight again.
-pub fn settle(internal: &Internal, slots: &Vec<Option<usize>>, keys: &mut Vec<u64>) -> Result<(), Stop> {
+/// `FIRST`, just after the fixed ones, and those get their own weight again. Those with a fixed room come before the others.
+pub fn settle(internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, keys: &mut Vec<u64>) -> Result<(), Stop> {
     for i in 0..slots.len() {
         let Some(key) = keys.get_mut(i) else { return Err(Stop::Internal(623)) };
         if *key >= FIRST {
-            *key = if slots[i].is_some() { first_key(internal, i)? } else { FIRST };
+            let more = if slots[i].is_some() && rooms.is_fixed(i)? { BEFORE - FIRST } else { 0 };
+            *key = if slots[i].is_some() { first_key(internal, i)?.saturating_add(more) } else { FIRST };
         }
     }
     Ok(())

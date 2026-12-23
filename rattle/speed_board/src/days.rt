@@ -1,0 +1,152 @@
+//! The activities of each day of the teachers and subgroups that have max days per week: `teacherActivitiesOfTheDay` and
+//! `subgroupActivitiesOfTheDay`, whose order decides in which order activities lose their slots. Without such a limit there are none.
+
+ghost { use Rattle.table.specs as sized };
+
+use generate_input::{Problem, Sizes, Stop};
+use table::{Lists, Row, Stacks};
+
+#[derive(Drop)]
+pub struct DayLists {
+    pub sizes: Sizes,
+    /// For each activity, the people with a limit: teachers, and subgroups after them.
+    pub people: Lists,
+    count: usize,
+    days: Stacks,
+    spare: Row,
+    other: Row,
+    ghost fits: {
+        sized.ListsOf people sizes.acts (specs.people sizes) × sized.StacksOf days count sizes.acts × (spare.bound ≡ sizes.acts)
+        × (other.bound ≡ sizes.acts)
+    },
+}
+
+impl DayLists {
+    pub fn new(p: &Problem) -> Option<DayLists>
+        ensures { (lists : types.days-DayLists) → result ≡ Some lists → lists.sizes ≡ p.now.sizes }
+    {
+        let acts = p.sizes.acts;
+        let people = list_people(p);
+        let count = if people.total() == 0 { 0 } else { (p.sizes.teachers + p.sizes.subgroups).checked_mul(p.sizes.days)? };
+        Some(DayLists { sizes: p.sizes, people, count, days: Stacks::new(count, acts), spare: Row::empty(acts), other: Row::empty(acts) })
+    }
+
+    pub fn are_used(&self) -> bool {
+        self.count > 0
+    }
+
+    /// Which list is that of a person's day.
+    #[inline(always)]
+    pub fn place(&self, who: usize, day: usize) -> Result<usize, Stop>
+        ensures { (i : ℕ) → result ≡ Ok i → i < self.now.count }
+    {
+        let i = who.saturating_mul(self.sizes.days).saturating_add(day);
+        if i < self.count { Ok(i) } else { Err(Stop::Internal(18)) }
+    }
+
+    #[inline(always)]
+    pub fn row(&self, i: usize) -> &Row
+        requires { i < self.now.count }
+        ensures { result.now.bound ≡ self.now.sizes.acts }
+    {
+        self.days.row(i)
+    }
+
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for i in 0..self.count {
+            self.clear_day(i);
+        }
+    }
+
+    fn clear_day(&mut self, i: usize)
+        requires { i < self.old.count }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (self.new.count ≡ self.old.count) }
+    {
+        self.spare.truncate(0);
+        self.days.swap_row(i, &mut self.spare);
+    }
+
+    /// Puts an activity at the end of the day's list of each of its people.
+    pub fn add(&mut self, act: usize, day: usize) -> Result<(), Stop>
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for place in self.people.start(act)..self.people.end(act) {
+            self.add_at(place, act, day)?;
+        }
+        Ok(())
+    }
+
+    fn add_at(&mut self, place: usize, act: usize, day: usize) -> Result<(), Stop>
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let i = self.day_at(place, day)?;
+        self.days.swap_row(i, &mut self.spare);
+        self.spare.push(act);
+        self.days.swap_row(i, &mut self.spare);
+        Ok(())
+    }
+
+    /// The list for the person at this place in `people`.
+    fn day_at(&self, place: usize, day: usize) -> Result<usize, Stop>
+        ensures { (i : ℕ) → result ≡ Ok i → i < self.now.count }
+    {
+        if place >= self.people.total() {
+            return Err(Stop::Internal(18));
+        }
+        self.place(self.people.get(place), day)
+    }
+
+    /// Takes it out of those lists. The others stay in their order.
+    pub fn remove(&mut self, act: usize, day: usize) -> Result<(), Stop>
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for place in self.people.start(act)..self.people.end(act) {
+            self.remove_at(place, act, day)?;
+        }
+        Ok(())
+    }
+
+    fn remove_at(&mut self, place: usize, act: usize, day: usize) -> Result<(), Stop>
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let i = self.day_at(place, day)?;
+        self.days.swap_row(i, &mut self.spare);
+        copy_without(&self.spare, act, &mut self.other);
+        self.days.swap_row(i, &mut self.other);
+        Ok(())
+    }
+}
+
+fn copy_without(from: &Row, act: usize, to: &mut Row)
+    requires { from.now.bound ≡ to.old.bound }
+    ensures { to.new.bound ≡ to.old.bound }
+{
+    to.truncate(0);
+    for i in 0..from.len() {
+        if from.get(i) != act {
+            to.push(from.get(i));
+        }
+    }
+}
+
+fn list_people(p: &Problem) -> Lists
+    ensures { sized.ListsOf result p.now.sizes.acts (specs.people p.now.sizes) }
+{
+    let (teachers, groups) = (&p.extra.days.of, &p.extra.student_days.of);
+    let mut people = Lists::new(p.sizes.teachers + p.sizes.subgroups);
+    for act in 0..p.sizes.acts {
+        for place in teachers.start(act)..teachers.end(act) {
+            people.push(teachers.get(place));
+        }
+        for place in groups.start(act)..groups.end(act) {
+            people.push(p.sizes.teachers + groups.get(place));
+        }
+        people.close();
+    }
+    people
+}

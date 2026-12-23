@@ -6,6 +6,9 @@ rattle_library(
     deps = [
         "//generate_input",
         "//rng",
+        "//speed_board",
+        "//speed_limits",
+        "//speed_ties",
         "//table",
         "@rattle//library/std",
     ],

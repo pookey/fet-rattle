@@ -1,0 +1,206 @@
+//! Teachers' max and min hours daily, as in `generate_teachers::max_hours` and `teacher_min`, which cite the original. Those don't know
+//! max gaps per day, which count here too (`generate.cpp`, lines 30849 and 32215).
+
+use crate::rules::int;
+use crate::week::{Part, Week};
+use generate_input::chance::{draw_small, skip};
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::count_day;
+use speed_board::{Board, Fixed, Trial};
+
+/// Finds what else has to go for the two limits of each of the activity's teachers. False if that isn't possible.
+pub fn limit_teacher_hours(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (of, max) = (&f.limited.teacher_max, &p.extra.max);
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        let (first, second) = (max.teacher1.get(who), max.teacher2.get(who));
+        if first != NONE && !shorten(p, f, b, week, rng, t, who, first, max.teacher_weight1.get(who))? {
+            return Ok(false);
+        }
+        if second != NONE && !shorten(p, f, b, week, rng, t, who, second, max.teacher_weight2.get(who))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, weight: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { who < p.now.sizes.teachers }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (weekly, daily) = (p.gap_weight.get(who) != 0, p.extra.runs.gaps.get(who));
+    let with_gaps = weekly || daily != NONE;
+    let (busy, idle) = (b.busy.get(who, t.day), f.idle.get(who, t.day));
+    let (hours, gaps, _) = count_day(busy | t.bits, idle);
+    let (old_hours, old_gaps, _) = count_day(busy, idle);
+    let is_longer = hours > old_hours || with_gaps && hours + gaps > old_hours + old_gaps;
+    // The draw comes before `is_longer` is looked at, as in the original.
+    if skip(weight, rng) || !is_longer {
+        return Ok(true);
+    }
+    if max < p.duration.get(t.act) {
+        return Ok(false);
+    }
+    // With all of its gaps the day fits already, so the other days don't matter.
+    if hours + (if with_gaps { gaps } else { 0 }) <= max {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    if day_fits(p, who, max, t.day, week) {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    // Each way of taking an activity away is closed once it finds none.
+    let mut ends = true;
+    let mut anywhere = (!weekly || p.gap_limit.get(who) != 0) && daily != 0;
+    while !day_fits(p, who, max, t.day, week) {
+        let mut gone = None;
+        if ends {
+            gone = pick_first_or_last(f, b, week, rng, t, who)?;
+        }
+        if gone.is_none() {
+            ends = false;
+            if anywhere {
+                gone = week.pick_in(f, b, rng, t, who, t.day, Part::All)?;
+            }
+        }
+        if gone.is_none() {
+            anywhere = false;
+            if with_gaps && week.day(t.day).0 <= max {
+                gone = week.pick(f, b, rng, t, who, Part::Ends)?;
+            }
+        }
+        let Some(one) = gone else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, one)?;
+    }
+    Ok(true)
+}
+
+/// Whether the day keeps the limit, counting the gaps that the teacher's max gaps per week and per day can't take: `_ok` and `ok` in the
+/// original.
+fn day_fits(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> bool
+    requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) × (day < p.now.sizes.days) }
+{
+    let (hours, gaps, _) = week.day(day);
+    if hours > max {
+        return false;
+    }
+    // A teacher without a limit per day has `NONE`, which is above all gaps.
+    let mut room = p.extra.runs.gaps.get(who);
+    if p.gap_weight.get(who) != 0 {
+        room = usize::min(room, week_room(p, who, max, day, week));
+    }
+    gaps.saturating_sub(room) + hours <= max
+}
+
+/// The gaps of the week that the other days leave for this one.
+fn week_room(p: &Problem, who: usize, max: usize, day: usize, week: &Week) -> usize
+    requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+{
+    let mut room = p.gap_limit.get(who);
+    for other in 0..p.sizes.days {
+        if other != day {
+            let (h, g, _) = week.day(other);
+            room = room.saturating_sub((h + g).saturating_sub(max));
+        }
+    }
+    room
+}
+
+/// The first or the last activity of the day, if it can go: `teacherRemoveAnActivityFromBeginOrEndCertainDay`. It draws only if both can and
+/// were removed as often.
+fn pick_first_or_last(f: &Fixed, b: &Board, week: &Week, rng: &mut Rng, t: Trial, who: usize) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.now.sizes) × (b.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+    requires { t.day < week.now.sizes.days }
+    ensures { (act : ℕ) → result ≡ Ok (Some act) → act < week.now.sizes.acts }
+{
+    let none = week.sizes.acts;
+    let first = week.end_of(f, b, t, who, t.day, false)?;
+    let last = week.end_of(f, b, t, who, t.day, true)?;
+    if first >= none {
+        return Ok(if last < none { Some(last) } else { None });
+    }
+    if last >= none || last == first {
+        return Ok(Some(first));
+    }
+    if t.level == 0 {
+        let at_first = b.tried.get(first, b.slot_of(first)?);
+        let at_last = b.tried.get(last, b.slot_of(last)?);
+        if at_first != at_last {
+            return Ok(Some(if at_last < at_first { last } else { first }));
+        }
+    }
+    Ok(Some(if draw_small(rng, 2) == 0 { first } else { last }))
+}
+
+/// Finds what else has to go so that the activity's teachers can have enough hours on each day. False if that isn't possible.
+pub fn limit_teacher_min(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.teacher_min;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        if !skip(p.extra.min.teacher_weight1.get(who), rng) && !fill_days(p, f, b, week, rng, t, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn fill_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < p.now.sizes.teachers) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    week.plan(f, b, t, who);
+    if days_fit(p, who, week) {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while !days_fit(p, who, week) {
+        let mut gone = week.pick(f, b, rng, t, who, Part::Ends)?;
+        if gone.is_none() {
+            gone = week.pick(f, b, rng, t, who, Part::All)?;
+        }
+        let Some(one) = gone else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, one)?;
+    }
+    Ok(true)
+}
+
+/// Whether the teacher has enough hours to raise each day that isn't empty to the limit, and not too many gaps then. Gaps above the limit
+/// of a day count as hours of it.
+fn days_fit(p: &Problem, who: usize, week: &Week) -> bool
+    requires { (week.now.sizes ≡ p.now.sizes) × (who < p.now.sizes.teachers) }
+{
+    let min = int(p.extra.min.teacher1.get(who));
+    let limit = int(p.teacher_hours.get(who));
+    let mut rest: i64 = 0;
+    let mut total: i64 = 0;
+    for day in 0..p.sizes.days {
+        let (hours, gaps, _) = week.day(day);
+        let over = gaps.saturating_sub(p.extra.runs.gaps.get(who));
+        let (hours, gaps) = (int(hours + over), int(gaps - over));
+        let missing = if hours > 0 && hours < min { min.saturating_sub(hours) } else { 0 };
+        total = total.saturating_add(hours).saturating_add(missing);
+        if gaps > missing {
+            rest = rest.saturating_add(gaps.saturating_sub(missing));
+        }
+    }
+    if p.gap_weight.get(who) == 0 {
+        return total <= limit;
+    }
+    rest.saturating_add(total) <= limit.saturating_add(int(p.gap_limit.get(who))) && total <= limit
+}

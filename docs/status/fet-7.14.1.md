@@ -1,6 +1,6 @@
 # Moving to FET 7.14.1
 
-FET 7.14.1 came out on 2026-12-22. Everything here now uses it, except the Rattle crates and folder listed under "Still on 7.14.0".
+FET 7.14.1 came out on 2026-12-22. Everything here now uses it.
 
 ## What changed in FET
 - **The search is the same**: `generate.cpp` and `generate.h` are byte for byte those of 7.14.0. So are the constraints, the file format apart from the version
@@ -38,9 +38,9 @@ FET 7.14.1 came out on 2026-12-22. Everything here now uses it, except the Rattl
 The 72: damaged files with an hour that doesn't exist. This run used the app's `readwrite` image, a release build, where FET reads past the end of a list. The image of
 `tools/schema/reference` stops there instead, and 256 + 72 are the 328 it stopped on in `docs/status/1a.md`. The code concerned did not change.
 
-## Still on 7.14.0
-`rattle/precompute*`, `rattle/generate_*`, `rattle/valid` and `oracle/trial` belong to the work on the port that is under way. It has to add the new checks to `precompute`;
-until then the port searches, or says "not supported yet", where 7.14.1 refuses. `oracle/cases` keep `version="7.14.0"` in their files, which FET 7.14.1 reads without a message.
+## The port of the generator
+`rattle/precompute*`, `rattle/generate_*`, `rattle/valid` and `oracle/trial` followed later that day (`docs/status/5f.md`): `precompute` has the new check of min against max
+hours daily, and was compared with 7.14.1. The one for activity tags waits for its constraint types. `oracle/cases` keep `version="7.14.0"` in their files, which FET 7.14.1 reads without a message.
 
 ## The next release of FET
 1. Compare the sources. Change the version (`git grep -l` it), the hash in `app/Dockerfile`, and the three "newer version" tests (`read.ts`, `model.py`, `version.rt`).

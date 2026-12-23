@@ -26,6 +26,14 @@ static long long trialWeight(double w){
 	return tt+1;
 }
 
+// Whether an activity needs a room.
+static bool trialHasRooms(){
+	for(int i=0; i<gt.rules.nInternalActivities; i++)
+		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
+			return true;
+	return false;
+}
+
 static void trialDump(Generate& gen){
 	const char* path=std::getenv("FET_TRIAL_DUMP");
 	if(path==nullptr)
@@ -57,15 +65,48 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_DAYS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MAX_DAYS_PER_WEEK
 		 // Since 5d: activities that start together or must not overlap, only in version 5.
 		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_TIME && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_HOUR
-		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_DAY && c->type!=CONSTRAINT_ACTIVITIES_NOT_OVERLAPPING)
+		 && c->type!=CONSTRAINT_ACTIVITIES_SAME_STARTING_DAY && c->type!=CONSTRAINT_ACTIVITIES_NOT_OVERLAPPING
+		 // Since 5g: gaps per day, max hours continuously and two activities consecutive, only in version 7.
+		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_CONTINUOUSLY && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_CONTINUOUSLY
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_HOURS_CONTINUOUSLY && c->type!=CONSTRAINT_STUDENTS_SET_MAX_HOURS_CONTINUOUSLY
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_CONSECUTIVE
+		 // Since 5h: preferred times of subactivities, which only change notAllowedTimesPercentages; and gaps between activities and
+		 // the end of the students' day, only in version 8.
+		 && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_STARTING_TIMES && c->type!=CONSTRAINT_SUBACTIVITIES_PREFERRED_TIME_SLOTS
+		 && c->type!=CONSTRAINT_MIN_GAPS_BETWEEN_ACTIVITIES
+		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_STUDENTS_DAY
+		 // Since 5i: tags that must not overlap, which only change the lists of version 5; and the other relations between activities and the
+		 // other ends of a day, only in version 9.
+		 && c->type!=CONSTRAINT_ACTIVITY_TAGS_NOT_OVERLAPPING
+		 && c->type!=CONSTRAINT_MAX_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_MAX_DAYS_BETWEEN_EACH_PAIR_OF_CONSECUTIVE_ACTIVITIES
+		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_HOURLY_SPAN && c->type!=CONSTRAINT_ACTIVITIES_OVERLAP_COMPLETELY_OR_DO_NOT_OVERLAP
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_GROUPED && c->type!=CONSTRAINT_THREE_ACTIVITIES_GROUPED
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_ORDERED && c->type!=CONSTRAINT_TWO_SETS_OF_ACTIVITIES_ORDERED
+		 && c->type!=CONSTRAINT_TWO_ACTIVITIES_ORDERED_IF_SAME_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_STUDENTS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_TEACHERS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_END_TEACHERS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_STUDENTS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_STUDENTS_DAY
+		 && c->type!=CONSTRAINT_ACTIVITY_BEGINS_OR_ENDS_TEACHERS_DAY && c->type!=CONSTRAINT_ACTIVITIES_BEGIN_OR_END_TEACHERS_DAY)
 			trialRefuse("a time constraint");
 	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
-		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE)
+		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
+		 // Since 5f: preferred and home rooms, and rooms that aren't available, only in version 6.
+		 && c->type!=CONSTRAINT_ROOM_NOT_AVAILABLE_TIMES
+		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOMS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOM && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOMS
+		 && c->type!=CONSTRAINT_TEACHER_HOME_ROOM && c->type!=CONSTRAINT_TEACHER_HOME_ROOMS)
 			trialRefuse("a space constraint");
 	int n=r.nInternalActivities;
-	for(int i=0; i<n; i++)
-		if(!unspecifiedPreferredRoom[i] || !unspecifiedHomeRoom[i])
-			trialRefuse("an activity with a room");
+	bool roomy=trialHasRooms();
+	if(roomy)
+		for(int i=0; i<r.nInternalRooms; i++)
+			if(r.internalRoomsList[i]->isVirtual)
+				trialRefuse("a virtual room");
 	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)
@@ -87,6 +128,39 @@ static void trialDump(Generate& gen){
 		if(activitiesSameStartingTimeActivities[i].count()>0 || activitiesSameStartingHourActivities[i].count()>0
 		 || activitiesSameStartingDayActivities[i].count()>0 || activitiesNotOverlappingActivities[i].count()>0)
 			linked=true;
+	// Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
+	bool more=false;
+	for(int t=0; t<r.nInternalTeachers; t++)
+		if(teachersMaxGapsPerDayMaxGaps[t]>=0 || teachersMaxHoursContinuouslyMaxHours1[t]>=0)
+			more=true;
+	for(int s=0; s<r.nInternalSubgroups; s++)
+		if(subgroupsMaxHoursContinuouslyMaxHours1[s]>=0)
+			more=true;
+	for(int i=0; i<n; i++)
+		if(constrTwoActivitiesConsecutiveActivities[i].count()>0)
+			more=true;
+	// Version 8 is version 7 and then the gaps between activities and those that end the students' day.
+	bool ends=false;
+	for(int i=0; i<n; i++)
+		if(minGapsBetweenActivitiesListOfActivities[i].count()>0 || activityEndsStudentsDayPercentages[i]>=0)
+			ends=true;
+	// Version 9 is version 8 and then the other relations between activities and the other ends of a day.
+	bool relations=false;
+	for(int i=0; i<n; i++)
+		if(maxDaysListOfActivities[i].count()>0 || maxHourlySpanListOfActivities[i].count()>0 || constrTwoActivitiesGroupedActivities[i].count()>0
+		 || constrThreeActivitiesGroupedActivities[i].count()>0 || constrTwoActivitiesOrderedActivities[i].count()>0
+		 || constrTwoActivitiesOrderedIfSameDayActivities[i].count()>0 || aocodnoListForActivity[i].count()>0 || mdbepocaListForActivity[i].count()>0
+		 || activityBeginsStudentsDayPercentages[i]>=0 || activityBeginsTeachersDayPercentages[i]>=0 || activityEndsTeachersDayPercentages[i]>=0
+		 || activityBeginsOrEndsStudentsDayPercentages[i]>=0 || activityBeginsOrEndsTeachersDayPercentages[i]>=0)
+			relations=true;
+	if(relations)
+		ends=true;
+	if(ends)
+		more=true;
+	// Version 6 is version 5 and then the rooms, if an activity needs one or version 7 follows.
+	bool rooms=roomy || more;
+	if(rooms)
+		linked=true;
 	if(linked)
 		studentsDays=true;
 	if(studentsDays)
@@ -94,7 +168,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -178,6 +252,28 @@ static void trialDump(Generate& gen){
 				std::fprintf(f, "%d ", subgroupNotAvailableDayHour(s,d,h) ? 1 : 0);
 		std::fprintf(f, "\n");
 	}
+	auto two=[f](int count, Matrix1D<int>& m1, Matrix1D<double>& w1, Matrix1D<int>& m2, Matrix1D<double>& w2){
+		for(int i=0; i<count; i++)
+			std::fprintf(f, "%d ", m1[i]);
+		std::fprintf(f, "\n");
+		for(int i=0; i<count; i++)
+			std::fprintf(f, "%lld ", trialWeight(w1[i]));
+		std::fprintf(f, "\n");
+		for(int i=0; i<count; i++)
+			std::fprintf(f, "%d ", m2[i]);
+		std::fprintf(f, "\n");
+		for(int i=0; i<count; i++)
+			std::fprintf(f, "%lld ", trialWeight(w2[i]));
+		std::fprintf(f, "\n");
+	};
+	auto links=[f, n, &list](Matrix1D<QList<int>>& others, Matrix1D<QList<double>>& weights){
+		for(int i=0; i<n; i++)
+			list(others[i]);
+		for(int i=0; i<n; i++)
+			for(double w : std::as_const(weights[i]))
+				std::fprintf(f, "%lld ", trialWeight(w));
+		std::fprintf(f, "\n");
+	};
 	if(counted){
 		int ns=r.nInternalSubgroups;
 		for(int s=0; s<ns; s++)
@@ -223,20 +319,6 @@ static void trialDump(Generate& gen){
 		for(int s=0; s<ns; s++)
 			std::fprintf(f, "%d ", subgroupsMinHoursDailyAllowEmptyDays[s] ? 1 : 0);
 		std::fprintf(f, "\n");
-		auto two=[f](int count, Matrix1D<int>& m1, Matrix1D<double>& w1, Matrix1D<int>& m2, Matrix1D<double>& w2){
-			for(int i=0; i<count; i++)
-				std::fprintf(f, "%d ", m1[i]);
-			std::fprintf(f, "\n");
-			for(int i=0; i<count; i++)
-				std::fprintf(f, "%lld ", trialWeight(w1[i]));
-			std::fprintf(f, "\n");
-			for(int i=0; i<count; i++)
-				std::fprintf(f, "%d ", m2[i]);
-			std::fprintf(f, "\n");
-			for(int i=0; i<count; i++)
-				std::fprintf(f, "%lld ", trialWeight(w2[i]));
-			std::fprintf(f, "\n");
-		};
 		two(r.nInternalTeachers, teachersMaxHoursDailyMaxHours1, teachersMaxHoursDailyPercentages1, teachersMaxHoursDailyMaxHours2,
 		 teachersMaxHoursDailyPercentages2);
 		two(ns, subgroupsMaxHoursDailyMaxHours1, subgroupsMaxHoursDailyPercentages1, subgroupsMaxHoursDailyMaxHours2,
@@ -263,18 +345,139 @@ static void trialDump(Generate& gen){
 			list(subgroupsWithMaxDaysPerWeekForActivities[i]);
 	}
 	if(linked){
-		auto links=[f, n, &list](Matrix1D<QList<int>>& others, Matrix1D<QList<double>>& weights){
-			for(int i=0; i<n; i++)
-				list(others[i]);
-			for(int i=0; i<n; i++)
-				for(double w : std::as_const(weights[i]))
-					std::fprintf(f, "%lld ", trialWeight(w));
-			std::fprintf(f, "\n");
-		};
 		links(activitiesSameStartingTimeActivities, activitiesSameStartingTimePercentages);
 		links(activitiesSameStartingHourActivities, activitiesSameStartingHourPercentages);
 		links(activitiesSameStartingDayActivities, activitiesSameStartingDayPercentages);
 		links(activitiesNotOverlappingActivities, activitiesNotOverlappingPercentages);
+	}
+	if(rooms){
+		// The number of rooms. Then the constraints of preferred rooms: how many there are, their weights, their rooms in ascending order, and
+		// which of them each activity has, in the order of `activitiesPreferredRoomsList`.
+		int count=0;
+		for(int i=0; i<n; i++)
+			count+=int(activitiesPreferredRoomsList[i].count());
+		std::fprintf(f, "%d\n%d\n", r.nInternalRooms, count);
+		for(int i=0; i<n; i++)
+			for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[i]))
+				std::fprintf(f, "%lld ", trialWeight(it.percentage));
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			for(const PreferredRoomsItem& it : std::as_const(activitiesPreferredRoomsList[i])){
+				QList<int> rooms(it.preferredRooms.constBegin(), it.preferredRooms.constEnd());
+				std::sort(rooms.begin(), rooms.end());
+				list(rooms);
+			}
+		int next=0;
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(int k=0; k<activitiesPreferredRoomsList[i].count(); k++)
+				own.append(next++);
+			list(own);
+		}
+		// The home rooms of each activity, their weights, and for each room its weight for each slot.
+		for(int i=0; i<n; i++)
+			list(activitiesHomeRoomsHomeRooms[i]);
+		for(int i=0; i<n; i++)
+			std::fprintf(f, "%lld ", trialWeight(activitiesHomeRoomsPercentage[i]));
+		std::fprintf(f, "\n");
+		for(int i=0; i<r.nInternalRooms; i++){
+			for(int t=0; t<r.nHoursPerWeek; t++)
+				std::fprintf(f, "%lld ", trialWeight(notAllowedRoomTimePercentages[i][t]));
+			std::fprintf(f, "\n");
+		}
+	}
+	if(more){
+		for(int t=0; t<r.nInternalTeachers; t++)
+			std::fprintf(f, "%d ", teachersMaxGapsPerDayMaxGaps[t]);
+		std::fprintf(f, "\n");
+		two(r.nInternalTeachers, teachersMaxHoursContinuouslyMaxHours1, teachersMaxHoursContinuouslyPercentages1,
+		 teachersMaxHoursContinuouslyMaxHours2, teachersMaxHoursContinuouslyPercentages2);
+		two(r.nInternalSubgroups, subgroupsMaxHoursContinuouslyMaxHours1, subgroupsMaxHoursContinuouslyPercentages1,
+		 subgroupsMaxHoursContinuouslyMaxHours2, subgroupsMaxHoursContinuouslyPercentages2);
+		// The activities that must come right after each one, and those that must come right before it.
+		links(constrTwoActivitiesConsecutiveActivities, constrTwoActivitiesConsecutivePercentages);
+		links(inverseConstrTwoActivitiesConsecutiveActivities, inverseConstrTwoActivitiesConsecutivePercentages);
+	}
+	if(ends){
+		links(minGapsBetweenActivitiesListOfActivities, minGapsBetweenActivitiesListOfWeightPercentages);
+		for(int i=0; i<n; i++)
+			for(int gap : std::as_const(minGapsBetweenActivitiesListOfMinGaps[i]))
+				std::fprintf(f, "%d ", gap);
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			std::fprintf(f, "%lld ", trialWeight(activityEndsStudentsDayPercentages[i]));
+		std::fprintf(f, "\n");
+	}
+	if(relations){
+		auto numbers=[f, n](Matrix1D<QList<int>>& lists){
+			for(int i=0; i<n; i++)
+				for(int x : std::as_const(lists[i]))
+					std::fprintf(f, "%d ", x);
+			std::fprintf(f, "\n");
+		};
+		links(maxDaysListOfActivities, maxDaysListOfWeightPercentages);
+		numbers(maxDaysListOfMaxDays);
+		links(maxHourlySpanListOfActivities, maxHourlySpanListOfWeightPercentages);
+		numbers(maxHourlySpanListOfMaxSpan);
+		links(constrTwoActivitiesGroupedActivities, constrTwoActivitiesGroupedPercentages);
+		links(constrTwoActivitiesOrderedActivities, constrTwoActivitiesOrderedPercentages);
+		links(inverseConstrTwoActivitiesOrderedActivities, inverseConstrTwoActivitiesOrderedPercentages);
+		links(constrTwoActivitiesOrderedIfSameDayActivities, constrTwoActivitiesOrderedIfSameDayPercentages);
+		links(inverseConstrTwoActivitiesOrderedIfSameDayActivities, inverseConstrTwoActivitiesOrderedIfSameDayPercentages);
+		// Three activities grouped: the two others of each constraint one after the other, and its weight for both.
+		for(int i=0; i<n; i++){
+			QList<int> both;
+			for(const QPair<int, int>& two : std::as_const(constrThreeActivitiesGroupedActivities[i]))
+				both<<two.first<<two.second;
+			list(both);
+		}
+		for(int i=0; i<n; i++)
+			for(double w : std::as_const(constrThreeActivitiesGroupedPercentages[i]))
+				std::fprintf(f, "%lld %lld ", trialWeight(w), trialWeight(w));
+		std::fprintf(f, "\n");
+		// The sets of activities that overlap completely or not at all, and which of them each activity is in.
+		std::map<const void*, int> place;
+		std::fprintf(f, "%d\n", int(aocodnoList.size()));
+		for(const auto& item : aocodnoList){
+			int k=int(place.size());
+			place[&item]=k;
+			list(item.activitiesList);
+		}
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(const auto* item : std::as_const(aocodnoListForActivity[i]))
+				own.append(place.at(item));
+			list(own);
+		}
+		// The same for the most days between each activity and the next one, with their weights, days, and whether the week is a circle.
+		place.clear();
+		std::fprintf(f, "%d\n", int(mdbepocaList.size()));
+		for(const auto& item : mdbepocaList){
+			int k=int(place.size());
+			place[&item]=k;
+			list(item.activitiesList);
+		}
+		for(int i=0; i<n; i++){
+			QList<int> own;
+			for(const auto* item : std::as_const(mdbepocaListForActivity[i]))
+				own.append(place.at(item));
+			list(own);
+		}
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%lld ", trialWeight(item.weight));
+		std::fprintf(f, "\n");
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%d ", item.maxDays);
+		std::fprintf(f, "\n");
+		for(const auto& item : mdbepocaList)
+			std::fprintf(f, "%d ", item.circular ? 1 : 0);
+		std::fprintf(f, "\n");
+		for(Matrix1D<double>* w : {&activityBeginsStudentsDayPercentages, &activityBeginsTeachersDayPercentages, &activityEndsTeachersDayPercentages,
+		 &activityBeginsOrEndsStudentsDayPercentages, &activityBeginsOrEndsTeachersDayPercentages}){
+			for(int i=0; i<n; i++)
+				std::fprintf(f, "%lld ", trialWeight((*w)[i]));
+			std::fprintf(f, "\n");
+		}
 	}
 	std::fclose(f);
 }
@@ -297,6 +500,11 @@ static void trialResult(Generate& gen, bool impossible, bool timeExceeded){
 	for(int i=0; i<gt.rules.nInternalActivities; i++)
 		std::fprintf(f, "%d ", gen.c.times[i]==UNALLOCATED_TIME ? -1 : gen.c.times[i]);
 	std::fprintf(f, "\n");
+	if(trialHasRooms()){
+		for(int i=0; i<gt.rules.nInternalActivities; i++)
+			std::fprintf(f, "%d ", gen.c.rooms[i]==UNALLOCATED_SPACE || gen.c.rooms[i]==UNSPECIFIED_ROOM ? -1 : gen.c.rooms[i]);
+		std::fprintf(f, "\n");
+	}
 	std::fclose(f);
 	std::fprintf(stderr, "trial: %.6f s, %llu rounds, %llu calls of randomSwap, %llu of moveActivity\n", ns/1e9, trialRounds, trialSwaps, trialMoves);
 	std::fflush(nullptr); // the trace

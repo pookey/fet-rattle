@@ -1,0 +1,97 @@
+//! Activities that should be the first or the last of a day, and gaps between activities.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintActivityEndsStudentsDay`,
+//! `ConstraintActivitiesEndStudentsDay`, the same for the beginning, for either, and for teachers, which are copies, and
+//! `ConstraintMinGapsBetweenActivities`.
+
+use crate::constraints::{Kept, int, ints, two_or_more};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::rules::{Constraint, Rules};
+use model::text::same;
+use model_schema::kind;
+
+/// Where in whose day an activity should be.
+#[derive(Clone, Copy)]
+pub enum Edge {
+    EndsStudents,
+    BeginsStudents,
+    BeginsTeachers,
+    EndsTeachers,
+    EitherStudents,
+    EitherTeachers,
+}
+
+impl Edge {
+    /// Its place in the order above.
+    pub fn place(self) -> usize {
+        match self {
+            Edge::EndsStudents => 0,
+            Edge::BeginsStudents => 1,
+            Edge::BeginsTeachers => 2,
+            Edge::EndsTeachers => 3,
+            Edge::EitherStudents => 4,
+            Edge::EitherTeachers => 5,
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub enum About {
+    /// One activity begins or ends the day.
+    One(Edge),
+    /// All with a teacher, students, a subject or a tag do.
+    Many(Edge),
+    /// Gaps between activities on the same day.
+    Gaps,
+}
+
+const TYPES: [(&[u8], About); 13] = [
+    (b"ActivityEndsStudentsDay", About::One(Edge::EndsStudents)),
+    (b"ActivitiesEndStudentsDay", About::Many(Edge::EndsStudents)),
+    (b"ActivityBeginsStudentsDay", About::One(Edge::BeginsStudents)),
+    (b"ActivitiesBeginStudentsDay", About::Many(Edge::BeginsStudents)),
+    (b"ActivityBeginsTeachersDay", About::One(Edge::BeginsTeachers)),
+    (b"ActivitiesBeginTeachersDay", About::Many(Edge::BeginsTeachers)),
+    (b"ActivityEndsTeachersDay", About::One(Edge::EndsTeachers)),
+    (b"ActivitiesEndTeachersDay", About::Many(Edge::EndsTeachers)),
+    (b"ActivityBeginsOrEndsStudentsDay", About::One(Edge::EitherStudents)),
+    (b"ActivitiesBeginOrEndStudentsDay", About::Many(Edge::EitherStudents)),
+    (b"ActivityBeginsOrEndsTeachersDay", About::One(Edge::EitherTeachers)),
+    (b"ActivitiesBeginOrEndTeachersDay", About::Many(Edge::EitherTeachers)),
+    (b"MinGapsBetweenActivities", About::Gaps),
+];
+
+/// What a constraint of these types is about.
+pub fn about(c: &Constraint) -> Option<About> {
+    let k = kind(c.kind)?;
+    for (name, about) in TYPES {
+        if same(k.name, name) {
+            return Some(about);
+        }
+    }
+    None
+}
+
+/// The internal structure, or `None` after the original's message.
+pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    match about {
+        About::One(edge) => {
+            let Some(a) = internal.active.find(int(c, 0)?) else {
+                let description = model_describe::long(rules, c);
+                log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (because it refers to invalid activity id). Please correct it (maybe removing it is a solution):\n", &description));
+                return Ok(None);
+            };
+            let mut acts = Vec::new();
+            acts.push(a);
+            Ok(Some(Kept::Edge(edge, acts)))
+        }
+        About::Many(edge) => match crate::preferred::with_all(rules, internal, c, log)? {
+            Some(acts) => Ok(Some(Kept::Edge(edge, acts))),
+            None => Ok(None),
+        },
+        About::Gaps => match two_or_more(rules, internal, c, ints(c, 0)?, log) {
+            Some(acts) => Ok(Some(Kept::MinGaps(acts, int(c, 1)?))),
+            None => Ok(None),
+        },
+    }
+}

@@ -1,0 +1,138 @@
+//! Sets of activities with a limit on the days from each to the next one: `generate.cpp`, `randomSwap`, "care about max days between each pair of
+//! consecutive activities" (line 10895).
+
+use crate::Spare;
+use crate::rank::{claim, pick};
+use generate_input::chance::skip;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use table::Row;
+
+/// Finds what has to go because of the sets that the activity is in. False if that isn't possible.
+pub fn keep_chains(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, spare: &mut Spare, found: &mut Row) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (spare.old.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let sets = &p.extra.relations.chains.sets;
+    for own in sets.of.start(t.act)..sets.of.end(t.act) {
+        if !keep_chain(p, f, b, rng, t, sets.of.get(own), spare, found)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// While the days between those that have a time would need more activities than the set has left, one of those goes.
+fn keep_chain(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, set: usize, spare: &mut Spare, found: &mut Row,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (set < length p.now.extra.relations.chains.sets.acts.ends) × (spare.old.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let chains = &p.extra.relations.chains;
+    let all = chains.sets.acts.end(set).saturating_sub(chains.sets.acts.start(set));
+    if count_needed(p, f, b, t, set, spare, found)? <= all || skip(chains.weight.get(set), rng) {
+        return Ok(true);
+    }
+    for k in 0..all {
+        if spare.first.len() == 0 || !claim_one(b, rng, t.level, spare, found)? {
+            return Ok(false);
+        }
+        if count_needed(p, f, b, t, set, spare, found)? <= all {
+            return Ok(true);
+        }
+    }
+    Err(Stop::Internal(34))
+}
+
+fn claim_one(b: &Board, rng: &mut Rng, level: usize, spare: &mut Spare, found: &mut Row) -> Result<bool, Stop>
+    requires { (spare.old.sizes ≡ b.now.sizes) × (found.old.bound ≡ b.now.sizes.acts) }
+    ensures { (found.new.bound ≡ found.old.bound) × (spare.new.sizes ≡ spare.old.sizes) }
+{
+    let gone = pick(b, rng, level, &spare.first, &mut spare.ties)?;
+    Ok(claim(b, gone, found))
+}
+
+/// How many activities the set would need: those that have a time, `act` with them, and those that the gaps between their days need. Those of them
+/// that can be moved are then in `spare.first`, in ascending order.
+fn count_needed(p: &Problem, f: &Fixed, b: &Board, t: Trial, set: usize, spare: &mut Spare, found: &Row) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+    requires { (set < length p.now.extra.relations.chains.sets.acts.ends) × (spare.old.sizes ≡ p.now.sizes) }
+    ensures { spare.new.sizes ≡ spare.old.sizes }
+{
+    let chains = &p.extra.relations.chains;
+    let (acts, limit) = (&chains.sets.acts, chains.days.get(set));
+    if limit == 0 {
+        return Err(Stop::Internal(35));
+    }
+    spare.clear_first();
+    let (mut busy, mut count) = (0u64, 0usize);
+    for place in acts.start(set)..acts.end(set) {
+        let act = acts.get(place);
+        let at = b.times.get(act);
+        if act == t.act {
+            busy |= 1 << t.day;
+            count = count.saturating_add(1);
+        } else if at < p.sizes.slots && !found.contains(act) {
+            busy |= 1 << f.day_of.get(at);
+            count = count.saturating_add(1);
+            if b.moved.get(act) == 0 {
+                spare.insert_sorted(act);
+            }
+        }
+    }
+    Ok(count.saturating_add(count_between(busy, p.sizes.days, limit, chains.circle.get(set) == 1)))
+}
+
+/// How many more are needed so that there are at most `limit` days from each of the days in `busy` to the next. In a circle, also from the last day
+/// to the first one of the next week. Two on the same day have no gap, so a day counts once.
+pub fn count_between(busy: u64, days: usize, limit: usize, circle: bool) -> usize
+    requires { (0 < limit) × (days < 64) }
+{
+    let mut needed = 0usize;
+    let mut last = 64;
+    for day in 0..days {
+        if busy >> day & 1 == 1 {
+            if last < day {
+                needed = needed.saturating_add((day - last - 1) / limit);
+            }
+            last = day;
+        }
+    }
+    if circle && last < days {
+        let gap = (busy.trailing_zeros() as usize + days).saturating_sub(last + 1);
+        needed = needed.saturating_add(gap / limit);
+    }
+    needed
+}
+
+impl Spare {
+    fn clear_first(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.first.truncate(0);
+    }
+
+    /// Adds the activity to the first list, before the higher ones.
+    fn insert_sorted(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.first.push(act);
+        sink_last(&mut self.first);
+    }
+}
+
+/// Moves the last one before the higher ones.
+fn sink_last(list: &mut Row)
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let mut at = list.len();
+    while at >= 2 && at <= list.len() && list.get(at - 1) < list.get(at - 2) {
+        at -= 1;
+        list.swap(at - 1, at);
+    }
+}

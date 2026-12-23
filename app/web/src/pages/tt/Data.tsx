@@ -1,7 +1,7 @@
 import { clsx } from "clsx";
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQuery } from "@tanstack/react-query";
-import { Minus, MoreHorizontal, Plus, Search } from "lucide-react";
+import { FileUp, Minus, MoreHorizontal, Plus, Search } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
 import { api, type ConstraintTypeInfo, type FetModel } from "../../api";
@@ -11,6 +11,8 @@ import { BEHAVIOURS } from "../../../../src/edit/behaviours";
 import { Alert, Spinner } from "../../components/ui";
 import { hueOf, useModel, useTimetableIds, type ModelResponse } from "../../useTimetable";
 import { DivideYearDialog } from "./DivideYear";
+import { ImportCsvDialog } from "./ImportCsv";
+import type { CsvKind } from "../../../../src/edit/importcsv-format";
 import { RedundantDialog, SpreadDialog } from "./SpreadTools";
 import { GenerationOrder } from "./GenerationOrder";
 
@@ -169,6 +171,7 @@ type Open =
   | { kind: "divide"; year: string }
   | { kind: "spread" }
   | { kind: "redundant" }
+  | { kind: "import"; what: CsvKind }
   | null;
 
 function NameDialog({ open, onClose, model }: { open: Open; onClose: () => void; model: FetModel }) {
@@ -457,8 +460,21 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
         <Plus className="size-4" /> {label}
       </button>
     ) : null;
+  const importButton = (what: CsvKind, label = "Import CSV") =>
+    can ? (
+      <button className="btn-secondary shrink-0" onClick={() => setOpen({ kind: "import", what })}>
+        <FileUp className="size-4" /> {label}
+      </button>
+    ) : null;
+  const CSV_KIND: Record<What, CsvKind> = { subject: "subjects", tag: "activityTags", teacher: "teachers", students: "students" };
   const named = (what: What, plural: string) => ({
-    actions: addButton(what === "students" ? "Add year" : "Add", { kind: "add", what }),
+    actions: (
+      <>
+        {what === "teacher" && importButton("teacherNotAvailable", "Import not available times")}
+        {importButton(CSV_KIND[what])}
+        {addButton(what === "students" ? "Add year" : "Add", { kind: "add", what })}
+      </>
+    ),
     rowActions: can
       ? (r: { name: string }) => (
           <RowMenu
@@ -554,7 +570,12 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
             rows={m.rooms}
             empty="No rooms yet. Rooms are optional: without them, lessons get a time but no room."
             note="a virtual room stands for several real rooms used at once"
-            actions={addButton("Add", { kind: "room" })}
+            actions={
+              <>
+                {importButton("rooms")}
+                {addButton("Add", { kind: "room" })}
+              </>
+            }
             rowActions={
               can
                 ? (r) => (
@@ -607,7 +628,12 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           title="Activities"
           rows={m.activities}
           empty="No activities yet. An activity is a subject taught to some students by some teachers, as one or more lessons a week. Add subjects, teachers and students first."
-          actions={addButton("Add", { kind: "activity" })}
+          actions={
+            <>
+              {importButton("activities")}
+              {addButton("Add", { kind: "activity" })}
+            </>
+          }
           rowActions={
             can
               ? (r) => (
@@ -713,6 +739,7 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
       <BuildingDialog open={open} onClose={close} />
       <TimeDialog open={open} onClose={close} model={m} />
       <NumberDialog open={open} onClose={close} model={m} />
+      {open?.kind === "import" && <ImportCsvDialog kind={open.what} onClose={close} />}
       {open?.kind === "divide" && <DivideYearDialog year={open.year} model={m} onClose={close} />}
       {open?.kind === "spread" && <SpreadDialog onClose={close} descriptions={data.descriptions.time} />}
       {open?.kind === "redundant" && <RedundantDialog onClose={close} descriptions={data.descriptions.time} />}

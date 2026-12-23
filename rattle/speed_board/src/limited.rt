@@ -1,0 +1,215 @@
+//! For each activity, those of its teachers and subgroups that each kind of limit is for, in the original's order. One whose weight is 0 is
+//! left out: the original skips it without drawing a number.
+
+ghost { use Rattle.table.specs as sized };
+
+use generate_input::extra::NONE;
+use generate_input::links::Links;
+use crate::related::{DRAWN, NEVER, Related, has_one, list_edge, mark};
+use generate_input::problem::ALWAYS;
+use generate_input::{Problem, Sizes};
+use table::{Lists, Row};
+
+#[derive(Drop)]
+pub struct Limited {
+    pub sizes: Sizes,
+    /// Early max beginnings at second hour, max gaps per week, max and min hours daily, of subgroups.
+    pub early: Lists,
+    pub gaps: Lists,
+    pub max_hours: Lists,
+    pub min_hours: Lists,
+    /// Max gaps per week, max and min hours daily, of teachers.
+    pub teacher_gaps: Lists,
+    pub teacher_max: Lists,
+    pub teacher_min: Lists,
+    /// Max gaps per day of teachers, and max hours continuously of teachers and of subgroups.
+    pub teacher_day_gaps: Lists,
+    pub teacher_runs: Lists,
+    pub group_runs: Lists,
+    /// 1 for an activity that has any limit but its teachers' gaps, or is tied to another one.
+    pub some: Row,
+    /// 1 for an activity whose limits draw no numbers, whatever has to go.
+    pub quiet: Row,
+    ghost for_groups: {
+        sized.ListsOf early sizes.acts sizes.subgroups × sized.ListsOf gaps sizes.acts sizes.subgroups
+        × sized.ListsOf max_hours sizes.acts sizes.subgroups × sized.ListsOf min_hours sizes.acts sizes.subgroups
+    },
+    ghost for_teachers: {
+        sized.ListsOf teacher_gaps sizes.acts sizes.teachers × sized.ListsOf teacher_max sizes.acts sizes.teachers
+        × sized.ListsOf teacher_min sizes.acts sizes.teachers
+    },
+    ghost for_runs: {
+        sized.ListsOf teacher_day_gaps sizes.acts sizes.teachers × sized.ListsOf teacher_runs sizes.acts sizes.teachers
+        × sized.ListsOf group_runs sizes.acts sizes.subgroups
+    },
+    /// Whether the activity or one that shares a subgroup with it should be the last of the students' day: `NEVER`, `SURE` or `DRAWN`.
+    pub ends: Row,
+    /// The same for the relations of version 9.
+    pub related: Related,
+    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
+    ghost same: { related.sizes ≡ sizes },
+}
+
+#[derive(Clone, Copy)]
+enum Kind {
+    Early,
+    Gaps,
+    Max,
+    Min,
+    DayGaps,
+    Runs,
+}
+
+impl Limited {
+    pub fn new(p: &Problem) -> Limited
+        ensures { result.sizes ≡ p.now.sizes }
+    {
+        let early = list_groups(p, Kind::Early);
+        let gaps = list_groups(p, Kind::Gaps);
+        let max_hours = list_groups(p, Kind::Max);
+        let min_hours = list_groups(p, Kind::Min);
+        let teacher_gaps = list_teachers(p, Kind::Gaps);
+        let teacher_max = list_teachers(p, Kind::Max);
+        let teacher_min = list_teachers(p, Kind::Min);
+        let teacher_day_gaps = list_teachers(p, Kind::DayGaps);
+        let teacher_runs = list_teachers(p, Kind::Runs);
+        let group_runs = list_groups(p, Kind::Runs);
+        let ends = list_edge(p, &p.extra.ends.last, &p.subgroups_of, p.sizes.subgroups);
+        let related = Related::new(p);
+        let mut some = Row::empty(2);
+        let mut quiet = Row::empty(2);
+        for act in 0..p.sizes.acts {
+            let limits = has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
+                || has_one(&teacher_max, act) || has_one(&teacher_min, act) || has_one(&p.extra.days.of, act)
+                || has_one(&p.extra.student_days.of, act) || has_one(&teacher_day_gaps, act) || has_one(&teacher_runs, act)
+                || has_one(&group_runs, act);
+            let (relation, draws) = related.is_about(act);
+            some.push(if limits || relation || is_tied(p, act) || ends.get(act) != NEVER { 1 } else { 0 });
+            quiet.push(if limits || draws || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN { 0 } else { 1 });
+        }
+        Limited {
+            sizes: p.sizes, early, gaps, max_hours, min_hours, teacher_gaps, teacher_max, teacher_min, teacher_day_gaps, teacher_runs, group_runs,
+            some, quiet, ends, related,
+        }
+    }
+}
+
+fn is_tied(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let ties = &p.extra.ties;
+    has_one(&ties.same_time.of, act) || has_one(&ties.same_hour.of, act) || has_one(&ties.same_day.of, act) || has_one(&ties.apart.of, act)
+        || has_one(&p.extra.runs.after.of, act) || has_one(&p.extra.runs.before.of, act)
+        || has_one(&p.extra.ends.near.of, act)
+}
+
+fn draws_for_ties(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let ties = &p.extra.ties;
+    draws_for(&ties.same_time, act) || draws_for(&ties.same_hour, act) || draws_for(&ties.same_day, act) || draws_for(&ties.apart, act)
+        || draws_for(&p.extra.runs.after, act) || draws_for(&p.extra.runs.before, act)
+        || draws_for(&p.extra.ends.near, act)
+}
+
+/// Whether a draw decides if one of the links counts.
+fn draws_for(links: &Links, act: usize) -> bool
+    requires { act < links.now.sizes.acts }
+{
+    for place in links.of.start(act)..links.of.end(act) {
+        let weight = links.weight.get(place);
+        if weight > 0 && weight < ALWAYS {
+            return true;
+        }
+    }
+    false
+}
+
+fn list_groups(p: &Problem, kind: Kind) -> Lists
+    ensures { sized.ListsOf result p.now.sizes.acts p.now.sizes.subgroups }
+{
+    let mut limited = Lists::new(p.sizes.subgroups);
+    for act in 0..p.sizes.acts {
+        for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+            let who = p.subgroups_of.get(place);
+            if is_group_limited(p, kind, who) {
+                limited.push(who);
+            }
+        }
+        limited.close();
+    }
+    limited
+}
+
+fn list_teachers(p: &Problem, kind: Kind) -> Lists
+    ensures { sized.ListsOf result p.now.sizes.acts p.now.sizes.teachers }
+{
+    let mut limited = Lists::new(p.sizes.teachers);
+    for act in 0..p.sizes.acts {
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            let who = p.teachers_of.get(place);
+            if is_teacher_limited(p, kind, who) {
+                limited.push(who);
+            }
+        }
+        limited.close();
+    }
+    limited
+}
+
+fn is_group_limited(p: &Problem, kind: Kind, who: usize) -> bool
+    requires { who < p.now.sizes.subgroups }
+{
+    let (students, min, max) = (&p.extra.students, &p.extra.min, &p.extra.max);
+    match kind {
+        Kind::Early => students.early_weight.get(who) > 0,
+        Kind::Gaps => students.gaps_weight.get(who) > 0,
+        Kind::Max => {
+            is_limit(max.subgroup1.get(who), max.subgroup_weight1.get(who)) || is_limit(max.subgroup2.get(who), max.subgroup_weight2.get(who))
+        }
+        Kind::Min => is_limit(min.subgroup1.get(who), min.subgroup_weight1.get(who)),
+        Kind::DayGaps => false,
+        Kind::Runs => p.extra.runs.subgroups.limits(who),
+    }
+}
+
+fn is_teacher_limited(p: &Problem, kind: Kind, who: usize) -> bool
+    requires { who < p.now.sizes.teachers }
+{
+    let (min, max) = (&p.extra.min, &p.extra.max);
+    match kind {
+        Kind::Early => false,
+        Kind::Gaps => p.gap_weight.get(who) > 0,
+        Kind::Max => {
+            is_limit(max.teacher1.get(who), max.teacher_weight1.get(who)) || is_limit(max.teacher2.get(who), max.teacher_weight2.get(who))
+        }
+        Kind::Min => is_limit(min.teacher1.get(who), min.teacher_weight1.get(who)),
+        Kind::DayGaps => p.extra.runs.gaps.get(who) != NONE,
+        Kind::Runs => p.extra.runs.teachers.limits(who),
+    }
+}
+
+fn is_limit(limit: usize, weight: usize) -> bool {
+    limit != NONE && weight > 0
+}
+
+/// 1 for each subgroup that has an activity which should be at one of the ends of its day. The search goes over each of these, and not only over
+/// those that show another activity.
+pub fn mark_either(p: &Problem) -> Row
+    ensures { sized.RowOf result p.now.sizes.subgroups 2 }
+{
+    mark(p, &p.extra.relations.edges.either_students, &p.subgroups_of, p.sizes.subgroups)
+}
+
+/// Whether the subgroup's own timetable is needed for one of its limits.
+pub fn is_kept(p: &Problem, who: usize) -> bool
+    requires { who < p.now.sizes.subgroups }
+{
+    p.extra.students.counted.get(who) == 1
+        || p.extra.student_days.weight.get(who) > 0
+        || is_group_limited(p, Kind::Early, who)
+        || is_group_limited(p, Kind::Gaps, who)
+        || is_group_limited(p, Kind::Max, who)
+        || is_group_limited(p, Kind::Min, who)
+        || is_group_limited(p, Kind::Runs, who)
+}

@@ -1,19 +1,23 @@
 // The worker: takes generation jobs from the queue in the database, runs the engine on each, and stores what it wrote.
 // It needs no network: it reaches the database through the shared volume.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { randomUUID } from "node:crypto";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
-import { jobFiles, jobs, revisions } from "../db/schema.js";
+import { jobFiles, jobs, revisions, timetables } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
+import type { OutputSettings } from "../engine/fetoutput.js";
+import { goesOn, seriesOrder, seriesSeeds, type Series } from "../engine/series.js";
 import type { FetModel } from "../translator/model.js";
 import { readActivitiesXml, readDifficult, readFetMessages, readSeeds, readSoftConflicts } from "../translator/results.js";
 import { writeFet } from "../translator/write.js";
 import { config } from "../server/config.js";
+import { enoughDisk, filesCutShort, freeBytes, LOW_DISK, LOW_DISK_FILES, needed, pack, TMP_FULL } from "../server/disk.js";
 
 /** Write transactions take the write lock at the start, so that one which reads first can wait for another process's
  * write (the busy timeout) instead of failing when it comes to write (SQLITE_BUSY in WAL mode). */
@@ -27,7 +31,7 @@ export const MAX_RESTARTS = 2;
  * back in the queue, instead of running on until it is killed. */
 let shuttingDown = false;
 
-type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number };
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings };
 
 export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
 export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
@@ -43,6 +47,49 @@ export function requeue(db: Pick<Db, "update">, job: { id: string; settings: unk
     .where(and(eq(jobs.id, job.id), eq(jobs.state, "running")))
     .run();
   return true;
+}
+
+/** Queues the next timetable of a series (src/engine/series.ts) when one of them has ended in `state`, in the same transaction
+ * that records the end, so that it is queued once. It is made from the same revision as the others, with its own seeds, by the
+ * person who started the series, and goes to the back of the queue, so that other generations aren't held up behind a long
+ * series. Returns the new job's id, or null if the series has ended (or its timetable was deleted meanwhile). */
+export function nextInSeries(tx: Pick<Db, "insert" | "select">, job: Pick<typeof jobs.$inferSelect, "orgId" | "timetableId" | "revision" | "settings" | "createdBy">, state: string): string | null {
+  const settings = job.settings as Settings;
+  const series = settings.series;
+  if (!series || !goesOn(series, state)) return null;
+  if (!tx.select({ id: timetables.id }).from(timetables).where(eq(timetables.id, job.timetableId)).get()) return null;
+  const next: Series = { ...series, number: series.number + 1 };
+  const id = randomUUID();
+  const { restarts: _, ...rest } = settings;
+  tx.insert(jobs)
+    .values({ id, orgId: job.orgId, timetableId: job.timetableId, revision: job.revision, settings: { ...rest, series: next }, seeds: seriesSeeds(series.seeds, next.number, series.count), createdBy: job.createdBy })
+    .run();
+  return id;
+}
+
+/** In a series, FET's full files are kept for the best `keep` timetables so far (src/engine/series.ts, seriesOrder) and for a
+ * published one; the others keep only the files the app needs (src/server/disk.ts, needed), so that a long series doesn't fill
+ * the disk. Their timetables can still be opened and kept, and generating one again with its seeds gives back all its files.
+ * Marks each one trimmed (result.trimmed). Returns how many were trimmed now. */
+export function trimSeries(tx: Pick<Db, "select" | "delete" | "update">, seriesId: string, keep: number): number {
+  const list = tx
+    .select({ id: jobs.id, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress, settings: jobs.settings, timetableId: jobs.timetableId, trimmed: sql<number | null>`json_extract(${jobs.result}, '$.trimmed')`, softTotal: sql<string | null>`json_extract(${jobs.result}, '$.softConflicts.total')` })
+    .from(jobs)
+    .where(sql`json_extract(${jobs.settings}, '$.series.id') = ${seriesId}`)
+    .all()
+    .filter((j) => j.state !== "queued" && j.state !== "running");
+  if (!list.length) return 0;
+  const published = new Set(tx.select({ id: timetables.publishedJobId }).from(timetables).where(eq(timetables.id, list[0].timetableId)).all().map((t) => t.id));
+  const ordered = seriesOrder(list.map((j) => ({ ...j, number: (j.settings as Settings).series!.number, placed: (j.progress as { placed?: number } | null)?.placed ?? 0 })));
+  let n = 0;
+  for (const j of ordered.slice(Math.max(0, keep))) {
+    if (j.trimmed || published.has(j.id)) continue;
+    const drop = tx.select({ path: jobFiles.path }).from(jobFiles).where(eq(jobFiles.jobId, j.id)).all().map((f) => f.path).filter((f) => !needed(f));
+    if (drop.length) tx.delete(jobFiles).where(and(eq(jobFiles.jobId, j.id), inArray(jobFiles.path, drop))).run();
+    tx.update(jobs).set({ result: sql`json_set(coalesce(${jobs.result}, '{}'), '$.trimmed', json('true'))` }).where(eq(jobs.id, j.id)).run();
+    n++;
+  }
+  return n;
 }
 
 function claim(db: Db) {
@@ -83,13 +130,14 @@ function readOr(file: string): string | null {
 /** What the app keeps of a run: the best timetable's placements, soft conflicts and seeds, and FET's own words about what went
  * wrong: the activities it could not place (logs/difficult_activities.txt) and the messages it would have shown (errors and
  * warnings). */
-export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel) {
+/** `lang`: the language FET wrote its files in (fet-cl's --language), if not US English. */
+export function readResult(outcome: Outcome, folder: string | null, outDir: string, model: FetModel, lang?: string) {
   const logs = (f: string) => readOr(path.join(outDir, "logs", f));
   const difficultText = logs("difficult_activities.txt");
   const diagnostics = {
-    difficult: difficultText ? readDifficult(difficultText) : null,
-    errors: readFetMessages(logs("errors.txt") ?? ""),
-    warnings: readFetMessages(logs("warnings.txt") ?? ""),
+    difficult: difficultText ? readDifficult(difficultText, lang) : null,
+    errors: readFetMessages(logs("errors.txt") ?? "", lang),
+    warnings: readFetMessages(logs("warnings.txt") ?? "", lang),
   };
   if (!folder) return { outcome, placements: [], softConflicts: null, seedsBefore: null, seedsAfter: null, ...diagnostics };
   const dir = path.join(outDir, folder);
@@ -104,7 +152,7 @@ export function readResult(outcome: Outcome, folder: string | null, outDir: stri
     outcome,
     folder,
     placements: acts ? readActivitiesXml(acts, model) : [],
-    softConflicts: soft ? readSoftConflicts(soft) : null,
+    softConflicts: soft ? readSoftConflicts(soft, lang) : null,
     seedsBefore: before ? readSeeds(before) : null,
     seedsAfter: after ? readSeeds(after) : null,
     ...diagnostics,
@@ -133,7 +181,14 @@ export async function endCheck(check: Check, outcome: Outcome, stopRequested: ()
   return outcome === "solved" || outcome === "rejected" || outcome === "error" ? null : check.finding();
 }
 
+/** Ends a job before it starts when the disk is short of space (src/server/disk.ts), which also ends its series. */
+function refuseLowDisk(db: Db, job: { id: string }) {
+  db.update(jobs).set({ state: "failed", outcome: "error", error: LOW_DISK, finishedAt: new Date() }).where(eq(jobs.id, job.id)).run();
+  console.log(`job ${job.id}: the disk is short of space; not started`);
+}
+
 async function runJob(db: Db, job: typeof jobs.$inferSelect) {
+  if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) return refuseLowDisk(db, job);
   const rev = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, job.timetableId), eq(revisions.number, job.revision))).get();
   if (!rev) throw new Error("the revision of this job is gone");
   const model = rev.model as FetModel;
@@ -160,6 +215,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       seeds: job.seeds as number[],
       workDir,
       engine: settings.engine,
+      output: settings.output,
       onProgress: (placed) => {
         placedSoFar = placed;
         report();
@@ -180,22 +236,33 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
     }
     let result: object | null = null;
     let error: string | null = null;
-    try {
-      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model), ...(finding ? { finding } : {}) };
+    const stem = res.timetableFolder ? path.basename(res.timetableFolder).replace(/-(highest|current)$/, "") : "";
+    const cutShort = filesCutShort(res.outDir, res.timetableFolder ? path.join(res.outDir, res.timetableFolder) : null, stem);
+    if (cutShort) {
+      // Not kept: what FET wrote can't be trusted. The job fails with the reason, and its series ends.
+      console.log(`job ${job.id}: FET's files were cut short for lack of room in the temporary folder`);
+      error = TMP_FULL;
+    } else try {
+      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model, settings.output?.language as string | undefined), ...(finding ? { finding } : {}) };
     } catch (e) {
       error = "The result files could not be read back: " + (e as Error).message;
     }
     const placed = (result as any)?.placements?.filter((p: any) => p.day !== null).length;
+    // FET's files, compressed. If keeping them all would leave less than the minimum free, only those the app needs are kept.
+    const packed = (cutShort ? [] : res.files).map((f) => {
+      const data = readFileSync(path.join(res.outDir, f));
+      return { path: f, size: data.length, data: pack(data) };
+    });
+    const bytes = packed.reduce((t, f) => t + f.data.length, 0);
+    const short = config.minFreeBytes > 0 && freeBytes(path.dirname(config.db)) - bytes < config.minFreeBytes;
+    if (short && result) result = { ...result, trimmed: true, trimmedForSpace: LOW_DISK_FILES };
     db.transaction((tx) => {
-      for (const f of res.files) {
-        const data = readFileSync(path.join(res.outDir, f));
-        tx.insert(jobFiles).values({ jobId: job.id, path: f, size: data.length, data }).run();
-      }
+      for (const f of packed) if (!short || needed(f.path)) tx.insert(jobFiles).values({ jobId: job.id, ...f }).run();
       const state = res.outcome === "interrupted" ? "stopped" : res.outcome === "rejected" || res.outcome === "error" || error ? "failed" : "finished";
       tx.update(jobs)
         .set({
           state,
-          outcome: res.outcome,
+          outcome: cutShort ? "error" : res.outcome,
           log: res.stdout.slice(0, 200_000),
           result,
           error: error ?? (state === "failed" ? failure(res.stdout, result as { errors?: string[] } | null) : cut ? INTERRUPTED : null),
@@ -204,8 +271,12 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
         })
         .where(eq(jobs.id, job.id))
         .run();
+      // A person's stop ends the whole series, as in FET, even when this timetable was complete before the stop came.
+      if (!byPerson()) nextInSeries(tx, job, state);
+      const series = (job.settings as Settings).series;
+      if (series) trimSeries(tx, series.id, config.seriesKeepFiles);
     }, IMMEDIATE);
-    console.log(`job ${job.id}: ${res.outcome}, ${res.files.length} files`);
+    console.log(`job ${job.id}: ${cutShort ? "error" : res.outcome}, ${packed.length} files`);
   } finally {
     check?.stop();
     rmSync(workDir, { recursive: true, force: true });

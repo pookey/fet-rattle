@@ -1,0 +1,15 @@
+load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "program",
+    o3 = True,
+    whole_program = True,
+    deps = [
+        "//generate_input",
+        "//rng",
+        "//speed_search",
+        "//speed_search/certified",
+        "//valid",
+        "@rattle//library/std",
+    ],
+)

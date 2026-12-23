@@ -2,7 +2,8 @@
 //! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintActivityPreferredStartingTime`
 //! (lines 20568 and 20613), `ConstraintActivityPreferredTimeSlots` (20855, 20910), `ConstraintActivitiesPreferredTimeSlots`
 //! (21242, 21332), `ConstraintActivityPreferredStartingTimes` (22436, 22482) and `ConstraintActivitiesPreferredStartingTimes`
-//! (22809, 22892).
+//! (22809, 22892). The two "subactivities" types are the same with a component number (`Activity::representsComponentNumber`), and
+//! `ConstraintActivitiesEndStudentsDay` finds its activities in the same way, without a duration.
 //! The model keeps only days and hours inside the week (`model_check`), so the original's messages for a removed day or hour, and
 //! its times with only a day or only an hour, can't happen here. Students match when their subgroups meet, in the augmented sets;
 //! the original's `hasInactiveActivities` uses the sets as they are in the file, which differ only for a year or group with nothing
@@ -16,12 +17,14 @@ use model::rules::{Activity, Constraint, Rules, Slot};
 use model::text::{contains, same};
 use model_schema::kind;
 
-pub const TYPES: [&[u8]; 5] = [
+pub const TYPES: [&[u8]; 7] = [
     b"ActivityPreferredStartingTime",
     b"ActivityPreferredStartingTimes",
     b"ActivityPreferredTimeSlots",
     b"ActivitiesPreferredStartingTimes",
     b"ActivitiesPreferredTimeSlots",
+    b"SubactivitiesPreferredStartingTimes",
+    b"SubactivitiesPreferredTimeSlots",
 ];
 
 fn type_name(c: &Constraint) -> &'static [u8] {
@@ -50,7 +53,18 @@ fn of_one(c: &Constraint) -> bool {
 /// Times that the whole activity must be inside, not starts.
 fn of_slots(c: &Constraint) -> bool {
     let name = type_name(c);
-    same(name, b"ActivityPreferredTimeSlots") || same(name, b"ActivitiesPreferredTimeSlots")
+    same(name, b"ActivityPreferredTimeSlots") || same(name, b"ActivitiesPreferredTimeSlots") || same(name, b"SubactivitiesPreferredTimeSlots")
+}
+
+/// For the parts of split activities with a component number, which is then the first field.
+fn of_parts(c: &Constraint) -> bool {
+    let name = type_name(c);
+    same(name, b"SubactivitiesPreferredStartingTimes") || same(name, b"SubactivitiesPreferredTimeSlots")
+}
+
+/// `Activity::representsComponentNumber` (`activity.cpp` line 856).
+fn is_part(activity: &Activity, number: i32) -> bool {
+    if activity.group == 0 { number == 1 } else { i64::from(number) == i64::from(activity.id) - i64::from(activity.group) + 1 }
 }
 
 fn meet(a: &Vec<usize>, b: &Vec<usize>) -> bool {
@@ -62,13 +76,26 @@ fn meet(a: &Vec<usize>, b: &Vec<usize>) -> bool {
     false
 }
 
-/// The filters of an "activities" constraint: teacher, students, subject, tag and duration, each if it is given.
+/// Whether an activity is one of those that a constraint of preferred times is about.
 fn matches(students: &Students, c: &Constraint, activity: &Activity) -> Result<bool, Stop> {
-    let teacher = name(c, 0)?;
+    let first: usize = if of_parts(c) { 1 } else { 0 };
+    if first == 1 && !is_part(activity, int(c, 0)?) {
+        return Ok(false);
+    }
+    let duration = int(c, first.saturating_add(4))?;
+    if duration >= 1 && activity.duration != duration {
+        return Ok(false);
+    }
+    has_all(students, c, first, activity)
+}
+
+/// The filters teacher, students, subject and tag, each if it is given. They are four fields from `first` on.
+fn has_all(students: &Students, c: &Constraint, first: usize, activity: &Activity) -> Result<bool, Stop> {
+    let teacher = name(c, first)?;
     if teacher.len() > 0 && !contains(&activity.teachers, teacher) {
         return Ok(false);
     }
-    let set = name(c, 1)?;
+    let set = name(c, first.saturating_add(1))?;
     if set.len() > 0 {
         let Some(of_set) = students.of(set) else { return Err(Stop::Internal(801)) };
         let mut common = false;
@@ -83,16 +110,34 @@ fn matches(students: &Students, c: &Constraint, activity: &Activity) -> Result<b
             return Ok(false);
         }
     }
-    let subject = name(c, 2)?;
+    let subject = name(c, first.saturating_add(2))?;
     if subject.len() > 0 && !same(&activity.subject, subject) {
         return Ok(false);
     }
-    let tag = name(c, 3)?;
-    if tag.len() > 0 && !contains(&activity.tags, tag) {
-        return Ok(false);
+    let tag = name(c, first.saturating_add(3))?;
+    Ok(tag.len() == 0 || contains(&activity.tags, tag))
+}
+
+/// The activities with all of the teacher, students, subject and tag of the constraint, which are its first fields.
+pub fn with_all(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Vec<usize>>, Stop> {
+    let mut acts = Vec::new();
+    for a in 0..internal.activities.len() {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(806)) };
+        let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(807)) };
+        if has_all(&internal.students, c, 0, activity)? {
+            acts.push(a);
+        }
     }
-    let duration = int(c, 4)?;
-    Ok(!(duration >= 1 && activity.duration != duration))
+    if acts.len() == 0 {
+        useless(rules, c, log);
+        return Ok(None);
+    }
+    Ok(Some(acts))
+}
+
+fn useless(rules: &Rules, c: &Constraint, log: &mut Log) {
+    let description = model_describe::long(rules, c);
+    log.inform(true, b"FET - useless constraint", with_description(b"The following constraint does not affect any activity (it is useless). Please modify, deactivate, or remove it:\n", &description));
 }
 
 /// `hasInactiveActivities`: the activity is inactive, or every activity that matches is.
@@ -151,12 +196,11 @@ pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -
         }
     }
     let mut times = Vec::new();
-    for slot in slots(c, 5)? {
+    for slot in slots(c, if of_parts(c) { 6 } else { 5 })? {
         times.push(place(internal, slot)?);
     }
     if acts.len() == 0 {
-        let description = model_describe::long(rules, c);
-        log.inform(true, b"FET - useless constraint", with_description(b"The following constraint does not affect any activity (it is useless). Please modify, deactivate, or remove it:\n", &description));
+        useless(rules, c, log);
         return Ok(None);
     }
     Ok(Some(Kept::Starts(acts, times, slot_kind)))

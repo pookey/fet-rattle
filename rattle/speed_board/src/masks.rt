@@ -1,0 +1,193 @@
+//! Hours of a day as the bits of a word.
+
+/// The most hours that a day can have here, and the most days.
+pub const MOST: usize = 63;
+
+/// `rows` times `width` words.
+#[derive(Drop)]
+pub struct Masks {
+    rows: usize,
+    width: usize,
+    items: Vec<u64>,
+    ghost sized: { length items ≡ rows * width },
+    ghost small: { rows * width < 2 ^ 64 },
+}
+
+impl Masks {
+    /// None if there would be too many.
+    pub fn new(rows: usize, width: usize) -> Option<Masks>
+        ensures { (masks : types.masks-Masks) → result ≡ Some masks → specs.MasksOf masks rows width }
+    {
+        let count = rows.checked_mul(width)?;
+        let mut items = Vec::with_capacity(count);
+        for i in 0..count {
+            items.push(0);
+        }
+        Some(Masks { rows, width, items })
+    }
+
+    #[inline(always)]
+    pub fn get(&self, row: usize, column: usize) -> u64
+        requires { (row < self.now.rows) × (column < self.now.width) }
+    {
+        self.items[place(self.rows, self.width, row, column)]
+    }
+
+    #[inline(always)]
+    pub fn set(&mut self, row: usize, column: usize, mask: u64)
+        requires { (row < self.old.rows) × (column < self.old.width) }
+        ensures { specs.MasksOf self.new self.old.rows self.old.width }
+    {
+        let at = place(self.rows, self.width, row, column);
+        self.items[at] = mask;
+    }
+}
+
+#[inline(always)]
+fn place(rows: usize, width: usize, row: usize, column: usize) -> usize
+    requires { (rows * width < 2 ^ 64) × (row < rows) × (column < width) }
+    ensures { result < rows * width }
+{
+    row * width + column
+}
+
+/// The bits of `span` hours from `first`.
+#[inline(always)]
+pub fn hours_from(first: usize, span: usize) -> u64
+    requires { (first < 64) × (span < 64) }
+{
+    (1u64 << span).wrapping_sub(1) << first
+}
+
+/// Whether the word has this bit.
+#[inline(always)]
+pub fn has(mask: u64, bit: usize) -> bool
+    requires { bit < 64 }
+{
+    (mask >> bit) & 1 == 1
+}
+
+/// All hours from the first to the last of those in `busy`.
+#[inline(always)]
+pub fn span(busy: u64) -> u64 {
+    if busy == 0 {
+        return 0;
+    }
+    let low = busy & busy.wrapping_neg();
+    u64::MAX >> (busy.leading_zeros() & 63) & !low.wrapping_sub(1)
+}
+
+/// The hours in `busy`, and the hours of `idle` between them that aren't in it: hours and gaps together.
+#[inline(always)]
+pub fn cost(busy: u64, idle: u64) -> usize
+    ensures { result ≤ 64 }
+{
+    if busy == 0 {
+        return 0;
+    }
+    let low = busy & busy.wrapping_neg();
+    let up_to_last = u64::MAX >> (busy.leading_zeros() & 63);
+    let between = up_to_last & !low.wrapping_sub(1);
+    ((busy | idle) & between).count_ones() as usize
+}
+
+/// The hours in `busy`, the hours of `idle` between them that aren't in it, and those of `idle` before the first of them.
+#[inline(always)]
+pub fn count_day(busy: u64, idle: u64) -> (usize, usize, usize)
+    ensures { (result.0 ≤ 64) × (result.1 ≤ 64) × (result.2 ≤ 64) }
+{
+    if busy == 0 {
+        return (0, 0, 0);
+    }
+    let low = busy & busy.wrapping_neg();
+    let before = low.wrapping_sub(1);
+    let up_to_last = u64::MAX >> (busy.leading_zeros() & 63);
+    let gaps = idle & !busy & up_to_last & !before;
+    (busy.count_ones() as usize, gaps.count_ones() as usize, (idle & before).count_ones() as usize)
+}
+
+/// What the limits of a subgroup's week count, in one word with 12 bits for each: hours, gaps, hours before the first activity, and days that
+/// start at the second hour, or later. The words of up to 63 days can be added, since each day adds 63 at most.
+#[derive(Clone, Copy)]
+pub struct Tally {
+    word: u64,
+}
+
+impl Tally {
+    #[inline(always)]
+    pub fn of(hours: usize, gaps: usize, first: usize) -> Tally {
+        let second: u64 = if first == 1 { 1 } else { 0 };
+        let later: u64 = if first >= 2 { 1 } else { 0 };
+        Tally { word: hours as u64 | (gaps as u64) << 12 | (first as u64) << 24 | second << 36 | later << 48 }
+    }
+
+    #[inline(always)]
+    pub fn of_day(busy: u64, idle: u64) -> Tally {
+        let (hours, gaps, first) = count_day(busy, idle);
+        Tally::of(hours, gaps, first)
+    }
+
+    #[inline(always)]
+    pub fn from_word(word: u64) -> Tally {
+        Tally { word }
+    }
+
+    #[inline(always)]
+    pub fn word(self) -> u64 {
+        self.word
+    }
+
+    #[inline(always)]
+    pub fn plus(self, day: Tally) -> Tally {
+        Tally { word: self.word.wrapping_add(day.word) }
+    }
+
+    /// With another day in the place of one that it has.
+    #[inline(always)]
+    pub fn swap_day(self, old: Tally, new: Tally) -> Tally {
+        Tally { word: self.word.wrapping_sub(old.word).wrapping_add(new.word) }
+    }
+
+    #[inline(always)]
+    pub fn hours(self) -> i64 {
+        (self.word & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn gaps(self) -> i64 {
+        (self.word >> 12 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn firsts(self) -> i64 {
+        (self.word >> 24 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn seconds(self) -> i64 {
+        (self.word >> 36 & 4095) as i64
+    }
+
+    #[inline(always)]
+    pub fn laters(self) -> i64 {
+        (self.word >> 48 & 4095) as i64
+    }
+}
+
+/// The first and the last hour of a day that isn't empty.
+#[inline(always)]
+pub fn ends(busy: u64) -> (usize, usize)
+    ensures { (result.0 < 64) × (result.1 < 64) }
+{
+    ((busy.trailing_zeros() & 63) as usize, 63 - (busy.leading_zeros() & 63) as usize)
+}
+
+/// How many hours without a break there are around the hours of `part`, which are one run, when `busy` has more.
+#[inline(always)]
+pub fn run(busy: u64, part: u64) -> usize {
+    let all = busy | part;
+    let first = (part.trailing_zeros() & 63) as usize;
+    let after = !(all >> first);
+    let before = !(all << 1 << (63 - first));
+    after.trailing_zeros() as usize + before.leading_zeros() as usize
+}

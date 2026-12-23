@@ -1,0 +1,76 @@
+//! Teachers' maximum gaps per week, as in `generate_teachers::gaps`, and per day: `generate.cpp`, `randomSwap`, "not causing more than
+//! teachersMaxGapsPerDay teachers gaps" (line 30004).
+
+use crate::week::{Part, Week};
+use generate_input::chance::skip;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{cost, count_day};
+use speed_board::{Board, Fixed, Trial};
+
+/// Finds what else has to go. False if that isn't possible.
+#[inline(always)]
+pub fn limit_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.teacher_gaps;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        if !skip(p.gap_weight.get(who), rng) {
+            let limit = p.gap_limit.get(who) + p.teacher_hours.get(who);
+            let new = cost(b.busy.get(who, t.day) | t.bits, f.idle.get(who, t.day));
+            let total = b.week.get(who).wrapping_sub(b.costs.get(who, t.day)).wrapping_add(new);
+            if total > limit && !thin_out(p, f, b, week, rng, t, who, limit, 0)? {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The same for the gaps of each day. Those above the limit of a day count as hours, and there can be no more hours than the teacher has.
+pub fn limit_day_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let of = &f.limited.teacher_day_gaps;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        let (free, limit) = (p.extra.runs.gaps.get(who), p.teacher_hours.get(who));
+        if hours_with_gaps(p, f, b, t, who, free) > limit && !thin_out(p, f, b, week, rng, t, who, limit, free)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The teacher's hours with the activity that is being tried, and the gaps of each day above `free`.
+fn hours_with_gaps(p: &Problem, f: &Fixed, b: &Board, t: Trial, who: usize, free: usize) -> usize
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < p.now.sizes.teachers) }
+{
+    let mut total: usize = 0;
+    for day in 0..p.sizes.days {
+        let (hours, gaps, _) = count_day(b.busy.get(who, day) | t.on(day), f.idle.get(who, day));
+        total = total.saturating_add(hours + gaps.saturating_sub(free));
+    }
+    total
+}
+
+/// Takes activities from the start or the end of a day until the teacher has few enough gaps above `free` in a day. False if none can go.
+fn thin_out(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, limit: usize, free: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < p.now.sizes.teachers) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    while week.total(free) > limit {
+        let Some(gone) = week.pick(f, b, rng, t, who, Part::Ends)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}

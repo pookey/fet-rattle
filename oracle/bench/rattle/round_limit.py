@@ -2,6 +2,8 @@
 """Makes the trial's fet-cl stop after a number of rounds, so that each engine does the same work:  round_limit.py generate.cpp
 
 With FET_TRIAL_ROUNDS, it writes FET_TRIAL_RESULT and the time as `trialResult` does when a time limit is reached, without a timetable.
+With FET_TRIAL_TRIES, an activity that has no slot is given up after that many tries in the whole run, as TRIES of the port's program does.
+FET would go on until its time limit, always at the same place, and results would then depend on the machine's speed.
 Run it after oracle/trial/patch.py."""
 import sys
 
@@ -27,7 +29,10 @@ for old, new in [
 
 bool Generate::compareConflictsIncreasing(int a, int b)
 """),
-    ("#include <cstdio>\n", "#include <chrono>\n#include <cstdio>\n"),
+    ("const int MAX_RETRIES_FOR_AN_ACTIVITY_AT_LEVEL_0=2000000000;\n",
+     "static const int MAX_RETRIES_FOR_AN_ACTIVITY_AT_LEVEL_0=std::getenv(\"FET_TRIAL_TRIES\")==nullptr ? 2000000000 : std::atoi(std::getenv(\"FET_TRIAL_TRIES\"));\n"),
+    ("\tint activity_count_impossible_tries=1;\n", "\tstatic int activity_count_impossible_tries=0;\n"),
+    ("#include <cstdio>\n", "#include <chrono>\n#include <cstdio>\n#include <cstdlib>\n"),
 ]:
     assert text.count(old) == 1, (old, text.count(old))
     text = text.replace(old, new)

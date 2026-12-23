@@ -1,7 +1,7 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
-//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without consecutive or grouped pairs, rooms and grouping in the
-//! initial order, which aren't ported, an activity's weight is its conflicts and forbidden times, made equal for activities that
-//! start together. Those with a fixed time come first (`fixed.rt`).
+//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without grouping in the initial order, which isn't
+//! ported, an activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
+//! start together or follow each other. Those with a fixed time come first (`fixed.rt`).
 
 use crate::fixed;
 use crate::sort::stable_descending;
@@ -12,7 +12,9 @@ use precompute_internal::{Internal, Kept, Relation, Stop};
 use precompute_limits::Pair;
 use precompute_limits::days::MaxDays;
 use precompute_pairs::Link;
-use precompute_pairs::same_time::Classes;
+use precompute_pairs::same_time::{Classes, with_followers};
+use precompute_rooms::Rooms;
+use precompute_rooms::difficulty::difficulty;
 
 /// The original's `THRESHOLD=80.0`, in millionths of a percent.
 const THRESHOLD: i64 = 80000000;
@@ -72,7 +74,7 @@ fn hours_of(internal: &Internal, classes: &Classes, class: usize) -> Result<u64,
 /// `nIncompatible` before the classes are made equal: the activity's conflicts and its forbidden times, times its duration.
 fn weights(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>, slots: &Vec<Option<usize>>,
+    conflicts: &Vec<Vec<Link>>, slots: &Vec<Option<usize>>, rooms: &Rooms,
 ) -> Result<Vec<u64>, Stop> {
     let n = internal.activities.len();
     let mut seen: Vec<usize> = Vec::new();
@@ -83,6 +85,7 @@ fn weights(
     for class in 0..n {
         of_class.push(conflict_hours(internal, classes, conflicts, class, &mut seen)?);
     }
+    let of_rooms = difficulty(internal, rooms)?;
     let mut out = Vec::new();
     for i in 0..n {
         let (Some(act), Some(&class), Some(row)) = (internal.activities.get(i), classes.first.get(i), not_allowed.get(i)) else {
@@ -98,6 +101,8 @@ fn weights(
         // Students, then teachers, max days per week (line 26719): the days that the limit takes, in hours.
         total = total.saturating_add(days_lost(internal, &act.subgroups, students_days)?);
         total = total.saturating_add(days_lost(internal, &act.teachers, max_days)?);
+        let Some(&of_rooms) = of_rooms.get(i) else { return Err(Stop::Internal(615)) };
+        total = total.saturating_add(of_rooms);
         let key = fixed::later_key(total.saturating_mul(act.duration as u64))?;
         let Some(slot) = slots.get(i) else { return Err(Stop::Internal(614)) };
         out.push(if slot.is_some() { fixed::first_key(internal, i)? } else { key });
@@ -122,11 +127,11 @@ fn level(keys: &mut Vec<u64>, acts: &Vec<usize>) -> Result<(), Stop> {
 /// `copyOfInitialPermutation`.
 pub fn initial_order(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>,
+    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, rooms: &Rooms,
 ) -> Result<Vec<usize>, Stop> {
     let slots = fixed::fixed_slots(internal, not_allowed)?;
-    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots)?;
-    for members in &classes.members {
+    let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots, rooms)?;
+    for members in &with_followers(internal, classes)?.members {
         level(&mut keys, members)?;
     }
     // Then each constraint at `THRESHOLD` or more, one after the other (line 26915), which also joins across classes.
@@ -136,8 +141,19 @@ pub fn initial_order(
                 level(&mut keys, acts)?;
             }
         }
+        let (first, second) = match &used.kept {
+            Kept::Follow(first, second) => (*first, *second),
+            Kept::Two(first, second) => (*first, *second),
+            _ => continue,
+        };
+        if used.weight as i64 >= THRESHOLD {
+            let mut both = Vec::new();
+            both.push(first);
+            both.push(second);
+            level(&mut keys, &both)?;
+        }
     }
-    fixed::settle(internal, &slots, &mut keys)?;
+    fixed::settle(internal, &slots, rooms, &mut keys)?;
     stable_descending(&keys, &fixed::broken(internal, &slots, pairs)?)
 }
 

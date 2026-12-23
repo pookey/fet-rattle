@@ -137,7 +137,10 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 ## Where things stand (2026-12-21)
 - Done and checked by the lead: phases 0 to 3, 5a, 5b, 6 (export: all 58 kinds of file match the original), 7a.
 - 5c, the generator: six constraint families (`docs/status/5c.md`), taken up again on 2026-12-22 with activities that start together or
-  must not overlap (`docs/status/5d.md`) and activities with a fixed time (`docs/status/5e.md`). Next: rooms.
+  must not overlap (`docs/status/5d.md`) and activities with a fixed time (`docs/status/5e.md`). Since then on the faster core of `docs/status/rattle-speed.md`, with rooms and FET 7.14.1's new check
+  (`docs/status/5f.md`), then teachers' max gaps per day, max hours continuously and consecutive activities (`docs/status/5g.md`), then the end of the
+  students' day, gaps between activities and times for parts of split activities (`docs/status/5h.md`), then 21 types of
+  relations between activities (`docs/status/5i.md`): it takes 97 of FET's 267 examples and does the same as the original on each.
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and
@@ -171,6 +174,14 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U7 (`docs/status/U7.md`): spread split lessons over the week and remove redundant min days constraints, as FET's two tools.
 - U8 (`docs/status/U8.md`): generation order page, FET's group activities in the initial order.
 - U9 (`docs/status/U9.md`): lock or unlock the last lessons of the students' days, FET's advanced lock.
+- U10 (`docs/status/U10.md`): download FET's CSV files for spreadsheets (data and timetable).
+- U11 (`docs/status/U11.md`): import FET's CSV files (all seven of File > Import), with FET's warnings before anything changes.
+- U12 (`docs/status/U12.md`): FET's advanced filter for locking and unlocking, with the three activity descriptions it searches.
+- U13 (`docs/status/U13.md`): FET's activity planning: the table of students sets by subjects and the teachers' table, with its actions.
+- U14 (`docs/status/U14.md`): FET's generate multiple: several timetables one after another, listed from the best.
+- U15 (`docs/status/U15.md`): FET's settings for its HTML timetables and other files, passed to fet-cl.
+- U16 (`docs/status/U16.md`): FET's questions when adding a split activity (second min days constraint, min half days).
+- U17 (`docs/status/U17.md`): FET's files in its 38 languages (fet-cl --language, its translations built with lrelease); results read back in any of them.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 

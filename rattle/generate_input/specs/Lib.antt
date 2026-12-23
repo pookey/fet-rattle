@@ -4,7 +4,7 @@
 -- isn't said here. `valid` checks the first, and comparing with the original's results tests the second.
 
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌^◌
+from Prim.Native.Nat use ℕ, ◌+◌, ◌<◌, ◌^◌
 from Rattle.generate_input.types use sizes-Sizes as Sizes
 from Rattle.table.specs use ListsOf, RowOf, StacksOf, Table2Of, Table3Of
 from Rattle.table.types use
@@ -73,3 +73,33 @@ StudentDaysFit sizes max weight of = RowOf max sizes.subgroups any × RowOf weig
 -- For each activity, others that a constraint ties it to, and a weight for each of these.
 abbrev pub LinksFit : Sizes → (of : Lists) → (weight : Row) → Type 0
 LinksFit sizes of weight = ListsOf of sizes.acts sizes.acts × RowOf weight (length of.items.items) any
+
+-- Rooms: for each activity its constraints of preferred rooms, for each of these a weight and rooms; for each activity its home rooms and their
+-- weight, and whether its room is fixed; and for each room and slot the weight of not being available.
+abbrev pub RoomsFit : Sizes → (count : ℕ) → (wishes : Lists) → (weight : Row) → (rooms home : Lists) → (home_weight fixed : Row) → (off : Table2) → Type 0
+RoomsFit sizes count wishes weight rooms home home_weight fixed off =
+    ListsOf wishes sizes.acts (length weight.items) × (weight.bound ≡ any) × ListsOf rooms (length weight.items) count
+    × ListsOf home sizes.acts count × RowOf home_weight sizes.acts any × RowOf fixed sizes.acts 2 × Table2Of off count sizes.slots any
+    × (count < any)
+
+-- Max hours continuously: two limits with their weights for each of `count` teachers or subgroups.
+abbrev pub TwoFit : (count : ℕ) → (max1 weight1 max2 weight2 : Row) → Type 0
+TwoFit count max1 weight1 max2 weight2 = RowOf max1 count any × RowOf weight1 count any × RowOf max2 count any × RowOf weight2 count any
+
+-- Gaps between activities, one for each place in `of`, and for each activity the weight of being the last of its students' day.
+abbrev pub EndsFit : Sizes → (of : Lists) → (gaps last : Row) → Type 0
+EndsFit sizes of gaps last = RowOf gaps (length of.items.items) any × RowOf last sizes.acts any
+
+-- Sets of activities, and for each activity the numbers of the sets that it is in.
+abbrev pub SetsFit : Sizes → (acts of : Lists) → Type 0
+SetsFit sizes acts of = (acts.items.bound ≡ sizes.acts) × ListsOf of sizes.acts (length acts.ends)
+
+-- For each of `count` sets, a weight, a number of days, and whether the week is a circle.
+abbrev pub ChainsFit : (count : ℕ) → (weight days circle : Row) → Type 0
+ChainsFit count weight days circle = RowOf weight count any × RowOf days count any × RowOf circle count 2
+
+-- For each activity, the weights of being the first or last of a day.
+abbrev pub EdgesFit : Sizes → (begins_students begins_teachers ends_teachers either_students either_teachers : Row) → Type 0
+EdgesFit sizes begins_students begins_teachers ends_teachers either_students either_teachers =
+    RowOf begins_students sizes.acts any × RowOf begins_teachers sizes.acts any × RowOf ends_teachers sizes.acts any
+    × RowOf either_students sizes.acts any × RowOf either_teachers sizes.acts any

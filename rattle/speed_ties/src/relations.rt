@@ -1,0 +1,127 @@
+//! Limits between activities, those that are next to each other or in an order, and those that overlap completely or not at all.
+
+use crate::rank::claim;
+use generate_input::Problem;
+use generate_input::chance::skip;
+use generate_input::links::Links;
+use generate_input::relations::Limits;
+use rng::Rng;
+use speed_board::masks::span;
+use speed_board::{Board, Fixed};
+use table::Row;
+
+/// `generate.cpp`, `randomSwap`, "care about max days between activities" (line 10820), and "care about activities max hourly span" (11176), which
+/// is for the hours of any days. The original draws only for those too far.
+pub fn keep_near(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, limits: &Limits, days: bool, act: usize, slot: usize, found: &mut Row) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (limits.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let links = &limits.links;
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots {
+            let apart = if days {
+                f.day_of.get(slot).abs_diff(f.day_of.get(at))
+            } else {
+                let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
+                first.abs_diff(second + p.duration.get(other)).max(second.abs_diff(first + p.duration.get(act)))
+            };
+            if apart > limits.most.get(place) && !skip(links.weight.get(place), rng) && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// "allowed from two activities grouped" (line 11697). The original draws for each of the others that has a time.
+pub fn keep_grouped(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, slot: usize, found: &mut Row) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let links = &p.extra.relations.grouped;
+    let day = f.day_of.get(slot);
+    let bits = f.bits(p, act, slot);
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots {
+            let ignored = skip(links.weight.get(place), rng);
+            let agree = f.day_of.get(at) == day && are_joined(bits, f.bits(p, other, at), f.usable.get(0, day));
+            if !ignored && !agree && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether two activities on the same day don't overlap and have only breaks between them.
+fn are_joined(one: u64, other: u64, usable: u64) -> bool {
+    one & other == 0 && between(one | other, usable) == 0
+}
+
+/// The hours between the first and the last of `busy` that aren't in it and aren't breaks.
+pub fn between(busy: u64, usable: u64) -> u64 {
+    span(busy) & usable & !busy
+}
+
+/// "allowed from two activities ordered" (line 12161) and "ordered if same day" (12243). The others come after `act`, or before it with `after`
+/// false. The original draws for each of them that has a time.
+pub fn keep_order(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, links: &Links, after: bool, on_day: bool, act: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (links.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in links.of.start(act)..links.of.end(act) {
+        let other = links.of.get(place);
+        let at = b.times.get(other);
+        if at < p.sizes.slots {
+            let ignored = skip(links.weight.get(place), rng);
+            let agree = if after { is_before(p, f, act, slot, at, on_day) } else { is_before(p, f, other, at, slot, on_day) };
+            if !ignored && !agree && !claim(b, other, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether `act` at `slot` ends before slot `next`. With `on_day`, that doesn't matter on different days.
+fn is_before(p: &Problem, f: &Fixed, act: usize, slot: usize, next: usize, on_day: bool) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) × (next < p.now.sizes.slots) }
+{
+    let (day, next_day) = (f.day_of.get(slot), f.day_of.get(next));
+    if day != next_day {
+        return on_day || day < next_day;
+    }
+    f.hour_of.get(slot) + p.duration.get(act) <= f.hour_of.get(next)
+}
+
+/// "allowed from overlap completely or do not overlap" (line 11537). Nothing is drawn.
+pub fn keep_whole(p: &Problem, f: &Fixed, b: &Board, act: usize, slot: usize, found: &mut Row) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { found.old.bound ≡ p.now.sizes.acts }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let sets = &p.extra.relations.whole;
+    let (day, bits) = (f.day_of.get(slot), f.bits(p, act, slot));
+    for own in sets.of.start(act)..sets.of.end(act) {
+        let set = sets.of.get(own);
+        for place in sets.acts.start(set)..sets.acts.end(set) {
+            let other = sets.acts.get(place);
+            let at = b.times.get(other);
+            if other != act && at < p.sizes.slots && at != slot && f.day_of.get(at) == day {
+                if f.bits(p, other, at) & bits != 0 && !claim(b, other, found) {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}

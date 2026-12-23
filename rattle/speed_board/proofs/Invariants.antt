@@ -1,0 +1,203 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_board.crate.given use
+    masks-impl-Masks-new-given,
+    people-impl-People-new-given,
+    people-activities_of-given,
+    people-see_all-given,
+    people-list_all-given,
+    fixed-impl-Fixed-new-given,
+    fixed-list_starts-given,
+    fixed-list_idle-given,
+    learn-impl-Rates-new-given,
+    learn-impl-Rates-sort-given,
+    learn-impl-Bar-is_useless-given,
+    board-impl-Board-write-given,
+    board-impl-Board-set_moved-given,
+    board-impl-Board-undo_to-given,
+    board-impl-Board-list_days-given,
+    people-list_kept-given,
+    limited-impl-Limited-new-given,
+    limited-draws_for-given,
+    limited-list_groups-given,
+    related-impl-Related-new-given,
+    related-list_edge-given,
+    related-mark-given,
+    related-list_either-given,
+    fixed-list_usable-given,
+    limited-list_teachers-given,
+    days-impl-DayLists-clear-given,
+    days-impl-DayLists-add-given,
+    days-impl-DayLists-remove-given,
+    days-copy_without-given,
+    days-list_people-given
+from Rattle.speed_board.specs use MasksOf, people
+from Rattle.table.specs use ListsOf, RowOf, StacksOf
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub masks-impl-Masks-new {𝓁} : masks-impl-Masks-new-given {𝓁, _}
+masks-impl-Masks-new = record { loop-i = λ now. length now.items ≡ now.i; }
+
+abbrev pub people-impl-People-new {𝓁} : people-impl-People-new-given {𝓁, _}
+people-impl-People-new = record {
+  loop-act = λ now. ListsOf now.subgroups now.act (people now.p.now.sizes) × RowOf now.used now.p.now.sizes.subgroups 2
+    × RowOf now.seen now.p.now.sizes.acts (now.p.now.sizes.acts + 1);
+  loop-place = λ now. ListsOf now.subgroups now.act (people now.p.now.sizes) × RowOf now.used now.p.now.sizes.subgroups 2
+    × RowOf now.seen now.p.now.sizes.acts (now.p.now.sizes.acts + 1);
+}
+
+abbrev pub people-activities_of {𝓁} : people-activities_of-given {𝓁, _}
+people-activities_of = record {
+  loop-act = λ now. StacksOf now.acts_of now.p.now.sizes.subgroups now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
+  loop-place = λ now. StacksOf now.acts_of now.p.now.sizes.subgroups now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
+}
+
+abbrev pub people-see_all {𝓁} : people-see_all-given {𝓁, _}
+people-see_all = record { loop-i = λ now. RowOf now.seen.old (length now.args.seen.old.items) now.args.seen.old.bound; }
+
+abbrev pub people-list_all {𝓁} : people-list_all-given {𝓁, _}
+people-list_all = record {
+  loop-act = λ now. ListsOf now.all now.act now.count;
+  loop-place = λ now. ListsOf now.all now.act now.count;
+  loop-place-2 = λ now. ListsOf now.all now.act now.count;
+}
+
+abbrev pub fixed-impl-Fixed-new {𝓁} : fixed-impl-Fixed-new-given {𝓁, _}
+fixed-impl-Fixed-new = record {
+  loop-slot = λ now. RowOf now.day_of now.slot now.sizes.days × RowOf now.hour_of now.slot now.sizes.hours;
+}
+
+abbrev pub fixed-list_starts {𝓁} : fixed-list_starts-given {𝓁, _}
+fixed-list_starts = record {
+  loop-act = λ now. MasksOf now.starts now.p.now.sizes.acts now.p.now.sizes.days;
+  loop-slot = λ now. MasksOf now.starts now.p.now.sizes.acts now.p.now.sizes.days;
+}
+
+abbrev pub fixed-list_idle {𝓁} : fixed-list_idle-given {𝓁, _}
+fixed-list_idle = record {
+  loop-who = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+  loop-day = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+  loop-hour = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+  loop-who-2 = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+  loop-day-2 = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+  loop-hour-2 = λ now. MasksOf now.idle (people now.p.now.sizes) now.p.now.sizes.days;
+}
+
+abbrev pub learn-impl-Rates-new {𝓁} : learn-impl-Rates-new-given {𝓁, _}
+learn-impl-Rates-new = record { loop-i = λ now. length now.items ≡ now.i; }
+
+abbrev pub learn-impl-Rates-sort {𝓁} : learn-impl-Rates-sort-given {𝓁, _}
+learn-impl-Rates-sort = record {
+  loop-i = λ now. RowOf now.acts.old (length now.args.acts.old.items) now.args.acts.old.bound;
+  loop-at = λ now. RowOf now.acts.old (length now.args.acts.old.items) now.args.acts.old.bound × (now.at ≤ now.i);
+}
+
+abbrev pub learn-impl-Bar-is_useless {𝓁} : learn-impl-Bar-is_useless-given {𝓁, _}
+learn-impl-Bar-is_useless = record { loop-i = λ now. ⊤; }
+
+abbrev pub board-impl-Board-write {𝓁} : board-impl-Board-write-given {𝓁, _}
+board-impl-Board-write = record {
+  loop-k = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes);
+  loop-place = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes);
+  loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub board-impl-Board-set_moved {𝓁} : board-impl-Board-set_moved-given {𝓁, _}
+board-impl-Board-set_moved = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-undo_to {𝓁} : board-impl-Board-undo_to-given {𝓁, _}
+board-impl-Board-undo_to = record { loop-n = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-list_days {𝓁} : board-impl-Board-list_days-given {𝓁, _}
+board-impl-Board-list_days = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub people-list_kept {𝓁} : people-list_kept-given {𝓁, _}
+people-list_kept = record {
+  loop-who = λ now. RowOf now.kept now.who 2;
+}
+
+abbrev pub limited-impl-Limited-new {𝓁} : limited-impl-Limited-new-given {𝓁, _}
+limited-impl-Limited-new = record {
+  loop-act = λ now. RowOf now.some now.act 2 × RowOf now.quiet now.act 2;
+}
+
+abbrev pub limited-draws_for {𝓁} : limited-draws_for-given {𝓁, _}
+limited-draws_for = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub limited-list_groups {𝓁} : limited-list_groups-given {𝓁, _}
+limited-list_groups = record {
+  loop-act = λ now. ListsOf now.limited now.act now.p.now.sizes.subgroups;
+  loop-place = λ now. ListsOf now.limited now.act now.p.now.sizes.subgroups;
+}
+
+abbrev pub limited-list_teachers {𝓁} : limited-list_teachers-given {𝓁, _}
+limited-list_teachers = record {
+  loop-act = λ now. ListsOf now.limited now.act now.p.now.sizes.teachers;
+  loop-place = λ now. ListsOf now.limited now.act now.p.now.sizes.teachers;
+}
+
+abbrev pub days-impl-DayLists-clear {𝓁} : days-impl-DayLists-clear-given {𝓁, _}
+days-impl-DayLists-clear = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.self.old.count ≡ now.args.self.old.count);
+}
+
+abbrev pub days-impl-DayLists-add {𝓁} : days-impl-DayLists-add-given {𝓁, _}
+days-impl-DayLists-add = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub days-impl-DayLists-remove {𝓁} : days-impl-DayLists-remove-given {𝓁, _}
+days-impl-DayLists-remove = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub days-copy_without {𝓁} : days-copy_without-given {𝓁, _}
+days-copy_without = record {
+  loop-i = λ now. now.to.old.bound ≡ now.args.to.old.bound;
+}
+
+abbrev pub days-list_people {𝓁} : days-list_people-given {𝓁, _}
+days-list_people = record {
+  loop-act = λ now. ListsOf now.people now.act (people now.p.now.sizes);
+  loop-place = λ now. ListsOf now.people now.act (people now.p.now.sizes);
+  loop-place-2 = λ now. ListsOf now.people now.act (people now.p.now.sizes);
+}
+
+abbrev pub related-list_edge {𝓁} : related-list_edge-given {𝓁, _}
+related-list_edge = record {
+  loop-act = λ now. RowOf now.of_people now.count 3;
+  loop-place = λ now. RowOf now.of_people now.count 3;
+  loop-act-2 = λ now. RowOf now.edges now.act 3;
+  loop-place-2 = λ now. (RowOf now.edges now.act 3) × (now.most < 3);
+}
+
+abbrev pub related-impl-Related-new {𝓁} : related-impl-Related-new-given {𝓁, _}
+related-impl-Related-new = record { loop-act = λ now. RowOf now.tied now.act 2 × RowOf now.draws now.act 2; }
+
+abbrev pub related-mark {𝓁} : related-mark-given {𝓁, _}
+related-mark = record {
+  loop-act = λ now. RowOf now.marks now.count 2;
+  loop-place = λ now. RowOf now.marks now.count 2;
+}
+
+abbrev pub related-list_either {𝓁} : related-list_either-given {𝓁, _}
+related-list_either = record {
+  loop-act = λ now. ListsOf now.lists now.act (people now.p.now.sizes);
+  loop-place = λ now. ListsOf now.lists now.act (people now.p.now.sizes);
+}
+
+abbrev pub fixed-list_usable {𝓁} : fixed-list_usable-given {𝓁, _}
+fixed-list_usable = record {
+  loop-day = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
+  loop-hour = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
+}

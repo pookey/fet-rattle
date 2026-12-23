@@ -1,0 +1,198 @@
+//! What version 9 of the input adds: the other relations between activities, and the other ends of a day.
+//! Original, in `generate_pre.cpp`: `maxDaysListOf...`, `maxHourlySpanListOf...`, `constrTwoActivitiesGrouped...`,
+//! `constrThreeActivitiesGrouped...`, `constrTwoActivitiesOrdered...` and `...OrderedIfSameDay...` with their inverses, `aocodnoList`,
+//! `mdbepocaList`, `activityBeginsStudentsDayPercentages` and the four others of a day.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::empty_lists;
+use crate::links::Links;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+/// Links with a limit for each place in `links.of`: the most days between, or the most hours from start to end.
+#[derive(Drop)]
+pub struct Limits {
+    pub sizes: Sizes,
+    pub links: Links,
+    pub most: Row,
+    ghost fits: { sized.RowOf most (length links.of.items.items) specs.any },
+    ghost same: { links.sizes ≡ sizes },
+}
+
+/// Sets of activities, and for each activity the sets that it is in.
+#[derive(Drop)]
+pub struct Sets {
+    pub sizes: Sizes,
+    pub acts: Lists,
+    pub of: Lists,
+    ghost fits: { specs.SetsFit sizes acts of },
+}
+
+/// Sets of activities with at most `days` days from each to the next one. In a circle, the first comes after the last.
+#[derive(Drop)]
+pub struct Chains {
+    pub sizes: Sizes,
+    pub sets: Sets,
+    pub weight: Row,
+    pub days: Row,
+    pub circle: Row,
+    ghost fits: { specs.ChainsFit (length sets.acts.ends) weight days circle },
+    ghost same: { sets.sizes ≡ sizes },
+}
+
+/// For each activity, the weight of being the first or last of a day, or 0.
+#[derive(Drop)]
+pub struct Edges {
+    pub sizes: Sizes,
+    pub begins_students: Row,
+    pub begins_teachers: Row,
+    pub ends_teachers: Row,
+    pub either_students: Row,
+    pub either_teachers: Row,
+    ghost fits: { specs.EdgesFit sizes begins_students begins_teachers ends_teachers either_students either_teachers },
+}
+
+#[derive(Drop)]
+pub struct Relations {
+    pub sizes: Sizes,
+    pub days: Limits,
+    pub span: Limits,
+    pub grouped: Links,
+    /// Those that must come after the activity and before it, on whatever day, and if they are on the same day.
+    pub after: Links,
+    pub before: Links,
+    pub after_on_day: Links,
+    pub before_on_day: Links,
+    /// Of each three that are grouped, the two others, one after the other.
+    pub three: Links,
+    /// Those that overlap completely or not at all.
+    pub whole: Sets,
+    pub chains: Chains,
+    pub edges: Edges,
+    ghost for_limits: { (days.sizes ≡ sizes) × (span.sizes ≡ sizes) × (grouped.sizes ≡ sizes) × (three.sizes ≡ sizes) },
+    ghost for_orders: { (after.sizes ≡ sizes) × (before.sizes ≡ sizes) × (after_on_day.sizes ≡ sizes) × (before_on_day.sizes ≡ sizes) },
+    ghost for_sets: { (whole.sizes ≡ sizes) × (chains.sizes ≡ sizes) × (edges.sizes ≡ sizes) },
+}
+
+impl Limits {
+    fn none(sizes: Sizes) -> Limits
+        ensures { result.sizes ≡ sizes }
+    {
+        let links = Links::none(sizes);
+        let most = Row::new(links.of.total(), ANY, 0);
+        Limits { sizes, links, most }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Limits, ReadError>
+        ensures { (limits : types.relations-Limits) → result ≡ Ok limits → limits.sizes ≡ sizes }
+    {
+        let links = Links::read(from, sizes)?;
+        let most = from.row(links.of.total(), ANY)?;
+        Ok(Limits { sizes, links, most })
+    }
+}
+
+impl Sets {
+    fn none(sizes: Sizes) -> Sets
+        ensures { result.sizes ≡ sizes }
+    {
+        Sets { sizes, acts: Lists::new(sizes.acts), of: empty_lists(sizes.acts, 0) }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Sets, ReadError>
+        ensures { (sets : types.relations-Sets) → result ≡ Ok sets → sets.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let acts = from.lists(count, sizes.acts)?;
+        let of = from.lists(sizes.acts, count)?;
+        Ok(Sets { sizes, acts, of })
+    }
+}
+
+impl Chains {
+    fn none(sizes: Sizes) -> Chains
+        ensures { result.sizes ≡ sizes }
+    {
+        let sets = Sets::none(sizes);
+        let count = sets.acts.count();
+        Chains { sizes, sets, weight: Row::new(count, ANY, 0), days: Row::new(count, ANY, 0), circle: Row::new(count, 2, 0) }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Chains, ReadError>
+        ensures { (chains : types.relations-Chains) → result ≡ Ok chains → chains.sizes ≡ sizes }
+    {
+        let sets = Sets::read(from, sizes)?;
+        let count = sets.acts.count();
+        let weight = from.row(count, ANY)?;
+        let days = from.row(count, ANY)?;
+        let circle = from.row(count, 2)?;
+        Ok(Chains { sizes, sets, weight, days, circle })
+    }
+}
+
+impl Edges {
+    fn none(sizes: Sizes) -> Edges
+        ensures { result.sizes ≡ sizes }
+    {
+        let n = sizes.acts;
+        Edges {
+            sizes,
+            begins_students: Row::new(n, ANY, 0),
+            begins_teachers: Row::new(n, ANY, 0),
+            ends_teachers: Row::new(n, ANY, 0),
+            either_students: Row::new(n, ANY, 0),
+            either_teachers: Row::new(n, ANY, 0),
+        }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Edges, ReadError>
+        ensures { (edges : types.relations-Edges) → result ≡ Ok edges → edges.sizes ≡ sizes }
+    {
+        let n = sizes.acts;
+        let begins_students = from.row(n, ANY)?;
+        let begins_teachers = from.row(n, ANY)?;
+        let ends_teachers = from.row(n, ANY)?;
+        let either_students = from.row(n, ANY)?;
+        let either_teachers = from.row(n, ANY)?;
+        Ok(Edges { sizes, begins_students, begins_teachers, ends_teachers, either_students, either_teachers })
+    }
+}
+
+impl Relations {
+    pub fn none(sizes: Sizes) -> Relations
+        ensures { result.sizes ≡ sizes }
+    {
+        Relations {
+            sizes,
+            days: Limits::none(sizes),
+            span: Limits::none(sizes),
+            grouped: Links::none(sizes),
+            after: Links::none(sizes),
+            before: Links::none(sizes),
+            after_on_day: Links::none(sizes),
+            before_on_day: Links::none(sizes),
+            three: Links::none(sizes),
+            whole: Sets::none(sizes),
+            chains: Chains::none(sizes),
+            edges: Edges::none(sizes),
+        }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Relations, ReadError>
+        ensures { (relations : types.relations-Relations) → result ≡ Ok relations → relations.sizes ≡ sizes }
+    {
+        let days = Limits::read(from, sizes)?;
+        let span = Limits::read(from, sizes)?;
+        let grouped = Links::read(from, sizes)?;
+        let after = Links::read(from, sizes)?;
+        let before = Links::read(from, sizes)?;
+        let after_on_day = Links::read(from, sizes)?;
+        let before_on_day = Links::read(from, sizes)?;
+        let three = Links::read(from, sizes)?;
+        let whole = Sets::read(from, sizes)?;
+        let chains = Chains::read(from, sizes)?;
+        let edges = Edges::read(from, sizes)?;
+        Ok(Relations { sizes, days, span, grouped, after, before, after_on_day, before_on_day, three, whole, chains, edges })
+    }
+}

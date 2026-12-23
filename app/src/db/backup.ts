@@ -1,7 +1,7 @@
 // Backups of the SQLite database, and restoring one. A backup is SQLite's own online copy (taken while the app runs, with
 // every committed change up to that moment), then checked with integrity_check before it counts. The oldest are deleted
-// beyond a number kept. Restoring checks the copy the same way, keeps the database it replaces, and must run with the app
-// stopped (README, "Backups").
+// beyond a number kept. FET's files of generations that aren't published are left out of the copy. Restoring checks the copy
+// the same way, keeps the database it replaces, and must run with the app stopped (README, "Backups").
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import Database from "better-sqlite3";
 import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from "node:fs";
@@ -53,6 +53,14 @@ export async function backUp(dbFile: string, dir: string, keep: number, now = ne
     // A plain single file: the copy is in WAL mode like its source, which would leave -wal and -shm files beside it.
     const copy = new Database(partial);
     copy.pragma("journal_mode = DELETE");
+    // FET's files of each generation are left out, but for a published one: they are most of the database, a backup is kept
+    // for each of many days, and generating again with the recorded seeds gives them back. Kept timetables are revisions, which
+    // stay; so do the generations' placements and seeds.
+    const hasFiles = copy.prepare("select 1 from sqlite_master where type = 'table' and name = 'job_files'").get();
+    if (hasFiles) {
+      copy.exec("delete from job_files where job_id not in (select published_job_id from timetables where published_job_id is not null)");
+      copy.exec("vacuum");
+    }
     copy.close();
     checkDatabase(partial);
   } catch (e) {

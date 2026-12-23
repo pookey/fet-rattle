@@ -17,6 +17,9 @@ import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
+import { type PlanAsk, planAsk, planChange, SHOWN } from "./planning.js";
+import { describeActivity, FILTER_HOW, FILTER_ON, filtered, filterProblem } from "./activityfilter.js";
+import { FIELDS, importCsv, MAX_CSV, type ImportResult } from "./importcsv.js";
 export { BEHAVIOURS, MAX_ROOM_CAPACITY };
 
 const what = z.enum(["subject", "tag", "teacher", "students"]);
@@ -32,7 +35,16 @@ const activityData = z.object({
 /** The parts of a split activity, in order: each one's duration and whether it is active (AddActivityForm's tabs). */
 const parts = z.array(z.object({ duration: z.number().int().min(1).max(1000), active: z.boolean() })).min(1).max(1000);
 /** AddActivityForm's "min days between activities", its weight and "consecutive if same day". */
-const split = z.object({ parts, minDays: z.number().int().min(0), weight: z.number().min(0).max(100), consecutive: z.boolean() });
+const split = z.object({
+  parts,
+  minDays: z.number().int().min(0),
+  weight: z.number().min(0).max(100),
+  consecutive: z.boolean(),
+  /** Mornings-afternoons mode: min half days instead of min days (FET's halfCheckBox). */
+  half: z.boolean().optional(),
+  /** FET's SecondMinDaysDialog, answered Yes: the weight of a second constraint, min days minus one. */
+  second: z.number().min(0).max(100).optional(),
+});
 const constraint = z.object({
   type: z.string(),
   weight: z.number().min(0).max(100),
@@ -47,8 +59,30 @@ const which = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("days"), days: z.array(z.number().int().min(0)).min(1, "Please select at least one day!") }),
   z.object({ kind: z.literal("tag"), tag: z.string() }),
   z.object({ kind: z.literal("endOfDay") }),
+  z.object({
+    kind: z.literal("filter"),
+    filter: z.object({
+      all: z.boolean(),
+      caseSensitive: z.boolean(),
+      rows: z.array(z.object({ on: z.enum(FILTER_ON), how: z.enum(FILTER_HOW), text: z.string().max(1000) })).max(50),
+      // Set by the server only (filter-safely.ts); whatever a client sends here is thrown away (app.ts pickFirst).
+      picked: z.array(z.number().int()).max(1_000_000).optional(),
+    }),
+  }),
 ]);
 const nameP = z.object({ name: z.string(), longName: z.string() });
+const shown = z.enum(SHOWN);
+const where = z.object({ students: z.string().optional(), subject: z.string().optional(), teacher: z.string().optional() });
+const related = z.object({ teachers: z.boolean(), students: z.boolean(), subjects: z.boolean() });
+/** Activity planning's actions (src/edit/planning.ts). */
+const planAction = z.discriminatedUnion("action", [
+  z.object({ action: z.literal("delete"), shown, where, related }),
+  z.object({ action: z.literal("changeTeacher"), shown, where, teacher: z.string(), related }),
+  z.object({ action: z.literal("swapTeachers"), shown, a: where, b: where, clearEmpty: z.boolean() }),
+  z.object({ action: z.literal("swapStudents"), shown, a: where, b: where, clearEmpty: z.boolean() }),
+  z.object({ action: z.literal("swapTeacher"), shown, teacher: z.string(), other: z.string(), related }),
+  z.object({ action: z.literal("deleteAll") }),
+]);
 
 export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("general"), institution: z.string(), comments: z.string() }),
@@ -92,6 +126,7 @@ export const Edit = z.discriminatedUnion("op", [
     isolated: z.union([z.literal(1), z.literal(2), z.literal(3)]),
   }),
   z.object({ op: z.literal("removeRedundant") }),
+  z.object({ op: z.literal("planning"), plan: planAction }),
   z.object({
     op: z.literal("initialOrder"),
     change: z.discriminatedUnion("action", [
@@ -104,6 +139,17 @@ export const Edit = z.discriminatedUnion("op", [
     ]),
   }),
   z.object({ op: z.literal("divideYear"), year: z.string(), categories: z.array(z.array(z.string()).max(30000)).max(MAX_CATEGORIES), separator: z.string(), permanent: z.boolean() }),
+  z.object({
+    op: z.literal("importCsv"),
+    kind: z.enum(["activityTags", "rooms", "subjects", "teachers", "students", "activities", "teacherNotAvailable"]),
+    /** The file's name, for the history. */
+    file: z.string().max(255),
+    text: z.string().max(MAX_CSV),
+    separator: z.string().max(1),
+    quote: z.string().max(1),
+    head: z.boolean(),
+    fields: z.partialRecord(z.enum(FIELDS), z.union([z.object({ column: z.number().int().min(0).max(10000) }), z.object({ value: z.string().max(1000) }), z.literal("skip")])),
+  }),
   z.object({ op: z.literal("move"), id: z.number().int(), to: z.object({ day: z.number().int(), hour: z.number().int() }).nullable() }),
   z.object({ op: z.literal("timeNames"), days: z.array(nameP), hours: z.array(nameP), realDays: z.array(nameP).nullable(), realHours: z.array(nameP).nullable() }),
 ]);
@@ -191,11 +237,16 @@ const SPLIT_FIXED = "The number of parts of an activity cannot be changed. Remov
 
 /** AddActivityForm::addActivity (addactivityform.cpp 605), split part: Rules::addSplitActivityFast (rules.cpp 11624) adds the parts
  * with ids from the largest id plus one, all with that first id as their group id, and then, if the min days are more than 0, a
- * constraint min days between activities (min half days is the mornings-afternoons mode's choice, not offered here). The second
- * constraint that FET then offers (SecondMinDaysDialog) is a separate question in FET, so it is left to an added constraint. */
+ * constraint min days between activities, or min half days when "half" is ticked (mornings-afternoons mode only). Then, if the
+ * min days are above 1 and the weight under 100%, FET asks whether to add a second constraint of min days minus one
+ * (SecondMinDaysDialog): `second` is its weight when the answer is Yes. */
 function addSplit(m: FetModel, d: ActivityData, s: z.infer<typeof split>) {
-  // The spin box's limits (addactivityform.cpp 168): at most one day fewer than the week (in real days in mornings-afternoons).
-  const most = m.mode === "Mornings_Afternoons" ? Math.trunc(m.days.length / 2) - 1 : m.days.length - 1;
+  const ma = m.mode === "Mornings_Afternoons";
+  if (s.half && !ma) refuse("Min half days are only for the mornings and afternoons mode");
+  // The spin box's limits (addactivityform.cpp 168, halfCheckBoxToggled): at most one day fewer than the week, in real days in
+  // mornings-afternoons unless half days are chosen.
+  const most = ma && !s.half ? Math.trunc(m.days.length / 2) - 1 : m.days.length - 1;
+  if (s.second !== undefined && !(s.minDays > 1 && s.weight < 100)) refuse("FET offers a second constraint only for min days above 1 with a weight under 100%");
   if (s.minDays > Math.max(0, most)) refuse(`The min days between the parts can be at most ${Math.max(0, most)}`);
   const first = nextId(m);
   const total = s.parts.reduce((t, p) => t + p.duration, 0);
@@ -207,8 +258,12 @@ function addSplit(m: FetModel, d: ActivityData, s: z.infer<typeof split>) {
     m.activities.push(a);
     ids.push(a.id);
   });
+  const type = s.half ? "MinHalfDaysBetweenActivities" : "MinDaysBetweenActivities";
   if (s.minDays > 0) {
-    m.timeConstraints.push({ type: "MinDaysBetweenActivities", weight: s.weight, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: ids, MinDays: s.minDays } });
+    m.timeConstraints.push({ type, weight: s.weight, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: [...ids], MinDays: s.minDays } });
+  }
+  if (s.second !== undefined) {
+    m.timeConstraints.push({ type, weight: s.second, active: true, comments: "", values: { ConsecutiveIfSameDay: s.consecutive, ActivityIds: [...ids], MinDays: s.minDays - 1 } });
   }
 }
 
@@ -591,11 +646,25 @@ function change(m: FetModel, e: Edit) {
     case "initialOrder":
       return refuse(changeOrder(m, e.change));
     case "lockMany":
+      if (e.which.kind === "filter") refuse(filterProblem(e.which.filter));
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(lockMany(m, e.lessons.map((l) => (l.room ? l : { ...l, realRooms: [] })), e.which, e.time, e.space));
     case "unlockMany":
+      if (e.which.kind === "filter") refuse(filterProblem(e.which.filter));
       if (e.which.kind === "tag" && !m.activityTags.some((t) => e.which.kind === "tag" && t.name === e.which.tag)) refuse("Invalid activity tag");
       return refuse(unlockMany(m, e.which, e.time, e.space, e.lessons ?? []));
+    case "planning": {
+      const r = planChange(m, e.plan);
+      if (typeof r === "string") return refuse(r);
+      return;
+    }
+    case "importCsv": {
+      const r = importCsv(m, e);
+      if (typeof r === "string") return refuse(r);
+      // FET keeps no undo point when nothing was added.
+      if (Object.values(r.added).every((n) => n === 0)) refuse(["Nothing was imported.", ...r.notes].join("\n"));
+      return;
+    }
     case "removeConstraint": {
       const list = e.space ? m.spaceConstraints : m.timeConstraints;
       if (e.at >= list.length) refuse("Invalid selected constraint");
@@ -624,7 +693,47 @@ export function applyEdit(model: FetModel, edit: Edit): Applied {
 
 /** What a removal would take with it besides what it names, so the app can ask first as the original does. Null for an edit that
  * isn't a removal or can't be made. */
-export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[] } | null {
+export function preview(model: FetModel, edit: Edit): { activities: number; timeConstraints: number; spaceConstraints: number; modified?: number; divide?: object; spread?: object; redundant?: number[]; imported?: ImportResult | { refused: string }; picked?: object; planning?: PlanAsk } | null {
+  if ((edit.op === "lockMany" || edit.op === "unlockMany") && edit.which.kind === "filter") {
+    // The list FET's dialog shows, with its numbers: "No: active / all" and "Dur: active / all".
+    const problem = filterProblem(edit.which.filter);
+    if (problem) return { activities: 0, timeConstraints: 0, spaceConstraints: 0, picked: { refused: problem } };
+    const at = new Set(edit.op === "lockMany" ? edit.lessons.filter((l) => l.day < model.days.length && l.hour < model.hours.length).map((l) => l.id) : []);
+    const among = edit.op === "lockMany" ? model.activities.filter((a) => a.active && at.has(a.id)) : model.activities;
+    const ids = new Set(filtered(model, edit.which.filter, among));
+    const acts = among.filter((a) => ids.has(a.id));
+    const active = acts.filter((a) => a.active);
+    const sum = (l: typeof acts) => l.reduce((n, a) => n + a.duration, 0);
+    const copy = structuredClone(model);
+    try {
+      change(copy, edit);
+    } catch {
+      /* nothing to lock or unlock: the counts say so */
+    }
+    return {
+      activities: 0,
+      timeConstraints: Math.abs(copy.timeConstraints.length - model.timeConstraints.length),
+      spaceConstraints: Math.abs(copy.spaceConstraints.length - model.spaceConstraints.length),
+      picked: { number: [active.length, acts.length], duration: [sum(active), sum(acts)], list: acts.slice(0, 500).map((a) => ({ id: a.id, text: describeActivity(a), active: a.active })) },
+    };
+  }
+  if (edit.op === "planning") {
+    // What FET would ask, and, with the answers given, how many activities and constraints go.
+    const copy = structuredClone(model);
+    planChange(copy, edit.plan);
+    const gone = (x: unknown[], y: unknown[]) => x.length - y.length;
+    return {
+      activities: gone(model.activities, copy.activities),
+      timeConstraints: gone(model.timeConstraints, copy.timeConstraints),
+      spaceConstraints: gone(model.spaceConstraints, copy.spaceConstraints),
+      planning: planAsk(model, edit.plan),
+    };
+  }
+  if (edit.op === "importCsv") {
+    // What FET shows before adding (its warnings) and after (its notes), from a run on a copy.
+    const r = importCsv(structuredClone(model), edit);
+    return { activities: 0, timeConstraints: 0, spaceConstraints: 0, imported: typeof r === "string" ? { refused: r } : r };
+  }
   if (edit.op === "spread") {
     const p = planSpread(model, edit);
     return { activities: 0, timeConstraints: 0, spaceConstraints: 0, spread: p.ok ? { ...p, removed: p.removed } : p };

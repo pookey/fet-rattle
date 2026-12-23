@@ -1,0 +1,88 @@
+//! Constraints on what comes right after what: gaps per day of teachers, max hours continuously, and one activity right after another.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherMaxGapsPerDay`, `ConstraintTeacherMaxHoursContinuously`
+//! (line 14116), `ConstraintStudentsSetMaxHoursContinuously` (19011) and `ConstraintTwoActivitiesConsecutive` (24623). Those for all
+//! teachers or students have no internal structure.
+
+use crate::constraints::{Kept, int, name};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::names::Names;
+use model::rules::{Constraint, Rules};
+use model::text::same;
+use model_schema::kind;
+
+pub const TYPES: [&[u8]; 7] = [
+    b"TeacherMaxGapsPerDay",
+    b"TeachersMaxGapsPerDay",
+    b"TeacherMaxHoursContinuously",
+    b"TeachersMaxHoursContinuously",
+    b"StudentsMaxHoursContinuously",
+    b"StudentsSetMaxHoursContinuously",
+    b"TwoActivitiesConsecutive",
+];
+
+fn is(c: &Constraint, name: &[u8]) -> bool {
+    match kind(c.kind) {
+        Some(k) => same(k.name, name),
+        None => false,
+    }
+}
+
+pub fn is_about_runs(c: &Constraint) -> bool {
+    for name in TYPES {
+        if is(c, name) {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn is_follow(c: &Constraint) -> bool {
+    is(c, b"TwoActivitiesConsecutive")
+}
+
+/// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
+pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    if is_follow(c) {
+        return follow(rules, internal, c, log);
+    }
+    if is(c, b"TeachersMaxGapsPerDay") {
+        return Ok(Some(Kept::TeacherGapsDaily(None, int(c, 0)?)));
+    }
+    if is(c, b"TeachersMaxHoursContinuously") {
+        return Ok(Some(Kept::TeacherMaxRun(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsMaxHoursContinuously") {
+        return Ok(Some(Kept::StudentsMaxRun(None, int(c, 0)?)));
+    }
+    if is(c, b"StudentsSetMaxHoursContinuously") {
+        let Some(subgroups) = internal.students.of(name(c, 1)?) else {
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(b"Constraint students set max hours continuously is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n", &description));
+            return Ok(None);
+        };
+        return Ok(Some(Kept::StudentsMaxRun(Some(subgroups.clone()), int(c, 0)?)));
+    }
+    // The original asserts that the teacher exists.
+    let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(23)) };
+    let limit = int(c, 1)?;
+    if is(c, b"TeacherMaxGapsPerDay") {
+        return Ok(Some(Kept::TeacherGapsDaily(Some(teacher), limit)));
+    }
+    Ok(Some(Kept::TeacherMaxRun(Some(teacher), limit)))
+}
+
+fn follow(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let (first, second) = (internal.active.find(int(c, 0)?), internal.active.find(int(c, 1)?));
+    let (Some(first), Some(second)) = (first, second) else {
+        let description = model_describe::long(rules, c);
+        log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (refers to nonexistent activity ids):\n", &description));
+        return Ok(None);
+    };
+    if first == second {
+        let description = model_describe::long(rules, c);
+        log.inform(true, b"FET error in data", with_description(b"Following constraint is wrong (refers to same activities):\n", &description));
+        return Ok(None);
+    }
+    Ok(Some(Kept::Follow(first, second)))
+}

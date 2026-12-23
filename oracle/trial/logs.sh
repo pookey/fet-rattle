@@ -6,7 +6,7 @@ file=$1; out=$2; name=$3
 mkdir -p "$out"
 work=$(mktemp -d "$out/work.XXXXXX")
 cp "$file" "$work/in.fet"
-docker run --rm --network none --cpus 1 -e LC_ALL=C.UTF-8 -v "$work:/w" "${IMAGE:-fet-oracle:7.14.0}" --inputfile=/w/in.fet --outputdir=/w/out \
+docker run --rm --network none --cpus 1 -e LC_ALL=C.UTF-8 -v "$work:/w" "${IMAGE:-fet-oracle:7.14.1}" --inputfile=/w/in.fet --outputdir=/w/out \
   --timelimitseconds=1 > "$work/log" 2>&1 || true
 grep -v '^$' "$work/log" | head -3 > "$out/$name.log"
 for kind in warnings errors initial_order; do
