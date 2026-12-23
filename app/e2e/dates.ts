@@ -5,6 +5,7 @@
 //   npx tsx e2e/dates.ts [http://localhost:8080] [--shots FOLDER]
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import AxeBuilder from "@axe-core/playwright";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 import { chromium, type Page } from "playwright";
 
@@ -51,7 +52,7 @@ const FET =
   `<Time_Constraints_List><ConstraintBasicCompulsoryTime><Weight_Percentage>100</Weight_Percentage><Active>true</Active><Comments></Comments></ConstraintBasicCompulsoryTime></Time_Constraints_List>` +
   `<Space_Constraints_List><ConstraintBasicCompulsorySpace><Weight_Percentage>100</Weight_Percentage><Active>true</Active><Comments></Comments></ConstraintBasicCompulsorySpace></Space_Constraints_List></fet>\n`;
 
-const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-GB", deviceScaleFactor: 2 });
+const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: "en-GB", timezoneId: "America/New_York", deviceScaleFactor: 2 });
 const page = await context.newPage();
 const watch = (p: Page) => {
   p.on("pageerror", (e) => errors.push(String(e)));
@@ -88,6 +89,8 @@ try {
   expect((await page.getByLabel("Weekday of Tuesday B").inputValue()) === "2", "Tuesday B isn't guessed to be a Tuesday");
   expect((await page.getByLabel("Week of Tuesday B").inputValue()) === "1", "Tuesday B isn't guessed to be in week B");
   expect((await page.getByLabel("End of 09:30").inputValue()) === "10:45", "the end of 09:30 isn't guessed");
+  expect((await page.getByLabel("Time zone of the school").inputValue()) === "America/New_York", "the time zone isn't the browser's");
+  await page.getByLabel("Time zone of the school").selectOption("Europe/London");
 
   step("terms that overlap are refused, then put right");
   const range = async (section: string, n: number, name: string, from: string, to: string) => {
@@ -164,6 +167,24 @@ try {
       await q.waitForTimeout(300);
       expect(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the published week is wider than a phone");
       if (shots) await q.screenshot({ path: path.join(shots, "published-phone.png") });
+      step("lessons in someone's own calendar");
+      await q.getByRole("button", { name: "Teacher Two" }).click();
+      await q.getByRole("button", { name: "Add to my calendar" }).click();
+      const dialog = q.getByRole("dialog", { name: "Lessons of Teacher Two in your calendar" });
+      const address = await dialog.getByLabel("Address of the calendar").inputValue();
+      const google = new URL((await dialog.getByRole("link", { name: "Google Calendar" }).getAttribute("href"))!);
+      expect(google.searchParams.get("cid") === address.replace(/^https?:/, "webcal:"), `Google's link: ${google}`);
+      expect((await dialog.getByRole("link", { name: "iPhone" }).getAttribute("href")) === address.replace(/^https?:/, "webcal:"), "Apple's link has another address");
+      expect(await q.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), "the calendar dialog is wider than a phone");
+      await axe(q, "add to my calendar");
+      const ics = await (await fetch(address)).text();
+      const starts = [...ics.matchAll(/^DTSTART:(.*)\r$/gm)].map((x) => x[1]).sort();
+      // In London, 08:30 is 08:30 UTC until 28 March and 07:30 UTC after it.
+      const days = new Set(starts.map((x) => x.slice(0, 8)));
+      expect(starts.length > 0 && days.has("20270107") && !days.has("20270115") && !days.has("20270210"), `days in the calendar: ${[...days].slice(0, 12).join(" ")}`);
+      expect(starts.filter((x) => x < "20270327").every((x) => /T(0830|0930|1045|1145)00Z$/.test(x)), "times before the clocks change");
+      expect(starts.filter((x) => x > "20270329").every((x) => /T(0730|0830|0945|1045)00Z$/.test(x)), "times after the clocks change");
+      if (process.argv.includes("--ics")) writeFileSync(process.argv[process.argv.indexOf("--ics") + 1], ics);
       await real.close();
     }
     await c.close();

@@ -23,6 +23,10 @@ function Section({ title, text, children }: { title: string; text: ReactNode; ch
   );
 }
 
+const HERE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+/** Every place, with the reader's own and the one kept, whatever the browser calls them. */
+const zones = (kept?: string) => [...new Set([...Intl.supportedValuesOf("timeZone"), HERE, ...(kept ? [kept] : [])])].sort();
+
 const replaced = <T,>(list: T[], i: number, change: Partial<T>) => list.map((x, j) => (j === i ? { ...x, ...change } : x));
 const without = <T,>(list: T[], i: number) => list.filter((_, j) => j !== i);
 
@@ -78,7 +82,7 @@ function DatesForm({ info, model }: { info: TimetableInfo; model: DatedModel }) 
   const { org, tt } = useTimetableIds();
   const can = useCanEdit();
   const qc = useQueryClient();
-  const kept = useMemo(() => (info.calendar ? fitCalendar(info.calendar, model) : { calendar: startingCalendar(model), unknown: [] }), [info.calendar, model]);
+  const kept = useMemo(() => (info.calendar ? fitCalendar(info.calendar, model) : { calendar: { ...startingCalendar(model), timeZone: HERE }, unknown: [] }), [info.calendar, model]);
   // What is being typed, with the version it was started from; null while nothing has been changed, so that others' changes show.
   const [draft, setDraft] = useState<{ version: number; calendar: Calendar } | null>(null);
   const c = draft?.calendar ?? kept.calendar;
@@ -270,6 +274,18 @@ function DatesForm({ info, model }: { info: TimetableInfo; model: DatedModel }) 
                 <Plus className="size-4" /> Add other times for some days
               </button>
             )}
+            <label className="mt-5 block max-w-sm text-sm">
+              Time zone of the school
+              <select className="input mt-1" value={c.timeZone ?? ""} onChange={(e) => set({ timeZone: e.target.value || undefined })}>
+                <option value="">Not given</option>
+                {zones(c.timeZone).map((z) => (
+                  <option key={z} value={z}>
+                    {z.replaceAll("_", " ")}
+                  </option>
+                ))}
+              </select>
+              <span className="muted mt-1 block text-xs">Needed for staff to add their lessons to Google Calendar, Outlook or their phone, from the published link.</span>
+            </label>
           </Section>
         </fieldset>
         <div className="space-y-4 xl:sticky xl:top-20">

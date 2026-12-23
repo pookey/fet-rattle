@@ -102,6 +102,9 @@ export const timetables = sqliteTable(
     publishedJobId: text("published_job_id"),
     publishedLink: text("published_link").unique(),
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
+    /** In the addresses of the calendar feeds (src/calendar/feed.ts). Unlike the link, it stays when another generation is published,
+     * so that people's calendars follow it; it goes when publishing stops. */
+    feedKey: text("feed_key").unique(),
     /** How its pages are printed; null until someone saves that (src/print/settings.ts). */
     print: text("print", { mode: "json" }).$type<PrintSettings>(),
     /** Terms, holidays, weekdays and lesson times (src/calendar/calendar.ts); null until someone sets them. Beside the revisions,
