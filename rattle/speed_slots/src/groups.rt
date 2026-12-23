@@ -221,7 +221,7 @@ pub fn drop_a_tag(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     let c = &p.extra.chosen;
-    if !is_tried(p, f, t, k) {
+    if !is_tried(f, t, k) {
         return Ok(true);
     }
     let mut own = NO_GROUP;
@@ -230,7 +230,7 @@ pub fn drop_a_tag(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
         let act = c.acts.get(place);
         if act == t.act {
             own = c.labels.get(place);
-        } else if place < ANY && stays(b, act, &week.found) && is_there(p, f, b, act, k) {
+        } else if place < ANY && is_there(p, f, b, act, k) && stays(b, act, &week.found) {
             places.push(place);
         }
     }
@@ -248,27 +248,16 @@ pub fn drop_a_tag(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
 }
 
 /// Whether the activity would be in one of the constraint's slots.
-pub fn is_tried(p: &Problem, f: &Fixed, t: Trial, k: usize) -> bool
-    requires { (f.now.sizes ≡ p.now.sizes) × (k < p.now.extra.chosen.count) }
+pub fn is_tried(f: &Fixed, t: Trial, k: usize) -> bool
+    requires { t.day < f.now.sizes.days }
 {
-    let slots = &p.extra.chosen.slots;
-    for place in slots.start(k)..slots.end(k) {
-        if is_tried_in(f, t, slots.get(place)) {
-            return true;
-        }
-    }
-    false
+    f.chosen_on(k, t.day) & t.bits != 0
 }
 
 /// Whether an activity is in one of the constraint's slots now.
 pub fn is_there(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize) -> bool
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
 {
-    let slots = &p.extra.chosen.slots;
-    for place in slots.start(k)..slots.end(k) {
-        if is_in(p, f, b, act, slots.get(place)) {
-            return true;
-        }
-    }
-    false
+    let at = b.times.get(act);
+    at < p.sizes.slots && f.chosen_on(k, f.day_of.get(at)) & f.bits(p, act, at) != 0
 }

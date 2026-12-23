@@ -9,6 +9,7 @@
 #![never_panics]
 
 pub mod board;
+pub mod crowd;
 pub mod days;
 pub mod fixed;
 pub mod houses;
@@ -19,8 +20,10 @@ pub mod people;
 pub mod related;
 pub mod slotted;
 pub mod trial;
+pub mod wanted;
 
 pub use board::Board;
 pub use fixed::Fixed;
 pub use masks::Masks;
 pub use trial::Trial;
+pub use wanted::Wanted;

@@ -5,6 +5,7 @@ ghost { use Rattle.table.specs as sized };
 use crate::limited::Limited;
 use crate::masks::{MOST, Masks, hours_from};
 use crate::people::People;
+use crate::wanted::Wanted;
 use generate_input::problem::ALWAYS;
 use generate_input::{Problem, Sizes};
 use table::Row;
@@ -14,6 +15,8 @@ pub struct Fixed {
     pub sizes: Sizes,
     pub people: People,
     pub limited: Limited,
+    /// Which of the limits that few activities have each one's people have.
+    pub wanted: Wanted,
     /// For each activity and day, the hours at which it can't start, and those at which a draw decides it.
     pub never: Masks,
     pub maybe: Masks,
@@ -21,15 +24,18 @@ pub struct Fixed {
     pub idle: Masks,
     /// For each day, in one row, the hours that aren't a break.
     pub usable: Masks,
+    /// For each constraint about chosen slots and day, the hours that it is about.
+    chosen: Masks,
     /// The day and the hour of each slot.
     pub day_of: Row,
     pub hour_of: Row,
     ghost small: { (sizes.days ≤ 63) × (sizes.hours ≤ 63) },
-    ghost for_people: { (people.sizes ≡ sizes) × (limited.sizes ≡ sizes) },
+    ghost for_people: { (people.sizes ≡ sizes) × (limited.sizes ≡ sizes) × (wanted.words.rows ≡ sizes.acts) },
     ghost for_masks: {
         specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle (specs.people sizes) sizes.days
     },
     ghost for_days: { specs.MasksOf usable 1 sizes.days },
+    ghost for_chosen: { chosen.width ≡ sizes.days },
     ghost for_slots: { sized.RowOf day_of sizes.slots sizes.days × sized.RowOf hour_of sizes.slots sizes.hours },
 }
 
@@ -51,7 +57,10 @@ impl Fixed {
         }
         let never = list_starts(p, ALWAYS, ALWAYS)?;
         let maybe = list_starts(p, 1, ALWAYS - 1)?;
-        Some(Fixed { sizes, people: People::new(p), limited: Limited::new(p), never, maybe, idle: list_idle(p)?, usable: list_usable(p)?, day_of, hour_of })
+        let (idle, usable, chosen) = (list_idle(p)?, list_usable(p)?, list_chosen(p)?);
+        let limited = Limited::new(p);
+        let wanted = Wanted::new(p, &limited)?;
+        Some(Fixed { sizes, people: People::new(p), limited, wanted, never, maybe, idle, usable, chosen, day_of, hour_of })
     }
 
     /// The hours that an activity takes in its day, if it starts at this slot.
@@ -60,6 +69,14 @@ impl Fixed {
         requires { (self.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
     {
         hours_from(self.hour_of.get(slot), p.duration.get(act))
+    }
+
+    /// The hours of the day that constraint `k` about chosen slots is about.
+    #[inline(always)]
+    pub fn chosen_on(&self, k: usize, day: usize) -> u64
+        requires { day < self.now.sizes.days }
+    {
+        if k < self.chosen.rows() { self.chosen.get(k, day) } else { 0 }
     }
 }
 
@@ -79,6 +96,21 @@ fn list_starts(p: &Problem, least: usize, most: usize) -> Option<Masks>
         }
     }
     Some(starts)
+}
+
+fn list_chosen(p: &Problem) -> Option<Masks>
+    requires { p.now.sizes.hours ≤ 63 }
+    ensures { (masks : types.masks-Masks) → result ≡ Some masks → masks.width ≡ p.now.sizes.days }
+{
+    let c = &p.extra.chosen;
+    let mut chosen = Masks::new(c.count, p.sizes.days)?;
+    for k in 0..c.count {
+        for place in c.slots.start(k)..c.slots.end(k) {
+            let (day, hour) = p.sizes.parts(c.slots.get(place));
+            chosen.set(k, day, chosen.get(k, day) | hours_from(hour, 1));
+        }
+    }
+    Some(chosen)
 }
 
 fn list_usable(p: &Problem) -> Option<Masks>

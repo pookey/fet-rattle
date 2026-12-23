@@ -2,8 +2,9 @@
 //! Original: `generate.cpp`, `randomSwap`, "activities occupy min time slots from selection" (line 38909) and "activities min simultaneous in selected
 //! time slots" (39060).
 
+use crate::clear_one;
 use crate::lists::can_go;
-use crate::{clear_one, is_in, is_tried_in};
+use crate::tally::Tally;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::{Board, Fixed, Trial};
@@ -11,14 +12,13 @@ use speed_limits::Week;
 use speed_ties::{pick, stays};
 use table::{ANY, Row};
 
-/// What the slots have: the hours that count for the limit, those that the limit asks for, and for each slot, by its place, how many activities are
-/// there and whether one of them can't go.
+/// What the slots have: the hours that count for the limit, those that the limit asks for, and for each slot of the week how many activities are
+/// there, with the one that is being tried, and whether one of them can't go.
 #[derive(Drop)]
 struct Filled {
     counted: usize,
     needed: usize,
-    slots: Row,
-    stuck: Row,
+    tally: Tally,
 }
 
 /// While the hours of the activities without a slot can't fill what is missing, one that isn't needed where it is goes. False if there is none.
@@ -27,6 +27,9 @@ pub fn fill_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
+    if is_enough(p, f, b, &week.found, t, k, together) {
+        return Ok(true);
+    }
     let mut ties = Row::empty(ANY);
     let mut filled = look_at(p, f, b, &week.found, t, k, together);
     while filled.counted.saturating_add(waiting(p, b, &week.found, t, k)) < filled.needed {
@@ -41,6 +44,37 @@ pub fn fill_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
         filled = look_at(p, f, b, &week.found, t, k, together);
     }
     Ok(true)
+}
+
+/// Whether the first activities of the constraint are enough, which is quicker to find than what `fill_slots` needs otherwise. Slots that can be
+/// empty are left to that.
+fn is_enough(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, together: bool) -> bool
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes b.now.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    if together && c.empty.get(k) == 1 {
+        return false;
+    }
+    let limit = c.limit.get(k);
+    let slots = c.slots.end(k).saturating_sub(c.slots.start(k));
+    let (each, needed) = if together { (limit, limit.saturating_mul(slots)) } else { (1, limit) };
+    let mut tally = Tally::empty(p);
+    let mut have = tally.fill(p, f, k, t.day, t.bits, each);
+    for place in c.acts.start(k)..c.acts.end(k) {
+        if have >= needed {
+            return true;
+        }
+        let act = c.acts.get(place);
+        if stays(b, act, found) {
+            let at = b.times.get(act);
+            if at < p.sizes.slots {
+                have = have.saturating_add(tally.fill(p, f, k, f.day_of.get(at), f.bits(p, act, at), each));
+            }
+        } else if act != t.act {
+            have = have.saturating_add(p.duration.get(act));
+        }
+    }
+    have >= needed
 }
 
 /// The hours of the constraint's other activities that have no slot or are going.
@@ -59,43 +93,26 @@ fn waiting(p: &Problem, b: &Board, found: &Row, t: Trial, k: usize) -> usize
 }
 
 fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, together: bool) -> Filled
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (t.act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
 {
     let c = &p.extra.chosen;
     let (limit, may_be_empty) = (c.limit.get(k), c.empty.get(k) == 1);
-    let mut filled = Filled { counted: 0, needed: if together { 0 } else { limit }, slots: Row::empty(ANY), stuck: Row::empty(2) };
+    let mut tally = Tally::of(p, f, b, found, k);
+    tally.add_tried(p, t);
+    let mut counted: usize = 0;
+    let mut needed: usize = if together { 0 } else { limit };
     for place in c.slots.start(k)..c.slots.end(k) {
-        let slot = c.slots.get(place);
-        let (count, stuck) = look_in(p, f, b, found, t, k, slot);
+        let count = tally.count(c.slots.get(place));
         if together {
-            filled.counted = filled.counted.saturating_add(usize::min(count, limit));
+            counted = counted.saturating_add(usize::min(count, limit));
             if count > 0 || !may_be_empty {
-                filled.needed = filled.needed.saturating_add(limit);
+                needed = needed.saturating_add(limit);
             }
         } else if count > 0 {
-            filled.counted = filled.counted.saturating_add(1);
-        }
-        filled.slots.push(usize::min(count, ANY - 1));
-        filled.stuck.push(if stuck { 1 } else { 0 });
-    }
-    filled
-}
-
-/// How many of the constraint's activities are in the slot, with the one that is being tried, and whether one of them can't go.
-fn look_in(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, slot: usize) -> (usize, bool)
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (slot < p.now.sizes.slots) }
-{
-    let acts = &p.extra.chosen.acts;
-    let mut stuck = is_tried_in(f, t, slot);
-    let mut count: usize = if stuck { 1 } else { 0 };
-    for place in acts.start(k)..acts.end(k) {
-        let act = acts.get(place);
-        if stays(b, act, found) && is_in(p, f, b, act, slot) {
-            count = count.saturating_add(1);
-            stuck = stuck || b.moved.get(act) == 1;
+            counted = counted.saturating_add(1);
         }
     }
-    (count, stuck)
+    Filled { counted, needed, tally }
 }
 
 /// The activities that can go and aren't needed where they are, in the order of the constraint.
@@ -107,7 +124,7 @@ fn candidates(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize, together
     let mut list = Row::empty(p.sizes.acts);
     for place in acts.start(k)..acts.end(k) {
         let act = acts.get(place);
-        if can_go(b, act, found) && is_spare(p, f, b, act, k, together, filled) {
+        if b.moved.get(act) == 0 && is_spare(p, f, b, act, k, together, filled) && can_go(b, act, found) {
             list.push(act);
         }
     }
@@ -121,18 +138,18 @@ fn is_spare(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize, together: b
 {
     let c = &p.extra.chosen;
     let least = if together { c.limit.get(k) } else { 1 };
-    let mut inside: usize = 0;
-    for place in c.slots.start(k)..c.slots.end(k) {
-        let i = place.saturating_sub(c.slots.start(k));
-        if is_in(p, f, b, act, c.slots.get(place)) {
-            inside = inside.saturating_add(1);
-            if i >= filled.slots.len() || i >= filled.stuck.len() {
-                return true;
-            }
-            if filled.slots.get(i) > least || together && c.empty.get(k) == 1 && filled.stuck.get(i) == 0 {
-                return true;
-            }
-        }
+    let mut slot = b.times.get(act);
+    if slot >= p.sizes.slots {
+        return false;
     }
-    inside < p.duration.get(act)
+    if f.bits(p, act, slot) & !f.chosen_on(k, f.day_of.get(slot)) != 0 {
+        return true;
+    }
+    for _ in 0..p.duration.get(act) {
+        if filled.tally.count(slot) > least || together && c.empty.get(k) == 1 && !filled.tally.is_stuck(slot) {
+            return true;
+        }
+        slot = slot.saturating_add(p.sizes.days);
+    }
+    false
 }

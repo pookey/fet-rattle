@@ -35,7 +35,7 @@ fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, t
     let mut count: usize = if stuck { 1 } else { 0 };
     for place in acts.start(k)..acts.end(k) {
         let act = acts.get(place);
-        if act != t.act && stays(b, act, found) && is_in_term(p, f, b, act, term) {
+        if act != t.act && is_in_term(p, f, b, act, term) && stays(b, act, found) {
             count = count.saturating_add(1);
             stuck = stuck || b.moved.get(act) == 1;
         }
@@ -51,7 +51,7 @@ fn add_movable(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usiz
     let acts = &p.extra.chosen.acts;
     for place in acts.start(k)..acts.end(k) {
         let act = acts.get(place);
-        if act != t.act && can_go(b, act, found) && is_in_term(p, f, b, act, term) {
+        if act != t.act && is_in_term(p, f, b, act, term) && can_go(b, act, found) {
             list.push(act);
         }
     }

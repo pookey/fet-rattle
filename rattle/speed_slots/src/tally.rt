@@ -1,0 +1,104 @@
+//! How many of a constraint's activities are in each slot of the week, counted in one pass over the activities, as the original does in `aminoCnt`.
+
+use crate::groups::is_there;
+use generate_input::Problem;
+use speed_board::{Board, Fixed, Trial};
+use speed_ties::stays;
+use table::{ANY, Row};
+
+/// For each slot, the activities there that aren't going, and whether one of them can't go.
+#[derive(Drop)]
+pub struct Tally {
+    all: Row,
+    stuck: Row,
+    ghost fits: { (length all.items ≡ length stuck.items) × (all.bound ≡ 2 ^ 32) × (stuck.bound ≡ 2) },
+}
+
+impl Tally {
+    pub fn empty(p: &Problem) -> Tally {
+        Tally { all: Row::new(p.sizes.slots, ANY, 0), stuck: Row::new(p.sizes.slots, 2, 0) }
+    }
+
+    /// Adds the hours of an activity that constraint `k` is about, and says how many of them have no more than `each` activities now.
+    pub fn fill(&mut self, p: &Problem, f: &Fixed, k: usize, day: usize, hours: u64, each: usize) -> usize
+        requires { (f.now.sizes ≡ p.now.sizes) × (day < f.now.sizes.days) }
+    {
+        let mut left = hours & f.chosen_on(k, day);
+        let mut filled: usize = 0;
+        for _ in 0..p.sizes.hours {
+            if left == 0 {
+                return filled;
+            }
+            let slot = (left.trailing_zeros() as usize).saturating_mul(p.sizes.days).saturating_add(day);
+            if self.count(slot) < each {
+                filled = filled.saturating_add(1);
+            }
+            self.add(slot, 1, 0, 1, false);
+            left &= left.wrapping_sub(1);
+        }
+        filled
+    }
+
+    /// The activities of constraint `k`.
+    pub fn of(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize) -> Tally
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    {
+        let acts = &p.extra.chosen.acts;
+        let mut tally = Tally::empty(p);
+        for place in acts.start(k)..acts.end(k) {
+            let act = acts.get(place);
+            if is_there(p, f, b, act, k) && stays(b, act, found) {
+                tally.add(b.times.get(act), p.duration.get(act), p.sizes.days, 1, b.moved.get(act) == 1);
+            }
+        }
+        tally
+    }
+
+    /// The activities of constraint `k` in the hours where one is tried, or their students.
+    pub fn at_tried(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, students: bool) -> Tally
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    {
+        let c = &p.extra.chosen;
+        let mut tally = Tally::empty(p);
+        for place in c.acts.start(k)..c.acts.end(k) {
+            let act = c.acts.get(place);
+            let at = b.times.get(act);
+            if at < p.sizes.slots && f.day_of.get(at) == t.day && f.bits(p, act, at) & t.bits != 0 && stays(b, act, found) {
+                let each = if students { c.labels.get(place) } else { 1 };
+                tally.add(at, p.duration.get(act), p.sizes.days, each, b.moved.get(act) == 1);
+            }
+        }
+        tally
+    }
+
+    /// Adds the hours of an activity, which counts for `each`. The same hour of the next day is the next slot, so the next hour is `days` further.
+    pub fn add(&mut self, first: usize, duration: usize, days: usize, each: usize, stuck: bool) {
+        let mut slot = first;
+        for _ in 0..duration {
+            if slot < self.all.len() {
+                let more = usize::min(self.all.get(slot).saturating_add(each), ANY - 1);
+                self.all.set(slot, more);
+                if stuck {
+                    self.stuck.set(slot, 1);
+                }
+            }
+            slot = slot.saturating_add(days);
+        }
+    }
+
+    /// Adds the activity that is being tried, which can't go.
+    pub fn add_tried(&mut self, p: &Problem, t: Trial)
+        requires { t.act < p.now.sizes.acts }
+    {
+        let first = (t.bits.trailing_zeros() as usize).saturating_mul(p.sizes.days).saturating_add(t.day);
+        self.add(first, p.duration.get(t.act), p.sizes.days, 1, true);
+    }
+
+    pub fn count(&self, slot: usize) -> usize {
+        if slot < self.all.len() { self.all.get(slot) } else { 0 }
+    }
+
+    pub fn is_stuck(&self, slot: usize) -> bool {
+        slot < self.stuck.len() && self.stuck.get(slot) == 1
+    }
+}

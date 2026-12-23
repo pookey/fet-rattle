@@ -23,8 +23,6 @@ from Rattle.speed_slots.crate.given use
     groups-add_hours-given,
     groups-empty_a_set_of-given,
     groups-drop_a_tag-given,
-    groups-is_tried-given,
-    groups-is_there-given,
     gaps-keep_early_teachers-given,
     gaps-keep_early_groups-given,
     gaps-keep-given,
@@ -48,7 +46,13 @@ from Rattle.speed_slots.crate.given use
     least-fill_slots-given,
     least-waiting-given,
     least-look_at-given,
-    least-look_in-given,
+    tally-impl-Tally-of-given,
+    most-is_crowded-given,
+    tally-impl-Tally-at_tried-given,
+    tally-impl-Tally-fill-given,
+    least-is_enough-given,
+    most-most_used-given,
+    tally-impl-Tally-add-given,
     least-candidates-given,
     least-is_spare-given,
     blocks-keep_total-given,
@@ -68,6 +72,7 @@ from Rattle.speed_slots.crate.given use
     terms-count_day-given,
     gaps-keep_half_gaps-given,
     gaps-gaps_in-given
+from native.List use length
 from std.Path use ◌≡◌
 
 abbrev pub keep_slots {𝓁} : keep_slots-given {𝓁, _}
@@ -156,16 +161,6 @@ abbrev pub groups-drop_a_tag {𝓁} : groups-drop_a_tag-given {𝓁, _}
 groups-drop_a_tag = record {
   loop-place = λ now. now.places.bound ≡ 2 ^ 32;
   loop-i = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
-}
-
-abbrev pub groups-is_tried {𝓁} : groups-is_tried-given {𝓁, _}
-groups-is_tried = record {
-  loop-place = λ now. ⊤;
-}
-
-abbrev pub groups-is_there {𝓁} : groups-is_there-given {𝓁, _}
-groups-is_there = record {
-  loop-place = λ now. ⊤;
 }
 
 abbrev pub gaps-keep_early_teachers {𝓁} : gaps-keep_early_teachers-given {𝓁, _}
@@ -280,12 +275,18 @@ least-waiting = record {
 
 abbrev pub least-look_at {𝓁} : least-look_at-given {𝓁, _}
 least-look_at = record {
-  loop-place = λ now. (now.filled.slots.bound ≡ 2 ^ 32) × (now.filled.stuck.bound ≡ 2);
+  loop-place = λ now. ⊤;
 }
 
-abbrev pub least-look_in {𝓁} : least-look_in-given {𝓁, _}
-least-look_in = record {
+abbrev pub tally-impl-Tally-of {𝓁} : tally-impl-Tally-of-given {𝓁, _}
+tally-impl-Tally-of = record {
   loop-place = λ now. ⊤;
+}
+
+abbrev pub tally-impl-Tally-add {𝓁} : tally-impl-Tally-add-given {𝓁, _}
+tally-impl-Tally-add = record {
+  loop-slot = λ now. (length now.self.old.all.items ≡ length now.self.old.stuck.items) × (now.self.old.all.bound ≡ 2 ^ 32)
+    × (now.self.old.stuck.bound ≡ 2);
 }
 
 abbrev pub least-candidates {𝓁} : least-candidates-given {𝓁, _}
@@ -295,7 +296,7 @@ least-candidates = record {
 
 abbrev pub least-is_spare {𝓁} : least-is_spare-given {𝓁, _}
 least-is_spare = record {
-  loop-place = λ now. ⊤;
+  loop-filled = λ now. ⊤;
 }
 
 abbrev pub blocks-keep_total {𝓁} : blocks-keep_total-given {𝓁, _}
@@ -381,5 +382,30 @@ gaps-keep_half_gaps = record {
 
 abbrev pub gaps-gaps_in {𝓁} : gaps-gaps_in-given {𝓁, _}
 gaps-gaps_in = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub tally-impl-Tally-fill {𝓁} : tally-impl-Tally-fill-given {𝓁, _}
+tally-impl-Tally-fill = record {
+  loop-left = λ now. ⊤;
+}
+
+abbrev pub least-is_enough {𝓁} : least-is_enough-given {𝓁, _}
+least-is_enough = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-most_used {𝓁} : most-most_used-given {𝓁, _}
+most-most_used = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub tally-impl-Tally-at_tried {𝓁} : tally-impl-Tally-at_tried-given {𝓁, _}
+tally-impl-Tally-at_tried = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-is_crowded {𝓁} : most-is_crowded-given {𝓁, _}
+most-is_crowded = record {
   loop-place = λ now. ⊤;
 }

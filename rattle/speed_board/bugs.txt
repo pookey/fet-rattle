@@ -73,3 +73,12 @@ src/limited.rt | p.extra.real_weeks.teachers.limits(who) | p.extra.real_weeks.su
 src/limited.rt | p.extra.least.teachers.limits(who) | p.extra.least.subgroups.limits(who)
 # 5t
 src/slotted.rt | for who in 0..p.sizes.subgroups {\n        if p.extra.real_changes | for who in 0..p.sizes.subgroups + 1 {\n        if p.extra.real_changes
+# 6s, chosen slots as bits
+src/fixed.rt | if k < self.chosen.rows() | if k <= self.chosen.rows()
+src/crowd.rt | if slot >= self.counts.len() | if slot > self.counts.len()
+src/board.rt | self.crowd.change(slot, day, hour, there); | self.crowd.change(slot, hour, day, there);
+src/crowd.rt | if slot < self.counts.len() { self.counts.get(slot) } | if slot <= self.counts.len() { self.counts.get(slot) }
+src/wanted.rt | let mut words = Masks::new(p.sizes.acts, 1)?; | let mut words = Masks::new(p.sizes.acts, 0)?;
+src/wanted.rt | word |= of_week(&p.extra.weeks.subgroups, who);\n | word |= of_week(&p.extra.weeks.teachers, who);\n
+src/limited.rt | for i in 0..limits.len() {\n        if limits.get(i) != NONE | for i in 0..limits.len() + 1 {\n        if limits.get(i) != NONE
+src/limited.rt | places.teacher_rooms.limits(who) | places.group_rooms.limits(who)

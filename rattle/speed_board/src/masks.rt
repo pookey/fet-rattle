@@ -26,6 +26,12 @@ impl Masks {
         Some(Masks { rows, width, items })
     }
 
+    pub fn rows(&self) -> usize
+        ensures { result ≡ self.now.rows }
+    {
+        self.rows
+    }
+
     #[inline(always)]
     pub fn get(&self, row: usize, column: usize) -> u64
         requires { (row < self.now.rows) × (column < self.now.width) }

@@ -27,6 +27,8 @@ pub struct Week {
     pub found: Row,
     /// For each day, the hours with an activity.
     busy: Masks,
+    /// The person whose week that is, if nothing was taken out of it since `plan`, or else the number of people.
+    planned: usize,
     /// How many those are, the gaps between them, and the hours before the first that could be used.
     hours: Row,
     gaps: Row,
@@ -48,6 +50,7 @@ impl Week {
             sizes,
             found: Row::empty(sizes.acts),
             busy: Masks::new(1, sizes.days)?,
+            planned: usize::MAX,
             hours: Row::new(sizes.days, MOST + 2, 0),
             gaps: Row::new(sizes.days, MOST + 2, 0),
             firsts: Row::new(sizes.days, MOST + 2, 0),
@@ -91,15 +94,28 @@ impl Week {
         total
     }
 
+    /// Starts with another slot, for which nothing has to go yet.
+    #[inline(always)]
+    pub fn start(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.found.truncate(0);
+        self.planned = usize::MAX;
+    }
+
     /// The person's week with the activity that is being tried, where it takes the hours of what is there now. `who` is a teacher, or the
     /// number of teachers and a subgroup.
     pub fn plan(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize)
         requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        if self.planned == who {
+            return;
+        }
         for day in 0..self.sizes.days {
             self.set_day(f, who, day, b.busy.get(who, day) | t.on(day));
         }
+        self.planned = who;
     }
 
     #[inline(always)]
@@ -146,6 +162,7 @@ impl Week {
         requires { (gone < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        self.planned = usize::MAX;
         let day = f.day_of.get(slot);
         self.set_day(f, who, day, self.busy.get(0, day) & !f.bits(p, gone, slot) | t.on(day));
     }

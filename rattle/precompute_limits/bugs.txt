@@ -17,7 +17,7 @@ src/days.rt | let Some(name) = internal.teacher_names.get(*t) else { return Err(
 src/days.rt | total = total.saturating_add(c); | total = total + c;
 src/days.rt | total = total.saturating_add(value); | total = total + value;
 src/hours.rt | if nd >= 0 && (n as u64) > (nd as u64).saturating_mul(internal.hours as u64) { | if nd >= 0 && (n as u64) > (nd as u64) * (internal.hours as u64) {
-src/hours.rt | if nd >= 0 && (n as u64) > | if (n as u64) >
+src/hours.rt | if nd >= 0 && (n as u64) > (nd as u64).saturating_mul(per_day as u64) | if (n as u64) > (nd as u64).saturating_mul(per_day as u64)
 src/hours.rt |         if total < 0 {\n            return Err(Stop::Internal(529));\n        }\n | 
 src/spread.rt | if limit >= 0 && (limit as u64) < (days as u64) { | if (limit as u64) < (days as u64) {
 # 5g
