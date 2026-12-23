@@ -35,10 +35,12 @@ export function Section({ id, title, children }: { id: string; title: string; ch
   );
 }
 
-export function Sub({ title, children }: { title: string; children: ReactNode }) {
+export function Sub({ id, title, children }: { id?: string; title: string; children: ReactNode }) {
   return (
     <div className="space-y-3 pt-2">
-      <h3 className="font-semibold">{title}</h3>
+      <h3 id={id} className="scroll-mt-20 font-semibold">
+        {title}
+      </h3>
       {children}
     </div>
   );
@@ -51,11 +53,12 @@ export function List({ children }: { children: ReactNode }) {
 /** Part of a patch, as a diff. Tabs that all its lines share are taken off. */
 export function Diff({ of, title }: { of: Excerpt; title: string }) {
   const lines = of.code.split("\n");
+  const number = /(\d{4})-/.exec(of.patch)?.[1];
   const tabs = Math.min(...lines.filter((l) => l !== "…" && l.slice(1).trim()).map((l) => /^\t*/.exec(l.slice(1))![0].length));
   return (
     <figure className="card overflow-hidden">
       <figcaption className="border-b border-slate-200 px-4 py-2 text-sm dark:border-slate-800">
-        {title} <span className="muted">Excerpt from</span> <Repo path={!IN_THE_APP.newSearch && of.patch.startsWith("patches/fet-7.14.1-search/") ? "pull/14" : of.patch}>patch {/(\d{4})-/.exec(of.patch)![1]}</Repo>
+        {title} <span className="muted">Excerpt from</span> <Repo path={!IN_THE_APP.newSearch && of.patch.startsWith("patches/fet-7.14.1-search/") ? "pull/14" : of.patch}>{number ? `patch ${number}` : "the patch"}</Repo>
       </figcaption>
       <pre tabIndex={0} aria-label={`Code: ${title}`} className="overflow-x-auto py-2 font-mono text-xs leading-5 [tab-size:2]">
         <code className="block w-max min-w-full">

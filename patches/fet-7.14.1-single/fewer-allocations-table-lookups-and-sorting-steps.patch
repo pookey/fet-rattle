@@ -1,0 +1,668 @@
+Fewer allocations, table lookups and sorting steps
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -88,6 +88,7 @@ So at least for now FET will use QList.*/
+ #include "timetableexport.h"
+ 
+ #include <QList>
++#include <QVarLengthArray>
+ #include <QSet>
+ #include <QHash>
+ #include <QMap>
+@@ -1226,12 +1227,15 @@ inline void Generate::tchGetNHoursGapsRealDays(int tch)
+ 	}
+ }
+ 
++//speed patch: a list whose memory is on the stack while it is short
++template <typename T> using ShortList=QVarLengthArray<T, 32>;
++
+ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from the beginning or from the end of any day
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(tchDayNHours[d2]>0){
+ 			int actIndexBegin=-1, actIndexEnd=-1;
+@@ -1280,7 +1284,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, Q
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -1351,8 +1355,8 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, Q
+ inline bool Generate::teacherRemoveAnActivityFromEnd(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from the end of any day
+-	QList<int> possibleDays;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(tchDayNHours[d2]>0){
+ 			int actIndexEnd=-1;
+@@ -1385,7 +1389,7 @@ inline bool Generate::teacherRemoveAnActivityFromEnd(int level, int ai, QList<in
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -1438,9 +1442,9 @@ inline bool Generate::teacherRemoveAnActivityFromEnd(int level, int ai, QList<in
+ 
+ inline bool Generate::teacherRemoveAnActivityFromBeginMorningOrEndAfternoon(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	for(int real_d=0; real_d<gt.rules.nDaysPerWeek/2; real_d++){
+ 		int d2_morning=real_d*2;
+ 		int d2_afternoon=real_d*2+1;
+@@ -1498,7 +1502,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -1568,9 +1572,9 @@ inline bool Generate::teacherRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 
+ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	int real_d=d2;
+ 
+ 	int d2_morning=real_d*2;
+@@ -1667,7 +1671,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -1898,7 +1902,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainTwoDays(int d2
+ 			
+ 			assert(ai2>=0);
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			if(actIndexBegin2>=0)
+ 				if(optMinWrong==triedRemovals(actIndexBegin2,c.times[actIndexBegin2]))
+@@ -1925,7 +1929,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainTwoDays(int d2
+ 				ai2=actIndexEnd4;
+ 		}
+ 		else{
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			if(actIndexBegin2>=0)
+ 				tl.append(0);
+@@ -1965,7 +1969,7 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainTwoDays(int d2
+ inline bool Generate::teacherRemoveAnActivityFromAnywhere(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from anywhere
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(tchDayNHours[d2]>0){
+ 			int actIndex=-1;
+@@ -1991,7 +1995,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhere(int level, int ai, QLi
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2034,7 +2038,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhere(int level, int ai, QLi
+ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from anywhere certain day
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(tchDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -2058,7 +2062,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDay(int d2, int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2101,7 +2105,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDay(int d2, int
+ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayCertainActivityTag(int d2, int actTag, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from anywhere certain day certain activity tag
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(tchDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -2125,7 +2129,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayCertainActivi
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2167,7 +2171,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayCertainActivi
+ 
+ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayDayPairCertainActivityTag(int d2, int dpair2, int actTag, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(tchDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -2209,7 +2213,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayDayPairCertai
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2251,7 +2255,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayDayPairCertai
+ 
+ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainTwoDays(int d2, int d4, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(tchDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -2292,7 +2296,7 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2553,9 +2557,9 @@ inline void Generate::sbgGetNHoursGapsRealDays(int sbg)
+ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from the beginning or from the end of any day
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndexBegin=-1, actIndexEnd=-1;
+@@ -2604,7 +2608,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai,
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2674,9 +2678,9 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai,
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromBeginMorningOrEndAfternoon(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	for(int real_d=0; real_d<gt.rules.nDaysPerWeek/2; real_d++){
+ 		int d2_morning=real_d*2;
+ 		int d2_afternoon=real_d*2+1;
+@@ -2734,7 +2738,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2804,9 +2808,9 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	int real_d=d2;
+ 
+ 	int d2_morning=real_d*2;
+@@ -2903,7 +2907,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -2973,9 +2977,9 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	int real_d=d2;
+ 
+ 	int d2_morning=real_d*2;
+@@ -3055,7 +3059,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3125,9 +3129,9 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 
+ /*inline bool Generate::subgroupRemoveAnActivityFromBeginCertainRealDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<bool> atBeginning;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<bool> atBeginning;
++	ShortList<int> acts;
+ 	int real_d=d2;
+ 
+ 	int d2_morning=real_d*2;
+@@ -3184,7 +3188,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3256,8 +3260,8 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ inline bool Generate::subgroupRemoveAnActivityFromBegin(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from the beginning of any day
+-	QList<int> possibleDays;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndexBegin=-1;
+@@ -3290,7 +3294,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBegin(int level, int ai, QList
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3343,8 +3347,8 @@ inline bool Generate::subgroupRemoveAnActivityFromBegin(int level, int ai, QList
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromBeginMorning(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<int> acts;
+ 	for(int real_d=0; real_d<gt.rules.nDaysPerWeek/2; real_d++){
+ 		int d2=real_d*2;
+ 		if(sbgDayNHours[d2]>0){
+@@ -3378,7 +3382,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorning(int level, int ai
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3506,7 +3510,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginCertainTwoDays(int d2, in
+ 			if(optMinWrong>triedRemovals(actIndexBegin4,c.times[actIndexBegin4]))
+ 				optMinWrong=triedRemovals(actIndexBegin4,c.times[actIndexBegin4]);
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			if(optMinWrong==triedRemovals(actIndexBegin2,c.times[actIndexBegin2]))
+ 				tl.append(0);
+@@ -3546,8 +3550,8 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginCertainTwoDays(int d2, in
+ inline bool Generate::subgroupRemoveAnActivityFromEnd(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from the end of any day
+-	QList<int> possibleDays;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndexEnd=-1;
+@@ -3580,7 +3584,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEnd(int level, int ai, QList<i
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3633,8 +3637,8 @@ inline bool Generate::subgroupRemoveAnActivityFromEnd(int level, int ai, QList<i
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromEndAfternoon(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> possibleDays;
+-	QList<int> acts;
++	ShortList<int> possibleDays;
++	ShortList<int> acts;
+ 	for(int real_d=0; real_d<gt.rules.nDaysPerWeek/2; real_d++){
+ 		int d2=2*real_d+1;
+ 		if(sbgDayNHours[d2]>0){
+@@ -3668,7 +3672,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEndAfternoon(int level, int ai
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3796,7 +3800,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainTwoDays(int d2, int
+ 			if(optMinWrong>triedRemovals(actIndexEnd4,c.times[actIndexEnd4]))
+ 				optMinWrong=triedRemovals(actIndexEnd4,c.times[actIndexEnd4]);
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			if(optMinWrong==triedRemovals(actIndexEnd2,c.times[actIndexEnd2]))
+ 				tl.append(0);
+@@ -3836,7 +3840,7 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainTwoDays(int d2, int
+ inline bool Generate::subgroupRemoveAnActivityFromAnywhere(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from anywhere
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+ 		if(sbgDayNHours[d2]>0){
+ 			int actIndex=-1;
+@@ -3862,7 +3866,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhere(int level, int ai, QL
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -3905,7 +3909,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhere(int level, int ai, QL
+ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDay(int d2, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from anywhere certain day
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(sbgDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -3929,7 +3933,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDay(int d2, int
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -4054,7 +4058,7 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainDay(int d2, i
+ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayCertainActivityTag(int d2, int actTag, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Subgroup: remove an activity from anywhere certain day certain activity tag
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(sbgDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -4078,7 +4082,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayCertainActiv
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 			
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -4120,7 +4124,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayCertainActiv
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayDayPairCertainActivityTag(int d2, int dpair2, int actTag, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(sbgDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -4162,7 +4166,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayDayPairCerta
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -4204,7 +4208,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayDayPairCerta
+ 
+ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2, int d4, int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+-	QList<int> acts;
++	ShortList<int> acts;
+ 	if(sbgDayNHours[d2]>0){
+ 		int actIndex=-1;
+ 		int h2;
+@@ -4244,7 +4248,7 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 		if(level==0){
+ 			int optMinWrong=INF;
+ 
+-			QList<int> tl;
++			ShortList<int> tl;
+ 
+ 			for(int q=0; q<acts.count(); q++){
+ 				int ai2=acts.at(q);
+@@ -4284,14 +4288,8 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 		return false;
+ }
+ 
+-bool Generate::skipRandom(double weightPercentage)
++bool Generate::skipRandomBelow100(double weightPercentage)
+ {
+-	if(weightPercentage<0.0)
+-		return true; //non-existing constraint
+-		
+-	if(weightPercentage>=100.0)
+-		return false;
+-
+ 	double t=weightPercentage/100.0;
+ 	assert(t>=0.0 && t<1.0);
+ 	
+@@ -8950,6 +8948,7 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	tchRealDayNHours.resize(gt.rules.nDaysPerWeek/2);
+ 	tchRealDayNGaps.resize(gt.rules.nDaysPerWeek/2);
+ 
++	impossibleSlots.resize(gt.rules.nHoursPerWeek);
+ 	sbgTimetable.resize(gt.rules.nDaysPerWeek, gt.rules.nHoursPerDay);
+ 	sbgDayNHours.resize(gt.rules.nDaysPerWeek);
+ 	sbgDayNGaps.resize(gt.rules.nDaysPerWeek);
+@@ -10219,13 +10218,12 @@ inline bool Generate::isExceptionTime(int ai, int t, const QSet<int>& ets)
+ }
+ 
+ //#define nMinDaysBroken			(nMinDaysBrokenL[level])
+-#define selectedRoom			(selectedRoomL[level])
+-#define perm					(permL[level])
+-#define conflActivities			(conflActivitiesL[level])
+-#define nConflActivities		(nConflActivitiesL[level])
+-#define roomSlots				(roomSlotsL[level])
++#define selectedRoom		selectedRoomLevel
++#define perm		permLevel
++#define conflActivities		conflActivitiesLevel
++#define nConflActivities		nConflActivitiesLevel
++#define roomSlots		roomSlotsLevel
+ 
+-#define realRoomsListLevel		(realRoomsListL[level])
+ 
+ void Generate::randomSwap(int ai, int level){
+ 	if(level==0){
+@@ -10242,6 +10240,14 @@ void Generate::randomSwap(int ai, int level){
+ 	
+ 	ncallsrandomswap++;
+ 	
++	//speed patch: find the rows of this level once
++	int* const selectedRoomLevel=selectedRoomL[level];
++	int* const permLevel=permL[level];
++	QList<int>* const conflActivitiesLevel=conflActivitiesL[level];
++	int* const nConflActivitiesLevel=nConflActivitiesL[level];
++	int* const roomSlotsLevel=roomSlotsL[level];
++	QList<int>* const realRoomsListLevel=realRoomsListL[level];
++	
+ 	Activity* act=&gt.rules.internalActivitiesList[ai];
+ 	
+ 	bool updateSubgroups=(mustComputeTimetableSubgroups[ai].count()>0);
+@@ -10547,8 +10553,7 @@ again_if_impossible_activity:
+ 					int ai2=teachersTimetable(tch,d,h+dur);
+ 					assert(ai2!=ai);
+ 				
+-					//assert(activitiesConflictingPercentage(ai,ai2)==100);
+-					assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
++					//speed patch: this check of a hash table is left out: assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
+ 
+ 					if(fixedTimeActivity[ai2] || swappedActivities[ai2]){
+ 						okbasictime=false;
+@@ -10572,8 +10577,7 @@ again_if_impossible_activity:
+ 						int ai2=subgroupsTimetable(sbg,d,h+dur);
+ 						assert(ai2!=ai);
+ 
+-						//assert(activitiesConflictingPercentage(ai,ai2)==100);
+-						assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
++						//speed patch: this check of a hash table is left out: assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
+ 
+ 						if(fixedTimeActivity[ai2] || swappedActivities[ai2]){
+ 							okbasictime=false;
+@@ -10599,8 +10603,7 @@ again_if_impossible_activity:
+ 							int ai2=subgroupsTimetable(sbg,day_tch,h+dur);
+ 							assert(ai2!=ai);
+ 
+-							//assert(activitiesConflictingPercentage(ai,ai2)==100);
+-							assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
++							//speed patch: this check of a hash table is left out: assert(activitiesConflictingPercentage[ai].value(ai2, -1)==100);
+ 							if(true){
+ 								if(fixedTimeActivity[ai2] || swappedActivities[ai2]){
+ 									okbasictime=false;
+@@ -39844,9 +39847,34 @@ skip_here_if_already_allocated_in_time:
+ 		assert(nConflActivities[newtime]==conflActivities[newtime].count());
+ 	}
+ 	
+-	//O(n*log(n)) stable sorting
+-	currentLevel=level;
+-	std::stable_sort(perm+0, perm+gt.rules.nHoursPerWeek, [this](int i, int j){return compareFunctionGenerate(i, j);});
++	//stable sorting
++	//speed patch: most slots are usually impossible, so move those to the end first; few others are left to sort
++	{
++		int nPossible=0, nImpossible=0;
++		for(int i=0; i<gt.rules.nHoursPerWeek; i++){
++			int t=perm[i];
++			if(nConflActivities[t]!=MAX_ACTIVITIES)
++				perm[nPossible++]=t;
++			else
++				impossibleSlots[nImpossible++]=t;
++		}
++		for(int i=0; i<nImpossible; i++)
++			perm[nPossible+i]=impossibleSlots[i];
++		
++		currentLevel=level;
++		if(nPossible<=32){
++			for(int i=1; i<nPossible; i++){
++				int t=perm[i];
++				int j=i;
++				for(; j>0 && nConflActivities[perm[j-1]]>nConflActivities[t]; j--)
++					perm[j]=perm[j-1];
++				perm[j]=t;
++			}
++		}
++		else{
++			std::stable_sort(perm+0, perm+nPossible, [this](int i, int j){return compareFunctionGenerate(i, j);});
++		}
++	}
+ 	
+ 	for(int i=1; i<gt.rules.nHoursPerWeek; i++){
+ 		assert(nConflActivities[perm[i-1]]<=nConflActivities[perm[i]]);
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -254,7 +254,16 @@ private:
+ 	int maximumBipartiteMatching();
+ 
+ 	//a probabilistic function to say if we can skip a constraint based on its percentage weight
+-	bool skipRandom(double weightPercentage);
++	//speed patch: the two answers that need no random number are given here, inline
++	inline bool skipRandom(double weightPercentage)
++	{
++		if(weightPercentage<0.0)
++			return true; //non-existing constraint
++		if(weightPercentage>=100.0)
++			return false;
++		return skipRandomBelow100(weightPercentage);
++	}
++	bool skipRandomBelow100(double weightPercentage);
+ 
+ 	//for sorting slots in ascending order of potential conflicts
+ 	bool compareFunctionGenerate(int i, int j);
+@@ -263,6 +272,8 @@ private:
+ 
+ 	void checkWriteCurrentAndHighestTimetable();
+ 
++	Matrix1D<int> impossibleSlots; //speed patch: used while sorting the slots in randomSwap
++
+ public:
+ 	MRG32k3a rng;
+ 	

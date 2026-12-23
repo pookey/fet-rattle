@@ -1,0 +1,40 @@
+Random numbers without division
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/timetable_defs.cpp
++++ b/src/engine/timetable_defs.cpp
+@@ -599,20 +599,24 @@ unsigned int MRG32k3a::uiMRG32k3a()
+ 	qint64 p, p1, p2;
+ 
+ 	/* Component 1 */
+-	p1 = a12*s11 - a13n*s10;
+-	p1%=m1;
+-	if(p1<0)
+-		p1+=m1;
++	//speed patch: the same remainder without a division. m1-s10 instead of -s10 keeps it positive, at most 2^54. As m1=2^32-209, the
++	//part above 2^32 can be put back as 209 times itself, twice, after which less than 2*m1 is left.
++	p1 = a12*s11 + a13n*(m1-s10);
++	p1 = (p1&Q_INT64_C(0xffffffff)) + Q_INT64_C(209)*(p1>>32);
++	p1 = (p1&Q_INT64_C(0xffffffff)) + Q_INT64_C(209)*(p1>>32);
++	if(p1>=m1)
++		p1-=m1;
+ 	assert(p1>=0 && p1<m1);
+ 	s10 = s11;
+ 	s11 = s12;
+ 	s12 = p1;
+ 
+ 	/* Component 2 */
+-	p2 = a21*s22 - a23n*s20;
+-	p2%=m2;
+-	if(p2<0)
+-		p2+=m2;
++	p2 = a21*s22 + a23n*(m2-s20); //speed patch: as above, with m2=2^32-22853
++	p2 = (p2&Q_INT64_C(0xffffffff)) + Q_INT64_C(22853)*(p2>>32);
++	p2 = (p2&Q_INT64_C(0xffffffff)) + Q_INT64_C(22853)*(p2>>32);
++	if(p2>=m2)
++		p2-=m2;
+ 	assert(p2>=0 && p2<m2);
+ 	s20 = s21;
+ 	s21 = s22;

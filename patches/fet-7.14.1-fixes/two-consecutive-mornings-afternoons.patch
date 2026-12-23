@@ -1,0 +1,17 @@
+Teachers max two consecutive mornings/afternoons: start again for each teacher
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -15558,6 +15558,9 @@
+ 			if((d_pre>=0 && d_after<gt.rules.nDaysPerWeek) || d_first>=0 || d_last<gt.rules.nDaysPerWeek){
+ 				for(int tc : std::as_const(act->iTeachersList)){
+ 					if((d%2==0 && teachersMaxTwoConsecutiveMorningsPercentage[tc]>=0) || (d%2==1 && teachersMaxTwoConsecutiveAfternoonsPercentage[tc]>=0)){
++						d_first=d-4;
++						d_last=d+4;
++
+ 						if(d_pre>=0 && d_after<gt.rules.nDaysPerWeek){
+ 							//d is in the middle
+ 							QList<int> d_pre_activities_list;
