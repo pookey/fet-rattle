@@ -28,8 +28,7 @@ Asked for on FET's forum ("A list of possible free hours for a group of teachers
 
 ## For FET itself
 
-FET already works out who is free in each period (solution.cpp) and writes one page naming them all, which Liviu Lalescu pointed to
-in that forum thread. A dialog that filters it to a group of teachers would be a small addition. Not written or offered.
+The same as a dialog for FET's own program: `patches/fet-7.14.1-features`, checked in `docs/status/fet-free-periods.md`.
 
 ## Missing
 

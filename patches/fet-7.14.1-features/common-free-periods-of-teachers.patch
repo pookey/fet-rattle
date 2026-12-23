@@ -1,0 +1,533 @@
+A dialog that shows when a chosen group of teachers is free
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. README.md explains it.
+
+--- a/src/interface/CMakeLists.txt
++++ b/src/interface/CMakeLists.txt
+@@ -189,6 +189,8 @@
+     subjectsform_template.ui
+     subjectsstatisticsform.cpp subjectsstatisticsform.h
+     subjectsstatisticsform_template.ui
++    teacherscommonfreeperiodsform.cpp teacherscommonfreeperiodsform.h
++    teacherscommonfreeperiodsform_template.ui
+     teachersform.cpp teachersform.h
+     teachersform_template.ui
+     teachersnotavailabletimestimehorizontalform.cpp teachersnotavailabletimestimehorizontalform.h
+--- a/src/interface/fetmainform.cpp
++++ b/src/interface/fetmainform.cpp
+@@ -69,6 +69,7 @@
+ #include "activitytagsform.h"
+ #include "teachersform.h"
+ #include "teachersstatisticsform.h"
++#include "teacherscommonfreeperiodsform.h"
+ #include "yearsform.h"
+ #include "groupsform.h"
+ #include "subgroupsform.h"
+@@ -1728,6 +1729,7 @@
+ 	connect(timetableViewTeachersDaysHorizontalAction, &QAction::triggered, this, &FetMainForm::timetableViewTeachersDaysHorizontalAction_triggered);
+ 	connect(timetableViewTeachersDaysVerticalAction, &QAction::triggered, this, &FetMainForm::timetableViewTeachersDaysVerticalAction_triggered);
+ 	connect(timetableViewTeachersTimeHorizontalAction, &QAction::triggered, this, &FetMainForm::timetableViewTeachersTimeHorizontalAction_triggered);
++	connect(timetableViewTeachersCommonFreePeriodsAction, &QAction::triggered, this, &FetMainForm::timetableViewTeachersCommonFreePeriodsAction_triggered);
+ 	connect(timetableViewRoomsDaysHorizontalAction, &QAction::triggered, this, &FetMainForm::timetableViewRoomsDaysHorizontalAction_triggered);
+ 	connect(timetableViewRoomsDaysVerticalAction, &QAction::triggered, this, &FetMainForm::timetableViewRoomsDaysVerticalAction_triggered);
+ 	connect(timetableViewRoomsTimeHorizontalAction, &QAction::triggered, this, &FetMainForm::timetableViewRoomsTimeHorizontalAction_triggered);
+@@ -6618,6 +6620,7 @@
+ 	actionsList.append(timetableViewTeachersDaysHorizontalAction);
+ 	actionsList.append(timetableViewTeachersDaysVerticalAction);
+ 	actionsList.append(timetableViewTeachersTimeHorizontalAction);
++	actionsList.append(timetableViewTeachersCommonFreePeriodsAction);
+ 	actionsList.append(timetableViewRoomsDaysHorizontalAction);
+ 	actionsList.append(timetableViewRoomsDaysVerticalAction);
+ 	actionsList.append(timetableViewRoomsTimeHorizontalAction);
+@@ -16517,6 +16520,33 @@
+ 	form->resizeRowsAfterShow();
+ }
+ 
++void FetMainForm::timetableViewTeachersCommonFreePeriodsAction_triggered()
++{
++	if(!gt.rules.initialized){
++		QMessageBox::information(this, tr("FET information"),
++			tr("Please start a new file or open an existing one before accessing/modifying/saving/exporting the data."));
++		return;
++	}
++
++	if(!(students_schedule_ready && teachers_schedule_ready && rooms_buildings_schedule_ready)){
++		QMessageBox::information(this, tr("FET information"), tr("Please generate, firstly"));
++		return;
++	}
++
++	if(gt.rules.nInternalRooms!=gt.rules.roomsList.count()){
++		QMessageBox::warning(this, tr("FET warning"), tr("Cannot display the timetable, because you added or removed some rooms. Please regenerate the timetable and then view it"));
++		return;
++	}
++	if(gt.rules.nInternalTeachers!=gt.rules.teachersList.count()){
++		QMessageBox::warning(this, tr("FET warning"), tr("Cannot display the timetable, because you added or removed some teachers. Please regenerate the timetable and then view it"));
++		return;
++	}
++	
++	TeachersCommonFreePeriodsForm form(this);
++	setParentAndOtherThings(&form, this);
++	form.exec();
++}
++
+ void FetMainForm::timetableShowConflictsAction_triggered()
+ {
+ 	if(!gt.rules.initialized){
+--- a/src/interface/fetmainform.h
++++ b/src/interface/fetmainform.h
+@@ -1174,6 +1174,7 @@
+ 	void timetableViewTeachersDaysHorizontalAction_triggered();
+ 	void timetableViewTeachersDaysVerticalAction_triggered();
+ 	void timetableViewTeachersTimeHorizontalAction_triggered();
++	void timetableViewTeachersCommonFreePeriodsAction_triggered();
+ 	void timetableViewRoomsDaysHorizontalAction_triggered();
+ 	void timetableViewRoomsDaysVerticalAction_triggered();
+ 	void timetableViewRoomsTimeHorizontalAction_triggered();
+--- a/src/interface/fetmainform_template.ui
++++ b/src/interface/fetmainform_template.ui
+@@ -1006,6 +1006,8 @@
+      <addaction name="timetableViewTeachersDaysHorizontalAction"/>
+      <addaction name="timetableViewTeachersDaysVerticalAction"/>
+      <addaction name="timetableViewTeachersTimeHorizontalAction"/>
++     <addaction name="separator"/>
++     <addaction name="timetableViewTeachersCommonFreePeriodsAction"/>
+     </widget>
+     <widget class="QMenu" name="menuView_students">
+      <property name="title">
+@@ -1992,6 +1994,11 @@
+     <string>Time horizontal</string>
+    </property>
+   </action>
++  <action name="timetableViewTeachersCommonFreePeriodsAction">
++   <property name="text">
++    <string>Common free periods</string>
++   </property>
++  </action>
+   <action name="timetableViewStudentsDaysHorizontalAction">
+    <property name="text">
+     <string>Days horizontal</string>
+--- a/src/interface/teacherscommonfreeperiodsform.cpp
++++ b/src/interface/teacherscommonfreeperiodsform.cpp
+@@ -0,0 +1,224 @@
++/***************************************************************************
++                          teacherscommonfreeperiodsform.cpp  -  description
++                             -------------------
++    begin                : December 23, 2026
++    copyright            : (C) 2026 by the contributors of fet-rattle, after the dialogs of FET by Liviu Lalescu
++ ***************************************************************************/
++
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++
++#include "teacherscommonfreeperiodsform.h"
++
++#include "timetable_defs.h"
++#include "timetable.h"
++#include "timetableexport.h"
++
++#include "fet.h"
++
++#include "utilities.h"
++
++#include <Qt>
++
++#include <QAbstractItemView>
++#include <QBrush>
++#include <QColor>
++#include <QHeaderView>
++#include <QListWidget>
++#include <QTableWidget>
++#include <QTableWidgetItem>
++
++#include <QString>
++#include <QStringList>
++
++extern Matrix3D<QList<int>> teachers_free_periods_timetable_weekly;
++extern Matrix2D<bool> breakDayHour;
++
++TeachersCommonFreePeriodsForm::TeachersCommonFreePeriodsForm(QWidget* parent): QDialog(parent)
++{
++	setupUi(this);
++
++	closePushButton->setDefault(true);
++	detailsPlainTextEdit->setReadOnly(true);
++
++	tableViewSetHighlightHeader(periodsTableWidget);
++	periodsTableWidget->setSelectionMode(QAbstractItemView::SingleSelection);
++	teachersListWidget->setSelectionMode(QAbstractItemView::MultiSelection);
++
++	//The dialog is modal, so the timetable cannot change while it is open.
++	category.resize(gt.rules.nInternalTeachers, gt.rules.nDaysPerWeek, gt.rules.nHoursPerDay);
++	for(int tch=0; tch<gt.rules.nInternalTeachers; tch++)
++		for(int d=0; d<gt.rules.nDaysPerWeek; d++)
++			for(int h=0; h<gt.rules.nHoursPerDay; h++)
++				category[tch][d][h]=TEACHES;
++	for(int cat=0; cat<TEACHERS_FREE_PERIODS_N_CATEGORIES; cat++)
++		for(int d=0; d<gt.rules.nDaysPerWeek; d++)
++			for(int h=0; h<gt.rules.nHoursPerDay; h++)
++				for(int tch : std::as_const(teachers_free_periods_timetable_weekly[cat][d][h]))
++					category[tch][d][h]=cat;
++
++	for(int tch=0; tch<gt.rules.nInternalTeachers; tch++)
++		teachersListWidget->addItem(gt.rules.internalTeachersList[tch]->name);
++
++	durationSpinBox->setMinimum(1);
++	durationSpinBox->setMaximum(gt.rules.nHoursPerDay);
++
++	periodsTableWidget->setRowCount(gt.rules.nHoursPerDay);
++	periodsTableWidget->setColumnCount(gt.rules.nDaysPerWeek);
++	for(int d=0; d<gt.rules.nDaysPerWeek; d++)
++		periodsTableWidget->setHorizontalHeaderItem(d, new QTableWidgetItem(gt.rules.daysOfTheWeek[d]));
++	for(int h=0; h<gt.rules.nHoursPerDay; h++)
++		periodsTableWidget->setVerticalHeaderItem(h, new QTableWidgetItem(gt.rules.hoursOfTheDay[h]));
++	for(int h=0; h<gt.rules.nHoursPerDay; h++)
++		for(int d=0; d<gt.rules.nDaysPerWeek; d++){
++			QTableWidgetItem* item=new QTableWidgetItem();
++			item->setTextAlignment(Qt::AlignCenter);
++			item->setFlags(Qt::ItemIsSelectable|Qt::ItemIsEnabled);
++			periodsTableWidget->setItem(h, d, item);
++		}
++
++	connect(closePushButton, &QPushButton::clicked, this, &TeachersCommonFreePeriodsForm::close);
++	connect(clearPushButton, &QPushButton::clicked, teachersListWidget, &QListWidget::clearSelection);
++	connect(teachersListWidget, &QListWidget::itemSelectionChanged, this, &TeachersCommonFreePeriodsForm::updateTable);
++	connect(durationSpinBox, qOverload<int>(&QSpinBox::valueChanged), this, &TeachersCommonFreePeriodsForm::updateTable);
++	connect(periodsTableWidget, &QTableWidget::currentItemChanged, this, &TeachersCommonFreePeriodsForm::updateDetails);
++
++	centerWidgetOnScreenAndOtherThings(this);
++	restoreFETDialogGeometry(this);
++
++	updateTable();
++}
++
++TeachersCommonFreePeriodsForm::~TeachersCommonFreePeriodsForm()
++{
++	saveFETDialogGeometry(this);
++}
++
++QList<int> TeachersCommonFreePeriodsForm::selectedTeachers() const
++{
++	QList<int> selected;
++	for(int tch=0; tch<gt.rules.nInternalTeachers; tch++)
++		if(teachersListWidget->item(tch)->isSelected())
++			selected.append(tch);
++	return selected;
++}
++
++int TeachersCommonFreePeriodsForm::firstHourNotFree(int tch, int d, int h, int duration)
++{
++	for(int h2=h; h2<h+duration; h2++)
++		if(category[tch][d][h2]==TEACHES || category[tch][d][h2]==TEACHER_IS_NOT_AVAILABLE)
++			return h2;
++	return -1;
++}
++
++bool TeachersCommonFreePeriodsForm::hasBreak(int d, int h, int duration)
++{
++	for(int h2=h; h2<h+duration; h2++)
++		if(breakDayHour[d][h2])
++			return true;
++	return false;
++}
++
++QString TeachersCommonFreePeriodsForm::categoryDescription(int cat)
++{
++	//the texts of the teachers' free periods timetable, which are already translated
++	switch(cat){
++		case TEACHES : return tr("Has an activity", "It refers to a teacher");
++		case TEACHER_HAS_SINGLE_GAP : return TimetableExport::tr("Single gap");
++		case TEACHER_HAS_BORDER_GAP : return TimetableExport::tr("Border gap");
++		case TEACHER_HAS_BIG_GAP : return TimetableExport::tr("Big gap");
++		case TEACHER_MUST_COME_EARLIER : return TimetableExport::tr("Must come earlier");
++		case TEACHER_MUST_STAY_LONGER : return TimetableExport::tr("Must stay longer");
++		case TEACHER_MUST_COME_MUCH_EARLIER : return TimetableExport::tr("Must come much earlier");
++		case TEACHER_MUST_STAY_MUCH_LONGER : return TimetableExport::tr("Must stay much longer");
++		case TEACHER_HAS_A_FREE_DAY : return TimetableExport::tr("Free day");
++		case TEACHER_IS_NOT_AVAILABLE : return TimetableExport::tr("Not available", "It refers to a teacher");
++		default : assert(0); return QString();
++	}
++}
++
++void TeachersCommonFreePeriodsForm::updateTable()
++{
++	const QList<int> selected=selectedTeachers();
++	const int duration=durationSpinBox->value();
++
++	int nAllFree=0;
++	for(int d=0; d<gt.rules.nDaysPerWeek; d++)
++		for(int h=0; h<gt.rules.nHoursPerDay; h++){
++			QTableWidgetItem* item=periodsTableWidget->item(h, d);
++			QString s;
++			bool allFree=false;
++			if(!selected.isEmpty() && h+duration<=gt.rules.nHoursPerDay){
++				if(hasBreak(d, h, duration)){
++					s="-X-"; //as in the timetables
++				}
++				else{
++					int nFree=0;
++					for(int tch : std::as_const(selected))
++						if(firstHourNotFree(tch, d, h, duration)==-1)
++							nFree++;
++					allFree=(nFree==selected.count());
++					if(allFree){
++						s=tr("All free", "All the selected teachers are free");
++						nAllFree++;
++					}
++					else{
++						s=tr("%1 of %2", "%1 of the %2 selected teachers are free").arg(nFree).arg(selected.count());
++					}
++				}
++			}
++			item->setText(s);
++			//not the colors of the selected cell; both are set, so that it is readable in a dark theme too
++			item->setBackground(allFree ? QBrush(QColor(170, 225, 170)) : QBrush());
++			item->setForeground(allFree ? QBrush(Qt::black) : QBrush());
++		}
++
++	if(selected.isEmpty())
++		resultLabel->setText(tr("Please select the teachers who should meet."));
++	else
++		resultLabel->setText(tr("Selected teachers: %1. Starting times when all of them are free: %2.").arg(selected.count()).arg(nAllFree));
++
++	updateDetails();
++}
++
++void TeachersCommonFreePeriodsForm::updateDetails()
++{
++	const QList<int> selected=selectedTeachers();
++	const int duration=durationSpinBox->value();
++	const int h=periodsTableWidget->currentRow();
++	const int d=periodsTableWidget->currentColumn();
++
++	if(selected.isEmpty() || h<0 || d<0 || h+duration>gt.rules.nHoursPerDay){
++		detailsPlainTextEdit->clear();
++		return;
++	}
++
++	QStringList lines;
++	lines.append(gt.rules.daysOfTheWeek[d]+" "+gt.rules.hoursOfTheDay[h]);
++	if(hasBreak(d, h, duration)){
++		lines.append(tr("Break", "It refers to a break in the timetable"));
++	}
++	else{
++		QStringList free;
++		QStringList notFree;
++		for(int tch : std::as_const(selected)){
++			int h2=firstHourNotFree(tch, d, h, duration);
++			QString s=gt.rules.internalTeachersList[tch]->name+": "+categoryDescription(category[tch][d][h2==-1 ? h : h2]);
++			if(h2==-1)
++				free.append(s);
++			else
++				notFree.append(s);
++		}
++		if(!notFree.isEmpty())
++			lines<<QString("")<<tr("Not free (%1):", "%1 is the number of teachers who are not free").arg(notFree.count())<<notFree;
++		if(!free.isEmpty())
++			lines<<QString("")<<tr("Free (%1):", "%1 is the number of teachers who are free").arg(free.count())<<free;
++	}
++	detailsPlainTextEdit->setPlainText(lines.join("\n"));
++}
+--- a/src/interface/teacherscommonfreeperiodsform.h
++++ b/src/interface/teacherscommonfreeperiodsform.h
+@@ -0,0 +1,50 @@
++/***************************************************************************
++                          teacherscommonfreeperiodsform.h  -  description
++                             -------------------
++    begin                : December 23, 2026
++    copyright            : (C) 2026 by the contributors of fet-rattle, after the dialogs of FET by Liviu Lalescu
++ ***************************************************************************/
++
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++
++#ifndef TEACHERSCOMMONFREEPERIODSFORM_H
++#define TEACHERSCOMMONFREEPERIODSFORM_H
++
++#include "ui_teacherscommonfreeperiodsform_template.h"
++
++#include "matrix.h"
++
++#include <QDialog>
++#include <QList>
++
++class TeachersCommonFreePeriodsForm : public QDialog, Ui::TeachersCommonFreePeriodsForm_template {
++	Q_OBJECT
++
++	//for each teacher, day and hour, one of the TEACHER_... categories of the teachers' free periods timetable, or TEACHES
++	static const int TEACHES=-1;
++	Matrix3D<int> category;
++
++	QList<int> selectedTeachers() const;
++	//the first hour, of 'duration' hours starting at h, at which the teacher is not free, or -1 if the teacher is free at all of them
++	int firstHourNotFree(int tch, int d, int h, int duration);
++	//if there is a break at one of the 'duration' hours starting at h
++	static bool hasBreak(int d, int h, int duration);
++	static QString categoryDescription(int cat);
++
++public:
++	TeachersCommonFreePeriodsForm(QWidget* parent);
++	~TeachersCommonFreePeriodsForm();
++
++public Q_SLOTS:
++	void updateTable();
++	void updateDetails();
++};
++
++#endif
+--- a/src/interface/teacherscommonfreeperiodsform_template.ui
++++ b/src/interface/teacherscommonfreeperiodsform_template.ui
+@@ -0,0 +1,115 @@
++<?xml version="1.0" encoding="UTF-8"?>
++<ui version="4.0">
++ <class>TeachersCommonFreePeriodsForm_template</class>
++ <widget class="QDialog" name="TeachersCommonFreePeriodsForm_template">
++  <property name="geometry">
++   <rect>
++    <x>0</x>
++    <y>0</y>
++    <width>800</width>
++    <height>560</height>
++   </rect>
++  </property>
++  <property name="windowTitle">
++   <string extracomment="Title of dialog">Common free periods of teachers</string>
++  </property>
++  <layout class="QGridLayout" name="gridLayout" columnstretch="1,3">
++   <item row="0" column="0">
++    <widget class="QLabel" name="teachersLabel">
++     <property name="text">
++      <string>Teachers</string>
++     </property>
++    </widget>
++   </item>
++   <item row="0" column="1">
++    <layout class="QHBoxLayout" name="durationLayout">
++     <item>
++      <widget class="QLabel" name="durationLabel">
++       <property name="text">
++        <string comment="The duration of a meeting, in hours of the timetable">Duration of the meeting</string>
++       </property>
++       <property name="buddy">
++        <cstring>durationSpinBox</cstring>
++       </property>
++      </widget>
++     </item>
++     <item>
++      <widget class="QSpinBox" name="durationSpinBox"/>
++     </item>
++     <item>
++      <spacer name="durationSpacer">
++       <property name="orientation">
++        <enum>Qt::Horizontal</enum>
++       </property>
++       <property name="sizeHint" stdset="0">
++        <size>
++         <width>40</width>
++         <height>20</height>
++        </size>
++       </property>
++      </spacer>
++     </item>
++    </layout>
++   </item>
++   <item row="1" column="0" rowspan="3">
++    <widget class="QListWidget" name="teachersListWidget"/>
++   </item>
++   <item row="1" column="1">
++    <widget class="QLabel" name="resultLabel">
++     <property name="wordWrap">
++      <bool>true</bool>
++     </property>
++    </widget>
++   </item>
++   <item row="2" column="1">
++    <widget class="QTableWidget" name="periodsTableWidget"/>
++   </item>
++   <item row="3" column="1">
++    <widget class="QPlainTextEdit" name="detailsPlainTextEdit">
++     <property name="maximumSize">
++      <size>
++       <width>16777215</width>
++       <height>160</height>
++      </size>
++     </property>
++    </widget>
++   </item>
++   <item row="4" column="0">
++    <widget class="QPushButton" name="clearPushButton">
++     <property name="text">
++      <string comment="Clear the selection of teachers">Clear</string>
++     </property>
++     <property name="autoDefault">
++      <bool>false</bool>
++     </property>
++    </widget>
++   </item>
++   <item row="4" column="1">
++    <layout class="QHBoxLayout" name="closeLayout">
++     <item>
++      <spacer name="closeSpacer">
++       <property name="orientation">
++        <enum>Qt::Horizontal</enum>
++       </property>
++       <property name="sizeHint" stdset="0">
++        <size>
++         <width>40</width>
++         <height>20</height>
++        </size>
++       </property>
++      </spacer>
++     </item>
++     <item>
++      <widget class="QPushButton" name="closePushButton">
++       <property name="text">
++        <string>Close</string>
++       </property>
++      </widget>
++     </item>
++    </layout>
++   </item>
++  </layout>
++ </widget>
++ <resources/>
++ <connections/>
++</ui>
+--- a/src/src.pro
++++ b/src/src.pro
+@@ -112,6 +112,7 @@
+ 	interface/subgroupsform.cpp \
+ 	interface/subjectsform.cpp \
+ 	interface/subjectsstatisticsform.cpp \
++	interface/teacherscommonfreeperiodsform.cpp \
+ 	interface/teachersform.cpp \
+ 	interface/teachersnotavailabletimestimehorizontalform.cpp \
+ 	interface/teachersstatisticsform.cpp \
+@@ -238,6 +239,7 @@
+ 	interface/subgroupsform.h \
+ 	interface/subjectsform.h \
+ 	interface/subjectsstatisticsform.h \
++	interface/teacherscommonfreeperiodsform.h \
+ 	interface/teachersform.h \
+ 	interface/teachersnotavailabletimestimehorizontalform.h \
+ 	interface/teachersstatisticsform.h \
+@@ -340,6 +342,7 @@
+ 	interface/subgroupsform_template.ui \
+ 	interface/subjectsform_template.ui \
+ 	interface/subjectsstatisticsform_template.ui \
++	interface/teacherscommonfreeperiodsform_template.ui \
+ 	interface/teachersform_template.ui \
+ 	interface/teachersnotavailabletimestimehorizontalform_template.ui \
+ 	interface/teachersstatisticsform_template.ui \
