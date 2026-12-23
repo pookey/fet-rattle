@@ -3,7 +3,7 @@ src/min_hours.rt | let (Some(m), Some(w)) = (min.get_mut(t), weight.get_mut(t)) 
 src/min_hours.rt | let too_many = *limit < 0 || (*limit as u64) > (internal.hours as u64);\n        match teacher { | let too_many = (*limit as u64) > (internal.hours as u64);\n        match teacher {
 src/min_hours.rt | if w == FULL && n > 0 && m >= 0 && (m as u64) > (n as u64) { | if w == FULL && n > 0 && (m as u64) > (n as u64) {
 src/min_hours.rt | let Some(row) = grid.get(day) else { return Err(Stop::Internal(906)) }; | let row = &grid[day];
-src/min_hours.rt | if (internal.days as u64).saturating_mul(min as u64) > hours as u64 { | if (internal.days as u64) * (min as u64) > hours as u64 {
+src/min_hours.rt | if (days as u64).saturating_mul(min as u64) > hours as u64 { | if (days as u64) * (min as u64) > hours as u64 {
 src/min_hours.rt | if min < 0 {\n        return Ok(true);\n    } | 
 src/min_hours.rt | let Some(&hours) = subgroup_hours.get(s) else { return Err(Stop::Internal(910)) }; | let hours = subgroup_hours[s];
 # Max hours daily.

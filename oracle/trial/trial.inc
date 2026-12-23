@@ -658,13 +658,23 @@ static void trialReal(FILE* f){
 	std::fprintf(f, "\n");
 }
 
+static int trialBothHalves(int behavior){
+	switch(behavior){
+		case TEACHER_MORNING_OR_EXCLUSIVELY_AFTERNOON: return 0;
+		case TEACHER_ONE_DAY_EXCEPTION: return 1;
+		case TEACHER_TWO_DAYS_EXCEPTION: return 2;
+		case TEACHER_THREE_DAYS_EXCEPTION: return 3;
+		case TEACHER_FOUR_DAYS_EXCEPTION: return 4;
+		case TEACHER_FIVE_DAYS_EXCEPTION: return 5;
+		default: return -1;
+	}
+}
+
 static void trialDump(Generate& gen){
 	const char* path=std::getenv("FET_TRIAL_DUMP");
 	if(path==nullptr)
 		return;
 	Rules& r=gt.rules;
-	if(r.mode==MORNINGS_AFTERNOONS)
-		trialRefuse("the mode Mornings-Afternoons");
 	for(TimeConstraint* c : std::as_const(r.timeConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_TIME && c->type!=CONSTRAINT_MIN_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_BREAK_TIMES
 		 && c->type!=CONSTRAINT_TEACHER_NOT_AVAILABLE_TIMES && c->type!=CONSTRAINT_STUDENTS_SET_NOT_AVAILABLE_TIMES
@@ -777,7 +787,9 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_MAX_GAPS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_TWO_SETS_OF_ACTIVITIES_SAME_SECTIONS
 		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_IN_A_TERM && c->type!=CONSTRAINT_ACTIVITIES_MIN_IN_A_TERM
 		 && c->type!=CONSTRAINT_ACTIVITIES_OCCUPY_MAX_TERMS && c->type!=CONSTRAINT_MAX_TERMS_BETWEEN_ACTIVITIES
-		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_PER_TERM && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_PER_TERM)
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_PER_TERM && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_PER_TERM
+		 // Since 5o: those of Mornings-Afternoons, only in version 15.
+		 && c->type!=CONSTRAINT_MIN_HALF_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_MAX_HALF_DAYS_BETWEEN_ACTIVITIES)
 			trialRefuse("a time constraint");
 	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
@@ -910,31 +922,36 @@ static void trialDump(Generate& gen){
 		list(mustComputeTimetableTeachers[i]);
 	// The activities of each constraint of minimum days. Then for each activity its pairs: the others, the days, the weights,
 	// whether they are consecutive if on the same day, and the constraints.
-	std::map<const QList<int>*, int> number;
-	std::fprintf(f, "%d\n", int(minDaysListOfActivitiesFromThisConstraint.size()));
-	for(const QList<int>& l : minDaysListOfActivitiesFromThisConstraint){
-		int k=int(number.size());
-		number[&l]=k;
-		list(l);
-	}
-	for(int i=0; i<n; i++)
-		list(minDaysListOfActivities[i]);
-	for(int i=0; i<n; i++)
-		for(int x : std::as_const(minDaysListOfMinDays[i]))
-			std::fprintf(f, "%d ", x);
-	std::fprintf(f, "\n");
-	for(int i=0; i<n; i++)
-		for(double w : std::as_const(minDaysListOfWeightPercentages[i]))
-			std::fprintf(f, "%lld ", trialWeight(w));
-	std::fprintf(f, "\n");
-	for(int i=0; i<n; i++)
-		for(bool b : std::as_const(minDaysListOfConsecutiveIfSameDay[i]))
-			std::fprintf(f, "%d ", b ? 1 : 0);
-	std::fprintf(f, "\n");
-	for(int i=0; i<n; i++)
-		for(const QList<int>* l : std::as_const(minDaysListOfActivitiesFromTheSameConstraint[i]))
-			std::fprintf(f, "%d ", number.at(l));
-	std::fprintf(f, "\n");
+	auto minDays=[&](const std::list<QList<int>>& constraints, Matrix1D<QList<int>>& others, Matrix1D<QList<int>>& days,
+	 Matrix1D<QList<double>>& weights, Matrix1D<QList<bool>>& consecutive, Matrix1D<QList<QList<int>*>>& same){
+		std::map<const QList<int>*, int> number;
+		std::fprintf(f, "%d\n", int(constraints.size()));
+		for(const QList<int>& l : constraints){
+			int k=int(number.size());
+			number[&l]=k;
+			list(l);
+		}
+		for(int i=0; i<n; i++)
+			list(others[i]);
+		for(int i=0; i<n; i++)
+			for(int x : std::as_const(days[i]))
+				std::fprintf(f, "%d ", x);
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			for(double w : std::as_const(weights[i]))
+				std::fprintf(f, "%lld ", trialWeight(w));
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			for(bool b : std::as_const(consecutive[i]))
+				std::fprintf(f, "%d ", b ? 1 : 0);
+		std::fprintf(f, "\n");
+		for(int i=0; i<n; i++)
+			for(const QList<int>* l : std::as_const(same[i]))
+				std::fprintf(f, "%d ", number.at(l));
+		std::fprintf(f, "\n");
+	};
+	minDays(minDaysListOfActivitiesFromThisConstraint, minDaysListOfActivities, minDaysListOfMinDays, minDaysListOfWeightPercentages,
+	 minDaysListOfConsecutiveIfSameDay, minDaysListOfActivitiesFromTheSameConstraint);
 	for(int i=0; i<n; i++){
 		for(int t=0; t<r.nHoursPerWeek; t++)
 			std::fprintf(f, "%lld ", trialWeight(notAllowedTimesPercentages(i,t)));
@@ -1278,6 +1295,15 @@ static void trialDump(Generate& gen){
 		};
 		limits(maxTermsListOfActivities, maxTermsListOfWeightPercentages, maxTermsListOfMaxTerms);
 		limits(maxGapsBetweenActivitiesListOfActivities, maxGapsBetweenActivitiesListOfWeightPercentages, maxGapsBetweenActivitiesListOfMaxGaps);
+		if(r.mode==MORNINGS_AFTERNOONS){
+			// On how many days each teacher can work in both halves, or -1 for all, and the limits on the half days between activities.
+			for(int t=0; t<r.nInternalTeachers; t++)
+				std::fprintf(f, "%d ", trialBothHalves(r.internalTeachersList[t]->morningsAfternoonsBehavior));
+			std::fprintf(f, "\n");
+			minDays(minHalfDaysListOfActivitiesFromThisConstraint, minHalfDaysListOfActivities, minHalfDaysListOfMinDays,
+			 minHalfDaysListOfWeightPercentages, minHalfDaysListOfConsecutiveIfSameDay, minHalfDaysListOfActivitiesFromTheSameConstraint);
+			limits(maxHalfDaysListOfActivities, maxHalfDaysListOfWeightPercentages, maxHalfDaysListOfMaxDays);
+		}
 	}
 	std::fclose(f);
 }

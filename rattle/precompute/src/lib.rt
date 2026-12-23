@@ -28,7 +28,7 @@ use precompute_internal::{Edge, Internal, Stop};
 
 pub use precompute_limits::{FULL, NONE, Pair};
 use precompute_daily::{contradictions, max_hours, max_run, min_hours};
-use precompute_limits::{days, gaps, hours, students, times};
+use precompute_limits::{days, gaps, hours, spread, students, times};
 use precompute_pairs::ends::{self, Between, Gap};
 use precompute_pairs::links::{self, Links};
 use precompute_pairs::relations::{self, Relations};
@@ -52,6 +52,13 @@ pub struct Dense {
     /// The activities of each constraint of minimum days, and for each activity its pairs.
     pub min_groups: Vec<Vec<usize>>,
     pub min_pairs: Vec<Vec<Pair>>,
+    /// The same for minimum half days, and for each activity the most half days to others.
+    pub half_groups: Vec<Vec<usize>>,
+    pub half_pairs: Vec<Vec<Pair>>,
+    pub act_half_days: Vec<Vec<Gap>>,
+    /// Whether each two days are the halves of one, and for each teacher the days on which they can work in both, or -1 for all.
+    pub halves: bool,
+    pub both_halves: Vec<i32>,
     /// For each teacher: the weight of the limit on gaps per week, and the limit.
     pub gaps_weight: Vec<i64>,
     pub gaps_limit: Vec<i32>,
@@ -123,15 +130,25 @@ fn under_full_warning(log: &mut Log) {
     log.confirm(false, b"FET warning", message, buttons);
 }
 
+fn copy(numbers: &Vec<i32>) -> Vec<i32> {
+    let mut out = Vec::new();
+    for &n in numbers {
+        out.push(n);
+    }
+    out
+}
+
 /// `processTimeSpaceConstraints`. `Stop::Refused` is the original's `false`; the messages say why.
 pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dense, Stop> {
-    front::check_terms(rules, internal, log)?;
+    front::check_days(rules, internal, log)?;
     front::check_modes(rules, log)?;
     front::equivalent_subgroups(internal, log)?;
     front::basic_time(internal, log)?;
     relations::check_tags(rules, internal, log)?;
-    let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
+    let (min_groups, min_pairs) = times::min_days(rules, internal, false, log)?;
+    let (half_groups, half_pairs) = times::min_days(rules, internal, true, log)?;
     let act_days = ends::gaps(rules, internal, Between::MaxDays, log)?;
+    let act_half_days = ends::gaps(rules, internal, Between::MaxHalfDays, log)?;
     let act_span = ends::gaps(rules, internal, Between::Span, log)?;
     let act_terms = ends::gaps(rules, internal, Between::MaxTerms, log)?;
     let act_gaps = ends::gaps(rules, internal, Between::MinGaps, log)?;
@@ -201,8 +218,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     slots::check_sections(rules, internal, log)?;
     let relations = relations::relations(internal, log)?;
     slots::check_activities(rules, internal, log)?;
-    hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
-    hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, &students_days.max, log)?;
+    spread::check(rules, internal, spread::Limits { off: &off, teacher_days: &max_days.max, subgroup_days: &students_days.max }, log)?;
     let subgroup_ordered = ordered(internal, false, log)?;
     let teacher_ordered = ordered(internal, true, log)?;
     let subgroup_between = between(internal, false, log)?;
@@ -227,7 +243,8 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let (teacher_counted, counted_of) =
         hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed(), &teacher_tags.needed, &chosen.needed(true)?, &places.needed(true)])?;
     fixed::check(rules, internal, &off.not_allowed, log)?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms, log)?;
+    let order =
+        order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &half_pairs, &rooms, log)?;
     let mut edges = Vec::new();
     for edge in [Edge::BeginsStudents, Edge::BeginsTeachers, Edge::EndsTeachers, Edge::EitherStudents, Edge::EitherTeachers] {
         edges.push(ends::edge(internal, edge)?);
@@ -249,6 +266,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         not_allowed: off.not_allowed,
         min_groups,
         min_pairs,
+        half_groups,
+        half_pairs,
+        act_half_days,
+        halves: internal.halves,
+        both_halves: copy(&internal.both_halves),
         gaps_weight,
         gaps_limit,
         gaps_daily,

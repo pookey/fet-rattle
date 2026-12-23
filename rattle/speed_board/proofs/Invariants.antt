@@ -47,7 +47,8 @@ from Rattle.speed_board.crate.given use
     days-impl-DayLists-remove-given,
     days-copy_without-given,
     days-list_people-given,
-    slotted-has_term_limit-given
+    slotted-has_term_limit-given,
+    limited-has_halves-given
 from Rattle.speed_board.specs use MasksOf, people
 from Rattle.table.specs use ListsOf, RowOf, StacksOf
 from native.List use length
@@ -262,5 +263,10 @@ board-impl-Board-load_last = record { loop-set = λ now. now.self.old.sizes ≡ 
 
 abbrev pub slotted-has_term_limit {𝓁} : slotted-has_term_limit-given {𝓁, _}
 slotted-has_term_limit = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub limited-has_halves {𝓁} : limited-has_halves-given {𝓁, _}
+limited-has_halves = record {
   loop-place = λ now. ⊤;
 }

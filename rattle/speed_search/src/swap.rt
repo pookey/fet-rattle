@@ -13,12 +13,14 @@ use speed_board::learn;
 use speed_board::masks::has;
 use speed_board::related::{NEVER, has_one};
 use speed_limits::gaps::{limit_day_gaps, limit_gaps};
+use speed_limits::halves::limit_halves;
 use speed_limits::max_days::{limit_group_days, limit_teacher_days};
 use speed_limits::max_hours::limit_group_hours;
 use speed_limits::min_hours::limit_group_min;
 use speed_limits::runs::{limit_group_runs, limit_teacher_runs};
 use speed_limits::students::{limit_early, limit_week_gaps};
 use speed_limits::teacher_hours::{limit_teacher_hours, limit_teacher_min};
+use speed_ties::apart::keep_apart;
 use speed_ties::chain::keep_chains;
 use speed_ties::either::keep_either;
 use speed_ties::ends::{End, keep_end};
@@ -208,7 +210,7 @@ impl Work {
             }
         }
         if self.view.is_near(day) {
-            if !keep_apart(p, f, b, rng, act, day, first, &mut self.week.found) || self.is_hopeless(b, day, true) {
+            if !keep_apart(p, f, b, rng, &p.apart, false, act, slot, &mut self.week.found) || self.is_hopeless(b, day, true) {
                 return Ok(None);
             }
         }
@@ -237,6 +239,7 @@ impl Work {
             && self.keep_student_ends(p, f, b, rng, t, slot)?
             && self.keep_teacher_ends(p, f, b, rng, t, slot)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::PAIR, slots::GROUP_PAIR_OF_SETS)?
+            && self.keep_halves(p, f, b, rng, t)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, false)?
@@ -254,6 +257,18 @@ impl Work {
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, true)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, true)?
             && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?)
+    }
+
+    /// The halves of the real days in which the activity's teachers can work.
+    fn keep_halves(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !p.extra.modes.halves.used {
+            return Ok(true);
+        }
+        Ok(limit_halves(p, f, b, &mut self.week, rng, t)? && !self.is_useless(b))
     }
 
     /// The kinds of tie one after the other. Those of the input's version 9 are only looked at if the activity has one.
@@ -281,7 +296,10 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(self.keep_one_tie(p, f, b, rng, Tie::MaxDays, t, slot)
+        Ok(keep_apart(p, f, b, rng, &p.extra.modes.halves.apart, true, t.act, slot, &mut self.week.found)
+            && !self.is_useless(b)
+            && self.keep_one_tie(p, f, b, rng, Tie::MaxDays, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::MaxHalfDays, t, slot)
             && keep_chains(p, f, b, rng, t, &mut self.spare, &mut self.week.found)?
             && !self.is_useless(b)
             && self.keep_one_tie(p, f, b, rng, Tie::Span, t, slot)
@@ -603,59 +621,6 @@ fn add_clash(b: &Board, slot: usize, who: usize, found: &mut Row)
     if other < b.sizes.acts {
         found.insert(other);
     }
-}
-
-/// Finds which of the activities that should be on other days are too near. False if one can't be moved.
-fn keep_apart(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, day: usize, first: usize, found: &mut Row) -> bool
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (found.old.bound ≡ p.now.sizes.acts) }
-    requires { first < p.now.sizes.hours }
-    ensures { found.new.bound ≡ found.old.bound }
-{
-    for place in p.pairs.start(act)..p.pairs.end(act) {
-        let slot = b.times.get(p.pairs.get(place));
-        if slot < p.sizes.slots {
-            let other_day = f.day_of.get(slot);
-            let apart = if day < other_day { other_day - day } else { day - other_day };
-            if p.pair_days.get(place) > apart && !check_pair(p, f, b, rng, act, day, first, place, slot, found) {
-                return false;
-            }
-        }
-    }
-    true
-}
-
-fn check_pair(
-    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, act: usize, day: usize, first: usize, place: usize, slot: usize, found: &mut Row,
-) -> bool
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (found.old.bound ≡ p.now.sizes.acts) }
-    requires { (first < p.now.sizes.hours) × (place < length p.now.pairs.items.items) × (slot < p.now.sizes.slots) }
-    ensures { found.new.bound ≡ found.old.bound }
-{
-    let other = p.pairs.get(place);
-    let (other_day, other_first) = (f.day_of.get(slot), f.hour_of.get(slot));
-    let ignored = skip(p.pair_weight.get(place), rng);
-    if p.pair_joined.get(place) == 1 {
-        let follows = first + p.duration.get(act) == other_first || other_first + p.duration.get(other) == first;
-        return ignored && (day != other_day || follows) || claim(b, other, found);
-    }
-    if !ignored {
-        return claim(b, other, found);
-    }
-    day != other_day || clear_day(p, f, b, act, other, p.pair_group.get(place), day, found)
-}
-
-fn clear_day(p: &Problem, f: &Fixed, b: &Board, act: usize, other: usize, group: usize, day: usize, found: &mut Row) -> bool
-    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (group < length p.now.groups.ends) × (found.old.bound ≡ p.now.sizes.acts) }
-    ensures { found.new.bound ≡ found.old.bound }
-{
-    for place in p.groups.start(group)..p.groups.end(group) {
-        let third = p.groups.get(place);
-        let slot = b.times.get(third);
-        if third != act && third != other && slot < p.sizes.slots && f.day_of.get(slot) == day && !claim(b, third, found) {
-            return false;
-        }
-    }
-    true
 }
 
 /// If the search fails, the activity gets this slot anyway, and those in its way lose theirs. Of the slots in `mine`, it is one whose

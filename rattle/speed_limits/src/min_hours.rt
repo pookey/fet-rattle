@@ -28,6 +28,8 @@ struct Need {
     min: i64,
     empty_ok: bool,
     limit: i64,
+    /// Whether the hours count for real days.
+    halves: bool,
 }
 
 fn fill_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, group: usize) -> Result<bool, Stop>
@@ -40,6 +42,7 @@ fn fill_days(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, 
         min: int(p.extra.min.subgroup1.get(group)),
         empty_ok: p.extra.min.empty.get(group) == 1,
         limit: int(p.extra.students.hours.get(group)),
+        halves: p.extra.modes.halves.used,
     };
     week.plan(f, b, t, who);
     if fits(need, week) {
@@ -69,14 +72,40 @@ struct Sum {
     total: i64,
 }
 
-/// `_ok` and `ok` of the original: whether that fits in the subgroup's hours and the gaps that its other constraints allow.
+/// `_ok` and `ok` of the original: whether that fits in the subgroup's hours and the gaps that its other constraints allow. In the mode for mornings
+/// and afternoons each half day that isn't empty needs the hours, and each real day, if none can be empty (line 22307).
 fn fits(need: Need, week: &Week) -> bool {
-    let rules = need.rules;
+    if !need.halves {
+        return has_room(need, count_days(need, week));
+    }
+    let halves = Need { rules: need.rules, min: need.min, empty_ok: true, limit: need.limit, halves: true };
+    has_room(need, count_days(halves, week)) && (need.empty_ok || has_room(need, count_real_days(need, week)))
+}
+
+fn count_days(need: Need, week: &Week) -> Sum {
     let mut sum = Sum { rest: 0, total: 0 };
     for day in 0..week.sizes.days {
-        let counts = week.day(day);
-        sum = if rules.early && !rules.gaps { add_early(need, sum, counts) } else { add_day(need, sum, counts) };
+        let (hours, gaps, firsts) = week.day(day);
+        sum = add_one(need, sum, Counts { hours: int(hours), gaps: int(gaps), first: firsts, second: 0 });
     }
+    sum
+}
+
+fn count_real_days(need: Need, week: &Week) -> Sum {
+    let mut sum = Sum { rest: 0, total: 0 };
+    for real in 0..week.sizes.days / 2 {
+        let morning = real.saturating_mul(2);
+        let afternoon = morning.saturating_add(1);
+        if morning < week.sizes.days && afternoon < week.sizes.days {
+            let (one, two) = (week.day(morning), week.day(afternoon));
+            sum = add_one(need, sum, Counts { hours: int(one.0 + two.0), gaps: int(one.1 + two.1), first: one.2, second: two.2 });
+        }
+    }
+    sum
+}
+
+fn has_room(need: Need, sum: Sum) -> bool {
+    let rules = need.rules;
     let mut room = need.limit;
     if rules.early {
         room = room.saturating_add(rules.early_limit);
@@ -87,30 +116,47 @@ fn fits(need: Need, week: &Week) -> bool {
     sum.rest.saturating_add(sum.total) <= room && sum.total <= need.limit
 }
 
-/// With early beginnings and no max gaps.
-fn add_early(need: Need, sum: Sum, day: (usize, usize, usize)) -> Sum {
-    let hours = int(day.0);
-    if need.empty_ok && hours == 0 {
-        return sum;
-    }
-    if hours < need.min {
-        return Sum { rest: sum.rest, total: sum.total.saturating_add(need.min) };
-    }
-    let total = sum.total.saturating_add(hours);
-    if day.2 == 1 {
-        return Sum { rest: sum.rest.saturating_add(1), total };
-    }
-    Sum { rest: sum.rest, total: if day.2 >= 2 { total.saturating_add(1) } else { total } }
+/// The hours of a day, its gaps, and the hours before the first activity, of a real day those of both halves.
+#[derive(Clone, Copy)]
+struct Counts {
+    hours: i64,
+    gaps: i64,
+    first: usize,
+    second: usize,
 }
 
-fn add_day(need: Need, sum: Sum, day: (usize, usize, usize)) -> Sum {
-    let hours = int(day.0);
+fn add_one(need: Need, sum: Sum, day: Counts) -> Sum {
+    if need.rules.early && !need.rules.gaps { add_early(need, sum, day) } else { add_day(need, sum, day) }
+}
+
+/// With early beginnings and no max gaps. A late beginning leaves a gap, or needs an hour more.
+fn add_early(need: Need, sum: Sum, day: Counts) -> Sum {
+    if need.empty_ok && day.hours == 0 {
+        return sum;
+    }
+    if day.hours < need.min {
+        return Sum { rest: sum.rest, total: sum.total.saturating_add(need.min) };
+    }
+    let mut rest = sum.rest;
+    let mut total = sum.total.saturating_add(day.hours);
+    for late in [day.first, day.second] {
+        if late == 1 {
+            rest = rest.saturating_add(1);
+        } else if late >= 2 {
+            total = total.saturating_add(1);
+        }
+    }
+    Sum { rest, total }
+}
+
+fn add_day(need: Need, sum: Sum, day: Counts) -> Sum {
+    let hours = day.hours;
     let mut rest: i64 = 0;
     if need.rules.early {
-        rest = rest.saturating_add(int(day.2));
+        rest = rest.saturating_add(int(day.first)).saturating_add(int(day.second));
     }
     if need.rules.gaps {
-        rest = rest.saturating_add(int(day.1));
+        rest = rest.saturating_add(day.gaps);
     }
     let mut total = sum.total;
     if !need.empty_ok || hours > 0 {

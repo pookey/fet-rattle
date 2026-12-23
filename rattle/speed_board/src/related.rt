@@ -95,6 +95,7 @@ fn is_tied_by_mode(p: &Problem, act: usize) -> bool
     requires { act < p.now.sizes.acts }
 {
     has_one(&p.extra.modes.terms.links.of, act) || has_one(&p.extra.modes.gaps.links.of, act)
+        || has_one(&p.extra.modes.halves.near.links.of, act) || has_one(&p.extra.modes.halves.apart.of, act)
 }
 
 /// Whether the weight of being at an end of a day counts never, always or by a draw.

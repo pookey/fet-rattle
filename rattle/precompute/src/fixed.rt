@@ -122,13 +122,18 @@ pub fn settle(internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, ke
 }
 
 /// For each activity `nMinDaysConstraintsBroken`: how likely it is that the constraints of minimum days that the fixed
-/// slots break can't be ignored. The original computes it with doubles, whose rounding can decide which of two activities is first.
-pub fn broken(internal: &Internal, slots: &Vec<Option<usize>>, pairs: &Vec<Vec<Pair>>) -> Result<Vec<Share>, Stop> {
+/// slots break can't be ignored, and then those of minimum half days, `half`. The original computes it with doubles, whose rounding can decide which
+/// of two activities is first.
+pub fn broken(internal: &Internal, slots: &Vec<Option<usize>>, pairs: &Vec<Vec<Pair>>, half: &Vec<Vec<Pair>>) -> Result<Vec<Share>, Stop> {
     let mut out = Vec::new();
     for i in 0..slots.len() {
-        let Some(list) = pairs.get(i) else { return Err(Stop::Internal(624)) };
+        let (Some(list), Some(half)) = (pairs.get(i), half.get(i)) else { return Err(Stop::Internal(624)) };
         out.push(match slots[i] {
-            Some(slot) => broken_by(internal.days, slot, slots, list)?,
+            Some(slot) => {
+                let kept = kept_by(internal, slot, slots, list, internal.halves, ONE)?;
+                let Some(broken) = one_minus(kept_by(internal, slot, slots, half, false, kept)?) else { return Err(Stop::Internal(629)) };
+                broken
+            }
             None => ZERO,
         });
     }
@@ -145,12 +150,15 @@ pub fn ranks(broken: &Vec<Share>) -> Result<Vec<u64>, Stop> {
     Ok(out)
 }
 
-fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<Pair>) -> Result<Share, Stop> {
-    let mut kept = ONE;
+/// `from` times the part that each broken constraint leaves. Each two days count as one if they are `halves` of it.
+fn kept_by(internal: &Internal, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<Pair>, halves: bool, from: Share) -> Result<Share, Stop> {
+    let days = internal.days;
+    let mut kept = from;
     for pair in pairs {
         let Some(&other) = slots.get(pair.other) else { return Err(Stop::Internal(625)) };
         if let Some(other) = other {
             let (Some(a), Some(b)) = (slot.checked_rem(days), other.checked_rem(days)) else { return Err(Stop::Internal(626)) };
+            let (a, b) = if halves { (a / 2, b / 2) } else { (a, b) };
             let apart = if a < b { b - a } else { a - b };
             if pair.days > 0 && apart < pair.days as usize {
                 if pair.weight < 0 || pair.weight > FULL {
@@ -161,8 +169,7 @@ fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<P
             }
         }
     }
-    let Some(broken) = one_minus(kept) else { return Err(Stop::Internal(629)) };
-    Ok(broken)
+    Ok(kept)
 }
 
 /// `kept * (1.0 - weight / 100.0)`.

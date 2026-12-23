@@ -99,7 +99,8 @@ impl Limited {
             let limits = tags || slotted.used.get(act) == 1 || has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
                 || has_one(&teacher_max, act) || has_one(&teacher_min, act) || has_one(&p.extra.days.of, act)
                 || has_one(&p.extra.student_days.of, act) || has_one(&teacher_day_gaps, act) || has_one(&teacher_runs, act)
-                || has_one(&group_runs, act) || has_one(&teacher_weeks, act) || has_one(&group_weeks, act);
+                || has_one(&group_runs, act) || has_one(&teacher_weeks, act) || has_one(&group_weeks, act)
+                || has_halves(p, act);
             let (relation, draws) = related.is_about(act);
             some.push(flag(limits || relation || is_tied(p, act) || ends.get(act) != NEVER));
             quiet.push(flag(!(limits || draws || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN)));
@@ -109,6 +110,18 @@ impl Limited {
             teacher_weeks, group_weeks, some, quiet, tagged, ends, related, slotted,
         }
     }
+}
+
+/// Whether one of the activity's teachers can't always work both in the morning and in the afternoon.
+fn has_halves(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if p.extra.modes.halves.both.get(p.teachers_of.get(place)) != NONE {
+            return true;
+        }
+    }
+    false
 }
 
 pub fn flag(yes: bool) -> usize

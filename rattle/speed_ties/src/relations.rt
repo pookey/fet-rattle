@@ -14,13 +14,15 @@ use table::Row;
 #[derive(Clone, Copy)]
 pub enum Far {
     Days,
+    HalfDays,
     Hours,
     Terms,
     Gaps,
 }
 
-/// `generate.cpp`, `randomSwap`, "care about max days between activities" (line 10820), and "care about activities max hourly span" (11176), which
-/// is for the hours of any days, max terms (11220), and max gaps (11316), which is for the same day. The original draws only for those too far.
+/// `generate.cpp`, `randomSwap`, "care about max days between activities" (line 10820) or half days (10859), and "care about activities max
+/// hourly span" (11176), which is for the hours of any days, max terms (11220), and max gaps (11316), which is for the same day. The original draws
+/// only for those too far.
 pub fn keep_near(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, limits: &Limits, far: Far, act: usize, slot: usize, found: &mut Row) -> bool
     requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
     requires { (limits.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
@@ -48,7 +50,8 @@ fn count_between(p: &Problem, f: &Fixed, far: Far, act: usize, slot: usize, othe
     let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
     let modes = &p.extra.modes;
     match far {
-        Far::Days => day.abs_diff(other_day),
+        Far::Days => modes.halves.real(day).abs_diff(modes.halves.real(other_day)),
+        Far::HalfDays => day.abs_diff(other_day),
         Far::Hours => first.abs_diff(second + p.duration.get(other)).max(second.abs_diff(first + p.duration.get(act))),
         Far::Terms => modes.term_of(day).abs_diff(modes.term_of(other_day)),
         Far::Gaps => {

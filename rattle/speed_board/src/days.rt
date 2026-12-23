@@ -1,5 +1,5 @@
 //! The activities of each day of the teachers and subgroups that have max days per week, or teachers without two
-//! consecutive days, or a limit on the activity tags of a day or the hours of a term: `teacherActivitiesOfTheDay` and
+//! consecutive days, or a limit on the activity tags of a day, the hours of a term or the half days: `teacherActivitiesOfTheDay` and
 //! `subgroupActivitiesOfTheDay`, whose order decides in which order activities lose their slots. Without such a limit there are none.
 
 ghost { use Rattle.table.specs as sized };
@@ -146,7 +146,7 @@ fn list_people(p: &Problem) -> Lists
         for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
             let who = p.teachers_of.get(place);
             if p.extra.days.max.get(who) != NONE || p.extra.weeks.teachers.no_two.get(who) == 1 || teachers.get(who) == 1
-                || p.extra.modes.term_hours.get(who) != NONE
+                || p.extra.modes.term_hours.get(who) != NONE || p.extra.modes.halves.both.get(who) != NONE
             {
                 people.push(who);
             }

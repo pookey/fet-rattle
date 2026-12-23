@@ -1,0 +1,88 @@
+//! Activities that should be some days apart: `generate.cpp`, `randomSwap`, "care about min days between activities" (line 10635). In the mode for
+//! mornings and afternoons these are real days, and "care about min half days between activities" (10731) has half days, as other days have.
+
+use crate::rank::claim;
+use generate_input::Problem;
+use generate_input::chance::skip;
+use generate_input::pairs::Pairs;
+use rng::Rng;
+use speed_board::{Board, Fixed};
+use table::Row;
+
+/// Finds which of the activities that should be on other days are too near if `act` has this slot. False if one can't be moved. The original draws
+/// only for those. `half` says that each half day counts.
+pub fn keep_apart(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, pairs: &Pairs, half: bool, act: usize, slot: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (pairs.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let day = count(p, half, f.day_of.get(slot));
+    for place in pairs.of.start(act)..pairs.of.end(act) {
+        let at = b.times.get(pairs.of.get(place));
+        if at < p.sizes.slots {
+            let apart = day.abs_diff(count(p, half, f.day_of.get(at)));
+            if pairs.days.get(place) > apart && !check_pair(p, f, b, rng, pairs, half, act, slot, place, at, found) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// The day, or the real day unless each half counts.
+#[inline(always)]
+fn count(p: &Problem, half: bool, day: usize) -> usize {
+    if half { day } else { p.extra.modes.halves.real(day) }
+}
+
+/// The other activity, at slot `at`, is too near. It can stay if it's ignored and, when they should be consecutive, isn't elsewhere on that day.
+fn check_pair(
+    p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, pairs: &Pairs, half: bool, act: usize, slot: usize, place: usize, at: usize,
+    found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (pairs.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    requires { (place < length pairs.now.of.items.items) × (at < p.now.sizes.slots) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let other = pairs.of.get(place);
+    let ignored = skip(pairs.weight.get(place), rng);
+    let day = count(p, half, f.day_of.get(slot));
+    let elsewhere = count(p, half, f.day_of.get(at)) != day;
+    if pairs.joined.get(place) == 1 {
+        return ignored && (elsewhere || are_joined(p, f, act, slot, other, at)) || claim(b, other, found);
+    }
+    if !ignored {
+        return claim(b, other, found);
+    }
+    elsewhere || clear_day(p, f, b, pairs, half, act, other, pairs.group.get(place), day, found)
+}
+
+/// Whether one of them follows the other at once.
+fn are_joined(p: &Problem, f: &Fixed, act: usize, slot: usize, other: usize, at: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (other < p.now.sizes.acts) × (at < p.now.sizes.slots) }
+{
+    let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
+    f.day_of.get(slot) == f.day_of.get(at) && (first + p.duration.get(act) == second || second + p.duration.get(other) == first)
+}
+
+/// At most two activities of the constraint can be on one day, even where its weight lets it be ignored.
+fn clear_day(
+    p: &Problem, f: &Fixed, b: &Board, pairs: &Pairs, half: bool, act: usize, other: usize, group: usize, day: usize, found: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (pairs.now.sizes ≡ p.now.sizes) }
+    requires { (group < length pairs.now.groups.ends) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    for place in pairs.groups.start(group)..pairs.groups.end(group) {
+        let third = pairs.groups.get(place);
+        let at = b.times.get(third);
+        if third != act && third != other && at < p.sizes.slots && count(p, half, f.day_of.get(at)) == day && !claim(b, third, found) {
+            return false;
+        }
+    }
+    true
+}

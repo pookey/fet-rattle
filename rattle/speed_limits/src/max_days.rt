@@ -5,7 +5,7 @@ ghost { use Rattle.generate_input.specs as given };
 use crate::week::Week;
 use generate_input::chance::{choose, skip};
 use generate_input::extra::NONE;
-use generate_input::{Problem, Stop};
+use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
 use speed_board::{Board, Fixed, Trial};
 use table::{ANY, Row};
@@ -103,38 +103,74 @@ fn empty_a_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial,
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     let mut occupied: usize = 1;
-    let mut best = Day::worst(p.sizes.acts);
-    let mut ties = Row::empty(ANY);
-    for day in 0..usize::min(p.sizes.days, ANY) {
+    let mut choice = Choice::new(p.sizes, t.level);
+    for day in 0..p.sizes.days {
         if day != t.day {
             let stats = look_at(p, b, &week.found, who, day)?;
             if stats.occupied {
                 occupied = occupied.saturating_add(1);
             }
-            if stats.can_empty {
-                if is_better(stats, best, t.level) {
-                    best = stats;
-                    ties.truncate(0);
-                }
-                if !is_better(best, stats, t.level) {
-                    ties.push(day);
-                }
-            }
+            choice.add(day, stats);
         }
     }
-    if occupied <= max {
-        return Ok(true);
+    if occupied <= max { Ok(true) } else { choice.empty_one(b, week, rng, who) }
+}
+
+/// The best of some days, or half days, of which one has to become empty.
+#[derive(Drop)]
+pub struct Choice {
+    pub sizes: Sizes,
+    level: usize,
+    best: Day,
+    days: Row,
+    ghost fits: { days.bound ≡ given.any },
+}
+
+impl Choice {
+    pub fn new(sizes: Sizes, level: usize) -> Choice
+        ensures { result.sizes ≡ sizes }
+    {
+        Choice { sizes, level, best: Day::worst(sizes.acts), days: Row::empty(ANY) }
     }
-    if ties.len() == 0 {
-        return Ok(false);
+
+    /// Keeps the day if its activities can all go and none before it is better.
+    pub fn add(&mut self, day: usize, stats: Day)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !stats.can_empty || day >= ANY {
+            return;
+        }
+        if is_better(stats, self.best, self.level) {
+            self.best = stats;
+            self.days.truncate(0);
+        }
+        if !is_better(self.best, stats, self.level) {
+            self.days.push(day);
+        }
     }
-    let pick = choose(rng, ties.len())?;
-    week.take_day(b, who, ties.get(pick))?;
-    Ok(true)
+
+    /// One of the best, by a draw, or none.
+    pub fn pick(&self, rng: &mut Rng) -> Result<Option<usize>, Stop> {
+        if self.days.len() == 0 {
+            return Ok(None);
+        }
+        let pick = choose(rng, self.days.len())?;
+        Ok(Some(self.days.get(pick)))
+    }
+
+    /// The activities that this person has on the day that `pick` gives have to go. False if it gives none.
+    fn empty_one(&self, b: &Board, week: &mut Week, rng: &mut Rng, who: usize) -> Result<bool, Stop>
+        requires { b.now.sizes ≡ week.old.sizes }
+        ensures { week.new.sizes ≡ week.old.sizes }
+    {
+        let Some(day) = self.pick(rng)? else { return Ok(false) };
+        week.take_day(b, who, day)?;
+        Ok(true)
+    }
 }
 
 /// What a day has, without the activities in `found`.
-fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Result<Day, Stop>
+pub fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize) -> Result<Day, Stop>
     requires { b.now.sizes ≡ p.now.sizes }
 {
     let mut stats = Day::empty(p.sizes.acts);
@@ -175,13 +211,28 @@ pub fn is_better(a: Day, b: Day, level: usize) -> bool {
 
 impl Week {
     /// Adds the activities of that day that aren't going yet: `_activitiesForDay`.
-    fn take_day(&mut self, b: &Board, who: usize, day: usize) -> Result<(), Stop>
+    pub fn take_day(&mut self, b: &Board, who: usize, day: usize) -> Result<(), Stop>
         requires { b.now.sizes ≡ self.old.sizes }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         let list = b.days.row(b.days.place(who, day)?);
         for i in 0..list.len() {
             self.insert(list.get(i));
+        }
+        Ok(())
+    }
+
+    /// The same in the order of the hours: lists of a day are in the order in which the activities got their slots.
+    pub fn take_hours(&mut self, p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize) -> Result<(), Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for hour in 0..p.sizes.hours {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts {
+                self.insert(act);
+            }
         }
         Ok(())
     }

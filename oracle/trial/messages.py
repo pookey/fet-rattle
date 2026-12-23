@@ -792,6 +792,74 @@ def mode_cases(c):
     terms('hours-weights', [hours(2, w=95), hours(3, 'T0', 50), hours(3, 'T1')])
 
 
+def half_cases(c):
+    """The mode for mornings and afternoons: ten half days, which are five real days."""
+    acts = base_acts() + [activity(8, 'T1', 'C2'), activity(9, 'T3', 'C2'), activity(10, 'T2', 'C2', 2), activity(99, 'T1', 'C1', active=False)]
+    week = ''.join('<Day><Name>%s%d</Name></Day>' % (d, h) for d in DAYS for h in (1, 2))
+
+    def halves(name, time, of=acts, behavior=None, odd=False):
+        behavior = behavior or {}
+        text = school(of, [basic_time()] + time, rooms=ROOMS)
+        old = ''.join('<Day><Name>%s</Name></Day>' % d for d in DAYS)
+        for t in range(4):
+            text = text.replace('<Teacher><Name>T%d</Name></Teacher>' % t, '<Teacher><Name>T%d</Name><Mornings_Afternoons_Behavior>%s'
+                                '</Mornings_Afternoons_Behavior></Teacher>' % (t, behavior.get(t, 'Unrestricted')))
+        if not odd:
+            text = text.replace('<Number_of_Days>5</Number_of_Days>' + old, '<Number_of_Days>10</Number_of_Days>' + week)
+            for i, d in enumerate(DAYS):
+                text = text.replace('<Day>%s</Day>' % d, '<Day>%s%d</Day>' % (DAYS[i // 2], i % 2 + 1))
+        c['halves-' + name] = text.replace('>Official<', '>Mornings_Afternoons<')
+
+    def apart(ids, n, w=95, consecutive=True):
+        return relation('MinHalfDaysBetweenActivities', '<Consecutive_If_Same_Day>%s</Consecutive_If_Same_Day>' % str(consecutive).lower() + id_list(ids)
+                        + '<MinDays>%d</MinDays>' % n, w)
+
+    def near(ids, n, w=95):
+        return relation('MaxHalfDaysBetweenActivities', id_list(ids) + '<MaxDays>%d</MaxDays>' % n, w)
+
+    teacher_days = lambda n, t: weekly('Teacher*MinDaysPerWeek', '<Minimum_Days_Per_Week>%d</Minimum_Days_Per_Week>' % n, t)
+    many = lambda n, t='T0', s='C2': [activity(20 + i, t, s) for i in range(n)]
+    first = lambda days: [(d, h) for d in range(days) for h in range(6)]
+    halves('odd', [], odd=True)
+    halves('plain', [min_days([1, 2, 3], 1), min_days([8, 9], 2, 100)])
+    halves('behaviors', [], behavior={0: 'Exclusive', 1: 'One day exception', 2: 'Two days exception', 3: 'Five days exception'})
+    halves('behavior-hours', [], acts + many(28), {0: 'Exclusive', 1: 'Exclusive'})
+    halves('behavior-one', [], acts + many(34), {0: 'One day exception'})
+    halves('behavior-two', [], acts + many(40), {0: 'Two days exception'})
+    halves('behavior-three', [], acts + many(46), {0: 'Three days exception'})
+    halves('behavior-four', [], acts + many(52), {0: 'Four days exception'})
+    halves('behavior-five', [], acts + many(58), {0: 'Five days exception'})
+    halves('behavior-off', [teacher_off('T0', first(4))], acts + many(10), {0: 'Exclusive', 1: 'Two days exception'})
+    halves('min-days', [min_days([1, 2, 3, 8, 9, 10], 1, 100)])
+    halves('min-days-two', [min_days([1, 2, 3, 8, 9, 10] + list(range(20, 26)), 1, 50)], acts + many(6))
+    halves('min-days-off', [teacher_off('T0', first(5)), min_days([1, 2, 3], 1, 100), students_off('C0', first(4))])
+    halves('min-days-off-two', [teacher_off('T0', first(5)), min_days([1, 2, 3] + list(range(20, 24)), 1, 50)], acts + many(4))
+    halves('half', [apart([1, 2, 3], 1), apart([8, 9, 10], 2, 100), apart([1, 2, 99], 1, 90, False), apart([4, 5], 9, 100)])
+    halves('half-many', [apart([1, 2, 3, 8, 9, 10] + list(range(20, 26)), 1, 100)], acts + many(6))
+    halves('half-two', [apart([1, 2, 3, 8, 9, 10] + list(range(20, 35)), 1, 60)], acts + many(15))
+    halves('half-off', [teacher_off('T0', first(5)), apart([1, 2, 3], 1, 100), max_days(2, 'T0')])
+    halves('half-off-students', [students_off('C0', first(5)), apart([1, 2, 3], 1, 100), max_days(5, 'T0')])
+    halves('half-off-two', [teacher_off('T0', first(5)), max_days(3, 'T0'), apart([1, 2, 3] + list(range(20, 25)), 1, 60)], acts + many(5))
+    halves('half-duplicate', [apart([1, 2, 1], 1), apart([4, 4], 1)])
+    halves('near', [near([1, 2, 3], 1), near([8, 9, 99], 0, 100), near([4, 5], 3, 50)])
+    halves('near-duplicate', [near([1, 2, 1], 1)])
+    halves('near-clash', [near([1, 2, 3], 1, 100), min_days([1, 2, 3], 2, 100), apart([1, 2, 3], 3, 100)])
+    halves('order', [min_days([1, 2, 3], 1), apart([1, 2, 4], 1, 90), min_days([5, 6], 1, 80), near([6, 7], 2), apart([8, 9], 1, 40)])
+    halves('teacher-min', [teacher_min(2), teacher_min(3, 'T1', empty=False)], behavior={1: 'Exclusive'})
+    halves('teacher-min-no-empty', [teacher_min(2, empty=False)])
+    halves('students-min', [students_min(2), students_min(3, 'C1')])
+    halves('students-min-no-empty', [students_min(2, empty=False)])
+    halves('students-min-no-empty-off', [students_off('C1', [(1, h) for h in range(5)]), students_min(2, 'C1', empty=False)])
+    halves('students-min-totals', [students_min(5, 'C2'), students_min(4, 'C1b2')])
+    halves('min-above-max', [teacher_min(3, 'T1'), max_hours(2, 'T1', 90), students_min(2, 'C1'), max_hours(1, 'C1b', 80, True)])
+    halves('max-hours', [max_hours(1, 'T0'), max_hours(2, students_=True)], acts + many(8))
+    halves('max-days', [max_days(2, 'T0'), max_days(3)], acts + many(4))
+    halves('max-days-hours', [max_days(1, 'T0')], acts + many(6))
+    halves('min-day-count', [teacher_days(3, 'T0'), teacher_days(6, 'T2'), max_days(4, 'T0')])
+    halves('gaps', [teachers_gaps(3), teacher_gaps('T0', 2), students_gaps(2), students_early(1)])
+    halves('day-gaps', [day_gaps(2)])
+
+
 def cases():
     acts = base_acts()
     c = {}
@@ -907,6 +975,7 @@ def cases():
     virtual_cases(c)
     order_cases(c)
     mode_cases(c)
+    half_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

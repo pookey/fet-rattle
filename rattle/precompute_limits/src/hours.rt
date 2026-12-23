@@ -1,25 +1,20 @@
-//! The hours of each subgroup and teacher against the free times, the limits on teachers' gaps, and whether constraints of
-//! minimum days can be kept.
+//! The hours of each subgroup and teacher against the free times, and the limits on teachers' gaps.
 //! Original: `generate_pre.cpp`, `computeNHoursPerSubgroup` (line 14357), `computeNHoursPerTeacher` (13053),
-//! `computeTeachersMaxGapsPerWeekPercentage` (13753), `checkMinDays100Percent` (18136), `checkMinDaysMaxTwoOnSameDay`
-//! (18326) and `computeMustComputeTimetableTeachers` (25022). Teachers' max days per week (`days.rt`) is used; students' isn't
-//! ported, so every day is available to a subgroup.
+//! `computeTeachersMaxGapsPerWeekPercentage` (13753) and `computeMustComputeTimetableTeachers` (25022). Max days per week come from `days.rt`.
 
 use crate::days::{best_days, free_per_day};
 use crate::times::Off;
-use crate::FULL;
 use model::number::{digits, write_int};
-use model::rules::Rules;
 use model::text::{Text, add, fill, text};
 use precompute_internal::log::{Log, skip_or_next};
-use precompute_internal::{Internal, Kept, Stop};
+use precompute_internal::{Internal, Stop};
 
-fn number(n: usize) -> Text {
+pub fn number(n: usize) -> Text {
     digits(n as u64)
 }
 
 /// The free times in a week, and the days with a free time.
-fn free(breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>) -> Result<(usize, usize), Stop> {
+pub fn free(breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>) -> Result<(usize, usize), Stop> {
     let mut slots: usize = 0;
     let mut days: usize = 0;
     for d in 0..breaks.len() {
@@ -39,11 +34,43 @@ fn free(breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>) -> Result<(usize, usize),
     Ok((slots, days))
 }
 
+/// How the original calls a teacher that can work both in the morning and in the afternoon on so many days.
+fn exception_name(days: i32) -> &'static [u8] {
+    match days {
+        0 => b"exclusive",
+        1 => b"one day exception",
+        2 => b"two days exception",
+        3 => b"three days exception",
+        4 => b"four days exception",
+        _ => b"five days exception",
+    }
+}
+
+/// Whether the teachers have enough half days, if they can only have both halves of so many days (line 13093).
+fn halves_fit(internal: &Internal, hours: &Vec<usize>, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for i in 0..hours.len() {
+        let (Some(&n), Some(name), Some(&both)) = (hours.get(i), internal.teacher_names.get(i), internal.both_halves.get(i))
+        else { return Err(Stop::Internal(532)) };
+        if both < 0 || both as usize > internal.days / 2 {
+            continue;
+        }
+        let halves = (internal.days / 2).saturating_add(both as usize);
+        if n > halves.saturating_mul(internal.hours) {
+            ok = false;
+            let s = fill(b"It is impossible to generate the timetable, because the teacher %1 should work %2 hours, considering the sum of his/her active activities durations, but he/she can work only %3 half days per week (because his/her mornings-afternoons behavior is '%4') x %5 hours per half day.",
+                &[name, &number(n), &number(halves), &text(exception_name(both)), &number(internal.hours)]);
+            log.confirm(true, b"FET warning", s, skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
 /// The four checks that the original makes for each subgroup, then for each teacher. `who` is "subgroup" or "teacher";
 /// `off_text` names the constraint that makes a time not free, `days_text` the one of max days per week; `max_days` is -1 for
 /// no such limit.
 fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>,
-    max_days: &Vec<i32>, texts: [&[u8]; 4], log: &mut Log) -> Result<bool, Stop>
+    max_days: &Vec<i32>, teachers: bool, texts: [&[u8]; 4], log: &mut Log) -> Result<bool, Stop>
 {
     let [who, off_text, limits_text, days_text] = texts;
     let week = internal.days.saturating_mul(internal.hours);
@@ -62,6 +89,9 @@ fn check_hours(internal: &Internal, hours: &Vec<usize>, names: &Vec<Text>, grids
             let s = fill(&t, &[name, &number(n), &days, &per_day]);
             log.confirm(true, b"FET warning", s, skip_or_next());
         }
+    }
+    if teachers && internal.halves {
+        ok = halves_fit(internal, hours, log)? && ok;
     }
     for i in 0..hours.len() {
         let (Some(&n), Some(name), Some(grid)) = (hours.get(i), names.get(i), grids.get(i)) else { return Err(Stop::Internal(504)) };
@@ -131,7 +161,7 @@ pub fn subgroup_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: 
     }
     let texts: [&[u8]; 4] = [b"subgroup", b"students set not available", b"students (set) max days per week, students set not available",
         b"students (set) max days per week"];
-    let ok = check_hours(internal, &hours, &internal.students.subgroups, &off.subgroup_off, &off.breaks, max_days, texts, log)?;
+    let ok = check_hours(internal, &hours, &internal.students.subgroups, &off.subgroup_off, &off.breaks, max_days, false, texts, log)?;
     if !ok {
         return Err(Stop::Refused);
     }
@@ -152,153 +182,11 @@ pub fn teacher_hours(internal: &Internal, off: &Off, max_days: &Vec<i32>, log: &
     }
     let texts: [&[u8]; 4] = [b"teacher", b"teacher not available", b"teacher max days per week, teacher not available",
         b"teacher max days per week"];
-    let ok = check_hours(internal, &hours, &internal.teacher_names, &off.teacher_off, &off.breaks, max_days, texts, log)?;
+    let ok = check_hours(internal, &hours, &internal.teacher_names, &off.teacher_off, &off.breaks, max_days, true, texts, log)?;
     if !ok {
         return Err(Stop::Refused);
     }
     Ok(hours)
-}
-
-/// For each teacher and subgroup, the days with a free time, for a teacher at most the max days per week (lines 18155, 18346).
-fn available_days(internal: &Internal, off: &Off, max_days: &Vec<i32>, subgroup_max_days: &Vec<i32>)
-    -> Result<(Vec<usize>, Vec<usize>), Stop>
-{
-    let teachers = days_of(&off.teacher_off, &off.breaks, max_days)?;
-    // Line 18183: `daysSubgroupIsAvailable`, at most the subgroup's max days per week.
-    let subgroups = days_of(&off.subgroup_off, &off.breaks, subgroup_max_days)?;
-    if teachers.len() != internal.teachers || subgroups.len() != internal.students.subgroups.len() {
-        return Err(Stop::Internal(514));
-    }
-    Ok((teachers, subgroups))
-}
-
-/// The days with a free hour, each at most its max days per week (-1 for none).
-fn days_of(grids: &Vec<Vec<Vec<bool>>>, breaks: &Vec<Vec<bool>>, max_days: &Vec<i32>) -> Result<Vec<usize>, Stop> {
-    let mut out = Vec::new();
-    for i in 0..grids.len() {
-        let (Some(grid), Some(&nd)) = (grids.get(i), max_days.get(i)) else { return Err(Stop::Internal(528)) };
-        let (_, days) = free(breaks, grid)?;
-        if nd >= 0 && (nd as u64) < (days as u64) {
-            out.push(nd as usize);
-        } else {
-            out.push(days);
-        }
-    }
-    Ok(out)
-}
-
-/// How many of the activities each teacher and each subgroup has.
-fn requested(internal: &Internal, acts: &Vec<usize>) -> Result<(Vec<usize>, Vec<usize>), Stop> {
-    let mut teachers: Vec<usize> = Vec::new();
-    for _ in 0..internal.teachers {
-        teachers.push(0);
-    }
-    let mut subgroups: Vec<usize> = Vec::new();
-    for _ in 0..internal.students.subgroups.len() {
-        subgroups.push(0);
-    }
-    for &a in acts {
-        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(515)) };
-        for &t in &act.teachers {
-            let Some(n) = teachers.get_mut(t) else { return Err(Stop::Internal(516)) };
-            *n = n.saturating_add(1);
-        }
-        for &s in &act.subgroups {
-            let Some(n) = subgroups.get_mut(s) else { return Err(Stop::Internal(517)) };
-            *n = n.saturating_add(1);
-        }
-    }
-    Ok((teachers, subgroups))
-}
-
-const SPREAD: &[u8] = b" Please lower the weight of this constraint to a value below 100% (it depends on your situation, if 0% is too little, make it 90%, 95% or even 99.75%. Even a large weight should not slow down much the program. A situation where you may need to make it larger than 0% is for instance if you have 5 activities with 4 possible days. You want to spread them 1, 1, 1 and 2, not 2, 2 and 1)";
-
-/// `checkMinDays100Percent`: constraints of weight 100% that can't be kept.
-pub fn min_days_possible(rules: &Rules, internal: &Internal, off: &Off, max_days: &Vec<i32>, subgroup_max_days: &Vec<i32>,
-    log: &mut Log) -> Result<(), Stop>
-{
-    let (teacher_days, subgroup_days) = available_days(internal, off, max_days, subgroup_max_days)?;
-    let mut ok = true;
-    for used in &internal.time {
-        let Kept::MinDays(acts, min, _) = &used.kept else { continue };
-        if used.weight as i64 != FULL || *min < 1 {
-            continue;
-        }
-        let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(518)) };
-        let na = acts.len() as u64;
-        let needed = na.saturating_sub(1).saturating_mul(*min as u64).saturating_add(1);
-        if needed > internal.days as u64 {
-            ok = false;
-            let description = model_describe::long(rules, c);
-            let s = fill(b"%1 cannot be respected because it contains %2 activities, has weight 100% and has min number of days between activities=%3. The minimum required number of days per week for that would be (nactivities-1)*mindays+1=%4, and you have only %5 days per week - impossible. Please correct this constraint.",
-                &[&description, &number(acts.len()), &write_int(*min), &digits(needed), &number(internal.days)]);
-            log.confirm(true, b"FET warning", s, skip_or_next());
-        }
-        let (teachers, subgroups) = requested(internal, acts)?;
-        for t in 0..teachers.len() {
-            let (Some(&n), Some(&days), Some(name)) = (teachers.get(t), teacher_days.get(t), internal.teacher_names.get(t)) else { return Err(Stop::Internal(519)) };
-            if n > days {
-                ok = false;
-                let description = model_describe::long(rules, c);
-                let mut template = text(b"%1 cannot be respected because teacher %2 has at most %3 available days from teacher not available, breaks and teacher max days per week.");
-                add(&mut template, SPREAD);
-                log.confirm(true, b"FET warning", fill(&template, &[&description, name, &number(days)]), skip_or_next());
-            }
-        }
-        for s in 0..subgroups.len() {
-            let (Some(&n), Some(&days), Some(name)) = (subgroups.get(s), subgroup_days.get(s), internal.students.subgroups.get(s)) else { return Err(Stop::Internal(520)) };
-            if n > days {
-                ok = false;
-                let description = model_describe::long(rules, c);
-                let mut template = text(b"%1 cannot be respected because subgroup %2 has at most %3 available days from students set not available and breaks.");
-                add(&mut template, SPREAD);
-                log.confirm(true, b"FET warning", fill(&template, &[&description, name, &number(days)]), skip_or_next());
-            }
-        }
-    }
-    if !ok {
-        return Err(Stop::Refused);
-    }
-    Ok(())
-}
-
-const TWO_A_DAY: &[u8] = b" available days. Currently FET cannot put more than 2 activities on the same day. You have 2*available days<number of activities in this constraint.";
-
-/// `checkMinDaysMaxTwoOnSameDay`, for constraints of any weight.
-pub fn min_days_two_on_a_day(rules: &Rules, internal: &Internal, off: &Off, max_days: &Vec<i32>, subgroup_max_days: &Vec<i32>,
-    log: &mut Log) -> Result<(), Stop>
-{
-    let (teacher_days, subgroup_days) = available_days(internal, off, max_days, subgroup_max_days)?;
-    let mut ok = true;
-    for used in &internal.time {
-        let Kept::MinDays(acts, _, _) = &used.kept else { continue };
-        let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(521)) };
-        let (teachers, subgroups) = requested(internal, acts)?;
-        for t in 0..teachers.len() {
-            let (Some(&n), Some(&days), Some(name)) = (teachers.get(t), teacher_days.get(t), internal.teacher_names.get(t)) else { return Err(Stop::Internal(522)) };
-            if days.saturating_mul(2) < n {
-                ok = false;
-                let description = model_describe::long(rules, c);
-                let mut template = text(b"%1 cannot be respected because teacher %2 has at most %3");
-                add(&mut template, TWO_A_DAY);
-                log.confirm(true, b"FET warning", fill(&template, &[&description, name, &number(days)]), skip_or_next());
-            }
-        }
-        for s in 0..subgroups.len() {
-            let (Some(&n), Some(&days), Some(name)) = (subgroups.get(s), subgroup_days.get(s), internal.students.subgroups.get(s)) else { return Err(Stop::Internal(523)) };
-            if days.saturating_mul(2) < n {
-                ok = false;
-                let description = model_describe::long(rules, c);
-                let mut template = text(b"%1 cannot be respected because subgroup %2 has at most %3");
-                add(&mut template, TWO_A_DAY);
-                log.confirm(true, b"FET warning", fill(&template, &[&description, name, &number(days)]), skip_or_next());
-            }
-        }
-    }
-    if !ok {
-        return Err(Stop::Refused);
-    }
-    Ok(())
 }
 
 /// `mustComputeTimetableTeacher` and `mustComputeTimetableTeachers`: whose timetables the generation counts, because one of these

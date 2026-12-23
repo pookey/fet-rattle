@@ -1,7 +1,7 @@
 //! Relations between activities, but for those of `together.rt` and `runs.rt`: the most days or hours between them, those that are grouped or
 //! in an order, and tags whose activities must not overlap.
 //! Original: `timeconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of `ConstraintMaxDaysBetweenActivities`,
-//! `ConstraintMaxTermsBetweenActivities`, `ConstraintMaxGapsBetweenActivities`,
+//! `ConstraintMaxHalfDaysBetweenActivities`, `ConstraintMaxTermsBetweenActivities`, `ConstraintMaxGapsBetweenActivities`,
 //! `ConstraintMaxDaysBetweenEachPairOfConsecutiveActivities` (line 83263), `ConstraintActivitiesMaxHourlySpan`,
 //! `ConstraintActivitiesOverlapCompletelyOrDoNotOverlap`, `ConstraintTwoActivitiesGrouped`, `ConstraintThreeActivitiesGrouped`,
 //! `ConstraintTwoActivitiesOrdered`, `ConstraintTwoSetsOfActivitiesOrdered`, `ConstraintTwoActivitiesOrderedIfSameDay` and
@@ -17,6 +17,7 @@ use model_schema::kind;
 #[derive(Clone, Copy)]
 pub enum About {
     MaxDays,
+    MaxHalfDays,
     MaxTerms,
     MaxGaps,
     Chain,
@@ -30,10 +31,11 @@ pub enum About {
     Tags,
 }
 
-const TYPES: [(&[u8], About); 12] = [
+const TYPES: [(&[u8], About); 13] = [
     (b"MaxTermsBetweenActivities", About::MaxTerms),
     (b"MaxGapsBetweenActivities", About::MaxGaps),
     (b"MaxDaysBetweenActivities", About::MaxDays),
+    (b"MaxHalfDaysBetweenActivities", About::MaxHalfDays),
     (b"MaxDaysBetweenEachPairOfConsecutiveActivities", About::Chain),
     (b"ActivitiesMaxHourlySpan", About::Span),
     (b"ActivitiesOverlapCompletelyOrDoNotOverlap", About::Whole),
@@ -59,7 +61,9 @@ pub fn about(c: &Constraint) -> Option<About> {
 /// Whether the constraint is left out because activities of it are inactive.
 pub fn has_inactive(internal: &Internal, c: &Constraint, about: About) -> Result<bool, Stop> {
     let ids: usize = match about {
-        About::MaxDays | About::MaxTerms | About::MaxGaps | About::Chain | About::Span | About::Whole => return crate::constraints::one_left(internal, ints(c, 0)?),
+        About::MaxDays | About::MaxHalfDays | About::MaxTerms | About::MaxGaps | About::Chain | About::Span | About::Whole => {
+            return crate::constraints::one_left(internal, ints(c, 0)?);
+        }
         About::OrderedSets => return Ok(none_left(internal, ints(c, 0)?) || none_left(internal, ints(c, 1)?)),
         About::Tags => return Ok(false),
         About::Three => 3,
@@ -90,7 +94,9 @@ fn wrong(rules: &Rules, c: &Constraint, start: &[u8], log: &mut Log) {
 /// The internal structure, or `None` after the original's message.
 pub fn kept(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log: &mut Log) -> Result<Option<Kept>, Stop> {
     match about {
-        About::MaxDays | About::MaxTerms | About::MaxGaps | About::Chain | About::Span | About::Whole => of_many(rules, internal, c, about, log),
+        About::MaxDays | About::MaxHalfDays | About::MaxTerms | About::MaxGaps | About::Chain | About::Span | About::Whole => {
+            of_many(rules, internal, c, about, log)
+        }
         About::Two | About::Ordered | About::OrderedOnDay | About::Three => of_few(rules, internal, c, about, log),
         About::OrderedSets => of_sets(rules, internal, c, log),
         About::Tags => of_tags(rules, internal, c, log),
@@ -112,6 +118,7 @@ fn of_many(rules: &Rules, internal: &Internal, c: &Constraint, about: About, log
     let Some(acts) = two_or_more(rules, internal, c, ints(c, 0)?, log) else { return Ok(None) };
     Ok(match about {
         About::MaxDays => Some(Kept::MaxDays(acts, int(c, 1)?)),
+        About::MaxHalfDays => Some(Kept::MaxHalfDays(acts, int(c, 1)?)),
         About::MaxTerms => Some(Kept::MaxTerms(acts, int(c, 1)?)),
         About::MaxGaps => Some(Kept::MaxGaps(acts, int(c, 1)?)),
         About::Chain => Some(Kept::Chain(acts, int(c, 1)?, flag(c, 2)?)),

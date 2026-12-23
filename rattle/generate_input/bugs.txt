@@ -13,7 +13,6 @@ src/numbers.rt | lists.close(); |
 src/numbers.rt | if self.at < self.bytes.len() | if self.at <= self.bytes.len()
 src/problem.rt | from.row(sizes.acts, sizes.hours + 1)? | from.row(sizes.acts, sizes.hours + 2)?
 src/problem.rt | from.lists(sizes.acts, sizes.teachers)?;\n        let subgroups_of | from.lists(sizes.teachers, sizes.teachers)?;\n        let subgroups_of
-src/problem.rt | let group = from.row(pairs.total(), count)?; | let group = from.row(pairs.total(), ANY)?;
 src/problem.rt | from.table3(1, &sizes, 2)? | from.table3(2, &sizes, 2)?
 # 5c: version 3's limits, and numbers from precompute
 src/extra.rt | MaxDays { sizes, max: Row::new(t, ANY, NONE), weight: Row::new(t, ANY, 0), of: empty_lists(sizes.acts, t) } | MaxDays { sizes, max: Row::new(sizes.subgroups, ANY, NONE), weight: Row::new(t, ANY, 0), of: empty_lists(sizes.acts, t) }
@@ -94,3 +93,8 @@ src/reals.rt | lists.end(i).saturating_sub(lists.start(i)) | lists.end(i) - list
 src/modes.rt | if mode == TERMS && days > 0 { days } else { sizes.days } | days
 src/modes.rt | from.limits(sizes.teachers, ANY)? | from.limits(sizes.acts, ANY)?
 src/modes.rt | let terms = Limits::read(from, sizes)?; | let terms = Limits::none(Sizes { days: 1, ..sizes });
+# 5o, the mode for mornings and afternoons
+src/pairs.rt | let group = from.row(of.total(), count)?; | let group = from.row(of.total(), ANY)?;
+src/pairs.rt | let days = from.row(of.total(), ANY)?; | let days = from.row(groups.total(), ANY)?;
+src/halves.rt | let both = from.limits(sizes.teachers, ANY)?; | let both = from.limits(sizes.acts, ANY)?;
+src/halves.rt | let near = Limits::read(from, sizes)?; | let near = Limits::none(Sizes { days: 1, ..sizes });

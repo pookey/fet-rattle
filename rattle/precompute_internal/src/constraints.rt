@@ -35,6 +35,8 @@ pub enum Kept {
     /// The internal activities that are active, in the constraint's order, the number of days, and whether two on the same day
     /// must follow each other.
     MinDays(Vec<usize>, i32, bool),
+    /// The same with half days, in the mode Mornings-Afternoons.
+    MinHalfDays(Vec<usize>, i32, bool),
     TeacherGaps(usize, i32),
     TeachersGaps(i32),
     /// Students' gaps per week and early beginnings: the subgroups (`None` for all) and the limit.
@@ -72,6 +74,7 @@ pub enum Kept {
     MinGaps(Vec<usize>, i32),
     /// Activities with at most this many days between any two.
     MaxDays(Vec<usize>, i32),
+    MaxHalfDays(Vec<usize>, i32),
     /// The same with terms, and with hours for those on the same day.
     MaxTerms(Vec<usize>, i32),
     MaxGaps(Vec<usize>, i32),
@@ -124,7 +127,8 @@ fn is(c: &Constraint, name: &[u8]) -> bool {
     same(type_name(c), name)
 }
 
-const PORTED_TIME: [&[u8]; 25] = [
+const PORTED_TIME: [&[u8]; 26] = [
+    b"MinHalfDaysBetweenActivities",
     b"TeacherMaxHoursPerTerm",
     b"TeachersMaxHoursPerTerm",
     b"BasicCompulsoryTime",
@@ -269,7 +273,7 @@ fn has_inactive_activities(rules: &Rules, c: &Constraint, internal: &Internal) -
         // Unlike the others, it is left out when either is inactive (`timeconstraint.cpp` 24676).
         return Ok(internal.inactive.has(int(c, 0)?) || internal.inactive.has(int(c, 1)?));
     }
-    if !is(c, b"MinDaysBetweenActivities") {
+    if !is(c, b"MinDaysBetweenActivities") && !is(c, b"MinHalfDaysBetweenActivities") {
         return Ok(false);
     }
     one_left(internal, ints(c, 1)?)
@@ -442,6 +446,10 @@ fn time_constraint(rules: &Rules, known: &Known, internal: &Internal, c: &Constr
     if is(c, b"MinDaysBetweenActivities") {
         let Some(acts) = two_or_more(rules, internal, c, ints(c, 1)?, log) else { return Ok(None) };
         return Ok(Some(Kept::MinDays(acts, int(c, 2)?, flag(c, 0)?)));
+    }
+    if is(c, b"MinHalfDaysBetweenActivities") {
+        let Some(acts) = two_or_more(rules, internal, c, ints(c, 1)?, log) else { return Ok(None) };
+        return Ok(Some(Kept::MinHalfDays(acts, int(c, 2)?, flag(c, 0)?)));
     }
     if is(c, b"TeacherMaxGapsPerWeek") {
         // The original asserts that the teacher exists.

@@ -11,8 +11,12 @@ use model_schema::kind;
 use precompute_internal::log::Log;
 use precompute_internal::{Internal, Kept, Stop};
 
-/// With terms, the days of the week must be those of all terms.
-pub fn check_terms(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+/// With mornings and afternoons, there must be as many of both. With terms, the days of the week must be those of all terms.
+pub fn check_days(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    if internal.halves && internal.days % 2 != 0 {
+        log.inform(true, b"FET warning", text(b"Cannot generate the timetable in the mornings-afternoons mode if the number of FET days per week is odd. Please make it an even number and try again."));
+        return Err(Stop::Refused);
+    }
     let Mode::Terms = rules.mode else { return Ok(()) };
     if internal.days as u64 as i128 == i128::from(rules.terms) * i128::from(rules.days_per_term) {
         return Ok(());

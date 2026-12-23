@@ -1,0 +1,93 @@
+//! Teachers who can work both in the morning and in the afternoon on none or only some of the days: `generate.cpp`, `randomSwap`,
+//! "morningsAfternoonsBehavior" (line 14379). The original has a copy of the code for each number of days, from one to five.
+
+use crate::max_days::{Choice, look_at};
+use crate::week::Week;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+
+/// Finds what else has to go so that the activity's teachers keep to that. False if that isn't possible.
+pub fn limit_halves(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (week.old.sizes ≡ p.now.sizes) × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let who = p.teachers_of.get(place);
+        let both = p.extra.modes.halves.both.get(who);
+        if both != NONE && !keep_halves(p, f, b, week, rng, t, who, both)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// If the teacher works in the other half of this day too, and does so on as many other days as they can already, one of all these halves has to
+/// go. The original draws if any of them can.
+fn keep_halves(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, both: usize,
+) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let pair = t.day ^ 1;
+    if pair >= p.sizes.days {
+        return Err(Stop::Internal(75));
+    }
+    let other = look_at(p, b, &week.found, who, pair)?;
+    if !other.occupied {
+        return Ok(true);
+    }
+    if both == 0 {
+        if other.can_empty {
+            week.take_hours(p, f, b, who, pair)?;
+        }
+        return Ok(other.can_empty);
+    }
+    let mut choice = Choice::new(p.sizes, t.level);
+    choice.add(pair, other);
+    let mut full: usize = 0;
+    for day in 0..p.sizes.days / 2 {
+        if full < both && day != t.day / 2 && works_all_day(p, b, who, day) {
+            full = full.saturating_add(1);
+            if !add_halves(p, b, week, who, day, &mut choice)? {
+                return Ok(true);
+            }
+        }
+    }
+    if full < both {
+        return Ok(true);
+    }
+    let Some(day) = choice.pick(rng)? else { return Ok(false) };
+    if day >= p.sizes.days {
+        return Err(Stop::Internal(76));
+    }
+    week.take_hours(p, f, b, who, day)?;
+    Ok(true)
+}
+
+/// Whether the teacher has activities in both halves of a real day, also if they have to go.
+fn works_all_day(p: &Problem, b: &Board, who: usize, day: usize) -> bool
+    requires { (b.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+{
+    let morning = day.saturating_mul(2);
+    let afternoon = morning.saturating_add(1);
+    morning < p.sizes.days && afternoon < p.sizes.days && b.busy.get(who, morning) != 0 && b.busy.get(who, afternoon) != 0
+}
+
+/// Adds both halves of a real day. False if one of them is empty without what has to go already.
+fn add_halves(p: &Problem, b: &Board, week: &Week, who: usize, day: usize, choice: &mut Choice) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.now.sizes ≡ p.now.sizes) }
+    ensures { choice.new.sizes ≡ choice.old.sizes }
+{
+    let morning = day.saturating_mul(2);
+    let afternoon = morning.saturating_add(1);
+    let (first, second) = (look_at(p, b, &week.found, who, morning)?, look_at(p, b, &week.found, who, afternoon)?);
+    if !first.occupied || !second.occupied {
+        return Ok(false);
+    }
+    choice.add(morning, first);
+    choice.add(afternoon, second);
+    Ok(true)
+}

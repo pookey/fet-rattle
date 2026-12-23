@@ -14,7 +14,7 @@ src/max_hours.rt | if last < none {\n            return Ok(Some(last)); | if las
 src/min_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teachers + p.sizes.subgroups;
 src/teacher_hours.rt | return Ok(if last < none { Some(last) } else { None }); | return Ok(Some(last));
 src/teacher_hours.rt | for other in 0..p.sizes.days { | for other in 0..p.sizes.days + 1 {
-src/max_days.rt | for day in 0..usize::min(p.sizes.days, ANY) { | for day in 0..p.sizes.days + ANY {
+src/max_days.rt | if !stats.can_empty || day >= ANY { | if !stats.can_empty {
 src/max_days.rt | Day::empty(p.sizes.acts);\n    let mut stuck = false; | Day::empty(p.sizes.acts);\n    let mut stuck = b.moved.get(p.sizes.acts) == 1;
 # 5g
 src/gaps.rt | t.on(day), f.idle.get(who, day)); | t.on(day), f.idle.get(who, day + 1));
@@ -35,3 +35,8 @@ src/teacher_hours.rt | week.end_of(f, b, t, who, day, true)? | week.end_of(f, b,
 src/teacher_hours.rt | used = used.saturating_add(1); | used -= 1;
 # 5k
 src/week.rt | if act < self.sizes.acts && act != before {\n            self.choices | if act != before {\n            self.choices
+# 5o, the mode for mornings and afternoons
+src/halves.rt | if pair >= p.sizes.days {\n        return Err(Stop::Internal(75));\n    } | 
+src/halves.rt | if day >= p.sizes.days {\n        return Err(Stop::Internal(76));\n    } | 
+src/halves.rt | morning < p.sizes.days && afternoon < p.sizes.days && b | b
+src/max_days.rt | if act < p.sizes.acts {\n                self | if act <= p.sizes.acts {\n                self

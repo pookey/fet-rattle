@@ -9,6 +9,7 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
+pub mod apart;
 pub mod chain;
 pub mod either;
 pub mod ends;
