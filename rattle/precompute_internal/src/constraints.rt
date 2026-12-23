@@ -5,12 +5,13 @@
 //! `ConstraintTeacherNotAvailableTimes` (10007), `ConstraintStudentsSetNotAvailableTimes` (10230),
 //! `ConstraintMinDaysBetweenActivities` (11578) with its `hasInactiveActivities`, `ConstraintTeacherMaxGapsPerWeek` (15669).
 //! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`,
-//! what comes after what in `runs.rt`, the ends of a day and gaps between activities in `ends.rt`, and other relations between activities
-//! in `relations.rt`.
+//! what comes after what in `runs.rt`, the ends of a day and gaps between activities in `ends.rt`, other relations between activities
+//! in `relations.rt`, and limits on a person's days and hours in `weekly.rt`.
 
 use crate::ends::{About, Edge};
 use crate::log::{Log, skip_or_next};
 use crate::together::Relation;
+use crate::weekly::Limit;
 use crate::{Internal, Stop, with_description};
 use model::names::Names;
 use model::rules::{Constraint, Rules, Slot, Value};
@@ -79,6 +80,8 @@ pub enum Kept {
     OrderedOnDay(usize, usize),
     /// Lists of activities with a tag. Those of different lists must not overlap.
     TagsApart(Vec<Vec<usize>>),
+    /// Limits on the days and hours of a teacher's or a subgroup's week.
+    Weekly(Limit),
     /// A room and when it isn't available.
     RoomOff(usize, Vec<(usize, usize)>),
     /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
@@ -149,7 +152,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
                     known = true;
                 }
             }
-            if !known && crate::relations::about(c).is_none() && crate::ends::about(c).is_none() && !crate::runs::is_about_runs(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
+            if !known && crate::relations::about(c).is_none() && crate::ends::about(c).is_none() && !crate::runs::is_about_runs(c) && !crate::weekly::is_about_weeks(c) && !crate::preferred::is_preferred(c) && crate::together::relation(c).is_none() {
                 return Err(not_supported(c));
             }
         }
@@ -504,6 +507,9 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
     }
     if crate::runs::is_about_runs(c) {
         return crate::runs::kept(rules, teachers, internal, c, log);
+    }
+    if crate::weekly::is_about_weeks(c) {
+        return crate::weekly::kept(rules, teachers, internal, c, log);
     }
     Err(not_supported(c))
 }

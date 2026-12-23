@@ -1,0 +1,113 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤, Some
+from Rattle.speed_weeks.crate.given use
+    keep_week-given,
+    days-clear_day-given,
+    days-close_gaps-given,
+    days-hours_needed-given,
+    intervals-mask-given,
+    intervals-keep_hours-given,
+    intervals-thin_out-given,
+    intervals-keep_days-given,
+    intervals-free_a_day-given,
+    intervals-look_at-given,
+    intervals-clear-given,
+    span-shorten_group-given,
+    span-shorten_teacher-given,
+    span-longer_day-given,
+    rest-free_hours-given,
+    rest-is_busy-given,
+    rest-clear_part-given
+from Rattle.generate_input.specs use any
+from std.Path use ◌≡◌
+
+abbrev pub keep_week {𝓁} : keep_week-given {𝓁, _}
+keep_week = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-place-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub days-clear_day {𝓁} : days-clear_day-given {𝓁, _}
+days-clear_day = record {
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub days-close_gaps {𝓁} : days-close_gaps-given {𝓁, _}
+days-close_gaps = record {
+  loop-rules = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub days-hours_needed {𝓁} : days-hours_needed-given {𝓁, _}
+days-hours_needed = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub intervals-mask {𝓁} : intervals-mask-given {𝓁, _}
+intervals-mask = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub intervals-keep_hours {𝓁} : intervals-keep_hours-given {𝓁, _}
+intervals-keep_hours = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub intervals-thin_out {𝓁} : intervals-thin_out-given {𝓁, _}
+intervals-thin_out = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub intervals-keep_days {𝓁} : intervals-keep_days-given {𝓁, _}
+intervals-keep_days = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub intervals-free_a_day {𝓁} : intervals-free_a_day-given {𝓁, _}
+intervals-free_a_day = record {
+  loop-day = λ now. (now.ties.bound ≡ any) × (now.week.old.sizes ≡ now.args.week.old.sizes);
+}
+
+abbrev pub intervals-look_at {𝓁} : intervals-look_at-given {𝓁, _}
+intervals-look_at = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub intervals-clear {𝓁} : intervals-clear-given {𝓁, _}
+intervals-clear = record {
+  loop-hour = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-shorten_group {𝓁} : span-shorten_group-given {𝓁, _}
+span-shorten_group = record {
+  loop-rules = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-shorten_teacher {𝓁} : span-shorten_teacher-given {𝓁, _}
+span-shorten_teacher = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-longer_day {𝓁} : span-longer_day-given {𝓁, _}
+span-longer_day = record {
+  loop-other = λ now. (other : ℕ) → now.found ≡ Some other → other < now.args.b.now.sizes.days;
+}
+
+abbrev pub rest-free_hours {𝓁} : rest-free_hours-given {𝓁, _}
+rest-free_hours = record {
+  loop-step = λ now. ⊤;
+}
+
+abbrev pub rest-is_busy {𝓁} : rest-is_busy-given {𝓁, _}
+rest-is_busy = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub rest-clear_part {𝓁} : rest-clear_part-given {𝓁, _}
+rest-clear_part = record {
+  loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}

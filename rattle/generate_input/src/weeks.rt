@@ -1,0 +1,130 @@
+//! What version 10 of the input adds: more limits on the days and hours of each teacher's and each subgroup's week, all at 100%.
+//! Original, in `generate_pre.cpp`: `subgroupsMaxGapsPerDayMaxGaps`, `...MaxSpanPerDayMaxSpan`,
+//! `teachersMaxSpanPerDayAllowOneDayExceptionPlusOne`, `...MinRestingHoursCircularMinHours` and `...NotCircularMinHours`,
+//! `teachersMinDaysPerWeekMinDays`, `teachersNoTwoConsecutiveDaysPercentages`, `...IntervalMaxDaysPerWeek...` and
+//! `...MaxHoursDailyInInterval...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::{NONE, empty_lists};
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+/// Limits in intervals of the day: which of them each person has, and for each the most days or hours, its first hour, and the hour after it.
+#[derive(Drop)]
+pub struct Intervals {
+    pub count: usize,
+    pub of: Lists,
+    pub most: Row,
+    pub start: Row,
+    pub end: Row,
+    ghost fits: { specs.IntervalsFit count of most start end },
+}
+
+/// The limits of `count` teachers or subgroups, `NONE` where there isn't one.
+#[derive(Drop)]
+pub struct Weekly {
+    pub count: usize,
+    /// The most gaps in a day.
+    pub gaps: Row,
+    /// The most hours from the start to the end of a day, and whether one day can have one more.
+    pub span: Row,
+    pub extra: Row,
+    /// The least hours from the end of a day to the start of the next one, where the first day comes after the last, and where it doesn't.
+    pub circle: Row,
+    pub line: Row,
+    /// The least days with an activity, and whether two days after each other can't both have one.
+    pub min_days: Row,
+    pub no_two: Row,
+    /// The most days with something in an interval, and the most hours of a day in one.
+    pub days: Intervals,
+    pub hours: Intervals,
+    ghost fits: { specs.WeeklyFit count gaps span extra circle line min_days no_two },
+    ghost same: { (days.count ≡ count) × (hours.count ≡ count) },
+}
+
+#[derive(Drop)]
+pub struct Weeks {
+    pub sizes: Sizes,
+    pub teachers: Weekly,
+    pub subgroups: Weekly,
+    ghost same: { (teachers.count ≡ sizes.teachers) × (subgroups.count ≡ sizes.subgroups) },
+}
+
+impl Intervals {
+    fn none(count: usize) -> Intervals
+        ensures { result.count ≡ count }
+    {
+        Intervals { count, of: empty_lists(count, 0), most: Row::new(0, ANY, 0), start: Row::new(0, ANY, 0), end: Row::new(0, ANY, 0) }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<Intervals, ReadError>
+        ensures { (intervals : types.weeks-Intervals) → result ≡ Ok intervals → intervals.count ≡ count }
+    {
+        let all = from.below(ANY)?;
+        let of = from.lists(count, all)?;
+        let most = from.row(all, ANY)?;
+        let start = from.row(all, ANY)?;
+        let end = from.row(all, ANY)?;
+        Ok(Intervals { count, of, most, start, end })
+    }
+}
+
+impl Weekly {
+    fn none(count: usize) -> Weekly
+        ensures { result.count ≡ count }
+    {
+        Weekly {
+            count,
+            gaps: Row::new(count, ANY, NONE),
+            span: Row::new(count, ANY, NONE),
+            extra: Row::new(count, 2, 0),
+            circle: Row::new(count, ANY, NONE),
+            line: Row::new(count, ANY, NONE),
+            min_days: Row::new(count, ANY, NONE),
+            no_two: Row::new(count, 2, 0),
+            days: Intervals::none(count),
+            hours: Intervals::none(count),
+        }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<Weekly, ReadError>
+        ensures { (weekly : types.weeks-Weekly) → result ≡ Ok weekly → weekly.count ≡ count }
+    {
+        let gaps = from.limits(count, ANY)?;
+        let span = from.limits(count, ANY)?;
+        let extra = from.row(count, 2)?;
+        let circle = from.limits(count, ANY)?;
+        let line = from.limits(count, ANY)?;
+        let min_days = from.limits(count, ANY)?;
+        let no_two = from.row(count, 2)?;
+        let days = Intervals::read(from, count)?;
+        let hours = Intervals::read(from, count)?;
+        Ok(Weekly { count, gaps, span, extra, circle, line, min_days, no_two, days, hours })
+    }
+
+    /// Whether the person has any limit of these.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.gaps.get(who) != NONE || self.span.get(who) != NONE || self.circle.get(who) != NONE || self.line.get(who) != NONE
+            || self.min_days.get(who) != NONE || self.no_two.get(who) == 1 || self.days.of.start(who) < self.days.of.end(who)
+            || self.hours.of.start(who) < self.hours.of.end(who)
+    }
+}
+
+impl Weeks {
+    pub fn none(sizes: Sizes) -> Weeks
+        ensures { result.sizes ≡ sizes }
+    {
+        Weeks { sizes, teachers: Weekly::none(sizes.teachers), subgroups: Weekly::none(sizes.subgroups) }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Weeks, ReadError>
+        ensures { (weeks : types.weeks-Weeks) → result ≡ Ok weeks → weeks.sizes ≡ sizes }
+    {
+        let teachers = Weekly::read(from, sizes.teachers)?;
+        let subgroups = Weekly::read(from, sizes.subgroups)?;
+        Ok(Weeks { sizes, teachers, subgroups })
+    }
+}

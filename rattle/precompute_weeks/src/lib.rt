@@ -1,0 +1,130 @@
+//! The limits on the days and hours of each teacher's and subgroup's week that `precompute_limits` and `precompute_daily` don't have: steps
+//! of `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod days;
+mod intervals;
+mod rest;
+mod span;
+
+pub use days::{gaps, min_days, no_two_days};
+pub use intervals::{Interval, intervals};
+pub use rest::{Rest, rest};
+pub use span::{Span, span};
+
+use model::text::Text;
+use precompute_internal::{Internal, Stop};
+
+/// What teachers or subgroups are limited to, -1 for no limit.
+#[derive(Drop)]
+pub struct Weeks {
+    /// The most gaps in a day, always at 100% like all of these: `...MaxGapsPerDayMaxGaps`.
+    pub gaps: Vec<i32>,
+    pub span: Span,
+    pub rest: Rest,
+    /// `teachersMinDaysPerWeekMinDays`.
+    pub min_days: Vec<i32>,
+    /// `teachersNoTwoConsecutiveDaysPercentages`.
+    pub no_two: Vec<bool>,
+    /// The most days with something in an interval, and the most hours in it on each day.
+    pub days_in: Vec<Vec<Interval>>,
+    pub hours_in: Vec<Vec<Interval>>,
+}
+
+impl Weeks {
+    /// For each one 0 if there is a limit that needs its timetable (`mustComputeTimetable...`), else -1.
+    pub fn needed(&self) -> Vec<i32> {
+        let mut out = Vec::new();
+        for i in 0..self.days_in.len() {
+            let mut any = self.days_in[i].len() > 0;
+            if let Some(list) = self.hours_in.get(i) {
+                any = any || list.len() > 0;
+            }
+            for limits in [&self.gaps, &self.span.max, &self.rest.circle, &self.rest.line, &self.min_days] {
+                if let Some(&limit) = limits.get(i) {
+                    any = any || limit >= 0;
+                }
+            }
+            out.push(if any { 0 } else { -1 });
+        }
+        out
+    }
+
+    /// Whether there is any limit.
+    pub fn are_used(&self) -> bool {
+        for &limit in &self.needed() {
+            if limit >= 0 {
+                return true;
+            }
+        }
+        for &no_two in &self.no_two {
+            if no_two {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// How many teachers or subgroups there are.
+pub fn count(internal: &Internal, teachers: bool) -> usize {
+    if teachers { internal.teachers } else { internal.students.subgroups.len() }
+}
+
+fn names(internal: &Internal, teachers: bool) -> &Vec<Text> {
+    if teachers { &internal.teacher_names } else { &internal.students.subgroups }
+}
+
+pub fn none(n: usize) -> Vec<i32> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(-1);
+    }
+    out
+}
+
+pub fn no(n: usize) -> Vec<bool> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(false);
+    }
+    out
+}
+
+/// The places that a constraint is about: those of `who`, or all.
+fn places(who: &Option<(Text, Vec<usize>)>, n: usize) -> Vec<usize> {
+    match who {
+        Some((_, list)) => list.clone(),
+        None => {
+            let mut all = Vec::new();
+            for i in 0..n {
+                all.push(i);
+            }
+            all
+        }
+    }
+}
+
+fn no_name() -> Text {
+    Vec::new()
+}
+
+/// The name in a constraint, which the message for all has no place for.
+fn name_in(who: &Option<(Text, Vec<usize>)>) -> Text {
+    match who {
+        Some((name, _)) => name.clone(),
+        None => no_name(),
+    }
+}
+
+/// The number at a place, or a fault of the port.
+fn at(items: &Vec<i32>, i: usize) -> Result<i32, Stop> {
+    match items.get(i) {
+        Some(&n) => Ok(n),
+        None => Err(Stop::Internal(1400)),
+    }
+}

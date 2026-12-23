@@ -17,6 +17,7 @@ mod relations;
 mod rooms;
 pub mod runs;
 pub mod together;
+pub mod weekly;
 mod tests;
 
 pub use constraints::{Kept, Used};

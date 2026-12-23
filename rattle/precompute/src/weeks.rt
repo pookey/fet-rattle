@@ -1,0 +1,54 @@
+//! What version 10 of the dump adds: `trialDump` in `oracle/trial/trial.inc`, under `if(weeks)`.
+
+use crate::dump::{Out, end, flag, ints, item, list, num};
+use precompute_weeks::{Interval, Weeks};
+
+/// The limits of the teachers or of the subgroups.
+pub fn write_weeks(out: &mut Out, w: &Weeks) {
+    ints(out, &w.gaps);
+    ints(out, &w.span.max);
+    flags(out, &w.span.extra);
+    ints(out, &w.rest.circle);
+    ints(out, &w.rest.line);
+    ints(out, &w.min_days);
+    flags(out, &w.no_two);
+    write_intervals(out, &w.days_in);
+    write_intervals(out, &w.hours_in);
+}
+
+fn flags(out: &mut Out, items: &Vec<bool>) {
+    for &b in items {
+        item(out, flag(b));
+    }
+    end(out);
+}
+
+/// How many there are, which of them each person has, and then the most, the first hour and the hour after each.
+fn write_intervals(out: &mut Out, of: &Vec<Vec<Interval>>) {
+    let (mut most, mut start, mut finish) = (Vec::new(), Vec::new(), Vec::new());
+    let mut all: Vec<Vec<usize>> = Vec::new();
+    let mut next: usize = 0;
+    for list in of {
+        let mut own = Vec::new();
+        for one in list {
+            own.push(next);
+            next = next.saturating_add(1);
+            most.push(one.most);
+            start.push(place(one.start));
+            finish.push(place(one.end));
+        }
+        all.push(own);
+    }
+    num(out, next as u64);
+    end(out);
+    for own in &all {
+        list(out, own);
+    }
+    for column in [&most, &start, &finish] {
+        ints(out, column);
+    }
+}
+
+fn place(hour: usize) -> i32 {
+    i32::try_from(hour).unwrap_or(i32::MAX)
+}

@@ -1,0 +1,193 @@
+//! Teachers' min days per week and no two consecutive days, and students' max gaps per day.
+//! Original: `generate_pre.cpp`, `computeTeachersMinDaysPerWeek` (line 10769), `computeNoTwoConsecutiveDaysForTeachers` (14743) and
+//! `computeSubgroupsMaxGapsPerDayPercentages` (15788).
+
+use crate::{at, count, name_in, no, none, places};
+use model::number::{digits, write_int};
+use model::text::{Text, fill};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::Weekly;
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_limits::days::free_per_day;
+use precompute_limits::students::{GAPS_WEIGHT, Limits};
+
+const NO_TWO: &[u8] = b"Cannot optimize, because you have constraint teacher no two consecutive days with weight (percentage) below 100% for teacher %1. It is only possible to use 100% weight for such constraints. Please make weight 100% and try again.";
+const ALL_NO_TWO: &[u8] = b"Cannot optimize, because you have constraint teachers no two consecutive days with weight (percentage) below 100%. It is only possible to use 100% weight for such constraints. Please make weight 100% and try again.";
+const WEIGHT: &[u8] = b"Cannot optimize, because you have constraint teacher min days per week for teacher %1 with weight (percentage) below 100. Please make weight 100% and try again";
+const LONG: &[u8] = b"Cannot optimize, because you have constraint teacher min days per week for teacher %1 with %2 min days per week, and the number of working days per week is only %3. Please correct and try again";
+const ALL_WEIGHT: &[u8] = b"Cannot optimize, because you have constraint teachers min days per week with weight (percentage) below 100. Please make weight 100% and try again";
+const ALL_LONG: &[u8] = b"Cannot optimize, because you have constraint teachers min days per week with %1 min days per week, and the number of working days per week is only %2. Please correct and try again";
+const FEW: &[u8] = b"Cannot optimize because for teacher %1 you have min days per week %2 and he/she has only %3 activities - impossible. Please correct and try again.";
+const SHORT: &[u8] = b"Cannot optimize because for teacher %1 you have min days per week %2 and min hours daily %3 and he/she has only %4 working hours - impossible. Please correct and try again.";
+const MAX_DAYS: &[u8] = b"Cannot optimize because for teacher %1 you have min days per week %2 > max days per week %3 - impossible (min days must be <= max days). Please correct and try again.";
+const FREE_MIN: &[u8] = b"Cannot optimize because for teacher %1 you have min days per week %2 and only %3 available days considering breaks and not available and min hours daily for this teacher. Please correct and try again.";
+const FREE: &[u8] = b"Cannot optimize because for teacher %1 you have min days per week %2 and only %3 available days considering breaks and not available for this teacher. Please correct and try again.";
+
+/// `teachersNoTwoConsecutiveDaysPercentages`: whether each teacher has the constraint.
+pub fn no_two_days(internal: &Internal, log: &mut Log) -> Result<Vec<bool>, Stop> {
+    let n = internal.teachers;
+    let mut out = no(n);
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let Weekly::NoTwoDays = limit.what else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            let message = fill(if limit.who.is_some() { NO_TWO } else { ALL_NO_TWO }, &[&name_in(&limit.who)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+        for &t in &places(&limit.who, n) {
+            let Some(one) = out.get_mut(t) else { return Err(Stop::Internal(1431)) };
+            *one = true;
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// `subgroupsMaxGapsPerDayMaxGaps`, -1 for none. A limit for each day also makes one for the week, which goes into `limits`.
+pub fn gaps(internal: &Internal, limits: &mut Limits, log: &mut Log) -> Result<Vec<i32>, Stop> {
+    let n = count(internal, false);
+    let mut out = none(n);
+    let mut under = no(n);
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let Weekly::Gaps = limit.what else { continue };
+        for &s in &places(&limit.who, n) {
+            let (Some(most), Some(under)) = (out.get_mut(s), under.get_mut(s)) else { return Err(Stop::Internal(1432)) };
+            // The original keeps the greatest weight and, apart from it, the least limit.
+            *under = (*under || *most == -1) && used.weight as i64 != FULL;
+            if *most == -1 || *most > limit.most {
+                *most = limit.most;
+            }
+        }
+    }
+    let mut ok = true;
+    for s in 0..n {
+        let (Some(&under), Some(name)) = (under.get(s), internal.students.subgroups.get(s)) else { return Err(Stop::Internal(1433)) };
+        if under {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(GAPS_WEIGHT, &[name]), skip_or_next());
+        }
+        limit_week(internal, limits, s, at(&out, s)?)?;
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+fn limit_week(internal: &Internal, limits: &mut Limits, s: usize, most: i32) -> Result<(), Stop> {
+    if most < 0 {
+        return Ok(());
+    }
+    let (Some(weekly), Some(weight)) = (limits.gaps_limit.get_mut(s), limits.gaps_weight.get_mut(s)) else { return Err(Stop::Internal(1434)) };
+    let whole = i32::try_from(internal.days).unwrap_or(i32::MAX).saturating_mul(most);
+    if *weekly == -1 || *weekly > whole {
+        *weekly = whole;
+        *weight = FULL;
+    }
+    Ok(())
+}
+
+fn number(n: usize) -> Text {
+    digits(n as u64)
+}
+
+/// `teachersMinDaysPerWeekMinDays`, -1 for none. `min_hours` are the teachers' min hours daily.
+pub fn min_days(
+    internal: &Internal, breaks: &Vec<Vec<bool>>, off: &Vec<Vec<Vec<bool>>>, hours: &Vec<usize>, max_days: &Vec<i32>, min_hours: &Vec<i32>,
+    log: &mut Log,
+) -> Result<Vec<i32>, Stop> {
+    let n = internal.teachers;
+    let mut out = none(n);
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let Weekly::MinDays = limit.what else { continue };
+        let name = name_in(&limit.who);
+        if used.weight as i64 != FULL {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(if limit.who.is_some() { WEIGHT } else { ALL_WEIGHT }, &[&name]), skip_or_next());
+        }
+        if limit.most > 0 && (limit.most as u64) > (internal.days as u64) {
+            ok = false;
+            let (min, days) = (write_int(limit.most), number(internal.days));
+            let message = if limit.who.is_some() { fill(LONG, &[&name, &min, &days]) } else { fill(ALL_LONG, &[&min, &days]) };
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+        for &t in &places(&limit.who, n) {
+            let Some(least) = out.get_mut(t) else { return Err(Stop::Internal(1435)) };
+            *least = (*least).max(limit.most);
+        }
+    }
+    let acts = count_acts(internal)?;
+    for t in 0..n {
+        ok = check_hours(internal, t, at(&out, t)?, &acts, hours, at(min_hours, t)?, log)? && ok;
+    }
+    for t in 0..n {
+        let Some(off) = off.get(t) else { return Err(Stop::Internal(1436)) };
+        ok = check_days(internal, t, at(&out, t)?, at(max_days, t)?, at(min_hours, t)?, breaks, off, log)? && ok;
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// How many activities each teacher has.
+fn count_acts(internal: &Internal) -> Result<Vec<usize>, Stop> {
+    let mut out: Vec<usize> = Vec::new();
+    for _ in 0..internal.teachers {
+        out.push(0);
+    }
+    for act in &internal.activities {
+        for &t in &act.teachers {
+            let Some(count) = out.get_mut(t) else { return Err(Stop::Internal(1437)) };
+            *count = (*count).saturating_add(1);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether the teacher has enough activities and hours for so many days.
+fn check_hours(internal: &Internal, t: usize, days: i32, acts: &Vec<usize>, hours: &Vec<usize>, min_hours: i32, log: &mut Log) -> Result<bool, Stop> {
+    if days < 0 {
+        return Ok(true);
+    }
+    let (Some(name), Some(&acts), Some(&hours)) = (internal.teacher_names.get(t), acts.get(t), hours.get(t)) else {
+        return Err(Stop::Internal(1438));
+    };
+    let mut ok = true;
+    if (days as u64) > (acts as u64) {
+        ok = false;
+        log.confirm(true, b"FET warning", fill(FEW, &[name, &write_int(days), &number(acts)]), skip_or_next());
+    }
+    if min_hours >= 0 && (days as u64).saturating_mul(min_hours as u64) > (hours as u64) {
+        ok = false;
+        let message = fill(SHORT, &[name, &write_int(days), &write_int(min_hours), &number(hours)]);
+        log.confirm(true, b"FET warning", message, skip_or_next());
+    }
+    Ok(ok)
+}
+
+/// Whether max days per week allows so many days, and that many have enough free hours.
+fn check_days(
+    internal: &Internal, t: usize, days: i32, max_days: i32, min_hours: i32, breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>, log: &mut Log,
+) -> Result<bool, Stop> {
+    if days < 0 {
+        return Ok(true);
+    }
+    let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1439)) };
+    let mut ok = true;
+    if max_days >= 0 && max_days < days {
+        ok = false;
+        log.confirm(true, b"FET warning", fill(MAX_DAYS, &[name, &write_int(days), &write_int(max_days)]), skip_or_next());
+    }
+    let mut open: i32 = 0;
+    for free in free_per_day(breaks, off)? {
+        if free >= (if min_hours >= 0 { min_hours as i64 } else { 1 }) {
+            open = open.saturating_add(1);
+        }
+    }
+    if open < days {
+        ok = false;
+        let message = fill(if min_hours >= 0 { FREE_MIN } else { FREE }, &[name, &write_int(days), &write_int(open)]);
+        log.confirm(true, b"FET warning", message, skip_or_next());
+    }
+    Ok(ok)
+}

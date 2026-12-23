@@ -1,0 +1,123 @@
+//! Teachers' min days per week and no two consecutive days, and students' max gaps per day.
+//! Original: `generate.cpp`, `randomSwap`, "teacher(s) min days per week" (line 33402), "teachers no two consecutive days" (26465) and "not
+//! causing more than subgroupsMaxGapsPerDay students gaps" (19865).
+
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::rules::{Rules, int, rules_of};
+use speed_limits::teacher_hours::fill_days;
+use speed_limits::week::{Part, Week};
+use speed_ties::claim;
+
+/// Whether the teacher can still have enough days. If there are min hours daily too, those have looked at this already.
+pub fn spread(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, days: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if days == NONE || who >= p.sizes.teachers || p.extra.min.teacher1.get(who) != NONE {
+        return Ok(true);
+    }
+    fill_days(p, f, b, week, rng, t, who, 1)
+}
+
+/// Clears the day before and the day after.
+pub fn free_beside(b: &Board, week: &mut Week, t: Trial, who: usize) -> Result<bool, Stop>
+    requires { week.old.sizes ≡ b.now.sizes }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if t.day > 0 && !clear_day(b, week, who, t.day - 1)? {
+        return Ok(false);
+    }
+    Ok(t.day.saturating_add(1) >= b.sizes.days || clear_day(b, week, who, t.day.saturating_add(1))?)
+}
+
+fn clear_day(b: &Board, week: &mut Week, who: usize, day: usize) -> Result<bool, Stop>
+    requires { week.old.sizes ≡ b.now.sizes }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let list = b.days.row(b.days.place(who, day)?);
+    for i in 0..list.len() {
+        if !clear_one(b, week, list.get(i)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn clear_one(b: &Board, week: &mut Week, act: usize) -> bool
+    requires { (week.old.sizes ≡ b.now.sizes) × (act < b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    claim(b, act, &mut week.found)
+}
+
+/// Takes activities from the end or the start of a day until the subgroup's gaps above `max` on each day fit into its hours.
+pub fn close_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if who < p.sizes.teachers {
+        return Ok(true);
+    }
+    let group = who - p.sizes.teachers;
+    let rules = rules_of(p, group, max);
+    let limit = int(p.extra.students.hours.get(group));
+    week.plan(f, b, t, who);
+    if hours_needed(rules, week) <= limit {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while hours_needed(rules, week) > limit {
+        let Some(gone) = next_to_go(f, b, week, rng, t, who, rules)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// With early beginnings it is the end of a day if possible, and else the start, unless neither gaps nor late beginnings are allowed.
+fn next_to_go(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, rules: Rules) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    if !rules.early {
+        return week.pick(f, b, rng, t, who, Part::Ends);
+    }
+    let last = week.pick(f, b, rng, t, who, Part::Last)?;
+    if last.is_some() || rules.early_limit == 0 && (rules.gaps_limit == 0 || rules.max == 0) {
+        return Ok(last);
+    }
+    week.pick(f, b, rng, t, who, Part::First)
+}
+
+/// The hours of the week, with the gaps of each day above the limit, and the late beginnings that the limit on those doesn't allow.
+fn hours_needed(rules: Rules, week: &Week) -> i64 {
+    let mut total: i64 = 0;
+    let mut late = rules.early_limit;
+    for day in 0..week.sizes.days {
+        let (hours, gaps, firsts) = week.day(day);
+        let (gaps, firsts) = (int(gaps), if rules.early { int(firsts) } else { 0 });
+        total = total.saturating_add(int(hours));
+        if firsts >= 2 && gaps.saturating_add(firsts) <= rules.max.saturating_add(1) {
+            total = total.saturating_add(1);
+        } else {
+            if firsts > 0 {
+                if late > 0 {
+                    late = late.saturating_sub(1);
+                } else {
+                    total = total.saturating_add(1);
+                }
+            }
+            if firsts >= 2 {
+                total = total.saturating_add(gaps).saturating_add(firsts).saturating_sub(1).saturating_sub(rules.max);
+            } else if gaps > rules.max {
+                total = total.saturating_add(gaps.saturating_sub(rules.max));
+            }
+        }
+    }
+    total
+}

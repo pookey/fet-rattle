@@ -65,6 +65,14 @@ impl Week {
         (self.hours.get(day), self.gaps.get(day), self.firsts.get(day))
     }
 
+    /// The hours of a day with an activity.
+    #[inline(always)]
+    pub fn busy_on(&self, day: usize) -> u64
+        requires { day < self.now.sizes.days }
+    {
+        self.busy.get(0, day)
+    }
+
     /// What the limits of a subgroup's week count.
     pub fn tally(&self) -> Tally {
         let mut tally = Tally::of(0, 0, 0);
@@ -258,6 +266,26 @@ impl Week {
             before = one;
         }
         Ok(())
+    }
+
+    /// The same for some hours of one day. An activity is as likely as it has hours there.
+    pub fn pick_within(
+        &mut self, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, who: usize, day: usize, hours: u64,
+    ) -> Result<Option<usize>, Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
+        requires { day < self.old.sizes.days }
+        ensures sizes { self.new.sizes ≡ self.old.sizes }
+        ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < self.old.sizes.acts }
+    {
+        self.clear_choices();
+        let busy = self.busy.get(0, day) & hours;
+        for hour in 0..usize::min(self.sizes.hours, MOST) {
+            if has(busy, hour) {
+                let one = self.if_free(f, b, t, who, day, hour)?;
+                self.add_choice(one, self.sizes.acts);
+            }
+        }
+        self.pick_choice(b, rng, t.level)
     }
 
     fn clear_choices(&mut self)

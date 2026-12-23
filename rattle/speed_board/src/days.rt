@@ -1,8 +1,10 @@
-//! The activities of each day of the teachers and subgroups that have max days per week: `teacherActivitiesOfTheDay` and
+//! The activities of each day of the teachers and subgroups that have max days per week, or teachers without two
+//! consecutive days: `teacherActivitiesOfTheDay` and
 //! `subgroupActivitiesOfTheDay`, whose order decides in which order activities lose their slots. Without such a limit there are none.
 
 ghost { use Rattle.table.specs as sized };
 
+use generate_input::extra::NONE;
 use generate_input::{Problem, Sizes, Stop};
 use table::{Lists, Row, Stacks};
 
@@ -137,11 +139,14 @@ fn copy_without(from: &Row, act: usize, to: &mut Row)
 fn list_people(p: &Problem) -> Lists
     ensures { sized.ListsOf result p.now.sizes.acts (specs.people p.now.sizes) }
 {
-    let (teachers, groups) = (&p.extra.days.of, &p.extra.student_days.of);
+    let groups = &p.extra.student_days.of;
     let mut people = Lists::new(p.sizes.teachers + p.sizes.subgroups);
     for act in 0..p.sizes.acts {
-        for place in teachers.start(act)..teachers.end(act) {
-            people.push(teachers.get(place));
+        for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+            let who = p.teachers_of.get(place);
+            if p.extra.days.max.get(who) != NONE || p.extra.weeks.teachers.no_two.get(who) == 1 {
+                people.push(who);
+            }
         }
         for place in groups.start(act)..groups.end(act) {
             people.push(p.sizes.teachers + groups.get(place));

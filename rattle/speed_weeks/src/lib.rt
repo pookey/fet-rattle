@@ -1,0 +1,94 @@
+//! More limits on the days and hours of a teacher's or a subgroup's week, all at 100%: days and hours in an interval, span and gaps per day,
+//! resting hours, min days, and no two consecutive days. Each function says whether an activity can be where it is tried, and adds what else
+//! has to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod days;
+mod intervals;
+mod rest;
+mod span;
+
+use generate_input::extra::NONE;
+use generate_input::weeks::Weekly;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// The kinds of limit, in the original's order for a subgroup and then for a teacher.
+#[derive(Clone, Copy)]
+pub enum Rule {
+    DaysIn,
+    Span,
+    Rest,
+    Gaps,
+    HoursIn,
+    NoTwoDays,
+    MinDays,
+}
+
+/// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
+/// possible.
+pub fn keep_week(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, teachers: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if teachers {
+        let of = &f.limited.teacher_weeks;
+        for place in of.start(t.act)..of.end(t.act) {
+            let who = of.get(place);
+            if !keep_one(p, f, b, week, rng, t, rule, &p.extra.weeks.teachers, who, who)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let of = &f.limited.group_weeks;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !keep_one(p, f, b, week, rng, t, rule, &p.extra.weeks.subgroups, group, p.sizes.teachers + group)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for one person: `one` is its place in `limits`, and `who` that among all people.
+fn keep_one(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, limits: &Weekly, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    match rule {
+        Rule::DaysIn => intervals::keep_days(p, f, b, week, rng, t, &limits.days, one, who),
+        Rule::HoursIn => intervals::keep_hours(p, f, b, week, rng, t, &limits.hours, one, who),
+        Rule::Span => {
+            let max = limits.span.get(one);
+            if max == NONE {
+                Ok(true)
+            } else if who < p.sizes.teachers {
+                span::shorten_teacher(p, f, b, week, rng, t, who, max, limits.extra.get(one) == 1)
+            } else {
+                span::shorten_group(p, f, b, week, rng, t, who, max)
+            }
+        }
+        Rule::Rest => Ok(rest::keep_rest(p, f, b, week, t, limits.circle.get(one), true, who)?
+            && rest::keep_rest(p, f, b, week, t, limits.line.get(one), false, who)?),
+        Rule::Gaps => {
+            let max = limits.gaps.get(one);
+            if max == NONE { Ok(true) } else { days::close_gaps(p, f, b, week, rng, t, who, max) }
+        }
+        Rule::NoTwoDays => Ok(limits.no_two.get(one) == 0 || days::free_beside(b, week, t, who)?),
+        Rule::MinDays => days::spread(p, f, b, week, rng, t, who, limits.min_days.get(one)),
+    }
+}

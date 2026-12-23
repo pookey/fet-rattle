@@ -15,7 +15,7 @@ src/min_hours.rt | let who = p.sizes.teachers + group; | let who = p.sizes.teach
 src/teacher_hours.rt | return Ok(if last < none { Some(last) } else { None }); | return Ok(Some(last));
 src/teacher_hours.rt | for other in 0..p.sizes.days { | for other in 0..p.sizes.days + 1 {
 src/max_days.rt | for day in 0..usize::min(p.sizes.days, ANY) { | for day in 0..p.sizes.days + ANY {
-src/max_days.rt | rank: p.sizes.acts };\n    let mut stuck | rank: p.sizes.acts };\n    let mut stuck = b.moved.get(p.sizes.acts) == 1;\n    let mut other
+src/max_days.rt | Day::empty(p.sizes.acts);\n    let mut stuck = false; | Day::empty(p.sizes.acts);\n    let mut stuck = b.moved.get(p.sizes.acts) == 1;
 # 5g
 src/gaps.rt | t.on(day), f.idle.get(who, day)); | t.on(day), f.idle.get(who, day + 1));
 src/gaps.rt | let of = &f.limited.teacher_day_gaps; | let of = &f.limited.group_runs;
@@ -28,3 +28,8 @@ src/teacher_hours.rt | let (hours, gaps) = (int(hours + over), int(gaps - over))
 # The week in one word
 src/week.rt | for day in 0..self.sizes.days {\n            tally = | for day in 0..self.sizes.days + 1 {\n            tally =
 src/students.rt | if gaps_fit(rules, hours, b.tally_with(f, who, t.day, t.bits)) { | if gaps_fit(rules, hours, b.tally_with(f, who, t.bits as usize, t.bits)) {
+# 5j
+src/week.rt | self.busy.get(0, day) & hours; | self.busy.get(0, day + 1) & hours;
+src/max_days.rt | self.count = self.count.saturating_add(1); | self.count += 1;
+src/teacher_hours.rt | week.end_of(f, b, t, who, day, true)? | week.end_of(f, b, t, who, day + 1, true)?
+src/teacher_hours.rt | used = used.saturating_add(1); | used -= 1;

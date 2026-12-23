@@ -1,0 +1,80 @@
+//! Max days per week with something in an interval of the day, and max hours per day in one.
+//! Original: `generate_pre.cpp`, `computeTeachersIntervalMaxDaysPerWeek` (line 18907), `computeSubgroupsIntervalMaxDaysPerWeek` (19170),
+//! `computeTeachersMaxHoursDailyInInterval` (5219) and `computeSubgroupsMaxHoursDailyInInterval` (5130).
+
+use crate::{count, name_in, places};
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::Weekly;
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+
+/// At most so many days or hours, from an hour up to, but not with, another one.
+#[derive(Clone, Copy)]
+pub struct Interval {
+    pub most: i32,
+    pub start: usize,
+    pub end: usize,
+}
+
+const T_DAYS: &[u8] = b"Cannot optimize, because you have constraint teacher interval max days per week with weight (percentage) below 100 for teacher %1. Starting with FET version 5.6.2 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const ALL_T_DAYS: &[u8] = b"Cannot optimize, because you have constraint teachers interval max days per week with weight (percentage) below 100. Starting with FET version 5.6.2 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const S_DAYS: &[u8] = b"Cannot optimize, because you have constraint students set interval max days per week with weight (percentage) below 100 for students set %1. Starting with FET version 5.6.2 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const ALL_S_DAYS: &[u8] = b"Cannot optimize, because you have constraint students interval max days per week with weight (percentage) below 100. Starting with FET version 5.6.2 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const S_HOURS: &[u8] = b"Cannot optimize, because there is a time constraint students set max hours daily in hourly interval with weight under 100%. Please correct and try again";
+const ALL_S_HOURS: &[u8] = b"Cannot optimize, because there is a time constraint students max hours daily in hourly interval with weight under 100%. Please correct and try again";
+const T_HOURS: &[u8] = b"Cannot optimize, because there is a time constraint teacher max hours daily in hourly interval with weight under 100%. Please correct and try again";
+const ALL_T_HOURS: &[u8] = b"Cannot optimize, because there is a time constraint teachers max hours daily in hourly interval with weight under 100%. Please correct and try again";
+
+fn message(teachers: bool, one: bool, hourly: bool) -> &'static [u8] {
+    match (hourly, teachers, one) {
+        (false, true, true) => T_DAYS,
+        (false, true, false) => ALL_T_DAYS,
+        (false, false, true) => S_DAYS,
+        (false, false, false) => ALL_S_DAYS,
+        (true, true, true) => T_HOURS,
+        (true, true, false) => ALL_T_HOURS,
+        (true, false, true) => S_HOURS,
+        (true, false, false) => ALL_S_HOURS,
+    }
+}
+
+/// For each teacher or subgroup the limits of its days, or with `hourly` of the hours of a day, without repeats.
+pub fn intervals(internal: &Internal, teachers: bool, hourly: bool, log: &mut Log) -> Result<Vec<Vec<Interval>>, Stop> {
+    let n = count(internal, teachers);
+    let mut out: Vec<Vec<Interval>> = Vec::new();
+    for _ in 0..n {
+        out.push(Vec::new());
+    }
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let (start, end) = match limit.what {
+            Weekly::DaysIn(start, end) if !hourly => (start, end),
+            Weekly::HoursIn(start, end) if hourly => (start, end),
+            _ => continue,
+        };
+        if limit.teachers != teachers {
+            continue;
+        }
+        if used.weight as i64 != FULL {
+            ok = false;
+            let text = message(teachers, limit.who.is_some(), hourly);
+            log.confirm(true, b"FET warning", fill(text, &[&name_in(&limit.who)]), skip_or_next());
+        }
+        for &i in &places(&limit.who, n) {
+            let Some(list) = out.get_mut(i) else { return Err(Stop::Internal(1401)) };
+            add_new(list, Interval { most: limit.most, start, end });
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+fn add_new(list: &mut Vec<Interval>, new: Interval) {
+    for old in list.iter() {
+        if old.most == new.most && old.start == new.start && old.end == new.end {
+            return;
+        }
+    }
+    list.push(new);
+}

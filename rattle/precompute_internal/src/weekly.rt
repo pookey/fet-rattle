@@ -1,0 +1,197 @@
+//! Limits on the days and hours of one person's week: days and hours in an interval of the day, span and gaps per day, resting hours, min days,
+//! and no two consecutive days.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherIntervalMaxDaysPerWeek` (line 27689), of the three others
+//! of that name, and of the constraints of `TYPES`. Those for all teachers or students have no internal structure, but for the interval.
+
+use crate::constraints::{Kept, flag, int, name};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::names::Names;
+use model::rules::{Constraint, Rules};
+use model::text::{Text, add, same, text};
+use model_schema::kind;
+
+/// What is limited. An interval is from an hour up to, but not with, another one.
+#[derive(Clone, Copy)]
+pub enum Weekly {
+    /// The days with an activity in this interval.
+    DaysIn(usize, usize),
+    /// The hours of a day in this interval.
+    HoursIn(usize, usize),
+    /// The hours from the start to the end of a day. With `true` one day can have one more.
+    Span(bool),
+    /// The hours from the end of a day to the start of the next one. With `true` the first day comes after the last.
+    Rest(bool),
+    /// The gaps of a day.
+    Gaps,
+    /// Days with an activity, at least.
+    MinDays,
+    /// No limit: the day before and the day after one with activities are free.
+    NoTwoDays,
+}
+
+/// One such constraint.
+#[derive(Drop, Clone)]
+pub struct Limit {
+    pub what: Weekly,
+    /// Whether it is about teachers, or else students.
+    pub teachers: bool,
+    /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
+    pub who: Option<(Text, Vec<usize>)>,
+    pub most: i32,
+}
+
+/// The types of constraint, and where in its fields the name and the first number are.
+#[derive(Clone, Copy)]
+struct Shape {
+    teachers: bool,
+    name: Option<usize>,
+    first: usize,
+    kind: Type,
+}
+
+#[derive(Clone, Copy)]
+enum Type {
+    DaysIn,
+    HoursIn,
+    Span,
+    Rest,
+    Gaps,
+    MinDays,
+    NoTwoDays,
+}
+
+const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 22] = [
+    (b"TeacherIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn),
+    (b"TeachersIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn),
+    (b"StudentsSetIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn),
+    (b"StudentsIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn),
+    (b"TeacherMaxHoursDailyInInterval", true, Some(0), 1, Type::HoursIn),
+    (b"TeachersMaxHoursDailyInInterval", true, None, 0, Type::HoursIn),
+    (b"StudentsSetMaxHoursDailyInInterval", false, Some(0), 1, Type::HoursIn),
+    (b"StudentsMaxHoursDailyInInterval", false, None, 0, Type::HoursIn),
+    (b"TeacherMaxSpanPerDay", true, Some(0), 1, Type::Span),
+    (b"TeachersMaxSpanPerDay", true, None, 0, Type::Span),
+    (b"StudentsSetMaxSpanPerDay", false, Some(1), 0, Type::Span),
+    (b"StudentsMaxSpanPerDay", false, None, 0, Type::Span),
+    (b"TeacherMinRestingHours", true, Some(0), 1, Type::Rest),
+    (b"TeachersMinRestingHours", true, None, 0, Type::Rest),
+    (b"StudentsSetMinRestingHours", false, Some(1), 0, Type::Rest),
+    (b"StudentsMinRestingHours", false, None, 0, Type::Rest),
+    (b"StudentsSetMaxGapsPerDay", false, Some(1), 0, Type::Gaps),
+    (b"StudentsMaxGapsPerDay", false, None, 0, Type::Gaps),
+    (b"TeacherMinDaysPerWeek", true, Some(0), 1, Type::MinDays),
+    (b"TeachersMinDaysPerWeek", true, None, 0, Type::MinDays),
+    (b"TeacherNoTwoConsecutiveDays", true, Some(0), 1, Type::NoTwoDays),
+    (b"TeachersNoTwoConsecutiveDays", true, None, 0, Type::NoTwoDays),
+];
+
+fn shape(c: &Constraint) -> Option<Shape> {
+    let Some(k) = kind(c.kind) else { return None };
+    for (of, teachers, name, first, kind) in TYPES {
+        if same(k.name, of) {
+            return Some(Shape { teachers, name, first, kind });
+        }
+    }
+    None
+}
+
+pub fn is_about_weeks(c: &Constraint) -> bool {
+    shape(c).is_some()
+}
+
+/// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
+pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let Some(shape) = shape(c) else { return Err(Stop::Internal(24)) };
+    let second = shape.first.saturating_add(1);
+    let mut most = 0;
+    let what = match shape.kind {
+        Type::NoTwoDays => Weekly::NoTwoDays,
+        Type::DaysIn | Type::HoursIn => {
+            most = int(c, shape.first.saturating_add(2))?;
+            let (Ok(start), Ok(end)) = (usize::try_from(int(c, shape.first)?), usize::try_from(int(c, second)?)) else {
+                return Err(Stop::Internal(25));
+            };
+            match shape.kind {
+                Type::HoursIn => Weekly::HoursIn(start, end),
+                _ => {
+                    if !is_interval(rules, internal, c, &shape, start, end, log) {
+                        return Ok(None);
+                    }
+                    Weekly::DaysIn(start, end)
+                }
+            }
+        }
+        _ => {
+            most = int(c, shape.first)?;
+            match shape.kind {
+                Type::Gaps => Weekly::Gaps,
+                Type::MinDays => Weekly::MinDays,
+                Type::Rest => rest(internal, flag(c, if shape.teachers || shape.name.is_none() { second } else { 2 })?)?,
+                _ => Weekly::Span(shape.teachers && flag(c, second)?),
+            }
+        }
+    };
+    let Some(field) = shape.name else { return Ok(Some(Kept::Weekly(Limit { what, teachers: shape.teachers, who: None, most }))) };
+    let of = name(c, field)?;
+    let list = if shape.teachers {
+        // The original asserts that the teacher exists.
+        let Some(teacher) = teachers.find(of) else { return Err(Stop::Internal(26)) };
+        let mut one = Vec::new();
+        one.push(teacher);
+        one
+    } else {
+        let Some(subgroups) = internal.students.of(of) else {
+            let mut start = text(b"Constraint ");
+            add(&mut start, set_type(shape.kind));
+            add(&mut start, b" is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n");
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(&start, &description));
+            return Ok(None);
+        };
+        subgroups.clone()
+    };
+    Ok(Some(Kept::Weekly(Limit { what, teachers: shape.teachers, who: Some((of.clone(), list)), most })))
+}
+
+/// With a week of one day, a circle makes the original look for the activity that it tries among those in the way, which it asserts never happens.
+fn rest(internal: &Internal, circle: bool) -> Result<Weekly, Stop> {
+    if circle && internal.days < 2 {
+        return Err(Stop::NotSupported(text(b"min resting hours in a circle, with a week of one day")));
+    }
+    Ok(Weekly::Rest(circle))
+}
+
+/// How the original's messages name the types of a set of students.
+fn set_type(kind: Type) -> &'static [u8] {
+    match kind {
+        Type::DaysIn => b"students set interval max days per week",
+        Type::HoursIn => b"students set max hours daily in hourly interval",
+        Type::Span => b"students set max span per day",
+        Type::Rest => b"students set min resting hours",
+        Type::Gaps => b"students set max gaps per day",
+        Type::MinDays | Type::NoTwoDays => b"",
+    }
+}
+
+fn is_interval(rules: &Rules, internal: &Internal, c: &Constraint, shape: &Shape, start: usize, end: usize, log: &mut Log) -> bool {
+    let wrong: &[u8] = if start >= end {
+        b" interval max days per week is wrong because start hour >= end hour. Please correct it. Constraint is:\n"
+    } else if end > internal.hours {
+        b" interval max days per week is wrong because end hour > number of hours per day. Please correct it. Constraint is:\n"
+    } else {
+        return true;
+    };
+    let whose: &[u8] = match (shape.teachers, shape.name.is_some()) {
+        (true, true) => b"teacher",
+        (true, false) => b"teachers",
+        (false, true) => b"students set",
+        (false, false) => b"students",
+    };
+    let mut start = text(b"Constraint ");
+    add(&mut start, whose);
+    add(&mut start, wrong);
+    let description = model_describe::long(rules, c);
+    log.inform(true, b"FET warning", with_description(&start, &description));
+    false
+}

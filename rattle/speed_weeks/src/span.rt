@@ -1,0 +1,153 @@
+//! Max span per day: the hours from the start to the end of a day.
+//! Original: `generate.cpp`, `randomSwap`, "students max span per day" (line 18522) and "teachers max span per day" (29024).
+
+use generate_input::chance::draw_small;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{ends, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::rules::{Rules, rules_of};
+use speed_limits::teacher_hours::pick_first_or_last;
+
+/// The hours from the first to the last in `busy`.
+fn length(busy: u64) -> usize {
+    if busy == 0 {
+        return 0;
+    }
+    let (first, last) = ends(busy);
+    last.saturating_add(1).saturating_sub(first)
+}
+
+/// The same for a subgroup, whose day may have to start earlier than its activities do. Without late beginnings it starts at the first hour that is
+/// `open`, and else at the second at the latest.
+fn length_for(rules: Rules, busy: u64, open: u64) -> usize {
+    if busy == 0 {
+        return 0;
+    }
+    if !rules.early {
+        return length(busy);
+    }
+    let (first, last) = ends(busy);
+    let starts = if rules.early_limit != 0 && (open == 0 || first <= ends(open).0) {
+        first
+    } else {
+        // Without the first open hour, if that one isn't wanted.
+        let from = if rules.early_limit == 0 { open } else { open & open.wrapping_sub(1) };
+        if from == 0 {
+            return 0;
+        }
+        ends(from).0
+    };
+    last.saturating_add(1).saturating_sub(starts)
+}
+
+/// Takes activities from the end of the subgroup's day, or if that isn't possible from its start, until it is short enough.
+pub fn shorten_group(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if who < p.sizes.teachers {
+        return Ok(true);
+    }
+    let rules = rules_of(p, who - p.sizes.teachers, max);
+    let open = f.idle.get(who, t.day);
+    if length_for(rules, b.busy.get(who, t.day) | t.bits, open) <= max {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    while length_for(rules, week.busy_on(t.day), open) > max {
+        let Some(gone) = next_of_group(f, b, week, rng, t, who, rules, open)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// With early beginnings the first activity only goes if some days can start late and this one starts at the first hour that is open.
+fn next_of_group(
+    f: &Fixed, b: &Board, week: &Week, rng: &mut Rng, t: Trial, who: usize, rules: Rules, open: u64,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.now.sizes) × (b.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+    requires { t.day < week.now.sizes.days }
+    ensures { (act : ℕ) → result ≡ Ok (Some act) → act < week.now.sizes.acts }
+{
+    if !rules.early {
+        return pick_first_or_last(f, b, week, rng, t, who, t.day);
+    }
+    let last = week.end_of(f, b, t, who, t.day, true)?;
+    if last < week.sizes.acts {
+        return Ok(Some(last));
+    }
+    if rules.early_limit == 0 || open == 0 || !has(week.busy_on(t.day), ends(open).0) {
+        return Ok(None);
+    }
+    let first = week.end_of(f, b, t, who, t.day, false)?;
+    Ok(if first < week.sizes.acts { Some(first) } else { None })
+}
+
+/// Takes activities from the start or the end of the teacher's day until it is short enough. With `extra`, one day of the week can have one
+/// hour more.
+pub fn shorten_teacher(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, extra: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let more = max.saturating_add(1);
+    let new = length(b.busy.get(who, t.day) | t.bits);
+    if new <= max {
+        return Ok(true);
+    }
+    let other = if extra { longer_day(b, who, t.day, more) } else { None };
+    if extra && other.is_none() && new == more {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    while length(week.busy_on(t.day)) > max {
+        // If the week had no longer day before, the original doesn't use the extra hour here, though it could.
+        if length(week.busy_on(t.day)) == more {
+            if let Some(day) = other {
+                return shorten_one(f, b, week, rng, t, who, day);
+            }
+        }
+        let Some(gone) = pick_first_or_last(f, b, week, rng, t, who, t.day)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// The last other day with so many hours from start to end.
+fn longer_day(b: &Board, who: usize, day: usize, hours: usize) -> Option<usize>
+    requires { who < specs.people b.now.sizes }
+    ensures { (other : ℕ) → result ≡ Some other → other < b.now.sizes.days }
+{
+    let mut found = None;
+    for other in 0..b.sizes.days {
+        if other != day && length(b.busy.get(who, other)) == hours {
+            found = Some(other);
+        }
+    }
+    found
+}
+
+/// Two days have the extra hour: takes one activity from this day or from the other one, by a draw, or from the one where it is possible.
+fn shorten_one(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, other: usize) -> Result<bool, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (t.day < week.old.sizes.days) × (other < week.old.sizes.days) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (one, two) = if draw_small(rng, 2) == 0 { (t.day, other) } else { (other, t.day) };
+    let mut gone = pick_first_or_last(f, b, week, rng, t, who, one)?;
+    if gone.is_none() {
+        gone = pick_first_or_last(f, b, week, rng, t, who, two)?;
+    }
+    let Some(act) = gone else { return Ok(false) };
+    week.insert(act);
+    Ok(true)
+}

@@ -14,6 +14,7 @@ mod order;
 mod sort;
 pub mod weight;
 mod tests;
+mod weeks;
 
 use model::rules::Rules;
 use model::text::{Text, text};
@@ -28,6 +29,7 @@ use precompute_pairs::links::{self, Links};
 use precompute_pairs::relations::{self, Relations};
 use precompute_pairs::{conflicts, same_time};
 use precompute_rooms::{Rooms, wishes};
+use precompute_weeks::{Weeks, gaps as gaps_of_a_day, intervals, min_days, no_two_days, no, none, rest, span};
 
 /// Places are the internal ones: activities, teachers, subgroups. A slot is `day + hour * days`, as in the original.
 #[derive(Drop)]
@@ -79,6 +81,8 @@ pub struct Dense {
     pub relations: Relations,
     /// The weights of beginning the students' day, beginning and ending the teachers', and either end of the students' and teachers'.
     pub edges: Vec<Vec<i64>>,
+    pub teacher_weeks: Weeks,
+    pub subgroup_weeks: Weeks,
     pub rooms: Rooms,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
@@ -110,8 +114,10 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let off = times::not_allowed(internal, log)?;
     let students_days = days::students(internal, log)?;
     let subgroup_hours = hours::subgroup_hours(internal, &off, &students_days.max, log)?;
-    let students = students::limits(internal, log)?;
+    let mut students = students::limits(internal, log)?;
+    let students_gaps = gaps_of_a_day(internal, &mut students, log)?;
     let max_days = days::teachers(internal, log)?;
+    let no_two = no_two_days(internal, log)?;
     let teacher_hours = hours::teacher_hours(internal, &off, &max_days.max, log)?;
     let (gaps_weight, gaps_limit) = gaps::teachers(rules, internal, false, log)?;
     let (_, gaps_daily) = gaps::teachers(rules, internal, true, log)?;
@@ -119,12 +125,38 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let conflicts = conflicts::conflicts(internal, &links)?;
     let classes = same_time::classes(rules, internal, &conflicts, log)?;
     let teacher_max = max_hours::teachers(internal, &off, &teacher_hours, &max_days.max, log)?;
+    let teacher_hours_in = intervals(internal, true, true, log)?;
     let teacher_run = max_run::teachers(internal, log)?;
     let teachers_min = min_hours::teachers(internal, &teacher_hours, log)?;
+    let teacher_min_days = min_days(internal, &off.breaks, &off.teacher_off, &teacher_hours, &max_days.max, &teachers_min.0, log)?;
     let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, &students_days.max, log)?;
+    let subgroup_hours_in = intervals(internal, false, true, log)?;
     let subgroup_run = max_run::subgroups(internal, log)?;
     max_hours::check_durations(internal, &teacher_max, &teacher_run, &subgroup_max, &subgroup_run, log)?;
     let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
+    let teacher_days_in = intervals(internal, true, false, log)?;
+    let teacher_span = span(internal, true, &off.breaks, &off.teacher_off, &teacher_hours, &max_days.max, log)?;
+    let subgroup_days_in = intervals(internal, false, false, log)?;
+    let subgroup_span = span(internal, false, &off.breaks, &off.subgroup_off, &subgroup_hours, &students_days.max, log)?;
+    let teacher_weeks = Weeks {
+        gaps: none(internal.teachers),
+        span: teacher_span,
+        rest: rest(internal, true, log)?,
+        min_days: teacher_min_days,
+        no_two,
+        days_in: teacher_days_in,
+        hours_in: teacher_hours_in,
+    };
+    let count = internal.students.subgroups.len();
+    let subgroup_weeks = Weeks {
+        gaps: students_gaps,
+        span: subgroup_span,
+        rest: rest(internal, false, log)?,
+        min_days: none(count),
+        no_two: no(count),
+        days_in: subgroup_days_in,
+        hours_in: subgroup_hours_in,
+    };
     let relations = relations::relations(internal, log)?;
     hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
     hours::min_days_two_on_a_day(rules, internal, &off, &max_days.max, &students_days.max, log)?;
@@ -134,9 +166,9 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     contradictions::check(internal, &min_hours, &teacher_max, &subgroup_max, &teacher_hours, &subgroup_hours, log)?;
     // Two limits compress to the first if there is one, so the first says whether there is any.
     let (subgroup_counted, subgroups_of) =
-        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1], &min_hours.subgroup_weight)?;
+        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1, &subgroup_weeks.needed()], &min_hours.subgroup_weight)?;
     let (teacher_counted, counted_of) =
-        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1])?;
+        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed()])?;
     let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms)?;
     let mut edges = Vec::new();
     for edge in [Edge::BeginsStudents, Edge::BeginsTeachers, Edge::EndsTeachers, Edge::EitherStudents, Edge::EitherTeachers] {
@@ -179,6 +211,8 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         act_span,
         relations,
         edges,
+        teacher_weeks,
+        subgroup_weeks,
         rooms,
         breaks: off.breaks,
         teacher_off: off.teacher_off,

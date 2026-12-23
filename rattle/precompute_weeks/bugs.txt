@@ -1,0 +1,10 @@
+# Each makes an overflow or a bad index possible, so the build must refuse it.
+src/days.rt | *count = (*count).saturating_add(1); | *count += 1;
+src/days.rt | let Some(count) = out.get_mut(t) else { return Err(Stop::Internal(1437)) }; | let count = &mut out[t];
+src/days.rt | open = open.saturating_add(1); | open += 1;
+src/days.rt | i32::try_from(internal.days).unwrap_or(i32::MAX).saturating_mul(most) | internal.days as i32 * most
+src/intervals.rt | let Some(list) = out.get_mut(i) else { return Err(Stop::Internal(1401)) }; | let list = &mut out[i];
+src/span.rt | (max as i64).saturating_add(1) | (max + 1) as i64
+src/span.rt | digits(n.unsigned_abs()) | digits(n.abs() as u64)
+src/rest.rt | let Some(least) = (if circle { out.circle.get_mut(i) } else { out.line.get_mut(i) }) else { return Err(Stop::Internal(1421)) }; | let least = if circle { &mut out.circle[i] } else { &mut out.line[i] };
+src/lib.rt | if let Some(list) = self.hours_in.get(i) {\n                any = any || list.len() > 0;\n            } | any = any || self.hours_in[i].len() > 0;

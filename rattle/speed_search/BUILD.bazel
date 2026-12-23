@@ -9,6 +9,7 @@ rattle_library(
         "//speed_board",
         "//speed_limits",
         "//speed_ties",
+        "//speed_weeks",
         "//table",
         "@rattle//library/std",
     ],

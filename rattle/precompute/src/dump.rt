@@ -3,6 +3,7 @@
 //! Version 3, which the generator trial doesn't read, adds the limits on subgroups and min hours daily when a subgroup is
 //! counted, or a teacher has min or max hours daily, or a subgroup has max hours daily; else it is 2. Of each min hours array it has index 1 then index 0, which are the same.
 
+use crate::weeks::write_weeks;
 use crate::weight::threshold;
 use crate::{Dense, FULL};
 use model::number::{digits, write_int};
@@ -46,7 +47,7 @@ impl Out {
 }
 
 /// A number, with no space after it.
-fn num(out: &mut Out, n: u64) {
+pub fn num(out: &mut Out, n: u64) {
     add(&mut out.text, &digits(n));
     match i64::try_from(n) {
         Ok(value) => out.values.push(value),
@@ -65,12 +66,12 @@ fn space(out: &mut Out) {
     add(&mut out.text, b" ");
 }
 
-fn item(out: &mut Out, n: u64) {
+pub fn item(out: &mut Out, n: u64) {
     num(out, n);
     space(out);
 }
 
-fn list(out: &mut Out, items: &Vec<usize>) {
+pub fn list(out: &mut Out, items: &Vec<usize>) {
     num(out, items.len() as u64);
     for &x in items {
         space(out);
@@ -79,11 +80,11 @@ fn list(out: &mut Out, items: &Vec<usize>) {
     end(out);
 }
 
-fn end(out: &mut Out) {
+pub fn end(out: &mut Out) {
     add(&mut out.text, b"\n");
 }
 
-fn flag(b: bool) -> u64 {
+pub fn flag(b: bool) -> u64 {
     if b { 1 } else { 0 }
 }
 
@@ -104,11 +105,13 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 10 is version 9 and then more limits on the days and hours of a week.
     // Version 9 is version 8 and then the other relations between activities and the other ends of a day.
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let relations = has_relations(d);
+    let weeks = d.teacher_weeks.are_used() || d.subgroup_weeks.are_used();
+    let relations = weeks || has_relations(d);
     let ends = relations || has_ends(d);
     let more = ends || has_more(d);
     let roomy = more || d.rooms.are_used();
@@ -118,7 +121,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -260,6 +263,10 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     }
     if relations {
         write_relations(&mut out, d)?;
+    }
+    if weeks {
+        write_weeks(&mut out, &d.teacher_weeks);
+        write_weeks(&mut out, &d.subgroup_weeks);
     }
     if out.too_large {
         return Err(Stop::Internal(703));
@@ -478,7 +485,7 @@ fn write_rooms(out: &mut Out, rooms: &Rooms) -> Result<(), Stop> {
     Ok(())
 }
 
-fn ints(out: &mut Out, items: &Vec<i32>) {
+pub fn ints(out: &mut Out, items: &Vec<i32>) {
     for &n in items {
         int(out, n);
     }

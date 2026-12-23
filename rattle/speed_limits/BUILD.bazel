@@ -4,6 +4,7 @@ rattle_library(
     name = "speed_limits",
     visibility = [
         "//speed_search:__subpackages__",
+        "//speed_weeks:__subpackages__",
     ],
     deps = [
         "//generate_input",

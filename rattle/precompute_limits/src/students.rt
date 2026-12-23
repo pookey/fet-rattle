@@ -46,7 +46,7 @@ fn apply(weights: &mut Vec<i64>, limits: &mut Vec<i32>, subgroups: &Option<Vec<u
     Ok(())
 }
 
-const GAPS_WEIGHT: &[u8] = b"Cannot optimize for subgroup %1, because you have a max gaps constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint max gaps or existing with 100% weight for it. Please modify your data correspondingly and try again";
+pub const GAPS_WEIGHT: &[u8] = b"Cannot optimize for subgroup %1, because you have a max gaps constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint max gaps or existing with 100% weight for it. Please modify your data correspondingly and try again";
 const EARLY_WEIGHT: &[u8] = b"Cannot optimize for subgroup %1, because you have an early max beginnings at second hour constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint early m.b.a.s.h. or existing with 100% weight for it. Please modify your data correspondingly and try again";
 const EARLY_DAYS: &[u8] = b"Cannot optimize for subgroup %1, because early max beginnings at second hour constraint has max beginnings at second hour %2, and the number of days per week is %3, which is less. It must be that the number of days per week must be greater or equal with the max beginnings at second hour\nPlease modify your data correspondingly and try again";
 

@@ -1,0 +1,91 @@
+//! Min resting hours, from the end of a day to the start of the next one.
+//! Original: `generate.cpp`, `randomSwap`, "students min resting hours" (line 19180) and "teachers min resting hours" (29511).
+
+use crate::intervals::clear_hour;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use speed_board::masks::ends;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use table::Row;
+
+/// Clears the first hours of the next day, if the activity is near the end of this one, and the last hours of the day before, if it is near the
+/// start. With `circle` the first day comes after the last.
+pub fn keep_rest(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, least: usize, circle: bool, who: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if least == NONE || t.bits == 0 {
+        return Ok(true);
+    }
+    let (days, hours) = (p.sizes.days, usize::min(p.sizes.hours, 64));
+    let (first, last) = ends(t.bits);
+    let next = if t.day + 1 < days { t.day + 1 } else { 0 };
+    let before = if t.day > 0 { t.day - 1 } else { days - 1 };
+    let mut after_it: usize = 0;
+    if circle || t.day + 1 < days {
+        after_it = least.saturating_sub(free_hours(f, b, &week.found, t, who, last + 1, hours, true)?);
+    }
+    let mut before_it: usize = 0;
+    if circle || t.day > 0 {
+        before_it = least.saturating_sub(free_hours(f, b, &week.found, t, who, 0, first, false)?);
+    }
+    // The original looks at both sides before it takes anything away. If the first side clears the second too, it finds nothing to take there
+    // and gives up, which only a circle of two days can cause.
+    let (end, start) = (usize::min(after_it, hours), hours.saturating_sub(before_it));
+    let (end_busy, start_busy) = (is_busy(p, f, b, &week.found, who, next, 0, end)?, is_busy(p, f, b, &week.found, who, before, start, hours)?);
+    if end_busy && !clear_part(p, f, b, week, who, next, 0, end, false)? {
+        return Ok(false);
+    }
+    if !start_busy {
+        return Ok(true);
+    }
+    Ok(is_busy(p, f, b, &week.found, who, before, start, hours)? && clear_part(p, f, b, week, who, before, start, hours, true)?)
+}
+
+/// How many hours of this day from `from` up to `to` are free, counted from the start or from the end until one that isn't.
+fn free_hours(f: &Fixed, b: &Board, found: &Row, t: Trial, who: usize, from: usize, to: usize, from_end: bool) -> Result<usize, Stop>
+    requires { (f.now.sizes ≡ b.now.sizes) × (who < specs.people b.now.sizes) × (t.day < b.now.sizes.days) × (to ≤ 64) }
+{
+    let mut count: usize = 0;
+    for step in 0..to.saturating_sub(from) {
+        let hour = if from_end { to - 1 - step } else { from + step };
+        let act = b.at(f, who, t.day, hour)?;
+        if act < b.sizes.acts && !found.contains(act) {
+            return Ok(count);
+        }
+        count = count.saturating_add(1);
+    }
+    Ok(count)
+}
+
+/// Whether these hours have an activity that isn't going yet.
+fn is_busy(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usize, from: usize, to: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    requires { (day < p.now.sizes.days) × (to ≤ 64) }
+{
+    for hour in from..to {
+        let act = b.at(f, who, day, hour)?;
+        if act < p.sizes.acts && !found.contains(act) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Adds the activities in these hours to those that go, from the first hour on or from the last. False if one can't be moved.
+fn clear_part(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, who: usize, day: usize, from: usize, to: usize, from_end: bool,
+) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
+    requires { (day < p.now.sizes.days) × (to ≤ 64) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for step in 0..to.saturating_sub(from) {
+        let hour = if from_end { to - 1 - step } else { from + step };
+        if !clear_hour(p, f, b, week, who, day, hour)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
