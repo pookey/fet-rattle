@@ -1,5 +1,5 @@
 //! More limits on the days and hours of a teacher's or a subgroup's week, all at 100%: days and hours in an interval, span and gaps per day,
-//! resting hours, min days, and no two consecutive days. Each function says whether an activity can be where it is tried, and adds what else
+//! resting hours, min days, and no two consecutive days; and those of mornings, afternoons and real days. Each function says whether an activity can be where it is tried, and adds what else
 //! has to go for that.
 //!
 //! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
@@ -11,13 +11,16 @@
 #![never_panics]
 
 mod days;
+mod halves;
 mod intervals;
 mod rest;
 mod span;
 
 use generate_input::extra::NONE;
+use generate_input::half_weeks::HalfWeekly;
 use generate_input::weeks::Weekly;
 use generate_input::{Problem, Stop};
+pub use halves::break_threes;
 use rng::Rng;
 use speed_board::{Board, Fixed, Trial};
 use speed_limits::Week;
@@ -32,6 +35,17 @@ pub enum Rule {
     HoursIn,
     NoTwoDays,
     MinDays,
+}
+
+/// The same for those of mornings and afternoons.
+#[derive(Clone, Copy)]
+pub enum HalfRule {
+    Three,
+    RealDays,
+    Afternoons,
+    Mornings,
+    MorningsIn,
+    AfternoonsIn,
 }
 
 /// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
@@ -62,6 +76,53 @@ pub fn keep_week(
     Ok(true)
 }
 
+/// `keep_week` for mornings and afternoons.
+pub fn keep_half_week(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: HalfRule, teachers: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if teachers {
+        let of = &f.limited.teacher_weeks;
+        for place in of.start(t.act)..of.end(t.act) {
+            let who = of.get(place);
+            if !keep_one_half(p, f, b, week, rng, t, rule, &p.extra.half_weeks.teachers, who, who)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let of = &f.limited.group_weeks;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !keep_one_half(p, f, b, week, rng, t, rule, &p.extra.half_weeks.subgroups, group, p.sizes.teachers + group)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn keep_one_half(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: HalfRule, limits: &HalfWeekly, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let morning = t.day % 2 == 0;
+    match rule {
+        HalfRule::Three => {
+            let three = limits.three.get(one);
+            Ok(three == NONE || halves::break_run(p, b, week, rng, t, who, three == 1)?)
+        }
+        HalfRule::RealDays => halves::free_a_real_day(p, b, week, rng, t, who, limits.real_days.get(one)),
+        HalfRule::Afternoons => Ok(morning || halves::free_a_half(p, b, week, rng, t, who, limits.afternoons.get(one))?),
+        HalfRule::Mornings => Ok(!morning || halves::free_a_half(p, b, week, rng, t, who, limits.mornings.get(one))?),
+        HalfRule::MorningsIn => Ok(!morning || intervals::keep_days(p, f, b, week, rng, t, &limits.mornings_in, one, who, true)?),
+        HalfRule::AfternoonsIn => Ok(morning || intervals::keep_days(p, f, b, week, rng, t, &limits.afternoons_in, one, who, true)?),
+    }
+}
+
 /// The same for one person: `one` is its place in `limits`, and `who` that among all people.
 fn keep_one(
     p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, limits: &Weekly, one: usize, who: usize,
@@ -70,7 +131,7 @@ fn keep_one(
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     match rule {
-        Rule::DaysIn => intervals::keep_days(p, f, b, week, rng, t, &limits.days, one, who),
+        Rule::DaysIn => intervals::keep_days(p, f, b, week, rng, t, &limits.days, one, who, false),
         Rule::HoursIn => intervals::keep_hours(p, f, b, week, rng, t, &limits.hours, one, who),
         Rule::Span => {
             let max = limits.span.get(one);

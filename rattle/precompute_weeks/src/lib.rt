@@ -7,12 +7,14 @@
 #![total]
 
 mod days;
+pub mod halves;
 mod intervals;
 mod rest;
 mod span;
 
 pub use days::{gaps, min_days, no_two_days};
-pub use intervals::{Interval, intervals};
+pub use halves::HalfWeeks;
+pub use intervals::{Interval, Kind, intervals};
 pub use rest::{Rest, rest};
 pub use span::{Span, span};
 

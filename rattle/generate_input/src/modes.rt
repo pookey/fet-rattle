@@ -49,9 +49,13 @@ impl Modes {
         }
     }
 
-    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Modes, ReadError>
+    /// None in a version before 15.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Modes, ReadError>
         ensures { (modes : types.modes-Modes) → result ≡ Ok modes → modes.sizes ≡ sizes }
     {
+        if version < 15 {
+            return Ok(Modes::none(sizes));
+        }
         let mode = from.below(TERMS + 1)?;
         let days = from.below(ANY)?;
         let term_hours = from.limits(sizes.teachers, ANY)?;

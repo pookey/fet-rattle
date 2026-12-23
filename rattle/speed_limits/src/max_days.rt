@@ -36,6 +36,18 @@ impl Day {
         Day { occupied: true, can_empty: true, count: acts, least: INF, sum: INF, rank: acts }
     }
 
+    /// This day and another one as if they were one.
+    pub fn and(&self, other: Day) -> Day {
+        Day {
+            occupied: self.occupied || other.occupied,
+            can_empty: (self.can_empty || !self.occupied) && (other.can_empty || !other.occupied) && (self.occupied || other.occupied),
+            count: self.count.saturating_add(other.count),
+            least: usize::min(self.least, other.least),
+            sum: self.sum.saturating_add(other.sum),
+            rank: usize::min(self.rank, other.rank),
+        }
+    }
+
     /// Counts an activity that can go.
     pub fn add(&mut self, b: &Board, act: usize) -> Result<(), Stop>
         requires { act < b.now.sizes.acts }
@@ -159,7 +171,7 @@ impl Choice {
     }
 
     /// The activities that this person has on the day that `pick` gives have to go. False if it gives none.
-    fn empty_one(&self, b: &Board, week: &mut Week, rng: &mut Rng, who: usize) -> Result<bool, Stop>
+    pub fn empty_one(&self, b: &Board, week: &mut Week, rng: &mut Rng, who: usize) -> Result<bool, Stop>
         requires { b.now.sizes ≡ week.old.sizes }
         ensures { week.new.sizes ≡ week.old.sizes }
     {

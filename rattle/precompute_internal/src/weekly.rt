@@ -1,5 +1,5 @@
 //! Limits on the days and hours of one person's week: days and hours in an interval of the day, span and gaps per day, resting hours, min days,
-//! and no two consecutive days.
+//! no two consecutive days, and in the mode for mornings and afternoons how many of those and of real days, also after each other.
 //! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherIntervalMaxDaysPerWeek` (line 27689), of the three others
 //! of that name, and of the constraints of `TYPES`. Those for all teachers or students have no internal structure, but for the interval.
 
@@ -11,11 +11,19 @@ use model::rules::{Constraint, Rules};
 use model::text::{Text, add, same, text};
 use model_schema::kind;
 
+/// Which half days count, in the mode for mornings and afternoons. `Both` are all days, or real days.
+#[derive(Clone, Copy)]
+pub enum Half {
+    Morning,
+    Afternoon,
+    Both,
+}
+
 /// What is limited. An interval is from an hour up to, but not with, another one.
 #[derive(Clone, Copy)]
 pub enum Weekly {
-    /// The days with an activity in this interval.
-    DaysIn(usize, usize),
+    /// The days, mornings or afternoons with an activity in this interval.
+    DaysIn(Half, usize, usize),
     /// The hours of a day in this interval.
     HoursIn(usize, usize),
     /// The hours from the start to the end of a day. With `true` one day can have one more.
@@ -28,6 +36,12 @@ pub enum Weekly {
     MinDays,
     /// No limit: the day before and the day after one with activities are free.
     NoTwoDays,
+    /// The mornings, afternoons or real days with an activity.
+    MaxDays(Half),
+    /// No limit: at most three half days after each other have activities. With `true` there can be four from an afternoon on.
+    Three(bool),
+    /// No limit: at most two mornings, or two afternoons, after each other have activities.
+    Two(Half),
 }
 
 /// One such constraint.
@@ -52,20 +66,23 @@ struct Shape {
 
 #[derive(Clone, Copy)]
 enum Type {
-    DaysIn,
+    DaysIn(Half),
     HoursIn,
     Span,
     Rest,
     Gaps,
     MinDays,
     NoTwoDays,
+    MaxDays(Half),
+    Three,
+    Two(Half),
 }
 
-const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 22] = [
-    (b"TeacherIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn),
-    (b"TeachersIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn),
-    (b"StudentsSetIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn),
-    (b"StudentsIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn),
+const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 50] = [
+    (b"TeacherIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn(Half::Both)),
+    (b"TeachersIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Both)),
+    (b"StudentsSetIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Both)),
+    (b"StudentsIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn(Half::Both)),
     (b"TeacherMaxHoursDailyInInterval", true, Some(0), 1, Type::HoursIn),
     (b"TeachersMaxHoursDailyInInterval", true, None, 0, Type::HoursIn),
     (b"StudentsSetMaxHoursDailyInInterval", false, Some(0), 1, Type::HoursIn),
@@ -84,6 +101,34 @@ const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 22] = [
     (b"TeachersMinDaysPerWeek", true, None, 0, Type::MinDays),
     (b"TeacherNoTwoConsecutiveDays", true, Some(0), 1, Type::NoTwoDays),
     (b"TeachersNoTwoConsecutiveDays", true, None, 0, Type::NoTwoDays),
+    (b"TeacherMaxMorningsPerWeek", true, Some(0), 1, Type::MaxDays(Half::Morning)),
+    (b"TeachersMaxMorningsPerWeek", true, None, 0, Type::MaxDays(Half::Morning)),
+    (b"StudentsSetMaxMorningsPerWeek", false, Some(0), 1, Type::MaxDays(Half::Morning)),
+    (b"StudentsMaxMorningsPerWeek", false, None, 0, Type::MaxDays(Half::Morning)),
+    (b"TeacherMaxAfternoonsPerWeek", true, Some(0), 1, Type::MaxDays(Half::Afternoon)),
+    (b"TeachersMaxAfternoonsPerWeek", true, None, 0, Type::MaxDays(Half::Afternoon)),
+    (b"StudentsSetMaxAfternoonsPerWeek", false, Some(0), 1, Type::MaxDays(Half::Afternoon)),
+    (b"StudentsMaxAfternoonsPerWeek", false, None, 0, Type::MaxDays(Half::Afternoon)),
+    (b"TeacherMaxRealDaysPerWeek", true, Some(0), 1, Type::MaxDays(Half::Both)),
+    (b"TeachersMaxRealDaysPerWeek", true, None, 0, Type::MaxDays(Half::Both)),
+    (b"StudentsSetMaxRealDaysPerWeek", false, Some(0), 1, Type::MaxDays(Half::Both)),
+    (b"StudentsMaxRealDaysPerWeek", false, None, 0, Type::MaxDays(Half::Both)),
+    (b"TeacherMaxThreeConsecutiveDays", true, Some(0), 1, Type::Three),
+    (b"TeachersMaxThreeConsecutiveDays", true, None, 0, Type::Three),
+    (b"StudentsSetMaxThreeConsecutiveDays", false, Some(0), 1, Type::Three),
+    (b"StudentsMaxThreeConsecutiveDays", false, None, 0, Type::Three),
+    (b"TeacherMaxTwoConsecutiveMornings", true, Some(0), 1, Type::Two(Half::Morning)),
+    (b"TeachersMaxTwoConsecutiveMornings", true, None, 0, Type::Two(Half::Morning)),
+    (b"TeacherMaxTwoConsecutiveAfternoons", true, Some(0), 1, Type::Two(Half::Afternoon)),
+    (b"TeachersMaxTwoConsecutiveAfternoons", true, None, 0, Type::Two(Half::Afternoon)),
+    (b"TeacherMorningIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn(Half::Morning)),
+    (b"TeachersMorningIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Morning)),
+    (b"StudentsSetMorningIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Morning)),
+    (b"StudentsMorningIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn(Half::Morning)),
+    (b"TeacherAfternoonIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn(Half::Afternoon)),
+    (b"TeachersAfternoonIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Afternoon)),
+    (b"StudentsSetAfternoonIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Afternoon)),
+    (b"StudentsAfternoonIntervalMaxDaysPerWeek", false, None, 0, Type::DaysIn(Half::Afternoon)),
 ];
 
 fn shape(c: &Constraint) -> Option<Shape> {
@@ -107,19 +152,21 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
     let mut most = 0;
     let what = match shape.kind {
         Type::NoTwoDays => Weekly::NoTwoDays,
-        Type::DaysIn | Type::HoursIn => {
+        Type::Two(half) => Weekly::Two(half),
+        Type::Three => Weekly::Three(flag(c, shape.first)?),
+        Type::DaysIn(_) | Type::HoursIn => {
             most = int(c, shape.first.saturating_add(2))?;
             let (Ok(start), Ok(end)) = (usize::try_from(int(c, shape.first)?), usize::try_from(int(c, second)?)) else {
                 return Err(Stop::Internal(25));
             };
             match shape.kind {
-                Type::HoursIn => Weekly::HoursIn(start, end),
-                _ => {
-                    if !is_interval(rules, internal, c, &shape, start, end, log) {
+                Type::DaysIn(half) => {
+                    if !is_interval(rules, internal, c, &shape, half, start, end, log) {
                         return Ok(None);
                     }
-                    Weekly::DaysIn(start, end)
+                    Weekly::DaysIn(half, start, end)
                 }
+                _ => Weekly::HoursIn(start, end),
             }
         }
         _ => {
@@ -127,6 +174,7 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
             match shape.kind {
                 Type::Gaps => Weekly::Gaps,
                 Type::MinDays => Weekly::MinDays,
+                Type::MaxDays(half) => Weekly::MaxDays(half),
                 Type::Rest => rest(internal, flag(c, if shape.teachers || shape.name.is_none() { second } else { 2 })?)?,
                 _ => Weekly::Span(shape.teachers && flag(c, second)?),
             }
@@ -165,16 +213,24 @@ fn rest(internal: &Internal, circle: bool) -> Result<Weekly, Stop> {
 /// How the original's messages name the types of a set of students.
 fn set_type(kind: Type) -> &'static [u8] {
     match kind {
-        Type::DaysIn => b"students set interval max days per week",
+        Type::DaysIn(Half::Both) => b"students set interval max days per week",
+        Type::DaysIn(Half::Morning) => b"students set morning interval max days per week",
+        Type::DaysIn(Half::Afternoon) => b"students set afternoon interval max days per week",
         Type::HoursIn => b"students set max hours daily in hourly interval",
         Type::Span => b"students set max span per day",
         Type::Rest => b"students set min resting hours",
         Type::Gaps => b"students set max gaps per day",
-        Type::MinDays | Type::NoTwoDays => b"",
+        Type::MaxDays(Half::Both) => b"students set max real days per week",
+        Type::MaxDays(Half::Morning) => b"students set max mornings per week",
+        Type::MaxDays(Half::Afternoon) => b"students set max afternoons per week",
+        Type::Three => b"students set max three consecutive days",
+        Type::MinDays | Type::NoTwoDays | Type::Two(_) => b"",
     }
 }
 
-fn is_interval(rules: &Rules, internal: &Internal, c: &Constraint, shape: &Shape, start: usize, end: usize, log: &mut Log) -> bool {
+fn is_interval(
+    rules: &Rules, internal: &Internal, c: &Constraint, shape: &Shape, half: Half, start: usize, end: usize, log: &mut Log,
+) -> bool {
     let wrong: &[u8] = if start >= end {
         b" interval max days per week is wrong because start hour >= end hour. Please correct it. Constraint is:\n"
     } else if end > internal.hours {
@@ -190,6 +246,12 @@ fn is_interval(rules: &Rules, internal: &Internal, c: &Constraint, shape: &Shape
     };
     let mut start = text(b"Constraint ");
     add(&mut start, whose);
+    let part: &[u8] = match half {
+        Half::Morning => b" morning",
+        Half::Afternoon => b" afternoon",
+        Half::Both => b"",
+    };
+    add(&mut start, part);
     add(&mut start, wrong);
     let description = model_describe::long(rules, c);
     log.inform(true, b"FET warning", with_description(&start, &description));

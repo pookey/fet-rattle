@@ -1,0 +1,200 @@
+//! The limits that only the mode for mornings and afternoons has: there days 0, 2, 4 and so on are mornings, and the day after each is its
+//! afternoon. The original has a copy of the code for teachers and one for students.
+//! Original: `generate.cpp`, `randomSwap`, "teachers max two consecutive mornings/afternoons" (line 15551), and for students and then teachers
+//! "max three consecutive days" (16347, 26533), "max real days per week" (16717, 26901), "max afternoons per week" (17425, 27926) and "max
+//! mornings per week" (17617, 28118).
+
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::max_days::{Choice, Day, look_at};
+use table::Row;
+
+/// At most `max` mornings with an activity if the activity is tried in a morning, or afternoons in an afternoon. If they are too many, one of
+/// the others has to become empty. False if none can.
+pub fn free_a_half(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if max == NONE {
+        return Ok(true);
+    }
+    let mut occupied: usize = 1;
+    let mut choice = Choice::new(p.sizes, t.level);
+    for day in 0..p.sizes.days {
+        if day != t.day && day % 2 == t.day % 2 {
+            let stats = look_at(p, b, &week.found, who, day)?;
+            if stats.occupied {
+                occupied = occupied.saturating_add(1);
+            }
+            choice.add(day, stats);
+        }
+    }
+    if occupied <= max { Ok(true) } else { choice.empty_one(b, week, rng, who) }
+}
+
+/// The same for real days, of which both halves have to become empty.
+pub fn free_a_real_day(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if max == NONE {
+        return Ok(true);
+    }
+    let mut occupied: usize = 1;
+    let mut choice = Choice::new(p.sizes, t.level);
+    for real in 0..p.sizes.days / 2 {
+        if real != t.day / 2 {
+            let stats = look_at_both(p, b, &week.found, who, real)?;
+            if stats.occupied {
+                occupied = occupied.saturating_add(1);
+            }
+            choice.add(real, stats);
+        }
+    }
+    if occupied <= max {
+        return Ok(true);
+    }
+    // The original has `assert(maxDays>0)` when there are too many days.
+    if max == 0 {
+        return Err(Stop::Internal(77));
+    }
+    let Some(real) = choice.pick(rng)? else { return Ok(false) };
+    let morning = real.saturating_mul(2);
+    week.take_day(b, who, morning)?;
+    week.take_day(b, who, morning.saturating_add(1))?;
+    Ok(true)
+}
+
+/// What both halves of a real day have, without the activities in `found`.
+fn look_at_both(p: &Problem, b: &Board, found: &Row, who: usize, real: usize) -> Result<Day, Stop>
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let morning = real.saturating_mul(2);
+    Ok(look_at(p, b, found, who, morning)?.and(look_at(p, b, found, who, morning.saturating_add(1))?))
+}
+
+/// At most three half days after each other have activities. With `exception` there can be four, from an afternoon to a morning. While the
+/// activity's day is in a longer run, one of its other days has to become empty.
+pub fn break_run(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, exception: bool) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for _ in 0..p.sizes.days {
+        let (first, last) = run_around(p, b, &week.found, t.day, who)?;
+        let more = last.saturating_sub(first);
+        if more < 3 || exception && more == 3 && first % 2 == 1 {
+            return Ok(true);
+        }
+        let mut choice = Choice::new(p.sizes, t.level);
+        for day in first..last.saturating_add(1) {
+            if day != t.day {
+                choice.add(day, look_at(p, b, &week.found, who, day)?);
+            }
+        }
+        if !choice.empty_one(b, week, rng, who)? {
+            return Ok(false);
+        }
+    }
+    // Each time a day of the run became empty.
+    Err(Stop::Internal(78))
+}
+
+/// The first and the last day of those with activities around this one.
+fn run_around(p: &Problem, b: &Board, found: &Row, day: usize, who: usize) -> Result<(usize, usize), Stop>
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let (mut first, mut last) = (day, day);
+    while first > 0 && look_at(p, b, found, who, first - 1)?.occupied {
+        first -= 1;
+    }
+    while last.saturating_add(1) < p.sizes.days && look_at(p, b, found, who, last.saturating_add(1))?.occupied {
+        last = last.saturating_add(1);
+    }
+    Ok((first, last))
+}
+
+/// What happened to two days that can't both have activities.
+#[derive(Clone, Copy)]
+enum Pair {
+    /// One of them was empty already.
+    Free,
+    /// The first of them, or the second, became empty.
+    First,
+    Second,
+    /// Neither can become empty.
+    Stuck,
+}
+
+/// At most two mornings, or two afternoons, after each other have activities, for each of the activity's teachers with such a limit.
+pub fn break_threes(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let limits = &p.extra.half_weeks.teachers;
+    // Whether the days further away are looked at. The original sets `d_first` and `d_last` before the loop over the teachers, so what it
+    // finds for one of them stays for the next.
+    let mut further = (true, true);
+    let of = &f.limited.teacher_weeks;
+    for place in of.start(t.act)..of.end(t.act) {
+        let who = of.get(place);
+        let limited = if t.day % 2 == 0 { limits.two_mornings.get(who) } else { limits.two_afternoons.get(who) };
+        if limited == 1 && !break_three(p, f, b, week, rng, t, who, &mut further)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for one teacher: the days on both sides, then the two before, and then the two after.
+fn break_three(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, further: &mut (bool, bool),
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (after, last) = (t.day.saturating_add(2), t.day.saturating_add(4));
+    if t.day >= 2 && after < p.sizes.days {
+        match empty_either(p, f, b, week, rng, t, who, t.day - 2, after)? {
+            Pair::Stuck => return Ok(false),
+            Pair::First => *further = (false, true),
+            Pair::Second => *further = (true, false),
+            Pair::Free => {}
+        }
+    }
+    if further.0 && t.day >= 4 && is_stuck(empty_either(p, f, b, week, rng, t, who, t.day - 4, t.day - 2)?) {
+        return Ok(false);
+    }
+    Ok(!further.1 || last >= p.sizes.days || !is_stuck(empty_either(p, f, b, week, rng, t, who, after, last)?))
+}
+
+fn is_stuck(pair: Pair) -> bool {
+    match pair {
+        Pair::Stuck => true,
+        _ => false,
+    }
+}
+
+/// If both days have activities, one of them has to become empty.
+fn empty_either(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, first: usize, second: usize,
+) -> Result<Pair, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (one, other) = (look_at(p, b, &week.found, who, first)?, look_at(p, b, &week.found, who, second)?);
+    if !one.occupied || !other.occupied {
+        return Ok(Pair::Free);
+    }
+    let mut choice = Choice::new(p.sizes, t.level);
+    choice.add(first, one);
+    choice.add(second, other);
+    let Some(day) = choice.pick(rng)? else { return Ok(Pair::Stuck) };
+    if day >= p.sizes.days {
+        return Err(Stop::Internal(79));
+    }
+    week.take_hours(p, f, b, who, day)?;
+    Ok(if day == first { Pair::First } else { Pair::Second })
+}

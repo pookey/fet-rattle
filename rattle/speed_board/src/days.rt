@@ -147,13 +147,14 @@ fn list_people(p: &Problem) -> Lists
             let who = p.teachers_of.get(place);
             if p.extra.days.max.get(who) != NONE || p.extra.weeks.teachers.no_two.get(who) == 1 || teachers.get(who) == 1
                 || p.extra.modes.term_hours.get(who) != NONE || p.extra.modes.halves.both.get(who) != NONE
+                || p.extra.half_weeks.teachers.needs_days(who)
             {
                 people.push(who);
             }
         }
         for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
             let who = p.subgroups_of.get(place);
-            if p.extra.student_days.max.get(who) != NONE || subgroups.get(who) == 1 {
+            if p.extra.student_days.max.get(who) != NONE || subgroups.get(who) == 1 || p.extra.half_weeks.subgroups.needs_days(who) {
                 people.push(p.sizes.teachers + who);
             }
         }

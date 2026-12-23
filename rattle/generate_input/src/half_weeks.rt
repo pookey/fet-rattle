@@ -1,0 +1,107 @@
+//! What version 16 of the input adds: the limits on each teacher's and each subgroup's mornings, afternoons and real days, all at 100%.
+//! Original, in `generate_pre.cpp`: `...MaxMorningsPerWeekMaxMornings`, `...MaxAfternoonsPerWeekMaxAfternoons`, `...MaxRealDaysPerWeekMaxDays`,
+//! `...MaxThreeConsecutiveDaysPercentages` and `...AllowAMAMException`, `teachersMaxTwoConsecutiveMorningsPercentage` and `...Afternoons...`,
+//! `...MorningIntervalMaxDaysPerWeek...` and `...AfternoonIntervalMaxDaysPerWeek...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::weeks::Intervals;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+/// The limits of `count` teachers or subgroups, `NONE` where there isn't one.
+#[derive(Drop)]
+pub struct HalfWeekly {
+    pub count: usize,
+    /// The most mornings, afternoons and real days with an activity.
+    pub mornings: Row,
+    pub afternoons: Row,
+    pub real_days: Row,
+    /// 0 if at most three half days after each other can have activities, and 1 if there can also be four from an afternoon on.
+    pub three: Row,
+    /// Whether at most two mornings, or two afternoons, after each other can have activities.
+    pub two_mornings: Row,
+    pub two_afternoons: Row,
+    /// The most mornings, or afternoons, with something in an interval.
+    pub mornings_in: Intervals,
+    pub afternoons_in: Intervals,
+    ghost fits: { specs.HalfWeeklyFit count mornings afternoons real_days three two_mornings two_afternoons },
+    ghost same: { (mornings_in.count ≡ count) × (afternoons_in.count ≡ count) },
+}
+
+#[derive(Drop)]
+pub struct HalfWeeks {
+    pub sizes: Sizes,
+    pub teachers: HalfWeekly,
+    pub subgroups: HalfWeekly,
+    ghost same: { (teachers.count ≡ sizes.teachers) × (subgroups.count ≡ sizes.subgroups) },
+}
+
+impl HalfWeekly {
+    fn none(count: usize) -> HalfWeekly
+        ensures { result.count ≡ count }
+    {
+        HalfWeekly {
+            count,
+            mornings: Row::new(count, ANY, NONE),
+            afternoons: Row::new(count, ANY, NONE),
+            real_days: Row::new(count, ANY, NONE),
+            three: Row::new(count, ANY, NONE),
+            two_mornings: Row::new(count, 2, 0),
+            two_afternoons: Row::new(count, 2, 0),
+            mornings_in: Intervals::none(count),
+            afternoons_in: Intervals::none(count),
+        }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<HalfWeekly, ReadError>
+        ensures { (weekly : types.half_weeks-HalfWeekly) → result ≡ Ok weekly → weekly.count ≡ count }
+    {
+        let mornings = from.limits(count, ANY)?;
+        let afternoons = from.limits(count, ANY)?;
+        let real_days = from.limits(count, ANY)?;
+        let three = from.limits(count, ANY)?;
+        let two_mornings = from.row(count, 2)?;
+        let two_afternoons = from.row(count, 2)?;
+        let mornings_in = Intervals::read(from, count)?;
+        let afternoons_in = Intervals::read(from, count)?;
+        Ok(HalfWeekly { count, mornings, afternoons, real_days, three, two_mornings, two_afternoons, mornings_in, afternoons_in })
+    }
+
+    /// Whether the person has a limit for which the activities of its days are looked at, and not only their hours.
+    pub fn needs_days(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.mornings.get(who) != NONE || self.afternoons.get(who) != NONE || self.real_days.get(who) != NONE || self.three.get(who) != NONE
+            || self.two_mornings.get(who) == 1 || self.two_afternoons.get(who) == 1
+    }
+
+    /// Whether the person has any limit of these.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.needs_days(who) || self.mornings_in.of.start(who) < self.mornings_in.of.end(who)
+            || self.afternoons_in.of.start(who) < self.afternoons_in.of.end(who)
+    }
+}
+
+impl HalfWeeks {
+    pub fn none(sizes: Sizes) -> HalfWeeks
+        ensures { result.sizes ≡ sizes }
+    {
+        HalfWeeks { sizes, teachers: HalfWeekly::none(sizes.teachers), subgroups: HalfWeekly::none(sizes.subgroups) }
+    }
+
+    /// None in a version before 16.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<HalfWeeks, ReadError>
+        ensures { (weeks : types.half_weeks-HalfWeeks) → result ≡ Ok weeks → weeks.sizes ≡ sizes }
+    {
+        if version < 16 {
+            return Ok(HalfWeeks::none(sizes));
+        }
+        let teachers = HalfWeekly::read(from, sizes.teachers)?;
+        let subgroups = HalfWeekly::read(from, sizes.subgroups)?;
+        Ok(HalfWeeks { sizes, teachers, subgroups })
+    }
+}

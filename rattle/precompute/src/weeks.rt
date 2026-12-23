@@ -1,7 +1,7 @@
-//! What version 10 of the dump adds: `trialDump` in `oracle/trial/trial.inc`, under `if(weeks)`.
+//! What version 10 of the dump adds: `trialDump` in `oracle/trial/trial.inc`, under `if(weeks)`; and version 16, under `if(halves)`.
 
 use crate::dump::{Out, end, flag, ints, item, list, num};
-use precompute_weeks::{Interval, Weeks};
+use precompute_weeks::{HalfWeeks, Interval, Weeks};
 
 /// The limits of the teachers or of the subgroups.
 pub fn write_weeks(out: &mut Out, w: &Weeks) {
@@ -14,6 +14,17 @@ pub fn write_weeks(out: &mut Out, w: &Weeks) {
     flags(out, &w.no_two);
     write_intervals(out, &w.days_in);
     write_intervals(out, &w.hours_in);
+}
+
+/// The limits on mornings, afternoons and real days of the teachers or of the subgroups.
+pub fn write_halves(out: &mut Out, h: &HalfWeeks) {
+    for limits in [&h.mornings, &h.afternoons, &h.real_days, &h.three] {
+        ints(out, limits);
+    }
+    flags(out, &h.two_mornings);
+    flags(out, &h.two_afternoons);
+    write_intervals(out, &h.mornings_in);
+    write_intervals(out, &h.afternoons_in);
 }
 
 fn flags(out: &mut Out, items: &Vec<bool>) {

@@ -65,3 +65,5 @@ src/board.rt | if place < self.undo_reals.len() { self.undo_reals.get(place) } e
 src/slotted.rt | p.extra.modes.term_hours.get(p.teachers_of.get(place)) | p.extra.modes.term_hours.get(place)
 # 5o, the mode for mornings and afternoons
 src/limited.rt | if p.extra.modes.halves.both.get(p.teachers_of.get(place)) != NONE { | if p.extra.modes.halves.both.get(act) != NONE {
+# 5p, mornings, afternoons and real days
+src/limited.rt | || p.extra.half_weeks.teachers.limits(who) | || p.extra.half_weeks.teachers.limits(who + 1)

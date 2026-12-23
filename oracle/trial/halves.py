@@ -3,8 +3,10 @@
 
 KIND is `both` (teachers who can work both in the morning and in the afternoon on none or a few days), `apart` (min half days between activities),
 `near` (max half days, max days and max days between consecutive activities), `least` (students' min hours daily), `teachers` (min and max hours
-daily and min days per week of teachers), `gaps` (max gaps per week), `early` (early beginnings) or `days` (max days per week, which are half days).
-Without it, some of them are added by chance. Some of these schools have no timetable, which tests the search as well.
+daily and min days per week of teachers), `gaps` (max gaps per week), `early` (early beginnings), `days` (max days per week, which are half days),
+`part` (max mornings and max afternoons per week), `real` (max real days per week), `runs` (max three consecutive days, and max two consecutive
+mornings or afternoons), `during` (max mornings and afternoons in an interval) or `pairs` (some activities with two teachers). Without it, some of
+the first eight are added by chance. Some of these schools have no timetable, which tests the search as well.
 """
 import random
 import sys
@@ -60,7 +62,11 @@ for i, (c, s, parts) in enumerate(lessons):
     first = n + 1
     for d in parts:
         n += 1
-        acts.append(tags('Activity', ('Teacher', 'T%d' % of[i]), ('Subject', 'S%d' % s), ('Students', 'C%d' % c), ('Duration', d),
+        more = [t for t in range(len(taken)) if t != of[i] and taken[t] + d <= load[t]] if 'pairs' in kinds and rnd.random() < 0.3 else []
+        others = [('Teacher', 'T%d' % t) for t in more[:1]]
+        for t in more[:1]:
+            taken[t] += d
+        acts.append(tags('Activity', ('Teacher', 'T%d' % of[i]), *others, ('Subject', 'S%d' % s), ('Students', 'C%d' % c), ('Duration', d),
                          ('Total_Duration', sum(parts)), ('Id', n), ('Activity_Group_Id', first if len(parts) > 1 else 0), ('Active', 'true'),
                          ('Comments', '')))
     if len(parts) > 1 and len(parts) <= real and rnd.random() < 0.9:
@@ -168,7 +174,63 @@ def in_days():
                 s.add(kind, '100', '<%s>%s</%s>' % (tag, who, tag) + number('Max_Days_Per_Week', rnd.randint(min(days, low + 1), days)))
 
 
-DO = {'both': lambda: None, 'apart': apart, 'near': near, 'least': least, 'teachers': of_teachers, 'gaps': gaps, 'early': early, 'days': in_days}
+def few(one, name, all_, body, low, top, weight='100'):
+    """A limit for some of the teachers or classes, or for all of them, each between the least that they need and `top`."""
+    names, key = (s.teachers, 'Teacher') if name == 'Teacher' else (s.classes, 'Students')
+    if rnd.random() < 0.2:
+        s.add(all_, weight, body(rnd.randint(min(top, max([low(HOURS[key][who]) for who in names])), top)))
+    for who in names:
+        least_ = low(HOURS[key][who])
+        if rnd.random() < 0.55 and least_ <= top:
+            s.add(one, weight, '<%s>%s</%s>' % (name, who, name) + body(rnd.randint(least_, top)))
+
+
+def halves_needed(need):
+    return -(-need // hours)
+
+
+def part():
+    for name, one, all_ in (('Teacher', 'Teacher', 'Teachers'), ('Students', 'StudentsSet', 'Students')):
+        for what in ('Mornings', 'Afternoons'):
+            few('%sMax%sPerWeek' % (one, what), name, '%sMax%sPerWeek' % (all_, what), lambda n: number('Max_%s_Per_Week' % what, n),
+                lambda need: min(real, max(0, halves_needed(need) - real) + rnd.choice([0, 1, 1, 2])), real)
+
+
+def whole():
+    for name, one, all_ in (('Teacher', 'Teacher', 'Teachers'), ('Students', 'StudentsSet', 'Students')):
+        few('%sMaxRealDaysPerWeek' % one, name, '%sMaxRealDaysPerWeek' % all_, lambda n: number('Max_Days_Per_Week', n),
+            lambda need: min(real, max(1, -(-halves_needed(need) // 2) + rnd.choice([0, 1, 1]))), real)
+
+
+def runs():
+    exception = 'Allow_Afternoon_Morning_Afternoon_Morning_Exception'
+    for name, one, names in (('Teacher', 'Teacher', s.teachers), ('Students', 'StudentsSet', s.classes)):
+        if rnd.random() < 0.1:
+            s.add(('Teachers' if name == 'Teacher' else 'Students') + 'MaxThreeConsecutiveDays', '100', flag(exception))
+        for who in names:
+            if rnd.random() < 0.5:
+                s.add(one + 'MaxThreeConsecutiveDays', '100', '<%s>%s</%s>' % (name, who, name) + flag(exception, 0.7))
+    for what in ('Mornings', 'Afternoons'):
+        if rnd.random() < 0.15:
+            s.add('TeachersMaxTwoConsecutive' + what, '100', '')
+        for who in s.teachers:
+            if rnd.random() < 0.5:
+                s.add('TeacherMaxTwoConsecutive' + what, '100', '<Teacher>%s</Teacher>' % who)
+
+
+def during():
+    for name, one, all_ in (('Teacher', 'Teacher', 'Teachers'), ('Students', 'StudentsSet', 'Students')):
+        for what in ('Morning', 'Afternoon'):
+            for _ in range(rnd.choice([1, 1, 2])):
+                start = rnd.randrange(hours)
+                end = rnd.randint(start + 1, hours)
+                body = '<Interval_Start_Hour>P%d</Interval_Start_Hour><Interval_End_Hour>%s</Interval_End_Hour>' % (start, 'P%d' % end if end < hours else '')
+                few('%s%sIntervalMaxDaysPerWeek' % (one, what), name, '%s%sIntervalMaxDaysPerWeek' % (all_, what),
+                    lambda n: body + number('Max_Days_Per_Week', n), lambda need: rnd.choice([1, 2, 2, 3, 3]) if real > 2 else 1, real)
+
+
+DO = {'both': lambda: None, 'pairs': lambda: None, 'apart': apart, 'near': near, 'least': least, 'teachers': of_teachers, 'gaps': gaps, 'early': early, 'days': in_days,
+      'part': part, 'real': whole, 'runs': runs, 'during': during}
 for kind in kinds:
     DO[kind]()
 s.write(sys.argv[1])

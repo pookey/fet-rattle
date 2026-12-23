@@ -98,3 +98,7 @@ src/pairs.rt | let group = from.row(of.total(), count)?; | let group = from.row(
 src/pairs.rt | let days = from.row(of.total(), ANY)?; | let days = from.row(groups.total(), ANY)?;
 src/halves.rt | let both = from.limits(sizes.teachers, ANY)?; | let both = from.limits(sizes.acts, ANY)?;
 src/halves.rt | let near = Limits::read(from, sizes)?; | let near = Limits::none(Sizes { days: 1, ..sizes });
+# 5p, mornings, afternoons and real days
+src/half_weeks.rt | let afternoons = from.limits(count, ANY)?; | let afternoons = from.limits(count + 1, ANY)?;
+src/half_weeks.rt | let two_mornings = from.row(count, 2)?; | let two_mornings = from.row(count, 3)?;
+src/half_weeks.rt | let teachers = HalfWeekly::read(from, sizes.teachers)?; | let teachers = HalfWeekly::read(from, sizes.subgroups)?;

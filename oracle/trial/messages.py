@@ -858,6 +858,36 @@ def half_cases(c):
     halves('min-day-count', [teacher_days(3, 'T0'), teacher_days(6, 'T2'), max_days(4, 'T0')])
     halves('gaps', [teachers_gaps(3), teacher_gaps('T0', 2), students_gaps(2), students_early(1)])
     halves('day-gaps', [day_gaps(2)])
+    kinds_of_halves(halves, acts, many, first, HALVES)
+
+
+def kinds_of_halves(halves, acts, many, first, kinds):
+    """The limits on mornings, afternoons and real days. Each has a function that writes its fields for a limit, a low limit and one that is often
+    possible, and whether it is only for teachers."""
+    for name, (kind, fields, low, high, only) in kinds.items():
+        T, S = 'Teacher*' + kind, 'Teacher*' + kind if only else 'Students*' + kind
+        one, two, three = ('T1', 'T2', 'T3') if only else ('C1', 'C1b', 'C2')
+        halves(name, [weekly(T, fields(high)), weekly(T, fields(high + 1), 'T0'), weekly(S, fields(high), one), weekly(S, fields(high + 1))])
+        halves(name + '-same', [weekly(T, fields(high), 'T0'), weekly(T, fields(high), 'T0'), weekly(S, fields(high + 1), one), weekly(S, fields(high), two)])
+        halves(name + '-weight', [weekly(T, fields(high), w=90), weekly(T, fields(high), 'T1', 95), weekly(S, fields(high), three, 80), weekly(S, fields(high), w=0)])
+        halves(name + '-low', [weekly(T, fields(low), 'T0'), weekly(S, fields(low), three)], acts + many(4))
+        halves(name + '-lower', [weekly(T, fields(low)), weekly(S, fields(low))], acts + many(12))
+        halves(name + '-most', [weekly(T, fields(99), 'T0'), weekly(S, fields(-1), three)])
+        halves(name + '-off', [teacher_off('T0', first(5)), students_off('C2', first(4)), weekly(T, fields(low + 1), 'T0'), weekly(S, fields(low + 1), three)], acts + many(6))
+        halves(name + '-full', [weekly(T, fields(high), 'T0'), weekly(S, fields(high))], acts + many(30), {0: 'One day exception'})
+
+
+HALVES = {
+    'mornings': ('MaxMorningsPerWeek', lambda n: '<Max_Mornings_Per_Week>%d</Max_Mornings_Per_Week>' % n, 0, 3, False),
+    'afternoons': ('MaxAfternoonsPerWeek', lambda n: '<Max_Afternoons_Per_Week>%d</Max_Afternoons_Per_Week>' % n, 0, 3, False),
+    'real-days': ('MaxRealDaysPerWeek', lambda n: '<Max_Days_Per_Week>%d</Max_Days_Per_Week>' % n, 1, 3, False),
+    'three': ('MaxThreeConsecutiveDays', lambda n: '<Allow_Afternoon_Morning_Afternoon_Morning_Exception>%s'
+              '</Allow_Afternoon_Morning_Afternoon_Morning_Exception>' % ('true' if n % 2 else 'false'), 0, 3, False),
+    'two-mornings': ('MaxTwoConsecutiveMornings', lambda n: '', 0, 3, True),
+    'two-afternoons': ('MaxTwoConsecutiveAfternoons', lambda n: '', 0, 3, True),
+    'morning-in': ('MorningIntervalMaxDaysPerWeek', lambda n: between(1, 4, 'Max_Days_Per_Week', n), 0, 3, False),
+    'afternoon-in': ('AfternoonIntervalMaxDaysPerWeek', lambda n: between(0, 6, 'Max_Days_Per_Week', n), 0, 3, False),
+}
 
 
 def cases():

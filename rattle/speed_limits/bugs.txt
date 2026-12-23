@@ -40,3 +40,5 @@ src/halves.rt | if pair >= p.sizes.days {\n        return Err(Stop::Internal(75)
 src/halves.rt | if day >= p.sizes.days {\n        return Err(Stop::Internal(76));\n    } | 
 src/halves.rt | morning < p.sizes.days && afternoon < p.sizes.days && b | b
 src/max_days.rt | if act < p.sizes.acts {\n                self | if act <= p.sizes.acts {\n                self
+# 5p, mornings, afternoons and real days
+src/max_days.rt | count: self.count.saturating_add(other.count), | count: self.count + other.count,
