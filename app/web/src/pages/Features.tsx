@@ -27,6 +27,8 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Dividing a year into groups and subgroups by categories, such as classes and languages, as FET's \"Divide year\" dialog does.",
       "Activities, including lessons split across the week with a minimum number of days (or half days) between them, and FET's offer of a second, looser constraint.",
       "Every one of FET's time and space constraints, with a sentence explaining each kind.",
+      "One constraint for several teachers or students sets at once, such as everyone who teaches a subject, or every year. FET adds them one at a time.",
+      "Teachers' unavailable times marked \"can't\" or \"would rather not\", each with a reason. The wishes are a softer constraint and can all be turned off at once when a timetable won't fit. FET has no such marks.",
       "FET's generation order (group activities in the initial order): which activities to place first.",
       "FET's tools to spread split lessons over the week and to remove redundant min days constraints, showing first what they change.",
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
