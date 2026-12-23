@@ -6,7 +6,7 @@ import { PublicPage } from "../components/PublicPage";
 import { CHANGES, day } from "./about-fet/changes";
 import { EXCERPTS } from "./about-fet/excerpts";
 import { A, DataTable, Diff, FlowDiagram, LevelsDiagram, List, Repo, Section, SpeedChart, Sub } from "./about-fet/parts";
-import { CHECKS, FIXES, OTHER, SAME, TOOLS } from "./about-fet/pick";
+import { CHECKS, FEATURES, FIXES, OTHER, SAME, TOOLS } from "./about-fet/pick";
 import { Picks } from "./about-fet/picks";
 import { IN_THE_APP } from "./about-fet/status";
 import { HARD, OPTIONS, SEARCH, SECONDS, VERSIONS } from "./about-fet/timings";
@@ -110,6 +110,9 @@ function PickList() {
       </div>
       <Sub title="A correction">
         <Picks of={FIXES} />
+      </Sub>
+      <Sub title="A request from the forum">
+        <Picks of={FEATURES} />
       </Sub>
       <Sub title="Same timetables, less time">
         <p>For the same seeds, FET makes the same choices, draws the same random numbers and writes the same timetable.</p>
@@ -575,6 +578,7 @@ function Reproduce() {
         rows={[
           ["The nine speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
           ["The correction for the crash, with test files", <Repo path="patches/fet-7.14.1-fixes/README.md" />],
+          ["The dialog for when a group of teachers is free", <Repo path="patches/fet-7.14.1-features/README.md" />],
           ["The patches that work alone", <Repo path="patches/fet-7.14.1-single/README.md" />],
           ["Checks and timings of the patches that work alone", <Repo path="docs/status/fet-single.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],
