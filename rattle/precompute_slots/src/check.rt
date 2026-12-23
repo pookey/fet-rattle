@@ -29,6 +29,11 @@ const YOU_HAVE: &[u8] = b"Cannot optimize, because you have constraint(s) of typ
 const EARLY: &[u8] = b"Cannot optimize, because you have a time constraint %1 with weight under 100%. Please correct and try again!";
 const GAPS: &[u8] = b"Cannot optimize for %1, because the constraint of type max single gaps in selected time slots relating to %2 has no 100% weight. Please modify your data accordingly and try again";
 
+const FEW_FOR_ONE: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities min in a term' which is impossible to satisfy. The number of activities in the constraint is greater than 0 and less than the minimum number of activities allowed in a term. The constraint is:\n%1\nPlease correct and try again.";
+const FEW_FOR_ALL: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities min in a term' which is impossible to satisfy. The number of activities in the constraint is less than the minimum number of activities allowed in a term x the number of terms (the constraint does not allow empty terms). The constraint is:\n%1\nPlease correct and try again.";
+const OTHER_COUNT: &[u8] = b"Cannot optimize, because you have a constraint of type 'two sets of activities have the same sections' with a different number of active activities between the first and the second set of activities. The constraint is:\n%1";
+const OTHER_STUDENTS: &[u8] = b"Cannot optimize, because you have a constraint of type 'two sets of activities have the same sections' in which the activities are not the same in both sets, having respectively the same students set(s). The constraint is:\n%1";
+const OTHER_DURATION: &[u8] = b"Cannot optimize, because you have a constraint of type 'two sets of activities have the same sections' in which there are activities with different durations. The durations of all the activities in such a constraint should be equal. The constraint is:\n%1";
 const FEW_SLOTS: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities occupy min time slots from selection' with the number of selected slots being %1, but the number of requested minimum slots is %2, which is greater - impossible. The constraint is:\n%3\nPlease correct and try again.";
 const FEW_HOURS: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities occupy min time slots from selection' with the total duration of the selected activities being %1, but the number of requested minimum slots is %2, which is greater - impossible. The constraint is:\n%3\nPlease correct and try again.";
 const FEW_TOGETHER: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities min simultaneous in selected time slots' with the total duration of the selected activities being %1, but the required number of occupying slots is %2 (minimum simultaneous) x %3 (selected slots) = %4, which is greater - impossible (the constraint does not allow empty slots). The constraint is:\n%5\nPlease correct and try again.";
@@ -54,6 +59,8 @@ pub fn check(rules: &Rules, internal: &Internal, rule: Rule, side: Side, log: &m
         ok = match rule {
             Rule::MinSlots => enough_slots(internal, choice, &model_describe::long(rules, c), log)? && ok,
             Rule::MinTogether => enough_hours(internal, choice, &model_describe::long(rules, c), log)? && ok,
+            Rule::MinInTerm => enough_for_terms(rules, choice, &model_describe::long(rules, c), log)? && ok,
+            Rule::SameSections => same_sections(internal, choice, &model_describe::long(rules, c), log)? && ok,
             Rule::MaxTags => one_tag_each(internal, choice, &model_describe::long(rules, c), log)? && ok,
             _ => ok,
         };
@@ -133,6 +140,11 @@ fn number_of(rule: Rule) -> usize {
         Rule::MaxStudents => 8,
         Rule::MinSlots => 9,
         Rule::MinTogether => 10,
+        Rule::MaxTotal => 11,
+        Rule::MaxInTerm => 12,
+        Rule::MinInTerm => 13,
+        Rule::MaxTerms => 14,
+        Rule::SameSections => 15,
     }
 }
 
@@ -174,6 +186,11 @@ fn under(choice: &Choice) -> Text {
         Rule::MaxStudents => (YOU_HAVE, b" max total number of students in selected time slots"),
         Rule::MinSlots => (YOU_HAVE, b" occupy min time slots from selection"),
         Rule::MinTogether => (YOU_HAVE, b" min simultaneous in selected time slots"),
+        Rule::MaxInTerm => (YOU_HAVE, b" max in a term"),
+        Rule::MinInTerm => (YOU_HAVE, b" min in a term"),
+        Rule::MaxTerms => (YOU_HAVE, b" occupy max terms"),
+        Rule::MaxTotal => return fill(YOU_HAVE, &[b"max total activities from set in selected time slots"]),
+        Rule::SameSections => return fill(YOU_HAVE, &[b"two sets of activities have the same sections"]),
     };
     let mut of = model::text::text(who);
     // Only this message about a set of students has its name.
@@ -258,6 +275,63 @@ fn enough_hours(internal: &Internal, choice: &Choice, description: &Text, log: &
     }
     warn(log, fill(FEW_TOGETHER, &[&number(hours), &write_int(choice.limit), &number(slots), &number(needed), description]));
     Ok(false)
+}
+
+/// Whether there are enough activities for a term, or for all if no term may be without.
+fn enough_for_terms(rules: &Rules, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let count = activities(choice)?.len();
+    let mut ok = true;
+    if count > 0 && is_over(choice.limit, count) {
+        ok = false;
+        warn(log, fill(FEW_FOR_ONE, &[description]));
+    }
+    let needed = i64::from(choice.limit) * i64::from(rules.terms);
+    if !choice.empty_allowed && needed > 0 && needed as u64 > count as u64 {
+        ok = false;
+        warn(log, fill(FEW_FOR_ALL, &[description]));
+    }
+    Ok(ok)
+}
+
+/// Whether both sets have as many activities, each two have the same students, and all have one duration.
+fn same_sections(internal: &Internal, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let (first, others) = (activities(choice)?, &choice.others);
+    if first.len() != others.len() {
+        warn(log, fill(OTHER_COUNT, &[description]));
+        return Ok(false);
+    }
+    let Some(&start) = first.get(0) else { return Ok(true) };
+    let Some(model) = internal.activities.get(start) else { return Err(Stop::Internal(1705)) };
+    let mut ok = true;
+    let mut lengths: usize = 0;
+    for i in 0..first.len() {
+        let (Some(&a), Some(&b)) = (first.get(i), others.get(i)) else { return Err(Stop::Internal(1706)) };
+        let (Some(one), Some(other)) = (internal.activities.get(a), internal.activities.get(b)) else { return Err(Stop::Internal(1707)) };
+        if !are_equal(&one.subgroups, &other.subgroups) {
+            ok = false;
+            warn(log, fill(OTHER_STUDENTS, &[description]));
+        }
+        if one.duration != model.duration || other.duration != model.duration {
+            lengths = lengths.saturating_add(1);
+        }
+    }
+    for _ in 0..lengths {
+        ok = false;
+        warn(log, fill(OTHER_DURATION, &[description]));
+    }
+    Ok(ok)
+}
+
+fn are_equal(one: &Vec<usize>, other: &Vec<usize>) -> bool {
+    if one.len() != other.len() {
+        return false;
+    }
+    for i in 0..one.len() {
+        if one.get(i) != other.get(i) {
+            return false;
+        }
+    }
+    true
 }
 
 fn one_tag_each(internal: &Internal, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {

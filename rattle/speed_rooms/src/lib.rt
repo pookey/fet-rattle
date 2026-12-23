@@ -39,14 +39,46 @@ pub fn find_occupants(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot:
 {
     let mut at = slot;
     for k in 0..span {
-        let other = b.in_room(at, room)?;
-        if other < p.sizes.acts && !gone.contains(other) {
-            if !can_go(p, b, other) {
-                return Ok(false);
-            }
-            found.insert(other);
+        let fits = if p.extra.modes.is_blocks() {
+            find_on_any_day(p, b, gone, found, at, room)?
+        } else {
+            find_occupant(p, b, gone, found, at, room)?
+        };
+        if !fits {
+            return Ok(false);
         }
         at = at.saturating_add(p.sizes.days);
+    }
+    Ok(true)
+}
+
+fn find_occupant(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot: usize, room: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let other = b.in_room(slot, room)?;
+    if other < p.sizes.acts && !gone.contains(other) {
+        if !can_go(p, b, other) {
+            return Ok(false);
+        }
+        found.insert(other);
+    }
+    Ok(true)
+}
+
+/// For block planning, a room can only have one activity in each hour, whatever the day.
+fn find_on_any_day(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot: usize, room: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if slot >= p.sizes.slots {
+        return Err(Stop::Internal(20));
+    }
+    let first = slot.saturating_sub(p.sizes.parts(slot).0);
+    for day in 0..p.sizes.days {
+        if !find_occupant(p, b, gone, found, first.saturating_add(day), room)? {
+            return Ok(false);
+        }
     }
     Ok(true)
 }

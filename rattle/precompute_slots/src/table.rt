@@ -16,6 +16,7 @@ pub struct Item {
     pub who: usize,
     pub limit: i32,
     pub empty_allowed: bool,
+    /// For two sets with the same sections, the first set and then the second.
     pub acts: Vec<usize>,
     /// For each of these the place of its tag among those of the constraint, or its number of students, or 0.
     pub labels: Vec<usize>,
@@ -35,7 +36,7 @@ pub struct Chosen {
 }
 
 /// The kinds, in the order in which `randomSwap` looks at them.
-const KINDS: [(Rule, Side); 17] = [
+const KINDS: [(Rule, Side); 22] = [
     (Rule::PairOfSlots, Side::Activities),
     (Rule::PairOfSets, Side::Activities),
     (Rule::MaxSets, Side::Activities),
@@ -53,6 +54,12 @@ const KINDS: [(Rule, Side); 17] = [
     (Rule::MaxStudents, Side::Activities),
     (Rule::MinSlots, Side::Activities),
     (Rule::MinTogether, Side::Activities),
+    // The original looks at this one before `MinSlots`.
+    (Rule::MaxTotal, Side::Activities),
+    (Rule::MaxInTerm, Side::Activities),
+    (Rule::MinInTerm, Side::Activities),
+    (Rule::MaxTerms, Side::Activities),
+    (Rule::SameSections, Side::Activities),
 ];
 
 impl Chosen {
@@ -152,7 +159,11 @@ fn add_for_activities(internal: &Internal, kind: usize, rule: Rule, out: &mut Ch
             continue;
         }
         let mut new = item(choice, kind, 0);
-        for &a in &ordered(rule, acts, internal.activities.len()) {
+        let mut all = ordered(rule, acts, internal.activities.len());
+        for &a in &choice.others {
+            all.push(a);
+        }
+        for &a in &all {
             let Some(own) = out.of.get_mut(a) else { return Err(Stop::Internal(1712)) };
             own.push(out.items.len());
             new.acts.push(a);

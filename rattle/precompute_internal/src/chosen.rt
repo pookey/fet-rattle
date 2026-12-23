@@ -33,6 +33,15 @@ pub enum Rule {
     /// At least so many of the slots used, or activities at the same time.
     MinSlots,
     MinTogether,
+    /// At most so many of the activities in the slots, at whatever times.
+    MaxTotal,
+    /// At most or at least so many of the activities in a term, and at most so many terms with any of them.
+    MaxInTerm,
+    MinInTerm,
+    MaxTerms,
+    /// Of two sets of activities in pairs with the same students, those of one start together if and only if the others do. This doesn't count for
+    /// an activity in one of the slots.
+    SameSections,
 }
 
 #[derive(Drop, Clone)]
@@ -52,7 +61,9 @@ pub struct Choice {
     pub whose: Whose,
     /// The most or the least of what the rule counts.
     pub limit: i32,
-    /// Whether slots without any of the activities are allowed, for `MinTogether`.
+    /// The second set of activities, for `SameSections`.
+    pub others: Vec<usize>,
+    /// Whether slots or terms without any of the activities are allowed, for `MinTogether` and `MinInTerm`.
     pub empty_allowed: bool,
     /// The slots, `day + hour * days`: two sets for pairs, any number for `MaxSets`, and else one.
     pub sets: Vec<Vec<usize>>,
@@ -71,7 +82,12 @@ enum Who {
     Rooms,
 }
 
-const TYPES: [(&[u8], Who, Rule); 35] = [
+const TYPES: [(&[u8], Who, Rule); 40] = [
+    (b"MaxTotalActivitiesFromSetInSelectedTimeSlots", Who::Activities, Rule::MaxTotal),
+    (b"ActivitiesMaxInATerm", Who::Activities, Rule::MaxInTerm),
+    (b"ActivitiesMinInATerm", Who::Activities, Rule::MinInTerm),
+    (b"ActivitiesOccupyMaxTerms", Who::Activities, Rule::MaxTerms),
+    (b"TwoSetsOfActivitiesSameSections", Who::Activities, Rule::SameSections),
     (b"TeacherPairOfMutuallyExclusiveTimeSlots", Who::Teacher, Rule::PairOfSlots),
     (b"TeachersPairOfMutuallyExclusiveTimeSlots", Who::Teachers, Rule::PairOfSlots),
     (b"StudentsSetPairOfMutuallyExclusiveTimeSlots", Who::Set, Rule::PairOfSlots),
@@ -132,15 +148,22 @@ pub fn is_about_a_room(c: &Constraint) -> bool {
     }
 }
 
-/// Whether the constraint is about activities, and none of them is active: `hasInactiveActivities`.
-pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
-    let Some((Who::Activities, _)) = shape(c) else { return Ok(false) };
-    for &id in ints(c, 0)? {
+fn all_inactive(internal: &Internal, ids: &Vec<i32>) -> bool {
+    for &id in ids {
         if !internal.inactive.has(id) {
-            return Ok(false);
+            return false;
         }
     }
-    Ok(true)
+    true
+}
+
+/// Whether the constraint is about activities, and none of them is active: `hasInactiveActivities`.
+pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
+    let Some((Who::Activities, rule)) = shape(c) else { return Ok(false) };
+    if let Rule::SameSections = rule {
+        return Ok(all_inactive(internal, ints(c, 0)?) && all_inactive(internal, ints(c, 1)?));
+    }
+    Ok(all_inactive(internal, ints(c, 0)?))
 }
 
 /// Gives the original's message with this name in `model_schema`, with the numbers or names and then the description of the constraint.
@@ -166,13 +189,16 @@ pub fn complain(rules: &Rules, c: &Constraint, which: &[u8], first: &[u8], secon
 /// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
 pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
     let Some((who, rule)) = shape(c) else { return Err(Stop::Internal(62)) };
+    if let Rule::SameSections = rule {
+        return same_sections(rules, internal, c, log);
+    }
     let Some(whose) = whose(rules, known, internal, c, who, rule, log)? else { return Ok(None) };
     let first: usize = match who {
         Who::Teachers | Who::Students | Who::Rooms => 0,
         _ => 1,
     };
     let next = first.saturating_add(1);
-    let mut choice = Choice { rule, whose, limit: 0, empty_allowed: false, sets: Vec::new(), tags: Vec::new() };
+    let mut choice = Choice { rule, whose, limit: 0, others: Vec::new(), empty_allowed: false, sets: Vec::new(), tags: Vec::new() };
     let ok = match rule {
         Rule::EarlyGaps => {
             choice.limit = int(c, first)?;
@@ -200,6 +226,19 @@ pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, l
             };
             add_slots(rules, internal, c, 1, &mut choice, log)?
         }
+        Rule::MaxTotal => {
+            choice.limit = int(c, 2)?;
+            add_set(rules, internal, c, 1, &mut choice, log)?
+        }
+        Rule::MaxInTerm | Rule::MinInTerm | Rule::MaxTerms => {
+            choice.limit = int(c, 1)?;
+            choice.empty_allowed = match rule {
+                Rule::MinInTerm => flag(c, 2)?,
+                _ => false,
+            };
+            true
+        }
+        Rule::SameSections => return Err(Stop::Internal(69)),
     };
     if !ok {
         return Ok(None);
@@ -399,6 +438,73 @@ fn add_slots(rules: &Rules, internal: &Internal, c: &Constraint, field: usize, c
     }
     choice.sets.push(set);
     Ok(true)
+}
+
+/// The same where the original has a set, so that a slot may be in the list twice. They are put in order.
+fn add_set(rules: &Rules, internal: &Internal, c: &Constraint, field: usize, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    let mut set = Vec::new();
+    for slot in slots(c, field)? {
+        let Some(place) = place(internal, slot) else {
+            complain(rules, c, what_is_wrong(internal, slot), b"", b"", log)?;
+            return Ok(false);
+        };
+        add_in_order(&mut set, place);
+    }
+    choice.sets.push(set);
+    Ok(true)
+}
+
+/// `ConstraintTwoSetsOfActivitiesSameSections::computeInternalStructure`. Both sets are in the order of their subgroups.
+fn same_sections(rules: &Rules, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let first = by_subgroups(internal, ints(c, 0)?)?;
+    let others = by_subgroups(internal, ints(c, 1)?)?;
+    let none = first.len() == 0 || others.len() == 0;
+    let mut choice = Choice {
+        rule: Rule::SameSections, whose: Whose::Activities(first), limit: 0, others, empty_allowed: false, sets: Vec::new(), tags: Vec::new(),
+    };
+    if !add_set(rules, internal, c, 2, &mut choice, log)? {
+        return Ok(None);
+    }
+    if none {
+        complain(rules, c, b"NoActivitiesInSets", b"", b"", log)?;
+        return Ok(None);
+    }
+    Ok(Some(Kept::Chosen(choice)))
+}
+
+/// The active activities, those with a lower list of subgroups first, and else in their order.
+fn by_subgroups(internal: &Internal, ids: &Vec<i32>) -> Result<Vec<usize>, Stop> {
+    let mut out: Vec<usize> = Vec::new();
+    for &id in ids {
+        let Some(a) = internal.active.find(id) else { continue };
+        let mut next = Vec::new();
+        let mut waits = true;
+        for &b in &out {
+            if waits && is_lower(internal, a, b)? {
+                next.push(a);
+                waits = false;
+            }
+            next.push(b);
+        }
+        if waits {
+            next.push(a);
+        }
+        out = next;
+    }
+    Ok(out)
+}
+
+/// Whether the list of subgroups of `a` comes before that of `b`, as words do in a dictionary.
+fn is_lower(internal: &Internal, a: usize, b: usize) -> Result<bool, Stop> {
+    let (Some(one), Some(other)) = (internal.activities.get(a), internal.activities.get(b)) else { return Err(Stop::Internal(70)) };
+    for i in 0..one.subgroups.len() {
+        match (one.subgroups.get(i), other.subgroups.get(i)) {
+            (Some(x), Some(y)) if x == y => {}
+            (Some(x), Some(y)) => return Ok(x < y),
+            _ => return Ok(false),
+        }
+    }
+    Ok(one.subgroups.len() < other.subgroups.len())
 }
 
 fn what_is_wrong(internal: &Internal, slot: &Slot) -> &'static [u8] {

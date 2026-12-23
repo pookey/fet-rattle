@@ -10,6 +10,7 @@ use crate::weeks::write_weeks;
 use crate::weight::threshold;
 use crate::{Dense, FULL};
 use model::number::{digits, write_int};
+use model::rules::Mode;
 use model::text::{Text, add};
 use precompute_daily::max_hours::Two;
 use precompute_internal::real::has_virtual;
@@ -109,6 +110,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 15 is version 14 and then what the other modes add.
     // Version 14 is version 13 and then the virtual rooms.
     // Version 13 is version 12 and then the other constraints about rooms and buildings.
     // Version 12 is version 11 and then the constraints about chosen slots.
@@ -118,7 +120,8 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let real = d.rooms.are_used() && has_virtual(internal);
+    let moded = mode_number(d.mode) > 0;
+    let real = moded || d.rooms.are_used() && has_virtual(internal);
     let housed = real || places::are_used(internal);
     let slotted = housed || d.chosen.are_used();
     let tagged = slotted || tags::are_used(&d.teacher_tags) || tags::are_used(&d.subgroup_tags);
@@ -133,7 +136,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if moded { 15 } else if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -292,10 +295,33 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if real {
         write_real(&mut out, internal, &d.rooms)?;
     }
+    if moded {
+        write_mode(&mut out, d)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
     Ok(out)
+}
+
+fn mode_number(mode: Mode) -> u64 {
+    match mode {
+        Mode::Official => 0,
+        Mode::MorningsAfternoons => 1,
+        Mode::BlockPlanning => 2,
+        Mode::Terms => 3,
+    }
+}
+
+/// The mode, the days of a term, the most hours of a term, and the limits on the terms or hours between activities.
+fn write_mode(out: &mut Out, d: &Dense) -> Result<(), Stop> {
+    num(out, mode_number(d.mode));
+    end(out);
+    num(out, d.term_days.max(0) as u64);
+    end(out);
+    ints(out, &d.term_hours);
+    write_gaps(out, &d.act_terms)?;
+    write_gaps(out, &d.act_most)
 }
 
 /// Whether something needs version 8.

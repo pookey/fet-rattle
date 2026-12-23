@@ -30,6 +30,14 @@ pub const MAX_TAGS: usize = 13;
 pub const MAX_STUDENTS: usize = 14;
 pub const MIN_SLOTS: usize = 15;
 pub const MIN_TOGETHER: usize = 16;
+/// Only for block planning: the most activities in all the slots together, which the search looks at before `MIN_SLOTS`. Only for terms: the most
+/// and the least activities in a term, and the most terms with one. Then for block planning again: that two sets of activities are divided in the
+/// same way, where the activities of `acts` are those of one set and then those of the other, except in the slots.
+pub const MAX_TOTAL: usize = 17;
+pub const MAX_IN_TERM: usize = 18;
+pub const MIN_IN_TERM: usize = 19;
+pub const MAX_TERMS: usize = 20;
+pub const SAME_SECTIONS: usize = 21;
 
 #[derive(Drop)]
 pub struct Chosen {

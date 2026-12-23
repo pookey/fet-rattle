@@ -46,7 +46,7 @@ fn main() {
             println!("");
         }
         // The same for the real rooms of virtual ones (`trialHasReal`).
-        if problem.extra.reals.rooms > 0 {
+        if problem.extra.reals.most > 0 {
             for own in &finished.reals {
                 print!("{} ", own.len());
                 for room in own {

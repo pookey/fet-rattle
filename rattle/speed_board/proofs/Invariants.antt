@@ -46,7 +46,8 @@ from Rattle.speed_board.crate.given use
     days-impl-DayLists-add-given,
     days-impl-DayLists-remove-given,
     days-copy_without-given,
-    days-list_people-given
+    days-list_people-given,
+    slotted-has_term_limit-given
 from Rattle.speed_board.specs use MasksOf, people
 from Rattle.table.specs use ListsOf, RowOf, StacksOf
 from native.List use length
@@ -258,3 +259,8 @@ board-impl-Board-remember_reals = record { loop-set = λ now. now.self.old.sizes
 
 abbrev pub board-impl-Board-load_last {𝓁} : board-impl-Board-load_last-given {𝓁, _}
 board-impl-Board-load_last = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub slotted-has_term_limit {𝓁} : slotted-has_term_limit-given {𝓁, _}
+slotted-has_term_limit = record {
+  loop-place = λ now. ⊤;
+}

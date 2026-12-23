@@ -78,7 +78,7 @@ fn is_tied(p: &Problem, act: usize) -> bool
     let r = &p.extra.relations;
     has_one(&r.days.links.of, act) || has_one(&r.span.links.of, act) || has_one(&r.grouped.of, act) || has_one(&r.after.of, act)
         || has_one(&r.before.of, act) || has_one(&r.after_on_day.of, act) || has_one(&r.before_on_day.of, act) || has_one(&r.three.of, act)
-        || has_one(&r.whole.of, act) || has_one(&r.chains.sets.of, act)
+        || has_one(&r.whole.of, act) || has_one(&r.chains.sets.of, act) || is_tied_by_mode(p, act)
 }
 
 /// True unless only sets of activities that overlap completely or not at all are about it, which is all that surely draws nothing.
@@ -88,7 +88,13 @@ fn can_draw(p: &Problem, act: usize) -> bool
     let r = &p.extra.relations;
     has_one(&r.days.links.of, act) || has_one(&r.span.links.of, act) || has_one(&r.grouped.of, act) || has_one(&r.after.of, act)
         || has_one(&r.before.of, act) || has_one(&r.after_on_day.of, act) || has_one(&r.before_on_day.of, act) || has_one(&r.three.of, act)
-        || has_one(&r.chains.sets.of, act)
+        || has_one(&r.chains.sets.of, act) || is_tied_by_mode(p, act)
+}
+
+fn is_tied_by_mode(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    has_one(&p.extra.modes.terms.links.of, act) || has_one(&p.extra.modes.gaps.links.of, act)
 }
 
 /// Whether the weight of being at an end of a day counts never, always or by a draw.

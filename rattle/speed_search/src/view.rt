@@ -36,9 +36,10 @@ impl View {
         requires { act < p.now.sizes.acts }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        let (all_taken, all_stuck) = if p.extra.modes.is_blocks() { hours_of_groups(f, b, act) } else { (0, 0) };
         for day in 0..p.sizes.days {
-            let mut taken: u64 = 0;
-            let mut stuck: u64 = 0;
+            let mut taken = all_taken;
+            let mut stuck = all_stuck;
             for place in f.people.all.start(act)..f.people.all.end(act) {
                 let who = f.people.all.get(place);
                 taken = taken | b.busy.get(who, day);
@@ -108,6 +109,22 @@ impl View {
     {
         self.quiet && (near_done || !has(self.draws, day))
     }
+}
+
+/// For block planning, the hours when one of the activity's subgroups has an activity on any day, and one that can't be moved.
+fn hours_of_groups(f: &Fixed, b: &Board, act: usize) -> (u64, u64)
+    requires { (f.now.sizes ≡ b.now.sizes) × (act < f.now.sizes.acts) }
+{
+    let mut taken: u64 = 0;
+    let mut stuck: u64 = 0;
+    for place in f.people.subgroups.start(act)..f.people.subgroups.end(act) {
+        let who = f.people.subgroups.get(place);
+        for day in 0..f.sizes.days {
+            taken = taken | b.busy.get(who, day);
+            stuck = stuck | b.stuck.get(who, day);
+        }
+    }
+    (taken, stuck)
 }
 
 /// The days less than `apart` from this one.

@@ -1,0 +1,65 @@
+//! The most hours of each teacher in a term.
+//! Original: `generate_pre.cpp`, `computeMaxHoursPerTermForTeachers` (line 14640).
+
+use crate::FULL;
+use model::number::{digits, write_int};
+use model::rules::Rules;
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+
+const ONE_WEIGHT: &[u8] = b"Cannot optimize, because you have a constraint teacher max hours per term with weight (percentage) below 100% for teacher %1. It is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const ALL_WEIGHT: &[u8] = b"Cannot optimize, because you have a constraint teachers max hours per term with weight (percentage) below 100%. It is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const TOO_MANY: &[u8] = b"Cannot optimize, because you have a constraint teacher max %1 hours per term for teacher %2 which is impossible to respect, because this teacher works %3 hours per week in total and the week has %4 terms. %1 x %4 < %3.";
+
+/// For each teacher the limit, or -1: `teachersMaxHoursPerTermMaxHours`.
+pub fn max_hours(rules: &Rules, internal: &Internal, hours: &Vec<usize>, log: &mut Log) -> Result<Vec<i32>, Stop> {
+    let mut most: Vec<i32> = Vec::new();
+    for _ in 0..internal.teachers {
+        most.push(-1);
+    }
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::TermHours(teacher, limit) = &used.kept else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            let message = match teacher {
+                Some(t) => {
+                    let Some(name) = internal.teacher_names.get(*t) else { return Err(Stop::Internal(650)) };
+                    fill(ONE_WEIGHT, &[name])
+                }
+                None => fill(ALL_WEIGHT, &[]),
+            };
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+        for t in 0..most.len() {
+            if let Some(only) = teacher && *only != t {
+                continue;
+            }
+            let Some(own) = most.get_mut(t) else { return Err(Stop::Internal(652)) };
+            if *own == -1 || *own > *limit && *own >= 0 {
+                *own = *limit;
+            }
+        }
+    }
+    if !ok || !are_enough(rules, internal, &most, hours, log)? {
+        return Err(Stop::Refused);
+    }
+    Ok(most)
+}
+
+/// Whether each teacher's hours fit into the terms.
+fn are_enough(rules: &Rules, internal: &Internal, most: &Vec<i32>, hours: &Vec<usize>, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for t in 0..most.len() {
+        let limit = most[t];
+        let (Some(&count), Some(name)) = (hours.get(t), internal.teacher_names.get(t)) else { return Err(Stop::Internal(651)) };
+        let room = i64::from(limit) * i64::from(rules.terms);
+        if limit >= 0 && (room < 0 || (room as u64) < count as u64) {
+            ok = false;
+            let message = fill(TOO_MANY, &[&write_int(limit), name, &digits(count as u64), &write_int(rules.terms)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+    }
+    Ok(ok)
+}

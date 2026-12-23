@@ -1,7 +1,7 @@
 # Each makes an overflow, a bad index, a wrong size or a loop without end possible, so the build must refuse it.
 src/lib.rt | list.swap(i, i + more); | list.swap(i, i + more + 1);
 src/lib.rt | at = at.saturating_add(p.sizes.days); | at = at + p.sizes.days;
-src/lib.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone
+src/lib.rt | if other < p.sizes.acts && !gone | if other < ANY && !gone
 src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if room >= rooms.count {
 src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots {
 src/matching.rt |         if rooms >= ANY {\n            return None;\n        }\n | 
@@ -20,9 +20,15 @@ src/matching.rt |         if set >= self.of_sets.count() {\n            return f
 src/matching.rt | if room < self.rooms && at < self.most && set < self.most { | if room < self.rooms && set < self.most {
 src/matching.rt | if room < self.rooms && count <= self.most { | if room < self.rooms {
 src/matching.rt | if room < self.rooms && i < self.most && j < self.most { | if room < self.rooms && i < self.most {
+src/matching.rt | if room >= self.rooms || self.seen.get(room) == 1 { | if room >= self.rooms {
+src/matching.rt | if room >= self.rooms || j >= self.most || j >= self.set_count.get(room) { | if room >= self.rooms || j >= self.set_count.get(room) {
 src/matching.rt | if set < self.most { Some((set, self.owner.get(set))) } else { None } | Some((set, self.owner.get(set)))
 src/matching.rt | if set < self.most && room < self.rooms { | if set < self.most {
 src/matching.rt |         if set >= self.most {\n            return None;\n        }\n | 
+src/matching.rt | if room < self.rooms { Some(room) } else { None } | Some(room)
+# 5n, the modes for block planning and terms
+src/lib.rt | if slot >= p.sizes.slots {\n        return Err(Stop::Internal(20));\n    }\n | 
+src/lib.rt | slot.saturating_sub(p.sizes.parts(slot).0) | slot - p.sizes.parts(slot).1
 # From speed_search, where these were until 5m
 src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots || room > rooms.count {
 src/lib.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone

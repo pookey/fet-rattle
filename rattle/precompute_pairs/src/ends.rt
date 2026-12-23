@@ -1,5 +1,6 @@
 //! Limits between activities, and activities that should be the first or last of a day.
-//! Original: `generate_pre.cpp`, `computeMinGapsBetweenActivities` (line 17214), `computeMaxDays` (16942), `computeMaxHourlySpan` (17068), and
+//! Original: `generate_pre.cpp`, `computeMinGapsBetweenActivities` (line 17214), `computeMaxDays` (16942), `computeMaxHourlySpan` (17068), `computeMaxTerms` (17151),
+//! `computeMaxGapsBetweenActivities` (17271), and
 //! `computeActivityEndsStudentsDayPercentages` (17735) with the five after it, which are copies.
 
 use crate::links::empty;
@@ -23,12 +24,17 @@ pub enum Between {
     MinGaps,
     /// The most days between two.
     MaxDays,
+    /// The most terms between two, and the most hours between two on the same day.
+    MaxTerms,
+    MaxGaps,
     /// The most hours from the start of one to the end of the other, on whatever days.
     Span,
 }
 
 const SAME_GAPS: &[u8] = b"Cannot optimize, because you have a constraint min gaps between activities with duplicate activities. The constraint is: %1. Please correct that.";
 const SAME_DAYS: &[u8] = b"Cannot optimize, because you have a constraint max days between activities with duplicate activities. The constraint is: %1. Please correct that.";
+const SAME_TERMS: &[u8] = b"Cannot optimize, because you have a constraint max terms between activities with duplicate activities. The constraint is: %1. Please correct that.";
+const SAME_MOST: &[u8] = b"Cannot optimize, because you have a constraint max gaps between activities with duplicate activities. The constraint is: %1. Please correct that.";
 const SAME_SPAN: &[u8] = b"Cannot optimize, because you have a constraint activities max hourly span with duplicate activities. The constraint is: %1. Please correct that.";
 const TOO_LONG: &[u8] = b"Cannot optimize, because you have a constraint activities max hourly span containing the activity with id=%1 having duration=%2, which is greater than the maximum allowed hourly span. The constraint is: %3. Please correct that.";
 
@@ -37,6 +43,8 @@ fn wanted(kept: &Kept, between: Between) -> Option<(&Vec<usize>, i32)> {
     match (between, kept) {
         (Between::MinGaps, Kept::MinGaps(acts, limit)) => Some((acts, *limit)),
         (Between::MaxDays, Kept::MaxDays(acts, limit)) => Some((acts, *limit)),
+        (Between::MaxTerms, Kept::MaxTerms(acts, limit)) => Some((acts, *limit)),
+        (Between::MaxGaps, Kept::MaxGaps(acts, limit)) => Some((acts, *limit)),
         (Between::Span, Kept::Span(acts, limit)) => Some((acts, *limit)),
         _ => None,
     }
@@ -85,6 +93,8 @@ pub fn gaps(rules: &Rules, internal: &Internal, between: Between, log: &mut Log)
             let start = match between {
                 Between::MinGaps => SAME_GAPS,
                 Between::MaxDays => SAME_DAYS,
+                Between::MaxTerms => SAME_TERMS,
+                Between::MaxGaps => SAME_MOST,
                 Between::Span => SAME_SPAN,
             };
             log.confirm(true, b"FET warning", fill(start, &[&describe(rules, used)?]), skip_or_next());

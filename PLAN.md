@@ -142,7 +142,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   and consecutive activities (`docs/status/5g.md`), then the end of the students' day, gaps between activities and times for parts of split activities
   (`docs/status/5h.md`), then 21 types of relations between activities (`docs/status/5i.md`), 22 types of limits per day and week
   (`docs/status/5j.md`), 61 about activity tags and chosen time slots (`docs/status/5k.md`), and the rest of the official mode with virtual rooms
-  (`docs/status/5m.md`): it handles all 154 of FET's examples in the official mode as the original does. The other 113 are in the other three modes.
+  (`docs/status/5m.md`), and the modes for block planning and for terms (`docs/status/5n.md`): it handles all of FET's examples in these three modes
+  as the original does. The other 92 are in the mode Mornings-Afternoons.
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and

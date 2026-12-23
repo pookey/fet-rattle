@@ -1,5 +1,6 @@
 //! Constraints about chosen slots of the week: pairs of slots or sets of them of which only one can be used, the most sets that can be used, single
-//! gaps, and how many activities, activity tags or students are in the slots. Each function says whether an activity can be where it is tried, and
+//! gaps, and how many activities, activity tags or students are in the slots. And those that only block planning has, and the limits on the
+//! activities and hours of a term. Each function says whether an activity can be where it is tried, and
 //! adds what else has to go for that.
 //!
 //! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
@@ -10,14 +11,17 @@
 #![targets("x86_64-linux")]
 #![never_panics]
 
+mod blocks;
 mod gaps;
 mod groups;
 mod least;
 mod lists;
 mod most;
 mod pairs;
+mod terms;
 
 pub use gaps::keep_early;
+pub use terms::keep_term_hours;
 
 use generate_input::chosen as kinds;
 use generate_input::{Problem, Stop};
@@ -25,7 +29,8 @@ use rng::Rng;
 use speed_board::masks::has;
 use speed_board::{Board, Fixed, Trial};
 use speed_limits::Week;
-use speed_ties::claim;
+use speed_ties::{claim, pick};
+use table::{ANY, Row};
 
 /// Finds what else has to go for the constraints of one kind that the activity has a part in. False if that isn't possible.
 pub fn keep_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, kind: usize) -> Result<bool, Stop>
@@ -59,6 +64,11 @@ fn keep_one(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t
         kinds::MAX_STUDENTS => most::thin_out(p, f, b, week, rng, t, k, true),
         kinds::MIN_SLOTS => least::fill_slots(p, f, b, week, rng, t, k, false),
         kinds::MIN_TOGETHER => least::fill_slots(p, f, b, week, rng, t, k, true),
+        kinds::MAX_TOTAL => blocks::keep_total(p, f, b, week, rng, t, k),
+        kinds::SAME_SECTIONS => blocks::keep_sections(p, f, b, week, rng, t, k),
+        kinds::MAX_IN_TERM => terms::keep_most(p, f, b, week, rng, t, k),
+        kinds::MIN_IN_TERM => terms::keep_least(p, f, b, week, rng, t, k),
+        kinds::MAX_TERMS => terms::empty_a_term(p, f, b, week, rng, t, k),
         _ => Err(Stop::Internal(60)),
     }
 }
@@ -87,6 +97,19 @@ fn clear_one(b: &Board, week: &mut Week, act: usize) -> bool
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     claim(b, act, &mut week.found)
+}
+
+/// One of the activities in the list, which can all be moved, goes. False if there is none.
+fn drop_one(b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, list: &Row) -> Result<bool, Stop>
+    requires { (week.old.sizes ≡ b.now.sizes) × (list.now.bound ≡ b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if list.len() == 0 {
+        return Ok(false);
+    }
+    let mut ties = Row::empty(ANY);
+    let gone = pick(b, rng, t.level, list, &mut ties)?;
+    if clear_one(b, week, gone) { Ok(true) } else { Err(Stop::Internal(90)) }
 }
 
 /// Whether the activity that is being tried would be in this slot.

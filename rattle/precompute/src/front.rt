@@ -4,24 +4,35 @@
 
 use crate::FULL;
 use crate::sort::stable_by_lists;
-use model::number::digits;
-use model::rules::Rules;
+use model::number::{digits, write_int};
+use model::rules::{Mode, Rules};
 use model::text::{Text, add, fill, text};
 use model_schema::kind;
 use precompute_internal::log::Log;
 use precompute_internal::{Internal, Kept, Stop};
 
-/// Constraints that the mode can't use, inactive ones too. Only the official mode gets here, `precompute_internal` refuses
-/// the others.
+/// With terms, the days of the week must be those of all terms.
+pub fn check_terms(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    let Mode::Terms = rules.mode else { return Ok(()) };
+    if internal.days as u64 as i128 == i128::from(rules.terms) * i128::from(rules.days_per_term) {
+        return Ok(());
+    }
+    let message = fill(b"You are working in the Terms mode and the number of days per week (%1) is not equal to the number of terms (%2) x the number of days per term (%3) - please correct this before generating.",
+        &[&digits(internal.days as u64), &write_int(rules.terms), &write_int(rules.days_per_term)]);
+    log.inform(true, b"FET warning", message);
+    Err(Stop::Refused)
+}
+
+/// Constraints that the mode can't use, inactive ones too.
 pub fn check_modes(rules: &Rules, log: &mut Log) -> Result<(), Stop> {
     let mut wrong = Vec::new();
     for c in &rules.time_constraints {
-        if !official(c.kind) {
+        if !is_for(rules.mode, c.kind) {
             wrong.push(model_describe::long(rules, c));
         }
     }
     for c in &rules.space_constraints {
-        if !official(c.kind) {
+        if !is_for(rules.mode, c.kind) {
             wrong.push(model_describe::long(rules, c));
         }
     }
@@ -37,10 +48,13 @@ pub fn check_modes(rules: &Rules, log: &mut Log) -> Result<(), Stop> {
     Err(Stop::Refused)
 }
 
-fn official(place: usize) -> bool {
-    match kind(place) {
-        Some(k) => k.modes.official,
-        None => false,
+fn is_for(mode: Mode, place: usize) -> bool {
+    let Some(k) = kind(place) else { return false };
+    match mode {
+        Mode::Official => k.modes.official,
+        Mode::MorningsAfternoons => k.modes.mornings_afternoons,
+        Mode::BlockPlanning => k.modes.block_planning,
+        Mode::Terms => k.modes.terms,
     }
 }
 

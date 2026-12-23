@@ -466,7 +466,7 @@ def slot(field, at):
 
 
 def slot_list(some, field='Selected_Time_Slot'):
-    count = field.replace('Selected_Time_Slot', 'Number_of_Selected_Time_Slots')
+    count = 'Number_of_' + field.replace('Time_Slot', 'Time_Slots')
     return '<%s>%d</%s>' % (count, len(some), count) + ''.join(slot(field, at) for at in some)
 
 
@@ -713,6 +713,85 @@ def order_cases(c):
     c['no-slot'] = school(acts, [basic_time(), at(4, [(0, 0)]), preferred_start(4, 1, 1, 100)])
 
 
+def mode_cases(c):
+    """The modes for block planning and for terms, and constraints of one in the other."""
+    acts = base_acts() + [activity(8, 'T1', 'C2'), activity(9, 'T3', 'C2'), activity(10, 'T2', 'C2', 2), activity(99, 'T1', 'C1', active=False)]
+    one = lambda tag, n: '<%s>%s</%s>' % (tag, n, tag)
+
+    def blocks(name, time, of=acts, space=None):
+        c['blocks-' + name] = school(of, [basic_time()] + time, space, rooms=ROOMS).replace('>Official<', '>Block_Planning<')
+
+    def terms(name, time, of=acts, count=5, length=1):
+        c['terms-' + name] = school(of, [basic_time()] + time).replace('>Official<', '>Terms<').replace(
+            '<Days_List>', one('Number_of_Terms', count) + one('Number_of_Days_Per_Term', length) + '<Days_List>')
+
+    def total(ids, some, n, w=100):
+        return relation('MaxTotalActivitiesFromSetInSelectedTimeSlots', id_list(ids) + slot_list(some) + one('Max_Total_Number_of_Activities', n), w)
+
+    def far(ids, n, w=100):
+        return relation('MaxGapsBetweenActivities', id_list(ids) + one('MaxGaps', n), w)
+
+    def sections(first, second, off=(), w=100):
+        return relation('TwoSetsOfActivitiesSameSections', ''.join('<%s_Activities_Ids_Set>%s</%s_Activities_Ids_Set>' % (n, id_list(i), n) for n, i in (
+            ('First', first), ('Second', second))) + slot_list(off, 'Exception_Time_Slot'), w)
+
+    def between(ids, n, w=100):
+        return relation('MaxTermsBetweenActivities', id_list(ids) + one('MaxTerms', n), w)
+
+    def most(ids, n, w=100):
+        return relation('ActivitiesMaxInATerm', id_list(ids) + one('Max_Number_of_Activities_in_A_Term', n), w)
+
+    def least(ids, n, empty=True, w=100):
+        return relation('ActivitiesMinInATerm', id_list(ids) + one('Min_Number_of_Activities_in_A_Term', n) + one('Allow_Empty_Terms', str(empty).lower()), w)
+
+    def occupy(ids, n, w=100):
+        return relation('ActivitiesOccupyMaxTerms', id_list(ids) + one('Max_Number_of_Occupied_Terms', n), w)
+
+    def hours(n, who=None, w=100):
+        return relation('TeacherMaxHoursPerTerm' if who else 'TeachersMaxHoursPerTerm', (one('Teacher', who) if who else '') + one('Max_Hours_Per_Term', n), w)
+
+    some = [(0, 0), (1, 0), (2, 3), (4, 5)]
+    blocks('plain', [])
+    blocks('hours', [], acts + [activity(20 + i, 'T%d' % (i % 4), 'C2') for i in range(4)])
+    blocks('students-off', [students_off('C0', [(d, h) for d in range(5) for h in range(2)]), students_off('C1', [(d, h) for d in range(4) for h in range(6)])])
+    blocks('min-days', [min_days([1, 2, 3], 1), min_days([8, 9], 2, 100)])
+    blocks('other-mode', [between([1, 2], 1), most([1, 2], 1), real_days_inactive()])
+    blocks('total', [total([1, 2, 5, 99], some, 1), total([4, 5], some[:1], 0), total([2, 99], some, 2)])
+    blocks('total-weights', [total([1, 2, 5], some, 1, 95), total([4, 5], some[:1], 0, 50)])
+    blocks('gaps', [far([1, 2, 4], 2), far([4, 1, 5], 0, 90), far([5, 99], 1), far([5, 6], 3, 40)])
+    blocks('gaps-twice', [far([1, 2, 1], 2), far([4, 4], 1)])
+    blocks('gaps-order', [far([10, 7], 1, 85), far([7, 1], 1, 79.9), far([9, 10], 2, 80)])
+    blocks('sections', [sections([1, 8], [2, 9], some)])
+    blocks('sections-inactive', [sections([1, 8, 99], [2, 9, 4]), sections([1, 99], [2, 9])])
+    blocks('sections-count', [sections([1, 8], [2])])
+    blocks('sections-same', [sections([1, 8], [2, 8]), sections([1, 1], [2, 3])])
+    blocks('sections-students', [sections([1, 8], [9, 2]), sections([5, 8], [1, 9])])
+    blocks('sections-durations', [sections([4, 7], [4, 7]), sections([1, 8], [2, 10]), sections([1, 10], [2, 9])])
+    blocks('sections-weights', [sections([1, 8], [2, 9], w=95)])
+    blocks('rooms', [], space=[basic_space(), activity_room(4, ['R0', 'R1']), activity_room(5, 'R0'), activity_room(1, 'R0'), activity_room(2, 'R0')])
+    terms('plain', [min_days([1, 2, 3], 1)])
+    terms('one', [], count=1, length=5)
+    terms('days', [], count=2, length=2)
+    terms('other-mode', [far([1, 2], 1), total([1, 2], some, 1)])
+    terms('between', [between([1, 2, 4], 2), between([4, 1, 5], 0, 90), between([5, 99], 1), between([5, 6], 3, 40)])
+    terms('between-twice', [between([1, 2, 1], 2), between([4, 4], 1)])
+    terms('between-order', [between([10, 7], 1, 85), between([7, 1], 1, 79.9), between([9, 10], 2, 80)])
+    terms('most', [most([1, 2, 5, 99], 1), most([4, 5], 1), most([2, 99], 1)])
+    terms('most-weights', [most([1, 2, 5], 1, 95)])
+    terms('most-few', [most([1, 2, 5, 6, 7, 8], 1), most([1, 2, 4], 2)])
+    terms('most-none', [most([1, 2, 4], 0)])
+    terms('least', [least([1, 2, 5, 99], 2), least([4, 5, 1, 2, 3], 1, False), least([2, 99], 1)])
+    terms('least-few', [least([1, 2, 5, 99], 4), least([4, 5, 1], 1, False), least([2, 99], 2)])
+    terms('least-weights', [least([1, 2, 5], 1, True, 90), least([1, 2, 5], 1, False, 90)])
+    terms('occupy', [occupy([1, 2, 5, 99], 2), occupy([4, 5], 1), occupy([2, 99], 1)])
+    terms('occupy-weights', [occupy([1, 2, 5], 2, 95)])
+    terms('hours', [hours(2), hours(1, 'T0'), hours(3, 'T1')])
+    terms('hours-few', [hours(1), hours(2, 'T2')], count=1, length=5)
+    terms('hours-none', [hours(1), hours(0, 'T1')])
+    terms('hours-one', [hours(1, 'T3'), hours(5, 'T3')], count=1, length=5)
+    terms('hours-weights', [hours(2, w=95), hours(3, 'T0', 50), hours(3, 'T1')])
+
+
 def cases():
     acts = base_acts()
     c = {}
@@ -827,6 +906,7 @@ def cases():
     place_cases(c)
     virtual_cases(c)
     order_cases(c)
+    mode_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

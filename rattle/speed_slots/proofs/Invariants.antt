@@ -51,7 +51,22 @@ from Rattle.speed_slots.crate.given use
     least-look_at-given,
     least-look_in-given,
     least-candidates-given,
-    least-is_spare-given
+    least-is_spare-given,
+    blocks-keep_total-given,
+    blocks-keep_sections-given,
+    blocks-place_of-given,
+    blocks-keep_pair-given,
+    terms-look_at-given,
+    terms-add_movable-given,
+    terms-keep_least-given,
+    terms-count_needed-given,
+    terms-candidates-given,
+    terms-empty_a_term-given,
+    terms-pick_term-given,
+    terms-keep_term_hours-given,
+    terms-keep_hours_of-given,
+    terms-count_hours-given,
+    terms-count_day-given
 from std.Path use ◌≡◌
 
 abbrev pub keep_slots {𝓁} : keep_slots-given {𝓁, _}
@@ -285,4 +300,80 @@ least-candidates = record {
 abbrev pub least-is_spare {𝓁} : least-is_spare-given {𝓁, _}
 least-is_spare = record {
   loop-place = λ now. ⊤;
+}
+
+abbrev pub blocks-keep_total {𝓁} : blocks-keep_total-given {𝓁, _}
+blocks-keep_total = record {
+  loop-place = λ now. now.list.bound ≡ now.args.p.now.sizes.acts;
+}
+
+abbrev pub blocks-keep_sections {𝓁} : blocks-keep_sections-given {𝓁, _}
+blocks-keep_sections = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub blocks-place_of {𝓁} : blocks-place_of-given {𝓁, _}
+blocks-place_of = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub blocks-keep_pair {𝓁} : blocks-keep_pair-given {𝓁, _}
+blocks-keep_pair = record {
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub terms-look_at {𝓁} : terms-look_at-given {𝓁, _}
+terms-look_at = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub terms-add_movable {𝓁} : terms-add_movable-given {𝓁, _}
+terms-add_movable = record {
+  loop-place = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub terms-keep_least {𝓁} : terms-keep_least-given {𝓁, _}
+terms-keep_least = record {
+  loop-p = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub terms-count_needed {𝓁} : terms-count_needed-given {𝓁, _}
+terms-count_needed = record {
+  loop-term = λ now. ⊤;
+}
+
+abbrev pub terms-candidates {𝓁} : terms-candidates-given {𝓁, _}
+terms-candidates = record {
+  loop-term = λ now. now.list.bound ≡ now.args.p.now.sizes.acts;
+}
+
+abbrev pub terms-empty_a_term {𝓁} : terms-empty_a_term-given {𝓁, _}
+terms-empty_a_term = record {
+  loop-term = λ now. now.can_be_empty.bound ≡ 2 ^ 32;
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub terms-pick_term {𝓁} : terms-pick_term-given {𝓁, _}
+terms-pick_term = record {
+  loop-i = λ now. now.ties.bound ≡ now.args.terms.now.bound;
+}
+
+abbrev pub terms-keep_term_hours {𝓁} : terms-keep_term_hours-given {𝓁, _}
+terms-keep_term_hours = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub terms-keep_hours_of {𝓁} : terms-keep_hours_of-given {𝓁, _}
+terms-keep_hours_of = record {
+  loop-p = λ now. (now.week.old.sizes ≡ now.args.week.old.sizes) × (now.list.bound ≡ now.args.p.now.sizes.acts);
+}
+
+abbrev pub terms-count_hours {𝓁} : terms-count_hours-given {𝓁, _}
+terms-count_hours = record {
+  loop-day = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub terms-count_day {𝓁} : terms-count_day-given {𝓁, _}
+terms-count_day = record {
+  loop-i = λ now. now.list.old.bound ≡ now.args.list.old.bound;
 }

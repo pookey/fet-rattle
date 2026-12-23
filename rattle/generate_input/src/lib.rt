@@ -12,6 +12,7 @@ pub mod chosen;
 pub mod extra;
 mod fixed;
 pub mod links;
+pub mod modes;
 pub mod numbers;
 pub mod places;
 pub mod problem;

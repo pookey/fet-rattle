@@ -1,0 +1,239 @@
+//! What only the mode for terms has: the most and the least of some activities in a term, the most terms with one, and the most hours of a teacher.
+//! Original: `generate.cpp`, `randomSwap`, "teachers max hours per term" (line 37175), "activities max in a term" (39231), "activities min in a
+//! term" (39308), and "activities occupy max terms" (39478).
+
+use crate::lists::can_go;
+use crate::{clear_one, drop_one};
+use generate_input::chance::choose;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::{Rank, WORST, stays};
+use table::{ANY, Row};
+
+/// What a term has of the constraint's activities, with the one that is being tried: how many, and whether one of them can't go.
+#[derive(Clone, Copy)]
+struct Term {
+    count: usize,
+    stuck: bool,
+}
+
+fn is_in_term(p: &Problem, f: &Fixed, b: &Board, act: usize, term: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) }
+{
+    let slot = b.times.get(act);
+    slot < p.sizes.slots && p.extra.modes.term_of(f.day_of.get(slot)) == term
+}
+
+fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, term: usize) -> Term
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    let acts = &p.extra.chosen.acts;
+    let mut stuck = p.extra.modes.term_of(t.day) == term;
+    let mut count: usize = if stuck { 1 } else { 0 };
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if act != t.act && stays(b, act, found) && is_in_term(p, f, b, act, term) {
+            count = count.saturating_add(1);
+            stuck = stuck || b.moved.get(act) == 1;
+        }
+    }
+    Term { count, stuck }
+}
+
+/// Adds those of the constraint's activities in the term that can go, in its order.
+fn add_movable(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, term: usize, list: &mut Row)
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (list.old.bound ≡ p.now.sizes.acts) }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let acts = &p.extra.chosen.acts;
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if act != t.act && can_go(b, act, found) && is_in_term(p, f, b, act, term) {
+            list.push(act);
+        }
+    }
+}
+
+/// If the activity's term has one too many, another one goes.
+pub fn keep_most(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let term = p.extra.modes.term_of(t.day);
+    if look_at(p, f, b, &week.found, t, k, term).count <= p.extra.chosen.limit.get(k) {
+        return Ok(true);
+    }
+    let mut list = Row::empty(p.sizes.acts);
+    add_movable(p, f, b, &week.found, t, k, term, &mut list);
+    drop_one(b, week, rng, t, &list)
+}
+
+/// While the constraint has too few activities to fill each term that needs it, one goes that isn't needed where it is.
+pub fn keep_least(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let acts = &p.extra.chosen.acts;
+    let count = acts.end(k).saturating_sub(acts.start(k));
+    while count_needed(p, f, b, &week.found, t, k) > count {
+        let list = candidates(p, f, b, &week.found, t, k);
+        if !drop_one(b, week, rng, t, &list)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// How many activities the terms need, where each keeps what it has.
+fn count_needed(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize) -> usize
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    let (limit, may_be_empty) = (p.extra.chosen.limit.get(k), p.extra.chosen.empty.get(k) == 1);
+    let mut needed: usize = 0;
+    for term in 0..p.extra.modes.terms_in_week() {
+        let count = look_at(p, f, b, found, t, k, term).count;
+        if count > 0 || !may_be_empty {
+            needed = needed.saturating_add(limit.max(count));
+        }
+    }
+    needed
+}
+
+/// All of the terms that can be emptied, if they can be empty, and those that can go from the terms with more than they need.
+fn candidates(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize) -> Row
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    ensures { result.bound ≡ p.now.sizes.acts }
+{
+    let c = &p.extra.chosen;
+    let mut list = Row::empty(p.sizes.acts);
+    for term in 0..p.extra.modes.terms_in_week() {
+        let now = look_at(p, f, b, found, t, k, term);
+        if c.empty.get(k) == 1 && !now.stuck || now.count > c.limit.get(k) {
+            add_movable(p, f, b, found, t, k, term, &mut list);
+        }
+    }
+    list
+}
+
+/// If the activities are in one term too many, all of them leave a term. False if none can be emptied.
+pub fn empty_a_term(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut used: usize = 0;
+    let mut can_be_empty = Row::empty(ANY);
+    for term in 0..usize::min(p.extra.modes.terms_in_week(), ANY) {
+        let now = look_at(p, f, b, &week.found, t, k, term);
+        if now.count > 0 {
+            used = used.saturating_add(1);
+            if !now.stuck {
+                can_be_empty.push(term);
+            }
+        }
+    }
+    if used <= p.extra.chosen.limit.get(k) {
+        return Ok(true);
+    }
+    if can_be_empty.len() == 0 {
+        return Ok(false);
+    }
+    let term = pick_term(p, f, b, &week.found, rng, t, k, &can_be_empty)?;
+    let mut list = Row::empty(p.sizes.acts);
+    add_movable(p, f, b, &week.found, t, k, term, &mut list);
+    for i in 0..list.len() {
+        clear_one(b, week, list.get(i));
+    }
+    Ok(true)
+}
+
+/// One of the terms. At the first level it is one whose activities were removed the least lately. There is always a draw.
+fn pick_term(p: &Problem, f: &Fixed, b: &Board, found: &Row, rng: &mut Rng, t: Trial, k: usize, terms: &Row) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    if t.level > 0 {
+        let place = choose(rng, terms.len())?;
+        return Ok(terms.get(place));
+    }
+    let mut best = WORST;
+    let mut ties = terms.copy();
+    for i in 0..terms.len() {
+        let term = terms.get(i);
+        let mut list = Row::empty(p.sizes.acts);
+        add_movable(p, f, b, found, t, k, term, &mut list);
+        let rank = Rank::of(b, &list, 0, list.len())?;
+        if rank.is_better(&best) {
+            best = rank;
+            ties.truncate(0);
+        }
+        if !best.is_better(&rank) {
+            ties.push(term);
+        }
+    }
+    let place = choose(rng, ties.len())?;
+    Ok(ties.get(place))
+}
+
+/// While a teacher of the activity has too many hours in its term, one of the teacher's other activities there goes.
+pub fn keep_term_hours(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let who = p.teachers_of.get(place);
+        let limit = p.extra.modes.term_hours.get(who);
+        if limit != NONE && !keep_hours_of(p, b, week, rng, t, who, limit)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn keep_hours_of(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, limit: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut list = Row::empty(p.sizes.acts);
+    while count_hours(p, b, &week.found, t, who, &mut list)? > limit {
+        if !drop_one(b, week, rng, t, &list)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The teacher's hours in the term with the activity, and in the list what can go, day by day.
+fn count_hours(p: &Problem, b: &Board, found: &Row, t: Trial, who: usize, list: &mut Row) -> Result<usize, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (t.act < p.now.sizes.acts) × (list.old.bound ≡ p.now.sizes.acts) }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let term = p.extra.modes.term_of(t.day);
+    let mut hours = p.duration.get(t.act);
+    list.truncate(0);
+    for day in 0..p.sizes.days {
+        if p.extra.modes.term_of(day) == term {
+            hours = hours.saturating_add(count_day(p, b, found, who, day, list)?);
+        }
+    }
+    Ok(hours)
+}
+
+fn count_day(p: &Problem, b: &Board, found: &Row, who: usize, day: usize, list: &mut Row) -> Result<usize, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (list.old.bound ≡ p.now.sizes.acts) }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let mut hours: usize = 0;
+    let acts = b.days.row(b.days.place(who, day)?);
+    for i in 0..acts.len() {
+        let act = acts.get(i);
+        if !found.contains(act) {
+            hours = hours.saturating_add(p.duration.get(act));
+            if can_go(b, act, found) {
+                list.push(act);
+            }
+        }
+    }
+    Ok(hours)
+}

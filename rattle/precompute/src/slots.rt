@@ -28,10 +28,15 @@ pub fn check_sets(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(
     Ok(())
 }
 
+/// The original does this one before the constraints on the relations between activities.
+pub fn check_sections(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    check(rules, internal, Rule::SameSections, Side::Activities, log)
+}
+
 pub fn check_activities(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
     let all = [
         Rule::PairOfSlots, Rule::PairOfSets, Rule::MaxSlots, Rule::MinSlots, Rule::MaxTogether, Rule::MinTogether, Rule::MaxTags,
-        Rule::MaxStudents,
+        Rule::MaxStudents, Rule::MaxTotal, Rule::MaxInTerm, Rule::MinInTerm, Rule::MaxTerms,
     ];
     for rule in all {
         check(rules, internal, rule, Side::Activities, log)?;

@@ -39,7 +39,9 @@ from Rattle.speed_search.crate.given use
     run-impl-Run-split-given,
     run-impl-Run-join-given,
     run-impl-Run-unplace_lost-given,
-    run-is_in-given
+    run-is_in-given,
+    swap-add_clashes_of_days-given,
+    view-hours_of_groups-given
 from Rattle.generate_input.specs use any
 from Rattle.table.specs use RowOf
 from native.List use length
@@ -206,3 +208,14 @@ rooms-impl-Choice-keep_reals = record { loop-set = λ now. now.self.old.sizes �
 
 abbrev pub run-real_rooms {𝓁} : run-real_rooms-given {𝓁, _}
 run-real_rooms = record { loop-place = λ now. ⊤; }
+
+abbrev pub swap-add_clashes_of_days {𝓁} : swap-add_clashes_of_days-given {𝓁, _}
+swap-add_clashes_of_days = record {
+  loop-day = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub view-hours_of_groups {𝓁} : view-hours_of_groups-given {𝓁, _}
+view-hours_of_groups = record {
+  loop-place = λ now. ⊤;
+  loop-day = λ now. ⊤;
+}
