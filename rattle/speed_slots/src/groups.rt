@@ -261,7 +261,7 @@ pub fn is_tried(p: &Problem, f: &Fixed, t: Trial, k: usize) -> bool
 }
 
 /// Whether an activity is in one of the constraint's slots now.
-fn is_there(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize) -> bool
+pub fn is_there(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize) -> bool
     requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
 {
     let slots = &p.extra.chosen.slots;

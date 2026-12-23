@@ -1,0 +1,136 @@
+//! What only the mode for block planning has: the most activities in some slots together, and two sets of activities that are divided in the same
+//! way.
+//! Original: `generate.cpp`, `randomSwap`, "activities max total from set in selected time slots" (line 38809) and "two sets of activities same
+//! sections" (39607).
+
+use crate::groups::{is_there, is_tried};
+use crate::lists::{can_go, shuffle};
+use crate::{clear_one, drop_one};
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::stays;
+use table::Row;
+
+/// If the activity is in the slots and that is one too many, another one goes.
+pub fn keep_total(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if !is_tried(p, f, t, k) {
+        return Ok(true);
+    }
+    let c = &p.extra.chosen;
+    let mut count: usize = 1;
+    let mut list = Row::empty(p.sizes.acts);
+    for place in c.acts.start(k)..c.acts.end(k) {
+        let act = c.acts.get(place);
+        if act != t.act && stays(b, act, &week.found) && is_there(p, f, b, act, k) {
+            count = count.saturating_add(1);
+            if can_go(b, act, &week.found) {
+                list.push(act);
+            }
+        }
+    }
+    if count <= c.limit.get(k) { Ok(true) } else { drop_one(b, week, rng, t, &list) }
+}
+
+/// The start of an activity that counts: it stays, and isn't in one of the slots that are excepted.
+fn start_of(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize, act: usize) -> Option<usize>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
+{
+    if stays(b, act, found) && !is_there(p, f, b, act, k) { Some(b.times.get(act)) } else { None }
+}
+
+/// The activities at place `i` in both sets are partners. Two activities of a set should start together if and only if their partners do. For
+/// each other one of the activity's set where that isn't so, one of the other three goes, even if the partner goes already.
+pub fn keep_sections(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if is_tried(p, f, t, k) {
+        return Ok(true);
+    }
+    let acts = &p.extra.chosen.acts;
+    let (start, end) = (acts.start(k), acts.end(k));
+    let middle = start.saturating_add(end.saturating_sub(start) / 2);
+    let own = place_of(p, k, t.act);
+    let (from, to, partners) = if own < middle { (start, middle, middle) } else { (middle, end, start) };
+    let partner = act_at(p, k, partners.saturating_add(own.saturating_sub(from)))?;
+    let Some(own_start) = start_of(p, f, b, &week.found, k, partner) else {
+        return Ok(true);
+    };
+    for place in from..to {
+        let one = act_at(p, k, place)?;
+        let other = act_at(p, k, partners.saturating_add(place - from))?;
+        if place != own && !keep_pair(p, f, b, week, rng, t, k, one, other, partner, own_start)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn place_of(p: &Problem, k: usize, act: usize) -> usize
+    requires { k < p.now.extra.chosen.count }
+{
+    let acts = &p.extra.chosen.acts;
+    for place in acts.start(k)..acts.end(k) {
+        if acts.get(place) == act {
+            return place;
+        }
+    }
+    acts.end(k)
+}
+
+fn act_at(p: &Problem, k: usize, place: usize) -> Result<usize, Stop>
+    requires { k < p.now.extra.chosen.count }
+    ensures { (act : ℕ) → result ≡ Ok act → act < p.now.sizes.acts }
+{
+    let acts = &p.extra.chosen.acts;
+    if place < acts.end(k) { Ok(acts.get(place)) } else { Err(Stop::Internal(91)) }
+}
+
+/// `one` is in the activity's set, and `other` is its partner. The activity's own partner starts at `own_start`.
+fn keep_pair(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize, one: usize, other: usize, partner: usize,
+    own_start: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    requires { (one < p.now.sizes.acts) × (other < p.now.sizes.acts) × (partner < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (Some(first), Some(second)) = (start_of(p, f, b, &week.found, k, one), start_of(p, f, b, &week.found, k, other)) else {
+        return Ok(true);
+    };
+    if is_at(p, f, t, first) == (own_start == second) {
+        return Ok(true);
+    }
+    let mut order = Row::empty(3);
+    order.push(0);
+    order.push(1);
+    order.push(2);
+    shuffle(rng, &mut order)?;
+    for i in 0..order.len() {
+        let which = order.get(i);
+        let gone = if which == 0 {
+            one
+        } else if which == 1 {
+            partner
+        } else {
+            other
+        };
+        // One that goes already, which can only be the activity's own partner, doesn't settle it here, as in the original.
+        if !week.found.contains(gone) && clear_one(b, week, gone) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Whether the activity is being tried at this start.
+fn is_at(p: &Problem, f: &Fixed, t: Trial, slot: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (t.act < p.now.sizes.acts) }
+{
+    slot < p.sizes.slots && f.day_of.get(slot) == t.day && f.bits(p, t.act, slot) == t.bits
+}

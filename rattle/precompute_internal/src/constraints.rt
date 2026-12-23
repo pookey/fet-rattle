@@ -61,6 +61,8 @@ pub enum Kept {
     Follow(usize, usize),
     /// Teachers' gaps per day: the teacher (`None` for all) and the limit.
     TeacherGapsDaily(Option<usize>, i32),
+    /// The most hours of a teacher (`None` for all) in a term.
+    TermHours(Option<usize>, i32),
     /// Max hours continuously: the teacher or the subgroups (`None` for all) and the limit.
     TeacherMaxRun(Option<usize>, i32),
     StudentsMaxRun(Option<Vec<usize>>, i32),
@@ -70,6 +72,9 @@ pub enum Kept {
     MinGaps(Vec<usize>, i32),
     /// Activities with at most this many days between any two.
     MaxDays(Vec<usize>, i32),
+    /// The same with terms, and with hours for those on the same day.
+    MaxTerms(Vec<usize>, i32),
+    MaxGaps(Vec<usize>, i32),
     /// The same for each and the next one, in the order of time. With `true` the first follows the last, a week later.
     Chain(Vec<usize>, i32, bool),
     /// Activities that all fit in this many hours of the day, on whatever days.
@@ -119,7 +124,9 @@ fn is(c: &Constraint, name: &[u8]) -> bool {
     same(type_name(c), name)
 }
 
-const PORTED_TIME: [&[u8]; 23] = [
+const PORTED_TIME: [&[u8]; 25] = [
+    b"TeacherMaxHoursPerTerm",
+    b"TeachersMaxHoursPerTerm",
     b"BasicCompulsoryTime",
     b"BreakTimes",
     b"TeacherNotAvailableTimes",
@@ -511,6 +518,13 @@ fn time_constraint(rules: &Rules, known: &Known, internal: &Internal, c: &Constr
     }
     if is(c, b"TeachersMaxDaysPerWeek") {
         return Ok(Some(Kept::TeacherMaxDays(None, int(c, 0)?)));
+    }
+    if is(c, b"TeacherMaxHoursPerTerm") {
+        let Some(teacher) = teachers.find(name(c, 0)?) else { return Err(Stop::Internal(24)) };
+        return Ok(Some(Kept::TermHours(Some(teacher), int(c, 1)?)));
+    }
+    if is(c, b"TeachersMaxHoursPerTerm") {
+        return Ok(Some(Kept::TermHours(None, int(c, 0)?)));
     }
     // `timeconstraint.cpp` 35168.
     if is(c, b"StudentsSetMaxDaysPerWeek") {

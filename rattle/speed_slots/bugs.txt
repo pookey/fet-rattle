@@ -20,3 +20,12 @@ src/most.rt | load.all = load.all.saturating_add(one); | load.all += one;
 src/most.rt | let mut ties = Row::empty(p.sizes.slots); | let mut ties = Row::empty(ANY);
 src/least.rt | if i >= filled.slots.len() || i >= filled.stuck.len() {\n                return true;\n            }\n | 
 src/least.rt | filled.slots.push(usize::min(count, ANY - 1)); | filled.slots.push(count);
+# 5n, the modes for block planning and terms
+src/blocks.rt | middle, end, start) };\n    let partner = act_at(p, k, partners.saturating_add(own.saturating_sub(from)))?; | middle, end, start) };\n    let partner = acts.get(partners + own - from);
+src/blocks.rt | if place < acts.end(k) { Ok(acts.get(place)) } else { Err(Stop::Internal(91)) } | Ok(acts.get(place))
+src/blocks.rt | slot < p.sizes.slots && f.day_of | f.day_of
+src/blocks.rt | let mut order = Row::empty(3); | let mut order = Row::empty(2);
+src/terms.rt | slot < p.sizes.slots && p.extra | p.extra
+src/terms.rt | if used <= p.extra.chosen.limit.get(k) { | if used <= p.extra.chosen.limit.get(k + 1) {
+src/terms.rt | hours = hours.saturating_add(p.duration.get(act)); | hours = hours + p.duration.get(act);
+src/terms.rt | needed = needed.saturating_add(limit.max(count)); | needed = needed + limit.max(count);

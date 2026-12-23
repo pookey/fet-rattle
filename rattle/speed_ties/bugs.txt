@@ -23,3 +23,6 @@ src/ends.rt | if other < b.sizes.acts && other != next | if other <= b.sizes.act
 src/either.rt | who < p.sizes.teachers || hour <= latest | hour <= latest
 src/either.rt | if other < p.sizes.acts && other != last { | if other != last {
 src/either.rt | list.insert(other); | list.insert(other + 1);
+# 5n, the modes for block planning and terms
+src/relations.rt | second.saturating_sub(first + p.duration.get(act)) | second - (first + p.duration.get(act))
+src/relations.rt | first.saturating_sub(second + p.duration.get(other)) | first - (second + p.duration.get(other))

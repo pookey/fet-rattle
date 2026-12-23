@@ -47,3 +47,7 @@ src/fixed.rt | let Some(own) = internal.activities.get(act) else { return Err(St
 src/grouped.rt | let Some(&key) = keys.get(a) else { return Err(Stop::Internal(640)) }; | let key = keys[a];
 src/grouped.rt | first_key(internal, i)?.saturating_add(BEFORE - FIRST) | first_key(internal, i)? + (BEFORE - FIRST)
 src/grouped.rt | let Some(own) = internal.activities.get(father) else { return Err(Stop::Internal(647)) }; | let own = &internal.activities[father];
+# 5n, the modes for block planning and terms
+src/terms.rt | let (Some(&count), Some(name)) = (hours.get(t), internal.teacher_names.get(t)) else { return Err(Stop::Internal(651)) }; | let (count, name) = (hours[t], &internal.teacher_names[t]);
+src/terms.rt | i64::from(limit) * i64::from(rules.terms) | i64::from(limit * rules.terms)
+src/front.rt | i128::from(rules.terms) * i128::from(rules.days_per_term) | i128::from(rules.terms * rules.days_per_term)

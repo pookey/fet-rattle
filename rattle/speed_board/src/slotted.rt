@@ -4,13 +4,14 @@ ghost { use Rattle.table.specs as sized };
 
 use crate::limited::{flag, has_marked};
 use crate::related::has_one;
+use generate_input::extra::NONE;
 use generate_input::{Problem, Sizes};
 use table::{Lists, Row, Stacks};
 
 #[derive(Drop)]
 pub struct Slotted {
     pub sizes: Sizes,
-    /// 1 for an activity with such a constraint, of its own or of its teachers or subgroups.
+    /// 1 for an activity with such a constraint, of its own or of its teachers or subgroups, or a teacher with a limit on the hours of a term.
     pub used: Row,
     /// The activities of one hour of each teacher and each subgroup with a limit on single gaps: `activitiesWithDuration1ForTeacher` and
     /// `activitiesWithDuration1ForSubgroup`.
@@ -30,13 +31,25 @@ impl Slotted {
         let (teachers, groups) = (chosen.about_teachers(false), chosen.about_groups(false));
         let mut used = Row::empty(2);
         for act in 0..p.sizes.acts {
-            let own = has_one(&chosen.of, act) || has_marked(&p.teachers_of, &teachers, act) || has_marked(&p.subgroups_of, &groups, act);
+            let own = has_one(&chosen.of, act) || has_marked(&p.teachers_of, &teachers, act) || has_marked(&p.subgroups_of, &groups, act)
+                || has_term_limit(p, act);
             used.push(flag(own));
         }
         let teacher_singles = singles(p, &p.teachers_of, p.sizes.teachers, &chosen.about_teachers(true));
         let group_singles = singles(p, &p.subgroups_of, p.sizes.subgroups, &chosen.about_groups(true));
         Slotted { sizes: p.sizes, used, teacher_singles, group_singles }
     }
+}
+
+fn has_term_limit(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if p.extra.modes.term_hours.get(p.teachers_of.get(place)) != NONE {
+            return true;
+        }
+    }
+    false
 }
 
 /// The activities of one hour of each marked person.

@@ -103,9 +103,8 @@ fn too_many(log: &mut Log, what: &[u8], limit: usize) -> Stop {
 
 /// `Rules::computeInternalStructure`, after the command line's check that some activity is active.
 pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
-    match rules.mode {
-        Mode::Official => {}
-        _ => return Err(Stop::NotSupported(text(b"a mode other than Official"))),
+    if let Mode::MorningsAfternoons = rules.mode {
+        return Err(Stop::NotSupported(text(b"the mode Mornings-Afternoons")));
     }
     let students = students::compute(rules)?;
     if students.subgroups.len() > MAX_TOTAL_SUBGROUPS {

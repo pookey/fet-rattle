@@ -16,7 +16,8 @@ from Rattle.speed_rooms.crate.given use
     matching-impl-Matcher-link-given,
     matching-impl-Matcher-is_in-given,
     matching-impl-Matcher-match_all-given,
-    matching-impl-Matcher-give_set-given
+    matching-impl-Matcher-give_set-given,
+    find_on_any_day-given
 from native.List use length
 from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌≤◌
@@ -73,3 +74,8 @@ matching-impl-Matcher-match_all = record {
 
 abbrev pub matching-impl-Matcher-give_set {𝓁} : matching-impl-Matcher-give_set-given {𝓁, _}
 matching-impl-Matcher-give_set = record { loop-j = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub find_on_any_day {𝓁} : find_on_any_day-given {𝓁, _}
+find_on_any_day = record {
+  loop-day = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}

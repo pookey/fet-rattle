@@ -84,8 +84,13 @@ src/places.rt | let teacher_rooms = Changes::read(from, sizes.teachers)?; | let 
 src/places.rt | let mut lists = Lists::new(building.len()); | let mut lists = Lists::new(buildings);
 src/places.rt | let closed = from.table2(buildings, sizes.slots, 2)?; | let closed = from.table2(rooms, sizes.slots, 2)?;
 # 5m, virtual rooms
+src/reals.rt | if rooms >= ANY { | if rooms > ANY {
 src/reals.rt | let sets = from.lists(count, rooms)?; | let sets = from.lists(count, count)?;
 src/reals.rt | let own = from.lists(sizes.acts, rooms)?; | let own = from.lists(rooms, rooms)?;
 src/reals.rt | if most >= ANY { | if most > ANY {
 src/reals.rt | room < self.rooms && self.of | self.of
 src/reals.rt | lists.end(i).saturating_sub(lists.start(i)) | lists.end(i) - lists.start(i + 1)
+# 5n, the modes for block planning and terms
+src/modes.rt | if mode == TERMS && days > 0 { days } else { sizes.days } | days
+src/modes.rt | from.limits(sizes.teachers, ANY)? | from.limits(sizes.acts, ANY)?
+src/modes.rt | let terms = Limits::read(from, sizes)?; | let terms = Limits::none(Sizes { days: 1, ..sizes });

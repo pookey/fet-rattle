@@ -346,6 +346,28 @@ static void trialChosen(FILE* f){
 		x.set(item.selectedTimeSlotsList, 0);
 		x.activities(item.activitiesList);
 	}
+	for(const auto& item : amtfsistsList){
+		x.start(17, 0, item.maxActivities);
+		x.set(trialSorted(item.selectedTimeSlotsSet), 0);
+		x.activities(item.activitiesList);
+	}
+	for(const auto& item : amiatList){
+		x.start(18, 0, item.maxActivitiesInATerm);
+		x.activities(item.activitiesList);
+	}
+	for(const auto& item : aminiatList){
+		x.start(19, 0, item.minActivitiesInATerm, item.allowEmptyTerms);
+		x.activities(item.activitiesList);
+	}
+	for(const auto& item : aomtList){
+		x.start(20, 0, item.maxOccupiedTerms);
+		x.activities(item.activitiesList);
+	}
+	for(const auto& item : assabList){
+		x.start(21, 0, 0);
+		x.set(trialSorted(item.oTimeSlotsSet), 0);
+		x.activities(item.activitiesAList+item.activitiesBList);
+	}
 	std::fprintf(f, "%d\n", int(x.kind.count()));
 	for(const QList<int>* column : {&x.kind, &x.who, &x.limit, &x.empty})
 		trialList(f, *column, false);
@@ -641,8 +663,8 @@ static void trialDump(Generate& gen){
 	if(path==nullptr)
 		return;
 	Rules& r=gt.rules;
-	if(r.mode!=OFFICIAL)
-		trialRefuse("a mode other than Official");
+	if(r.mode==MORNINGS_AFTERNOONS)
+		trialRefuse("the mode Mornings-Afternoons");
 	for(TimeConstraint* c : std::as_const(r.timeConstraintsList))
 		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_TIME && c->type!=CONSTRAINT_MIN_DAYS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_BREAK_TIMES
 		 && c->type!=CONSTRAINT_TEACHER_NOT_AVAILABLE_TIMES && c->type!=CONSTRAINT_STUDENTS_SET_NOT_AVAILABLE_TIMES
@@ -748,7 +770,14 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_ACTIVITY_TAGS_FROM_SET_IN_SELECTED_TIME_SLOTS
 		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_TOTAL_NUMBER_OF_STUDENTS_IN_SELECTED_TIME_SLOTS
 		 && c->type!=CONSTRAINT_ACTIVITIES_OCCUPY_MIN_TIME_SLOTS_FROM_SELECTION
-		 && c->type!=CONSTRAINT_ACTIVITIES_MIN_SIMULTANEOUS_IN_SELECTED_TIME_SLOTS)
+		 && c->type!=CONSTRAINT_ACTIVITIES_MIN_SIMULTANEOUS_IN_SELECTED_TIME_SLOTS
+		 // Since 5n: a preferred day, which only changes notAllowedTimesPercentages, and those of the modes for block planning and terms, only in
+		 // version 15.
+		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_DAY && c->type!=CONSTRAINT_MAX_TOTAL_ACTIVITIES_FROM_SET_IN_SELECTED_TIME_SLOTS
+		 && c->type!=CONSTRAINT_MAX_GAPS_BETWEEN_ACTIVITIES && c->type!=CONSTRAINT_TWO_SETS_OF_ACTIVITIES_SAME_SECTIONS
+		 && c->type!=CONSTRAINT_ACTIVITIES_MAX_IN_A_TERM && c->type!=CONSTRAINT_ACTIVITIES_MIN_IN_A_TERM
+		 && c->type!=CONSTRAINT_ACTIVITIES_OCCUPY_MAX_TERMS && c->type!=CONSTRAINT_MAX_TERMS_BETWEEN_ACTIVITIES
+		 && c->type!=CONSTRAINT_TEACHER_MAX_HOURS_PER_TERM && c->type!=CONSTRAINT_TEACHERS_MAX_HOURS_PER_TERM)
 			trialRefuse("a time constraint");
 	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
@@ -830,7 +859,9 @@ static void trialDump(Generate& gen){
 	bool chosen=trialHasChosen();
 	// Version 13 is version 12 and then the other constraints about rooms and buildings.
 	// Version 14 is version 13 and then the virtual rooms.
-	bool real=trialHasReal();
+	// Version 15 is version 14 and then what the other modes add.
+	bool moded=r.mode!=OFFICIAL;
+	bool real=moded || trialHasReal();
 	bool places=real || trialHasPlaces();
 	if(places)
 		chosen=true;
@@ -855,7 +886,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -1232,6 +1263,22 @@ static void trialDump(Generate& gen){
 		trialPlaces(f);
 	if(real)
 		trialReal(f);
+	if(moded){
+		// The mode, the days of a term, the most hours of a teacher in a term, and the limits on the terms or hours between activities.
+		std::fprintf(f, "%d\n%d\n", r.mode==MORNINGS_AFTERNOONS ? 1 : r.mode==BLOCK_PLANNING ? 2 : 3, r.nDaysPerTerm);
+		for(int t=0; t<r.nInternalTeachers; t++)
+			std::fprintf(f, "%d ", teachersMaxHoursPerTermMaxHours[t]);
+		std::fprintf(f, "\n");
+		auto limits=[&](Matrix1D<QList<int>>& others, Matrix1D<QList<double>>& weights, Matrix1D<QList<int>>& most){
+			links(others, weights);
+			for(int i=0; i<n; i++)
+				for(int limit : std::as_const(most[i]))
+					std::fprintf(f, "%d ", limit);
+			std::fprintf(f, "\n");
+		};
+		limits(maxTermsListOfActivities, maxTermsListOfWeightPercentages, maxTermsListOfMaxTerms);
+		limits(maxGapsBetweenActivitiesListOfActivities, maxGapsBetweenActivitiesListOfWeightPercentages, maxGapsBetweenActivitiesListOfMaxGaps);
+	}
 	std::fclose(f);
 }
 

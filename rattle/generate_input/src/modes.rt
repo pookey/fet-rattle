@@ -1,0 +1,76 @@
+//! What version 15 of the input adds: the mode of the timetable, and what only the modes for block planning and for terms have.
+//! Original, in `generate_pre.cpp`: `teachersMaxHoursPerTermMaxHours`, `maxTermsListOfActivities` and `maxGapsBetweenActivitiesListOfActivities`,
+//! each with their weights and limits; in `rules.h`: `mode` and `nDaysPerTerm`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::relations::Limits;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+/// The modes, as numbers in the file: `OFFICIAL`, `MORNINGS_AFTERNOONS`, `BLOCK_PLANNING` and `TERMS`.
+pub const OFFICIAL: usize = 0;
+pub const HALF_DAYS: usize = 1;
+pub const BLOCKS: usize = 2;
+pub const TERMS: usize = 3;
+
+#[derive(Drop)]
+pub struct Modes {
+    pub sizes: Sizes,
+    pub mode: usize,
+    /// The days of a term. Without terms, the whole week is one.
+    pub term_days: usize,
+    /// For each teacher the most hours in a term, or `NONE`.
+    pub term_hours: Row,
+    /// Activities with a limit on how many terms are between them, and on how many hours, if they are on the same day.
+    pub terms: Limits,
+    pub gaps: Limits,
+    ghost some_days: { 0 < term_days },
+    ghost for_teachers: { sized.RowOf term_hours sizes.teachers specs.any },
+    ghost same: { (terms.sizes ≡ sizes) × (gaps.sizes ≡ sizes) },
+}
+
+impl Modes {
+    pub fn none(sizes: Sizes) -> Modes
+        ensures { result.sizes ≡ sizes }
+    {
+        Modes {
+            sizes,
+            mode: OFFICIAL,
+            term_days: sizes.days,
+            term_hours: Row::new(sizes.teachers, ANY, NONE),
+            terms: Limits::none(sizes),
+            gaps: Limits::none(sizes),
+        }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Modes, ReadError>
+        ensures { (modes : types.modes-Modes) → result ≡ Ok modes → modes.sizes ≡ sizes }
+    {
+        let mode = from.below(TERMS + 1)?;
+        let days = from.below(ANY)?;
+        let term_hours = from.limits(sizes.teachers, ANY)?;
+        let terms = Limits::read(from, sizes)?;
+        let gaps = Limits::read(from, sizes)?;
+        if mode == HALF_DAYS || mode == TERMS && days == 0 {
+            return Err(ReadError::OtherFormat);
+        }
+        let term_days = if mode == TERMS && days > 0 { days } else { sizes.days };
+        Ok(Modes { sizes, mode, term_days, term_hours, terms, gaps })
+    }
+
+    /// Whether no one, but teachers, can be in two places at the same hour of different days: students and rooms have one day after the other.
+    #[inline(always)]
+    pub fn is_blocks(&self) -> bool {
+        self.mode == BLOCKS
+    }
+
+    pub fn term_of(&self, day: usize) -> usize {
+        day / self.term_days
+    }
+
+    pub fn terms_in_week(&self) -> usize {
+        self.sizes.days / self.term_days
+    }
+}

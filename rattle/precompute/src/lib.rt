@@ -16,11 +16,12 @@ pub mod places;
 mod slots;
 mod sort;
 pub mod weight;
+mod terms;
 mod tests;
 mod tags;
 mod weeks;
 
-use model::rules::Rules;
+use model::rules::{Mode, Rules};
 use model::text::{Text, text};
 use precompute_internal::log::{Buttons, Log};
 use precompute_internal::{Edge, Internal, Stop};
@@ -84,6 +85,13 @@ pub struct Dense {
     /// The same with the most days between and the most hours from start to end.
     pub act_days: Vec<Vec<Gap>>,
     pub act_span: Vec<Vec<Gap>>,
+    /// The mode, the days of a term, for each teacher the most hours of a term or -1, and for each activity those with a limit on the terms or on
+    /// the hours between.
+    pub mode: Mode,
+    pub term_days: i32,
+    pub term_hours: Vec<i32>,
+    pub act_terms: Vec<Vec<Gap>>,
+    pub act_most: Vec<Vec<Gap>>,
     pub relations: Relations,
     /// The weights of beginning the students' day, beginning and ending the teachers', and either end of the students' and teachers'.
     pub edges: Vec<Vec<i64>>,
@@ -117,6 +125,7 @@ fn under_full_warning(log: &mut Log) {
 
 /// `processTimeSpaceConstraints`. `Stop::Refused` is the original's `false`; the messages say why.
 pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dense, Stop> {
+    front::check_terms(rules, internal, log)?;
     front::check_modes(rules, log)?;
     front::equivalent_subgroups(internal, log)?;
     front::basic_time(internal, log)?;
@@ -124,7 +133,9 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let (min_groups, min_pairs) = times::min_days(rules, internal, log)?;
     let act_days = ends::gaps(rules, internal, Between::MaxDays, log)?;
     let act_span = ends::gaps(rules, internal, Between::Span, log)?;
+    let act_terms = ends::gaps(rules, internal, Between::MaxTerms, log)?;
     let act_gaps = ends::gaps(rules, internal, Between::MinGaps, log)?;
+    let act_most = ends::gaps(rules, internal, Between::MaxGaps, log)?;
     let off = times::not_allowed(internal, log)?;
     let students_days = days::students(internal, log)?;
     let subgroup_hours = hours::subgroup_hours(internal, &off, &students_days.max, log)?;
@@ -134,6 +145,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let max_days = days::teachers(internal, log)?;
     let no_two = no_two_days(internal, log)?;
     let teacher_hours = hours::teacher_hours(internal, &off, &max_days.max, log)?;
+    let term_hours = terms::max_hours(rules, internal, &teacher_hours, log)?;
     let (gaps_weight, gaps_limit) = gaps::teachers(rules, internal, false, log)?;
     let (_, gaps_daily) = gaps::teachers(rules, internal, true, log)?;
     let links = links::links(internal)?;
@@ -186,6 +198,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         hours_in: subgroup_hours_in,
     };
     let PerDay { sets: tag_sets, teachers: teacher_sets, subgroups: subgroup_sets } = per_day(internal, log)?;
+    slots::check_sections(rules, internal, log)?;
     let relations = relations::relations(internal, log)?;
     slots::check_activities(rules, internal, log)?;
     hours::min_days_possible(rules, internal, &off, &max_days.max, &students_days.max, log)?;
@@ -258,6 +271,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         last: ends::edge(internal, Edge::EndsStudents)?,
         act_days,
         act_span,
+        mode: rules.mode,
+        term_days: rules.days_per_term,
+        term_hours,
+        act_terms,
+        act_most,
         relations,
         edges,
         teacher_weeks,

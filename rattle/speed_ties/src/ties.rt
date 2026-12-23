@@ -5,7 +5,7 @@
 ghost { use Rattle.generate_input.specs as given };
 
 use crate::rank::claim;
-use crate::relations::{keep_grouped, keep_near, keep_order, keep_whole};
+use crate::relations::{Far, keep_grouped, keep_near, keep_order, keep_whole};
 use generate_input::chance::skip;
 use generate_input::links::Links;
 use generate_input::Problem;
@@ -26,7 +26,9 @@ enum Common {
 pub enum Tie {
     MaxDays,
     Span,
+    MaxTerms,
     Gaps,
+    MaxGaps,
     Time,
     Hour,
     Day,
@@ -46,8 +48,10 @@ pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act:
 {
     let (ties, runs, relations) = (&p.extra.ties, &p.extra.runs, &p.extra.relations);
     match tie {
-        Tie::MaxDays => keep_near(p, f, b, rng, &relations.days, true, act, slot, found),
-        Tie::Span => keep_near(p, f, b, rng, &relations.span, false, act, slot, found),
+        Tie::MaxDays => keep_near(p, f, b, rng, &relations.days, Far::Days, act, slot, found),
+        Tie::Span => keep_near(p, f, b, rng, &relations.span, Far::Hours, act, slot, found),
+        Tie::MaxTerms => keep_near(p, f, b, rng, &p.extra.modes.terms, Far::Terms, act, slot, found),
+        Tie::MaxGaps => keep_near(p, f, b, rng, &p.extra.modes.gaps, Far::Gaps, act, slot, found),
         Tie::Gaps => keep_gaps(p, f, b, rng, act, slot, found),
         Tie::Time => keep_together(p, f, b, rng, &ties.same_time, Common::Time, act, slot, found),
         Tie::Hour => keep_together(p, f, b, rng, &ties.same_hour, Common::Hour, act, slot, found),

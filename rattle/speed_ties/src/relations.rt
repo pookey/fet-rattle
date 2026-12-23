@@ -10,9 +10,18 @@ use speed_board::masks::span;
 use speed_board::{Board, Fixed};
 use table::Row;
 
+/// What is counted between two activities.
+#[derive(Clone, Copy)]
+pub enum Far {
+    Days,
+    Hours,
+    Terms,
+    Gaps,
+}
+
 /// `generate.cpp`, `randomSwap`, "care about max days between activities" (line 10820), and "care about activities max hourly span" (11176), which
-/// is for the hours of any days. The original draws only for those too far.
-pub fn keep_near(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, limits: &Limits, days: bool, act: usize, slot: usize, found: &mut Row) -> bool
+/// is for the hours of any days, max terms (11220), and max gaps (11316), which is for the same day. The original draws only for those too far.
+pub fn keep_near(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, limits: &Limits, far: Far, act: usize, slot: usize, found: &mut Row) -> bool
     requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
     requires { (limits.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
     ensures { found.new.bound ≡ found.old.bound }
@@ -22,18 +31,36 @@ pub fn keep_near(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, limits: &Limi
         let other = links.of.get(place);
         let at = b.times.get(other);
         if at < p.sizes.slots {
-            let apart = if days {
-                f.day_of.get(slot).abs_diff(f.day_of.get(at))
-            } else {
-                let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
-                first.abs_diff(second + p.duration.get(other)).max(second.abs_diff(first + p.duration.get(act)))
-            };
+            let apart = count_between(p, f, far, act, slot, other, at);
             if apart > limits.most.get(place) && !skip(links.weight.get(place), rng) && !claim(b, other, found) {
                 return false;
             }
         }
     }
     true
+}
+
+fn count_between(p: &Problem, f: &Fixed, far: Far, act: usize, slot: usize, other: usize, at: usize) -> usize
+    requires { (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+    requires { (other < p.now.sizes.acts) × (at < p.now.sizes.slots) }
+{
+    let (day, other_day) = (f.day_of.get(slot), f.day_of.get(at));
+    let (first, second) = (f.hour_of.get(slot), f.hour_of.get(at));
+    let modes = &p.extra.modes;
+    match far {
+        Far::Days => day.abs_diff(other_day),
+        Far::Hours => first.abs_diff(second + p.duration.get(other)).max(second.abs_diff(first + p.duration.get(act))),
+        Far::Terms => modes.term_of(day).abs_diff(modes.term_of(other_day)),
+        Far::Gaps => {
+            if day != other_day {
+                0
+            } else if second >= first {
+                second.saturating_sub(first + p.duration.get(act))
+            } else {
+                first.saturating_sub(second + p.duration.get(other))
+            }
+        }
+    }
 }
 
 /// "allowed from two activities grouped" (line 11697). The original draws for each of the others that has a time.

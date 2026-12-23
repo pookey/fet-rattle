@@ -25,7 +25,7 @@ use speed_ties::ends::{End, keep_end};
 use speed_ties::three::keep_three;
 use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
-use speed_slots::{keep_early, keep_slots};
+use speed_slots::{keep_early, keep_slots, keep_term_hours};
 use speed_tags::{Rule as Tags, keep_tags};
 use speed_weeks::{Rule, keep_week};
 use table::{ANY, Lists, Row};
@@ -265,6 +265,7 @@ impl Work {
         let tied = f.limited.related.tied.get(t.act) == 1;
         Ok((!tied || self.keep_near(p, f, b, rng, t, slot)?)
             && self.keep_one_tie(p, f, b, rng, Tie::Gaps, t, slot)
+            && (!tied || self.keep_one_tie(p, f, b, rng, Tie::MaxGaps, t, slot))
             && self.keep_one_tie(p, f, b, rng, Tie::Time, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Hour, t, slot)
             && self.keep_one_tie(p, f, b, rng, Tie::Day, t, slot)
@@ -283,7 +284,8 @@ impl Work {
         Ok(self.keep_one_tie(p, f, b, rng, Tie::MaxDays, t, slot)
             && keep_chains(p, f, b, rng, t, &mut self.spare, &mut self.week.found)?
             && !self.is_useless(b)
-            && self.keep_one_tie(p, f, b, rng, Tie::Span, t, slot))
+            && self.keep_one_tie(p, f, b, rng, Tie::Span, t, slot)
+            && self.keep_one_tie(p, f, b, rng, Tie::MaxTerms, t, slot))
     }
 
     /// Those that are grouped or in an order.
@@ -413,11 +415,27 @@ impl Work {
             && self.keep_tags(p, f, b, rng, t, Tags::Ordered, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::Between, true)?
             && self.keep_gaps(p, f, b, rng, t, true)?
+            && self.keep_term_hours(p, f, b, rng, t)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, false)?
-            && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOGETHER, slots::MIN_TOGETHER)?)
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOGETHER, slots::MAX_STUDENTS)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOTAL, slots::MAX_TOTAL)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::MIN_SLOTS, slots::MIN_TOGETHER)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_IN_TERM, slots::SAME_SECTIONS)?)
+    }
+
+    /// The most hours of the activity's teachers in a term.
+    fn keep_term_hours(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if f.limited.slotted.used.get(t.act) == 0 {
+            return Ok(true);
+        }
+        Ok(keep_term_hours(p, f, b, &mut self.week, rng, t)? && !self.is_useless(b))
     }
 
     /// The limits on single gaps of the activity's teachers or of its subgroups, first those at the start of a day.
@@ -455,12 +473,13 @@ impl Work {
         Ok(true)
     }
 
+    /// One kind. The search that learns doesn't look again after the last one, since the rooms follow.
     fn keep_slot_kind(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, kind: usize) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(keep_slots(p, f, b, &mut self.week, rng, t, kind)? && !self.is_useless(b))
+        Ok(keep_slots(p, f, b, &mut self.week, rng, t, kind)? && (kind == slots::SAME_SECTIONS || !self.is_useless(b)))
     }
 
     /// One kind of the limits of version 11, for the activity's teachers or for its subgroups.
@@ -549,11 +568,30 @@ fn find_clashes(p: &Problem, f: &Fixed, b: &Board, act: usize, slot: usize, foun
             return Err(Stop::Internal(30));
         }
         for place in f.people.subgroups.start(act)..f.people.subgroups.end(act) {
-            add_clash(b, at, f.people.subgroups.get(place), found);
+            let who = f.people.subgroups.get(place);
+            if p.extra.modes.is_blocks() {
+                add_clashes_of_days(b, at, who, found);
+            } else {
+                add_clash(b, at, who, found);
+            }
         }
         at += p.sizes.days;
     }
     Ok(())
+}
+
+/// For block planning, students can only have one activity in each hour, whatever the day.
+fn add_clashes_of_days(b: &Board, slot: usize, who: usize, found: &mut Row)
+    requires { (slot < b.now.sizes.slots) × (who < specs.people b.now.sizes) × (found.old.bound ≡ b.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let first = slot.saturating_sub(b.sizes.parts(slot).0);
+    for day in 0..b.sizes.days {
+        let at = first.saturating_add(day);
+        if at < b.sizes.slots {
+            add_clash(b, at, who, found);
+        }
+    }
 }
 
 #[inline(always)]

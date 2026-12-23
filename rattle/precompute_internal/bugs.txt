@@ -38,3 +38,5 @@ src/real.rt | let Some(found) = rules.rooms.get(r) else { return Err(Stop::Inter
 # 5m, the preferred day
 src/preferred.rt | let (day, _) = place(internal, &Slot { day: int(c, 1)?, hour: 0 })?; | let day = (int(c, 1)? - 1) as usize;
 src/grouped.rt | let number = i.saturating_add(1); | let number = (i + 1) * rules.initial_order.len();
+# 5n, the modes for block planning and terms
+src/chosen.rt | (internal.activities.get(a), internal.activities.get(b)) else { return Err(Stop::Internal(70)) }; | (Some(&internal.activities[a]), internal.activities.get(b)) else { return Err(Stop::Internal(70)) };

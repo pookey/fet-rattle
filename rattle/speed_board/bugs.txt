@@ -51,6 +51,7 @@ src/days.rt | people.push(p.sizes.teachers + who); | people.push(p.sizes.teacher
 # 5m
 src/houses.rt | if i < self.count { Ok(i) } | if i <= self.count { Ok(i) }
 src/houses.rt | if room >= places.rooms || places.involved | if places.involved
+src/houses.rt | places.involved.get(act) == 0 || places.building.get(room) >= places.buildings { | places.involved.get(act) == 0 {
 src/houses.rt | spare: Row::empty(acts), other | spare: Row::empty(count), other
 src/board.rt | if slot < self.sizes.slots {\n            return self.houses.write(p, act, slot | if slot <= self.sizes.slots {\n            return self.houses.write(p, act, self.times.get(slot)
 # 5m, virtual rooms
@@ -60,3 +61,5 @@ src/board.rt | if place < reals.len() { reals.get(place) } else { NO_ROOM } | re
 src/board.rt |         if set < self.most {\n            self.next.set(set, room);\n        } |         self.next.set(set, room);
 src/board.rt | self.undo_reals.len().saturating_sub(self.most) | self.undo_reals.len() - self.most
 src/board.rt | if place < self.undo_reals.len() { self.undo_reals.get(place) } else { NO_ROOM } | self.undo_reals.get(place)
+# 5n, the modes for block planning and terms
+src/slotted.rt | p.extra.modes.term_hours.get(p.teachers_of.get(place)) | p.extra.modes.term_hours.get(place)

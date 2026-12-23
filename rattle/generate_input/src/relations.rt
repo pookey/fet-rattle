@@ -76,7 +76,7 @@ pub struct Relations {
 }
 
 impl Limits {
-    fn none(sizes: Sizes) -> Limits
+    pub fn none(sizes: Sizes) -> Limits
         ensures { result.sizes ≡ sizes }
     {
         let links = Links::none(sizes);
@@ -84,7 +84,7 @@ impl Limits {
         Limits { sizes, links, most }
     }
 
-    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Limits, ReadError>
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Limits, ReadError>
         ensures { (limits : types.relations-Limits) → result ≡ Ok limits → limits.sizes ≡ sizes }
     {
         let links = Links::read(from, sizes)?;
