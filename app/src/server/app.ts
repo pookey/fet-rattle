@@ -788,9 +788,10 @@ export function makeApp(data: Data) {
     const link = c.req.param("link");
     if (!/^[A-Za-z0-9_-]{10,64}$/.test(link)) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
     const p = data.getPublished({ link });
+    const calendar = p.calendar && fitCalendar(p.calendar, p.model).calendar;
     c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex");
-    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements, feed: feedReady(p.calendar) ? p.feedKey : null });
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements, feed: feedReady(calendar) ? p.feedKey : null, editor: data.editorPath(c.get("person")?.id, p.orgId, p.id) });
   });
 
   // A calendar feed (src/calendar/feed.ts): fetched by Google, Outlook and phones, which can't sign in. It says no more than the link.
