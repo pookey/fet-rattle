@@ -11,14 +11,12 @@ src/rank.rt | if place < list.len() { Ok(list.get(place)) } else { Err(Stop::Int
 # Relations
 src/relations.rt | let at = b.times.get(other);\n            if other != act && at < p.sizes.slots && at != slot | let at = b.times.get(other);\n            if other != act && at <= p.sizes.slots && at != slot
 src/relations.rt | if apart > limits.most.get(place) && | if apart > limits.most.get(other) &&
-src/three.rt | if place + 1 >= links.of.total() { | if false {
 src/three.rt | b.moved.get(one) == 0 | b.moved.get(b.sizes.acts) == 0
 src/chain.rt | if limit == 0 {\n        return Err(Stop::Internal(35));\n    } | 
 src/chain.rt | (day - last - 1) / limit | (day - last - 2) / limit
 src/chain.rt | while at >= 2 && at <= list.len() | while at >= 1 && at <= list.len()
 src/chain.rt | self.first.push(act); | self.first.push(act + 1);
 # The ends of a day
-src/ends.rt | if end == 0 || end > p.sizes.hours { | if false {
 src/ends.rt | if back { to - 1 - k } else { from + k } | if back { to - k } else { from + k }
 src/ends.rt | f.idle.get(p.sizes.teachers + group, day) | f.idle.get(p.sizes.teachers + group + 1, day)
 src/ends.rt | if other < b.sizes.acts && other != next | if other <= b.sizes.acts && other != next
