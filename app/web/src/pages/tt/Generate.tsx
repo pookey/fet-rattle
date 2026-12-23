@@ -7,6 +7,7 @@ import { DEFAULT_ENGINE, ENGINES, engineName, type EngineId } from "../../../../
 import { MAX_TIMETABLES, seriesOrder } from "../../../../src/engine/series";
 import { api, type Job, type TimetableInfo } from "../../api";
 import { useConfig } from "../../App";
+import { HelpLink } from "../../components/HelpLink";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
 import { useTimetableIds } from "../../useTimetable";
 import { Clash, CheckNote } from "./Finding";
@@ -374,6 +375,15 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
           )}
           {j.state === "failed" && !!j.result?.errors?.length && <p className="text-sm font-medium">FET refused to start, because the data can't work as it is:</p>}
           <Messages job={j} />
+          {["timed out", "interrupted", "impossible", "rejected"].includes(j.outcome ?? "") && (
+            <p className="text-sm">
+              {j.outcome === "impossible" || j.outcome === "rejected" || j.result?.finding?.outcome === "impossible" ? (
+                <HelpLink to="impossible">What to do about an impossible timetable</HelpLink>
+              ) : (
+                <HelpLink to="stuck">What to do when FET gets stuck</HelpLink>
+              )}
+            </p>
+          )}
           {j.result?.finding && <CheckNote finding={j.result.finding} />}
           <Difficult job={j} />
           <SoftConflicts job={j} />

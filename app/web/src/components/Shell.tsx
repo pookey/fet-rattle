@@ -1,6 +1,6 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
 import { useQueryClient } from "@tanstack/react-query";
-import { Building2, CalendarRange, Check, ChevronDown, LogOut, Monitor, Moon, Shield, Sun, Users } from "lucide-react";
+import { Building2, CalendarRange, Check, ChevronDown, CircleHelp, LogOut, Monitor, Moon, Shield, Sun, Users } from "lucide-react";
 import { useState } from "react";
 import { Link, NavLink, Outlet, useParams } from "react-router";
 import { api, type Me } from "../api";
@@ -43,6 +43,11 @@ export function Shell({ me }: { me: Me }) {
                 <span className="sr-only sm:hidden">Admin</span>
               </NavLink>
             )}
+            <a href="/help" target="_blank" rel="noreferrer" className="btn-ghost px-2.5 py-1.5">
+              <CircleHelp className="size-4" /> <span className="hidden sm:inline">Help</span>
+              <span className="sr-only sm:hidden">Help</span>
+              <span className="sr-only"> (opens in a new tab)</span>
+            </a>
           </nav>
           <Menu.Root modal={false}>
             <Menu.Trigger className="btn-ghost gap-2 py-1.5 pr-2 pl-1.5">

@@ -235,6 +235,15 @@ export const TOOLS: Pick[] = [
     cost: "The script stops when it meets C++ that it doesn't recognise, so a new version of FET can need a change to it.",
     files: ["tools/schema/README.md", "tools/schema/schema.json"],
   },
+  {
+    id: "pick-guide",
+    title: "Common questions in plain words",
+    what: "Answers to the questions that come up most often on the forum, each naming the FET menu to use. One HTML page with no scripts, and the Markdown it is made from.",
+    gain: "Each answer has its own address, so a reply on the forum could link to it. It covers things that FET's own list of questions doesn't, such as why a home room is ignored.",
+    needs: "Nothing",
+    cost: "In English only. We checked it against FET 7.14.1, so later versions need another look.",
+    files: ["docs/guide/fet-questions.html", "app/src/help/questions.md"],
+  },
 ];
 
 export const CHECKS: Pick[] = [
