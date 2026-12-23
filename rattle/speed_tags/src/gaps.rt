@@ -1,8 +1,8 @@
 //! Min gaps between an ordered pair of activity tags, and between activities with the same tag.
 //! Original: `generate.cpp`, `randomSwap`, "students min gaps between ordered pair of activity tags" (line 24603), "students min gaps between
-//! activity tag" (24942) and the same for teachers.
+//! activity tag" (24942), "... per real day" (24696, 25023), "... between morning and afternoon" (24840, 25153), and the same for teachers.
 
-use crate::{Limit, clear_one};
+use crate::{Limit, Per, clear_one, other_half};
 use generate_input::{Problem, Stop};
 use speed_board::masks::{ends, has};
 use speed_board::{Board, Fixed, Trial};
@@ -14,16 +14,58 @@ pub fn keep_away(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, l
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
+    match limit.per {
+        Per::Day => keep_own_half(p, f, b, week, t, limit, after),
+        Per::RealDay => Ok(keep_own_half(p, f, b, week, t, limit, after)? && keep_other_half(p, f, b, week, t, limit, after)?),
+        Per::Halves => keep_other_half(p, f, b, week, t, limit, after),
+    }
+}
+
+/// The hours of the activity's own day.
+fn keep_own_half(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, limit: Limit, after: bool) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
     let busy = b.busy.get(limit.who, t.day);
     let (first, last) = ends(t.bits);
     for step in 0..usize::min(limit.a, if after { 63 - last } else { first }) {
         let hour = if after { last + 1 + step } else { first - 1 - step };
-        if has(busy, hour) {
-            let act = b.at(f, limit.who, t.day, hour)?;
-            if act < p.sizes.acts && p.extra.tags.has(act, limit.tag) && !clear_one(b, week, act) {
-                return Ok(false);
-            }
+        if has(busy, hour) && !clear_tagged(p, f, b, week, limit, t.day, hour)? {
+            return Ok(false);
         }
     }
     Ok(true)
+}
+
+/// The hours of the afternoon after the activity's morning, or of the morning before its afternoon. The last hour of a morning is next to the
+/// first hour of its afternoon.
+fn keep_other_half(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, limit: Limit, after: bool) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if after != (t.day % 2 == 0) {
+        return Ok(true);
+    }
+    let other = other_half(p, limit.per, t.day)?;
+    let busy = b.busy.get(limit.who, other);
+    let (first, last) = ends(t.bits);
+    let hours = usize::min(p.sizes.hours, 64);
+    let near = if after { last.saturating_add(1).saturating_add(limit.a).saturating_sub(hours) } else { limit.a.saturating_sub(first) };
+    for step in 0..usize::min(near, hours) {
+        let hour = if after { step } else { hours - 1 - step };
+        if has(busy, hour) && !clear_tagged(p, f, b, week, limit, other, hour)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Takes away the activity of an hour if it has the tag. False if it can't be moved.
+fn clear_tagged(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, limit: Limit, day: usize, hour: usize) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (week.old.sizes ≡ p.now.sizes) }
+    requires { (limit.who < specs.people p.now.sizes) × (day < p.now.sizes.days) × (hour < 64) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let act = b.at(f, limit.who, day, hour)?;
+    Ok(act >= p.sizes.acts || !p.extra.tags.has(act, limit.tag) || clear_one(b, week, act))
 }

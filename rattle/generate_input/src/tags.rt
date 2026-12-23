@@ -23,7 +23,8 @@ pub struct Limits {
     ghost fits: { specs.TagLimitsFit acts people of who tag a b c },
 }
 
-/// The limits of `people` teachers or subgroups.
+/// The limits of `people` teachers or subgroups. But for `min`, `c` is 0 for a day, 1 for a real day (a morning and its afternoon) and 2 for the
+/// gaps between such a morning and its afternoon.
 #[derive(Drop)]
 pub struct Side {
     pub acts: usize,

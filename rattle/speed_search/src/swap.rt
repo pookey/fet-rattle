@@ -30,7 +30,7 @@ use speed_ties::three::keep_three;
 use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
 use speed_slots::{keep_early, keep_slots, keep_term_hours};
-use speed_tags::{Rule as Tags, keep_tags};
+use speed_tags::{Per, Rule as Tags, keep_tags};
 use speed_weeks::{HalfRule, Rule, break_threes, keep_half_week, keep_week};
 use table::{ANY, Lists, Row};
 
@@ -419,16 +419,16 @@ impl Work {
             && limit_group_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_real(p, f, b, rng, t, RealRule::Run, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::MaxDaily, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, false)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::MaxDaily, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, Per::Day, false)?
             && limit_group_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_least(p, f, b, rng, t, LeastRule::HalfDays, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::PerDay, false)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::PerDay, false)?
             && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::Ordered, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::Between, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, Per::Day, false)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::Ordered, false)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::Between, false)?
             && self.keep_gaps(p, f, b, rng, t, false)?)
     }
 
@@ -450,8 +450,8 @@ impl Work {
             && self.keep_week(p, f, b, rng, t, Rule::HoursIn, true)?
             && limit_teacher_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
-            && self.keep_tags(p, f, b, rng, t, Tags::MaxDaily, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, true)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::MaxDaily, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, Per::Day, true)?
             && limit_teacher_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_least(p, f, b, rng, t, LeastRule::RealHours, true)?
@@ -467,18 +467,18 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(self.keep_tags(p, f, b, rng, t, Tags::PerDay, true)?
+        Ok(self.keep_all_tags(p, f, b, rng, t, Tags::PerDay, true)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::TEACHER_MAX_SETS, slots::GROUP_MAX_SETS)?
             && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::Ordered, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::Between, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, Per::Day, true)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::Ordered, true)?
+            && self.keep_all_tags(p, f, b, rng, t, Tags::Between, true)?
             && self.keep_gaps(p, f, b, rng, t, true)?
             && self.keep_term_hours(p, f, b, rng, t)?
-            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, true)?
-            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, false)?
-            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, Per::Day, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, Per::Day, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, Per::Day, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, Per::Day, false)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOGETHER, slots::MAX_STUDENTS)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOTAL, slots::MAX_TOTAL)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MIN_SLOTS, slots::MIN_TOGETHER)?
@@ -541,9 +541,22 @@ impl Work {
         Ok(keep_slots(p, f, b, &mut self.week, rng, t, kind)? && (kind == slots::SAME_SECTIONS || !self.is_useless(b)))
     }
 
+    /// One kind of the limits on activity tags for days, then for real days, and then between a morning and its afternoon.
+    fn keep_all_tags(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, teachers: bool,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(self.keep_tags(p, f, b, rng, t, rule, Per::Day, teachers)?
+            && self.keep_tags(p, f, b, rng, t, rule, Per::RealDay, teachers)?
+            && self.keep_tags(p, f, b, rng, t, rule, Per::Halves, teachers)?)
+    }
+
     /// One kind of the limits of version 11, for the activity's teachers or for its subgroups.
     fn keep_tags(
-        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, teachers: bool,
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, per: Per, teachers: bool,
     ) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
@@ -552,7 +565,7 @@ impl Work {
         if f.limited.tagged.get(t.act) == 0 {
             return Ok(true);
         }
-        Ok(keep_tags(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
+        Ok(keep_tags(p, f, b, &mut self.week, rng, t, rule, per, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 16, for the activity's teachers or for its subgroups.

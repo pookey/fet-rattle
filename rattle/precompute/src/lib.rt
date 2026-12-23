@@ -37,7 +37,7 @@ use precompute_pairs::relations::{self, Relations};
 use precompute_pairs::{conflicts, same_time};
 use precompute_rooms::{Rooms, wishes};
 use precompute_slots::{Chosen, chosen};
-use precompute_tags::{PerDay, Tags, between, min_daily, ordered, per_day};
+use precompute_tags::{PerDay, Tags, min_daily, per_day};
 use precompute_internal::weekly::Half;
 use precompute_least::{Hours, LeastWeeks, early, half_days, join, real_days, real_hours};
 use precompute_real::{RealWeeks, all_afternoons, daily, half_gaps, half_rest, no_afternoon_gaps, real_span, runs, student_gaps, teacher_gaps};
@@ -221,10 +221,10 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let subgroup_real_run = runs(internal, log)?;
     let subgroup_tag_max = tags::max(internal, false, &off.breaks, &off.subgroup_off, log)?;
     let tagged = max_hours::Tagged {
-        teachers: &teacher_tag_max.0,
-        teacher_run: &teacher_tag_max.1,
-        subgroups: &subgroup_tag_max.0,
-        subgroup_run: &subgroup_tag_max.1,
+        teachers: &teacher_tag_max.daily,
+        teacher_run: &teacher_tag_max.run,
+        subgroups: &subgroup_tag_max.daily,
+        subgroup_run: &subgroup_tag_max.run,
     };
     max_hours::check_durations(internal, &teacher_max, &teacher_run, &subgroup_max, &subgroup_run, &tagged, log)?;
     let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
@@ -320,22 +320,19 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let teachers_most = MostDays { days: &max_days.max, real: &teacher_halves.real_days };
     let students_most = MostDays { days: &students_days.max, real: &subgroup_halves.real_days };
     spread::check(rules, internal, spread::Limits { off: &off, teachers: teachers_most, subgroups: students_most }, log)?;
-    let subgroup_ordered = ordered(internal, false, log)?;
-    let teacher_ordered = ordered(internal, true, log)?;
-    let subgroup_between = between(internal, false, log)?;
-    let teacher_between = between(internal, true, log)?;
+    let (teacher_tag_gaps, subgroup_tag_gaps) = tags::gaps(internal, log)?;
     let shared = places::shared(rules, internal, log)?;
     front::basic_space(internal, log)?;
     let rooms = wishes::rooms(rules, internal, log)?;
     let places = places::places(rules, internal, shared, &rooms, &off.breaks, log)?;
     wishes::check_hours(rules, internal, &off.breaks, &rooms, log)?;
     contradictions::check(internal, &min_hours, &teacher_least.real_hours, MostHours { day: &teacher_max, real_day: &teacher_real.hours }, MostHours { day: &subgroup_max, real_day: &subgroup_real.hours }, &teacher_hours, &subgroup_hours, log)?;
-    tags::check_min_and_max(internal, &teacher_tag_min, &teacher_tag_max.0, &subgroup_tag_min, &subgroup_tag_max.0, log)?;
+    tags::check_min_and_max(internal, &teacher_tag_min, &teacher_tag_max, &subgroup_tag_min, &subgroup_tag_max, log)?;
     let teacher_tags = tags::list(
-        internal, true, &teacher_tag_max, &teacher_tag_min, teacher_ordered, teacher_between, &tag_sets, &teacher_sets, teacher_changes,
+        internal, true, &teacher_tag_max, &teacher_tag_min, teacher_tag_gaps, &tag_sets, &teacher_sets, teacher_changes,
     )?;
     let subgroup_tags = tags::list(
-        internal, false, &subgroup_tag_max, &subgroup_tag_min, subgroup_ordered, subgroup_between, &tag_sets, &subgroup_sets, subgroup_changes,
+        internal, false, &subgroup_tag_max, &subgroup_tag_min, subgroup_tag_gaps, &tag_sets, &subgroup_sets, subgroup_changes,
     )?;
     let chosen = chosen(internal)?;
     // Two limits compress to the first if there is one, so the first says whether there is any.

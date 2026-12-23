@@ -26,10 +26,35 @@ pub enum Tagged {
     Changes(i32, bool),
 }
 
+/// The day that a limit is for. The mode for mornings and afternoons has also limits for a real day, which is a morning and its afternoon, and
+/// for the gaps between those two.
+#[derive(Clone, Copy)]
+pub enum Per {
+    Day,
+    RealDay,
+    Halves,
+}
+
+impl Per {
+    /// As the search has it.
+    pub fn number(self) -> i64 {
+        match self {
+            Per::Day => 0,
+            Per::RealDay => 1,
+            Per::Halves => 2,
+        }
+    }
+
+    pub fn is(self, other: Per) -> bool {
+        self.number() == other.number()
+    }
+}
+
 /// One such constraint.
 #[derive(Drop, Clone)]
 pub struct TagLimit {
     pub what: Tagged,
+    pub per: Per,
     /// Whether it is about teachers, or else students.
     pub teachers: bool,
     /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
@@ -50,47 +75,71 @@ enum Type {
 }
 
 /// The types of constraint, and whether they are about teachers. Those about one teacher or set are the first and third of each four.
-const TYPES: [(&[u8], bool, bool, Type); 32] = [
-    (b"TeacherActivityTagMaxHoursDaily", true, true, Type::MaxDaily),
-    (b"TeachersActivityTagMaxHoursDaily", true, false, Type::MaxDaily),
-    (b"StudentsSetActivityTagMaxHoursDaily", false, true, Type::MaxDaily),
-    (b"StudentsActivityTagMaxHoursDaily", false, false, Type::MaxDaily),
-    (b"TeacherActivityTagMaxHoursContinuously", true, true, Type::MaxRun),
-    (b"TeachersActivityTagMaxHoursContinuously", true, false, Type::MaxRun),
-    (b"StudentsSetActivityTagMaxHoursContinuously", false, true, Type::MaxRun),
-    (b"StudentsActivityTagMaxHoursContinuously", false, false, Type::MaxRun),
-    (b"TeacherActivityTagMinHoursDaily", true, true, Type::MinDaily),
-    (b"TeachersActivityTagMinHoursDaily", true, false, Type::MinDaily),
-    (b"StudentsSetActivityTagMinHoursDaily", false, true, Type::MinDaily),
-    (b"StudentsActivityTagMinHoursDaily", false, false, Type::MinDaily),
-    (b"TeacherMinGapsBetweenOrderedPairOfActivityTags", true, true, Type::Ordered),
-    (b"TeachersMinGapsBetweenOrderedPairOfActivityTags", true, false, Type::Ordered),
-    (b"StudentsSetMinGapsBetweenOrderedPairOfActivityTags", false, true, Type::Ordered),
-    (b"StudentsMinGapsBetweenOrderedPairOfActivityTags", false, false, Type::Ordered),
-    (b"TeacherMinGapsBetweenActivityTag", true, true, Type::Between),
-    (b"TeachersMinGapsBetweenActivityTag", true, false, Type::Between),
-    (b"StudentsSetMinGapsBetweenActivityTag", false, true, Type::Between),
-    (b"StudentsMinGapsBetweenActivityTag", false, false, Type::Between),
-    (b"TeacherMaxActivityTagsPerDayFromSet", true, true, Type::PerDay),
-    (b"TeachersMaxActivityTagsPerDayFromSet", true, false, Type::PerDay),
-    (b"StudentsSetMaxActivityTagsPerDayFromSet", false, true, Type::PerDay),
-    (b"StudentsMaxActivityTagsPerDayFromSet", false, false, Type::PerDay),
-    (b"TeacherMaxActivityTagChangesPerDay", true, true, Type::ChangesDay),
-    (b"TeachersMaxActivityTagChangesPerDay", true, false, Type::ChangesDay),
-    (b"StudentsSetMaxActivityTagChangesPerDay", false, true, Type::ChangesDay),
-    (b"StudentsMaxActivityTagChangesPerDay", false, false, Type::ChangesDay),
-    (b"TeacherMaxActivityTagChangesPerWeek", true, true, Type::ChangesWeek),
-    (b"TeachersMaxActivityTagChangesPerWeek", true, false, Type::ChangesWeek),
-    (b"StudentsSetMaxActivityTagChangesPerWeek", false, true, Type::ChangesWeek),
-    (b"StudentsMaxActivityTagChangesPerWeek", false, false, Type::ChangesWeek),
+const TYPES: [(&[u8], bool, bool, Type, Per); 56] = [
+    (b"TeacherActivityTagMaxHoursDaily", true, true, Type::MaxDaily, Per::Day),
+    (b"TeachersActivityTagMaxHoursDaily", true, false, Type::MaxDaily, Per::Day),
+    (b"StudentsSetActivityTagMaxHoursDaily", false, true, Type::MaxDaily, Per::Day),
+    (b"StudentsActivityTagMaxHoursDaily", false, false, Type::MaxDaily, Per::Day),
+    (b"TeacherActivityTagMaxHoursContinuously", true, true, Type::MaxRun, Per::Day),
+    (b"TeachersActivityTagMaxHoursContinuously", true, false, Type::MaxRun, Per::Day),
+    (b"StudentsSetActivityTagMaxHoursContinuously", false, true, Type::MaxRun, Per::Day),
+    (b"StudentsActivityTagMaxHoursContinuously", false, false, Type::MaxRun, Per::Day),
+    (b"TeacherActivityTagMinHoursDaily", true, true, Type::MinDaily, Per::Day),
+    (b"TeachersActivityTagMinHoursDaily", true, false, Type::MinDaily, Per::Day),
+    (b"StudentsSetActivityTagMinHoursDaily", false, true, Type::MinDaily, Per::Day),
+    (b"StudentsActivityTagMinHoursDaily", false, false, Type::MinDaily, Per::Day),
+    (b"TeacherMinGapsBetweenOrderedPairOfActivityTags", true, true, Type::Ordered, Per::Day),
+    (b"TeachersMinGapsBetweenOrderedPairOfActivityTags", true, false, Type::Ordered, Per::Day),
+    (b"StudentsSetMinGapsBetweenOrderedPairOfActivityTags", false, true, Type::Ordered, Per::Day),
+    (b"StudentsMinGapsBetweenOrderedPairOfActivityTags", false, false, Type::Ordered, Per::Day),
+    (b"TeacherMinGapsBetweenActivityTag", true, true, Type::Between, Per::Day),
+    (b"TeachersMinGapsBetweenActivityTag", true, false, Type::Between, Per::Day),
+    (b"StudentsSetMinGapsBetweenActivityTag", false, true, Type::Between, Per::Day),
+    (b"StudentsMinGapsBetweenActivityTag", false, false, Type::Between, Per::Day),
+    (b"TeacherMaxActivityTagsPerDayFromSet", true, true, Type::PerDay, Per::Day),
+    (b"TeachersMaxActivityTagsPerDayFromSet", true, false, Type::PerDay, Per::Day),
+    (b"StudentsSetMaxActivityTagsPerDayFromSet", false, true, Type::PerDay, Per::Day),
+    (b"StudentsMaxActivityTagsPerDayFromSet", false, false, Type::PerDay, Per::Day),
+    (b"TeacherMaxActivityTagChangesPerDay", true, true, Type::ChangesDay, Per::Day),
+    (b"TeachersMaxActivityTagChangesPerDay", true, false, Type::ChangesDay, Per::Day),
+    (b"StudentsSetMaxActivityTagChangesPerDay", false, true, Type::ChangesDay, Per::Day),
+    (b"StudentsMaxActivityTagChangesPerDay", false, false, Type::ChangesDay, Per::Day),
+    (b"TeacherMaxActivityTagChangesPerWeek", true, true, Type::ChangesWeek, Per::Day),
+    (b"TeachersMaxActivityTagChangesPerWeek", true, false, Type::ChangesWeek, Per::Day),
+    (b"StudentsSetMaxActivityTagChangesPerWeek", false, true, Type::ChangesWeek, Per::Day),
+    (b"StudentsMaxActivityTagChangesPerWeek", false, false, Type::ChangesWeek, Per::Day),
+    (b"TeacherActivityTagMaxHoursDailyRealDays", true, true, Type::MaxDaily, Per::RealDay),
+    (b"TeachersActivityTagMaxHoursDailyRealDays", true, false, Type::MaxDaily, Per::RealDay),
+    (b"StudentsSetActivityTagMaxHoursDailyRealDays", false, true, Type::MaxDaily, Per::RealDay),
+    (b"StudentsActivityTagMaxHoursDailyRealDays", false, false, Type::MaxDaily, Per::RealDay),
+    (b"TeacherMinGapsBetweenOrderedPairOfActivityTagsPerRealDay", true, true, Type::Ordered, Per::RealDay),
+    (b"TeachersMinGapsBetweenOrderedPairOfActivityTagsPerRealDay", true, false, Type::Ordered, Per::RealDay),
+    (b"StudentsSetMinGapsBetweenOrderedPairOfActivityTagsPerRealDay", false, true, Type::Ordered, Per::RealDay),
+    (b"StudentsMinGapsBetweenOrderedPairOfActivityTagsPerRealDay", false, false, Type::Ordered, Per::RealDay),
+    (b"TeacherMinGapsBetweenActivityTagPerRealDay", true, true, Type::Between, Per::RealDay),
+    (b"TeachersMinGapsBetweenActivityTagPerRealDay", true, false, Type::Between, Per::RealDay),
+    (b"StudentsSetMinGapsBetweenActivityTagPerRealDay", false, true, Type::Between, Per::RealDay),
+    (b"StudentsMinGapsBetweenActivityTagPerRealDay", false, false, Type::Between, Per::RealDay),
+    (b"TeacherMinGapsBetweenOrderedPairOfActivityTagsBetweenMorningAndAfternoon", true, true, Type::Ordered, Per::Halves),
+    (b"TeachersMinGapsBetweenOrderedPairOfActivityTagsBetweenMorningAndAfternoon", true, false, Type::Ordered, Per::Halves),
+    (b"StudentsSetMinGapsBetweenOrderedPairOfActivityTagsBetweenMorningAndAfternoon", false, true, Type::Ordered, Per::Halves),
+    (b"StudentsMinGapsBetweenOrderedPairOfActivityTagsBetweenMorningAndAfternoon", false, false, Type::Ordered, Per::Halves),
+    (b"TeacherMinGapsBetweenActivityTagBetweenMorningAndAfternoon", true, true, Type::Between, Per::Halves),
+    (b"TeachersMinGapsBetweenActivityTagBetweenMorningAndAfternoon", true, false, Type::Between, Per::Halves),
+    (b"StudentsSetMinGapsBetweenActivityTagBetweenMorningAndAfternoon", false, true, Type::Between, Per::Halves),
+    (b"StudentsMinGapsBetweenActivityTagBetweenMorningAndAfternoon", false, false, Type::Between, Per::Halves),
+    (b"TeacherMaxActivityTagsPerRealDayFromSet", true, true, Type::PerDay, Per::RealDay),
+    (b"TeachersMaxActivityTagsPerRealDayFromSet", true, false, Type::PerDay, Per::RealDay),
+    (b"StudentsSetMaxActivityTagsPerRealDayFromSet", false, true, Type::PerDay, Per::RealDay),
+    (b"StudentsMaxActivityTagsPerRealDayFromSet", false, false, Type::PerDay, Per::RealDay),
 ];
 
-/// The type: whether it is about teachers, whether about one teacher or set, and what it limits.
-fn shape(c: &Constraint) -> Option<(bool, bool, Type)> {
+/// The type: whether it is about teachers, whether about one teacher or set, what it limits, and for which day.
+fn shape(c: &Constraint) -> Option<(bool, bool, Type, Per)> {
     let Some(k) = kind(c.kind) else { return None };
-    for (of, teachers, one, kind) in TYPES {
+    for (of, teachers, one, kind, per) in TYPES {
         if same(k.name, of) {
-            return Some((teachers, one, kind));
+            return Some((teachers, one, kind, per));
         }
     }
     None
@@ -102,13 +151,13 @@ pub fn is_about_tags(c: &Constraint) -> bool {
 
 /// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
 pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
-    let Some((about_teachers, one, kind)) = shape(c) else { return Err(Stop::Internal(27)) };
+    let Some((about_teachers, one, kind, per)) = shape(c) else { return Err(Stop::Internal(27)) };
     // The number comes first in the max hours of a students set, then the set. Else the teacher or set comes first, if there is one.
     let turned = one && !about_teachers && match kind { Type::MaxDaily | Type::MaxRun => true, _ => false };
     let mut who = None;
     if one {
         let of = name(c, if turned { 1 } else { 0 })?;
-        let Some(list) = people(rules, teachers, internal, c, about_teachers, kind, of, log)? else { return Ok(None) };
+        let Some(list) = people(rules, teachers, internal, c, about_teachers, set_type(kind, per), of, log)? else { return Ok(None) };
         who = Some((of.clone(), list));
     }
     let first: usize = if turned { 2 } else if one { 1 } else { 0 };
@@ -133,10 +182,10 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
             }
         }
     };
-    Ok(Some(Kept::Tagged(TagLimit { what, teachers: about_teachers, who, tag })))
+    Ok(Some(Kept::Tagged(TagLimit { what, per, teachers: about_teachers, who, tag })))
 }
 
-fn people(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, about_teachers: bool, kind: Type, of: &Text, log: &mut Log)
+fn people(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, about_teachers: bool, named: Result<&'static [u8], &'static [u8]>, of: &Text, log: &mut Log)
     -> Result<Option<Vec<usize>>, Stop>
 {
     if about_teachers {
@@ -150,15 +199,15 @@ fn people(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, 
         return Ok(Some(subgroups.clone()));
     }
     let mut start = text(b"");
-    match change(kind) {
-        Some(per) => {
+    match named {
+        Err(per) => {
             add(&mut start, b"A constraint students set max activity tag changes per ");
             add(&mut start, per);
             add(&mut start, b" is wrong because it refers to a nonexistent students set. Please correct it! (Removing it might be a solution.) Please report potential bug! The constraint is:\n");
         }
-        None => {
+        Ok(what) => {
             add(&mut start, b"Constraint students set ");
-            add(&mut start, set_type(kind));
+            add(&mut start, what);
             add(&mut start, b" is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n");
         }
     }
@@ -167,25 +216,29 @@ fn people(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, 
     Ok(None)
 }
 
-fn change(kind: Type) -> Option<&'static [u8]> {
-    match kind {
-        Type::ChangesDay => Some(b"day"),
-        Type::ChangesWeek => Some(b"week"),
-        _ => None,
-    }
-}
-
-/// How the original's messages name the types of a set of students.
-fn set_type(kind: Type) -> &'static [u8] {
-    match kind {
+/// How the original's messages name the types of a set of students. `Err` has the time that the changes are limited in, for another message.
+fn set_type(kind: Type, per: Per) -> Result<&'static [u8], &'static [u8]> {
+    Ok(match kind {
         Type::MaxDaily => b"max hours daily",
         Type::MaxRun => b"max hours continuously",
         Type::MinDaily => b"min hours daily",
-        Type::Ordered => b"min gaps between ordered pair of activity tags",
-        Type::Between => b"min gaps between activity tag",
-        Type::PerDay => b"max activity tags per day from a set",
-        Type::ChangesDay | Type::ChangesWeek => b"",
-    }
+        Type::Ordered => match per {
+            Per::Day => b"min gaps between ordered pair of activity tags",
+            Per::RealDay => b"min gaps between ordered pair of activity tags per real day",
+            Per::Halves => b"min gaps between ordered pair of activity tags between morning and afternoon",
+        },
+        Type::Between => match per {
+            Per::Day => b"min gaps between activity tag",
+            Per::RealDay => b"min gaps between activity tag per real day",
+            Per::Halves => b"min gaps between activity tag between morning and afternoon",
+        },
+        Type::PerDay => match per {
+            Per::Day => b"max activity tags per day from a set",
+            _ => b"max activity tags per real day from a set",
+        },
+        Type::ChangesDay => return Err(b"day"),
+        Type::ChangesWeek => return Err(b"week"),
+    })
 }
 
 /// The place of a tag. The original asserts that it exists.

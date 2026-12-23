@@ -8,3 +8,6 @@ src/max.rt | room = room.saturating_add( | room = room + (
 src/max.rt | let Some(off) = off.get(i) else { return Err(Stop::Internal(1511)) }; | let off = &off[i];
 src/min.rt | days.max(1).saturating_mul(min) | days.max(1) * min
 src/sets.rt | let Some(own) = list.get_mut(i) else { return Err(Stop::Internal(1541)) }; | let own = &mut list[i];
+# 5s
+src/listed.rt | let Some(limits) = of.get(i) else { return Err(Stop::Internal(1562)) }; | let limits = &of[i];
+src/listed.rt | let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1568)) }; | let act = &internal.activities[a];

@@ -154,9 +154,9 @@ RoomSlotsFit sizes rooms count kind limit slots parts of =
     RowOf kind count any × RowOf limit count any × ListsOf slots count sizes.slots × RowOf parts (length slots.items.items) any
     × ListsOf of rooms count
 
-abbrev pub RoomTagsFit : Sizes → (rooms count : ℕ) → (week limit : Row) → (label : Table2) → (of : Lists) → Type 0
-RoomTagsFit sizes rooms count week limit label of =
-    RowOf week count 2 × RowOf limit count any × Table2Of label count sizes.acts any × ListsOf of rooms count
+abbrev pub RoomTagsFit : Sizes → (rooms count : ℕ) → (time limit : Row) → (label : Table2) → (of : Lists) → Type 0
+RoomTagsFit sizes rooms count time limit label of =
+    RowOf time count 3 × RowOf limit count any × Table2Of label count sizes.acts any × ListsOf of rooms count
 
 -- For each room the most activities of a teacher; the same for one teacher and one room; and when a teacher can't use a room.
 abbrev pub TeacherRoomsFit : Sizes → (rooms : ℕ) → (most keep : Row) → (count : ℕ) → (of : Lists) → (own_room own_most own_keep : Row) → Type 0

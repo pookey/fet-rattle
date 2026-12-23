@@ -1,10 +1,10 @@
 //! Min hours daily with an activity tag, and at least so many days with it.
 //! Original: `generate_pre.cpp`, `computeStudentsActivityTagMinHoursDaily` (line 7638), the same for teachers (10625), and
-//! `checkRelationshipBetweenActivityTagMinMaxHoursDailyRealDays` (27688), without its part on real days. That one goes through the tags of a
+//! `checkRelationshipBetweenActivityTagMinMaxHoursDailyRealDays` (27688). That one goes through the tags of a
 //! person in the order of a hash table. Here it is the order in which the constraints bring them.
 
-use crate::hours_with;
-use crate::max::{Most, tag_name};
+use crate::{hours_with, put};
+use crate::max::{DAILY, Most, REAL_DAYS, tag_name};
 use model::number::{digits, write_int};
 use model::text::fill;
 use precompute_internal::log::{Log, skip_or_next};
@@ -28,8 +28,9 @@ const S_WEIGHT: &[u8] = b"Cannot optimize for students, because the constraint o
 const ALL_S_WEIGHT: &[u8] = b"Cannot optimize for students, because the constraint of type activity tag min hours daily relating to students has no 100% weight. Please modify your data accordingly and try again";
 const T_SHORT: &[u8] = b"Cannot optimize, because the constraint of type activity tag %1 min %2 hours daily relating to teacher %3 requires at least %4 hours of work per week, but the activities of this teacher with this activity tag sum to only %5 hours per week (the constraint requires %6 nonempty days). Please correct and try again";
 const S_SHORT: &[u8] = b"Cannot optimize, because the constraint of type activity tag %1 min %2 hours daily relating to subgroup %3 requires at least %4 hours of work per week, but the activities of this subgroup with this activity tag sum to only %5 hours per week (the constraint requires %6 nonempty days). Please correct and try again";
-const T_BOTH: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: activity tag %2 min %3 hours daily and activity tag %2 max %4 hours daily (%3 is greater than %4). Please correct and try again!\n\n(Note that the weight of the constraints of type activity tag min hours daily can only be 100%, while the weight of the constraints of type activity tag max hours daily can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
-const S_BOTH: &[u8] = b"Cannot start the generation, because for the subgroup %1 you have contradicting constraints: activity tag %2 min %3 hours daily and activity tag %2 max %4 hours daily (%3 is greater than %4). Please correct and try again!\n\n(Note that the weight of the constraints of type activity tag min hours daily can only be 100%, while the weight of the constraints of type activity tag max hours daily can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+// The `$` stands for the kind of day of the max hours.
+const T_BOTH: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: activity tag %2 min %3 hours daily and activity tag %2 max %4 hours $ (%3 is greater than %4). Please correct and try again!\n\n(Note that the weight of the constraints of type activity tag min hours daily can only be 100%, while the weight of the constraints of type activity tag max hours $ can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+const S_BOTH: &[u8] = b"Cannot start the generation, because for the subgroup %1 you have contradicting constraints: activity tag %2 min %3 hours daily and activity tag %2 max %4 hours $ (%3 is greater than %4). Please correct and try again!\n\n(Note that the weight of the constraints of type activity tag min hours daily can only be 100%, while the weight of the constraints of type activity tag max hours $ can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
 
 /// `tatmhdListForTeacher` and `satmhdListForSubgroup`. The original looks at all the weights first.
 pub fn min_daily(internal: &Internal, teachers: bool, log: &mut Log) -> Result<Vec<Vec<Least>>, Stop> {
@@ -85,23 +86,30 @@ fn add(internal: &Internal, limit: &TagLimit, min: i32, days: i32, out: &mut Vec
     Ok(ok)
 }
 
-/// Whether no one has more min hours daily with a tag than max hours, whatever the weight of those.
-pub fn check_min_and_max(internal: &Internal, teachers: bool, min: &Vec<Vec<Least>>, max: &Vec<Vec<Most>>, log: &mut Log) -> Result<bool, Stop> {
+/// Whether no one has more min hours daily with a tag than max hours on a day or on a real day (`real`), whatever the weight of those. An empty
+/// half of a real day is allowed, so the original doesn't take the min hours twice.
+pub fn check_min_and_max(
+    internal: &Internal, teachers: bool, min: &Vec<Vec<Least>>, max: &Vec<Vec<Most>>, real: &Vec<Vec<Most>>, log: &mut Log,
+) -> Result<bool, Stop> {
     let mut ok = true;
     for i in 0..min.len() {
-        let (Some(max), Some(name)) = (max.get(i), names(internal, teachers).get(i)) else { return Err(Stop::Internal(1522)) };
+        let (Some(max), Some(real), Some(name)) = (max.get(i), real.get(i), names(internal, teachers).get(i)) else { return Err(Stop::Internal(1522)) };
         let mut seen: Vec<usize> = Vec::new();
         for first in &min[i] {
             if seen.contains(&first.tag) {
                 continue;
             }
             seen.push(first.tag);
-            let (least, most) = (least_of(&min[i], first.tag), most_of(max, first.tag, internal.hours));
-            if least as i64 > most as i64 {
-                ok = false;
-                let tag = tag_name(internal, first.tag)?;
-                let message = fill(if teachers { T_BOTH } else { S_BOTH }, &[name, &tag, &write_int(least), &write_int(most)]);
-                log.confirm(true, b"FET warning", message, skip_or_next());
+            let least = least_of(&min[i], first.tag);
+            let (most, most_real) = (most_of(max, first.tag, internal.hours), most_of(real, first.tag, internal.hours.saturating_mul(2)));
+            for (most, words) in [(most, DAILY), (most_real, REAL_DAYS)] {
+                if least as i64 > most as i64 {
+                    ok = false;
+                    let tag = tag_name(internal, first.tag)?;
+                    let message = put(if teachers { T_BOTH } else { S_BOTH }, b'$', words);
+                    let numbers = (write_int(least), write_int(most));
+                    log.confirm(true, b"FET warning", fill(&message, &[name, &tag, &numbers.0, &numbers.1]), skip_or_next());
+                }
             }
         }
     }

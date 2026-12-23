@@ -3,11 +3,17 @@
 
 use crate::dump::{Out, end, item, list as list_out, num, weight};
 use precompute_internal::log::Log;
+use precompute_internal::tagged::Per;
 use precompute_internal::{Internal, Stop};
-use precompute_tags::{self, Least, Listed, Most, SetLimit, Tags, list_max, list_min, list_sets, needed};
+use precompute_tags::{self, Least, Listed, Most, SetLimit, Tags, between, list_max, list_min, list_sets, needed, ordered};
 
-/// The most hours of each person for each tag, daily and continuously.
-type Max = (Vec<Vec<Most>>, Vec<Vec<Most>>);
+/// The most hours of each person for each tag.
+#[derive(Drop)]
+pub struct Max {
+    pub daily: Vec<Vec<Most>>,
+    pub real_days: Vec<Vec<Most>>,
+    pub run: Vec<Vec<Most>>,
+}
 
 /// The limits on changes, for a day and for a week.
 pub fn changes(internal: &Internal, teachers: bool, log: &mut Log) -> Result<(Vec<i32>, Vec<i32>), Stop> {
@@ -16,32 +22,59 @@ pub fn changes(internal: &Internal, teachers: bool, log: &mut Log) -> Result<(Ve
 }
 
 pub fn max(internal: &Internal, teachers: bool, breaks: &Vec<Vec<bool>>, off: &Vec<Vec<Vec<bool>>>, log: &mut Log) -> Result<Max, Stop> {
-    let daily = precompute_tags::daily(internal, teachers, breaks, off, log)?;
-    Ok((daily, precompute_tags::run(internal, teachers, log)?))
+    let daily = precompute_tags::daily(internal, teachers, Per::Day, breaks, off, log)?;
+    let real_days = precompute_tags::daily(internal, teachers, Per::RealDay, breaks, off, log)?;
+    Ok(Max { daily, real_days, run: precompute_tags::run(internal, teachers, log)? })
 }
 
 pub fn check_min_and_max(
-    internal: &Internal, teacher_min: &Vec<Vec<Least>>, teacher_max: &Vec<Vec<Most>>, subgroup_min: &Vec<Vec<Least>>,
-    subgroup_max: &Vec<Vec<Most>>, log: &mut Log,
+    internal: &Internal, teacher_min: &Vec<Vec<Least>>, teacher_max: &Max, subgroup_min: &Vec<Vec<Least>>, subgroup_max: &Max, log: &mut Log,
 ) -> Result<(), Stop> {
-    let teachers = precompute_tags::check_min_and_max(internal, true, teacher_min, teacher_max, log)?;
-    let subgroups = precompute_tags::check_min_and_max(internal, false, subgroup_min, subgroup_max, log)?;
+    let teachers = precompute_tags::check_min_and_max(internal, true, teacher_min, &teacher_max.daily, &teacher_max.real_days, log)?;
+    let subgroups = precompute_tags::check_min_and_max(internal, false, subgroup_min, &subgroup_max.daily, &subgroup_max.real_days, log)?;
     if teachers && subgroups { Ok(()) } else { Err(Stop::Refused) }
+}
+
+/// The gaps to another tag and to the same one, for days, then for real days, and then between a morning and its afternoon. The checks of the
+/// original go over the students and then the teachers for each kind.
+#[derive(Drop)]
+pub struct Gaps {
+    pub ordered: Listed,
+    pub between: Listed,
+}
+
+impl Gaps {
+    fn none(internal: &Internal) -> Gaps {
+        Gaps { ordered: Listed::new(internal.activities.len()), between: Listed::new(internal.activities.len()) }
+    }
+}
+
+/// Those of the teachers and of the subgroups.
+pub fn gaps(internal: &Internal, log: &mut Log) -> Result<(Gaps, Gaps), Stop> {
+    let mut teachers = Gaps::none(internal);
+    let mut subgroups = Gaps::none(internal);
+    for per in [Per::Day, Per::RealDay, Per::Halves] {
+        ordered(internal, false, per, &mut subgroups.ordered, log)?;
+        ordered(internal, true, per, &mut teachers.ordered, log)?;
+        between(internal, false, per, &mut subgroups.between, log)?;
+        between(internal, true, per, &mut teachers.between, log)?;
+    }
+    Ok((teachers, subgroups))
 }
 
 /// All limits of the teachers or of the subgroups, for each activity.
 pub fn list(
-    internal: &Internal, teachers: bool, max: &Max, min: &Vec<Vec<Least>>, ordered: Listed, between: Listed, sets: &Vec<Vec<usize>>,
+    internal: &Internal, teachers: bool, max: &Max, min: &Vec<Vec<Least>>, gaps: Gaps, sets: &Vec<Vec<usize>>,
     of_sets: &Vec<Vec<SetLimit>>, changes: (Vec<i32>, Vec<i32>),
 ) -> Result<Tags, Stop> {
     Ok(Tags {
-        daily: list_max(internal, teachers, &max.0)?,
-        run: list_max(internal, teachers, &max.1)?,
+        daily: list_max(internal, teachers, &max.daily, Some(&max.real_days))?,
+        run: list_max(internal, teachers, &max.run, None)?,
         min: list_min(internal, teachers, min)?,
-        ordered: ordered.by_activity()?,
-        between: between.by_activity()?,
+        ordered: gaps.ordered.by_activity()?,
+        between: gaps.between.by_activity()?,
         per_day: list_sets(internal, teachers, sets, of_sets)?,
-        needed: needed(&max.0, &max.1, min, of_sets, [&changes.0, &changes.1]),
+        needed: needed(&max.daily, &max.real_days, &max.run, min, of_sets, [&changes.0, &changes.1]),
         changes_day: changes.0,
         changes_week: changes.1,
     })

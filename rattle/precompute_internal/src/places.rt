@@ -48,8 +48,8 @@ pub enum Place {
     SameRoom(Vec<usize>),
     /// When a teacher can't use a room: teacher, room, days and hours.
     TeacherOff(usize, usize, Vec<(usize, usize)>),
-    /// The most of some activity tags in a room, per week or else per day: the room and its name, or `None` for each room.
-    Tags(Option<(Text, usize)>, bool, Vec<usize>, i32),
+    /// The most of some activity tags in a room, in a time: the room and its name, or `None` for each room.
+    Tags(Option<(Text, usize)>, Time, Vec<usize>, i32),
     /// The most activities of each teacher in a room, or `None` for each room, and whether the teacher keeps the room in its building.
     PerTeacher(Option<usize>, i32, bool),
     /// The most activities of a teacher in a room, and the same flag.
@@ -58,27 +58,48 @@ pub enum Place {
     BuildingMin(Option<(Text, usize)>, i32),
 }
 
+/// The time that a limit on activity tags in a room is for. A real day is a morning and its afternoon.
+#[derive(Clone, Copy)]
+pub enum Time {
+    Day,
+    RealDay,
+    Week,
+}
+
+impl Time {
+    /// As the search has it.
+    pub fn number(self) -> u64 {
+        match self {
+            Time::Day => 0,
+            Time::Week => 1,
+            Time::RealDay => 2,
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum Type {
     DifferentRooms,
     SameRoom,
     TeacherOff,
-    /// With whether it is about one room, and about weeks.
-    Tags(bool, bool),
+    /// With whether it is about one room, and the time.
+    Tags(bool, Time),
     /// With whether it is about one room, or one building.
     PerTeacher(bool),
     TeacherInRoom,
     BuildingMin(bool),
 }
 
-const TYPES: [(&[u8], Type); 12] = [
+const TYPES: [(&[u8], Type); 14] = [
     (b"ActivitiesOccupyMaxDifferentRooms", Type::DifferentRooms),
     (b"ActivitiesSameRoomIfConsecutive", Type::SameRoom),
     (b"TeacherRoomNotAvailableTimes", Type::TeacherOff),
-    (b"RoomMaxActivityTagsPerDayFromSet", Type::Tags(true, false)),
-    (b"RoomsMaxActivityTagsPerDayFromSet", Type::Tags(false, false)),
-    (b"RoomMaxActivityTagsPerWeekFromSet", Type::Tags(true, true)),
-    (b"RoomsMaxActivityTagsPerWeekFromSet", Type::Tags(false, true)),
+    (b"RoomMaxActivityTagsPerDayFromSet", Type::Tags(true, Time::Day)),
+    (b"RoomsMaxActivityTagsPerDayFromSet", Type::Tags(false, Time::Day)),
+    (b"RoomMaxActivityTagsPerWeekFromSet", Type::Tags(true, Time::Week)),
+    (b"RoomsMaxActivityTagsPerWeekFromSet", Type::Tags(false, Time::Week)),
+    (b"RoomMaxActivityTagsPerRealDayFromSet", Type::Tags(true, Time::RealDay)),
+    (b"RoomsMaxActivityTagsPerRealDayFromSet", Type::Tags(false, Time::RealDay)),
     (b"RoomMaxActivitiesPerTeacher", Type::PerTeacher(true)),
     (b"RoomsMaxActivitiesPerTeacher", Type::PerTeacher(false)),
     (b"TeacherMaxActivitiesInRoom", Type::TeacherInRoom),
@@ -201,7 +222,7 @@ pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, l
             };
             Place::TeacherOff(teacher, room, times)
         }
-        Type::Tags(one, week) => {
+        Type::Tags(one, time) => {
             let first: usize = if one { 1 } else { 0 };
             let room = one_of(known.rooms, c, one)?;
             let mut tags = Vec::new();
@@ -212,7 +233,7 @@ pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, l
                 };
                 add_in_order(&mut tags, tag);
             }
-            Place::Tags(room, week, tags, int(c, first.saturating_add(1))?)
+            Place::Tags(room, time, tags, int(c, first.saturating_add(1))?)
         }
         Type::PerTeacher(one) => {
             let first: usize = if one { 1 } else { 0 };

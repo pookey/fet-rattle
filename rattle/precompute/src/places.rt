@@ -184,7 +184,7 @@ fn write_tags(out: &mut Out, internal: &Internal, limits: &Vec<TagLimit>, rooms:
     num(out, limits.len() as u64);
     end(out);
     for limit in limits {
-        item(out, flag(limit.week));
+        item(out, limit.per.number());
     }
     end(out);
     for limit in limits {

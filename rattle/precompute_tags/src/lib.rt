@@ -20,6 +20,7 @@ pub use max::{Most, check_duration, daily, run};
 pub use min::{Least, check_min_and_max, min_daily};
 pub use sets::{PerDay, SetLimit, per_day};
 
+use model::text::{Text, add};
 use precompute_internal::{Act, Internal, Stop};
 
 fn people(act: &Act, teachers: bool) -> &Vec<usize> {
@@ -41,4 +42,17 @@ fn hours_with(internal: &Internal, teachers: bool, tag: usize) -> Result<Vec<usi
         }
     }
     Ok(out)
+}
+
+/// The message with these words in place of the `mark`.
+fn put(message: &[u8], mark: u8, words: &[u8]) -> Text {
+    let mut out: Text = Vec::new();
+    for &byte in message {
+        if byte == mark {
+            add(&mut out, words);
+        } else {
+            out.push(byte);
+        }
+    }
+    out
 }

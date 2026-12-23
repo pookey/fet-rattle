@@ -1,20 +1,21 @@
-//! Max activity tags per day from a set.
-//! Original: `generate_pre.cpp`, `computeTeachersStudentsMaxActivityTagsFromSet` (line 25201), without its parts on real days. It takes any weight for 100%.
+//! Max activity tags per day, or per real day, from a set.
+//! Original: `generate_pre.cpp`, `computeTeachersStudentsMaxActivityTagsFromSet` (line 25201). It takes any weight for 100%.
 
-use crate::people;
+use crate::{people, put};
 use model::number::write_int;
 use model::text::fill;
 use precompute_internal::log::{Log, skip_or_next};
-use precompute_internal::tagged::{TagLimit, Tagged};
+use precompute_internal::tagged::{Per, TagLimit, Tagged};
 use precompute_internal::{Internal, Kept, Stop};
 use precompute_weeks::{count, name_in, places};
 
-/// The most tags of a set on a day.
+/// The most tags of a set on a day or on a real day.
 #[derive(Clone, Copy)]
 pub struct SetLimit {
     /// The place in `PerDay::sets`.
     pub set: usize,
     pub max: i32,
+    pub per: Per,
 }
 
 /// The limits of each teacher and each subgroup, and the sets, each with its tags in order.
@@ -25,10 +26,11 @@ pub struct PerDay {
     pub subgroups: Vec<Vec<SetLimit>>,
 }
 
-const T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teacher %2 max activity tags per day from set - please correct this.";
-const ALL_T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teachers max activity tags per day from set - please correct this.";
-const S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students set %2 max activity tags per day from set - please correct this.";
-const ALL_S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students max activity tags per day from set - please correct this.";
+// The `$` stands for the kind of day.
+const T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teacher %2 max activity tags per $ from set - please correct this.";
+const ALL_T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teachers max activity tags per $ from set - please correct this.";
+const S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students set %2 max activity tags per $ from set - please correct this.";
+const ALL_S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students max activity tags per $ from set - please correct this.";
 
 pub fn per_day(internal: &Internal, log: &mut Log) -> Result<PerDay, Stop> {
     let mut out = PerDay { sets: Vec::new(), teachers: empty(count(internal, true)), subgroups: empty(count(internal, false)) };
@@ -36,7 +38,7 @@ pub fn per_day(internal: &Internal, log: &mut Log) -> Result<PerDay, Stop> {
     for used in &internal.time {
         let Kept::Tagged(limit) = &used.kept else { continue };
         let Tagged::PerDay(tags, max) = &limit.what else { continue };
-        let new = SetLimit { set: out.sets.len(), max: *max };
+        let new = SetLimit { set: out.sets.len(), max: *max, per: limit.per };
         out.sets.push(tags.clone());
         let list = if limit.teachers { &mut out.teachers } else { &mut out.subgroups };
         for &i in &places(&limit.who, list.len()) {
@@ -59,12 +61,13 @@ fn empty(n: usize) -> Vec<Vec<SetLimit>> {
 /// Whether no activity has two tags of the set. For a set of students the original looks at an activity once for each subgroup.
 fn one_of_each(internal: &Internal, limit: &TagLimit, tags: &Vec<usize>, log: &mut Log) -> bool {
     let mut ok = true;
+    let day: &[u8] = if limit.per.is(Per::RealDay) { b"real day" } else { b"day" };
     let Some((_, list)) = &limit.who else {
         for act in &internal.activities {
             if people(act, limit.teachers).len() > 0 && has_two(&act.tags, tags) {
                 ok = false;
-                let message = if limit.teachers { ALL_T } else { ALL_S };
-                log.confirm(true, b"FET warning", fill(message, &[&write_int(act.id)]), skip_or_next());
+                let message = put(if limit.teachers { ALL_T } else { ALL_S }, b'$', day);
+                log.confirm(true, b"FET warning", fill(&message, &[&write_int(act.id)]), skip_or_next());
             }
         }
         return ok;
@@ -73,7 +76,7 @@ fn one_of_each(internal: &Internal, limit: &TagLimit, tags: &Vec<usize>, log: &m
         for act in &internal.activities {
             if people(act, limit.teachers).contains(i) && has_two(&act.tags, tags) {
                 ok = false;
-                let message = fill(if limit.teachers { T } else { S }, &[&write_int(act.id), &name_in(&limit.who)]);
+                let message = fill(&put(if limit.teachers { T } else { S }, b'$', day), &[&write_int(act.id), &name_in(&limit.who)]);
                 log.confirm(true, b"FET warning", message, skip_or_next());
             }
         }

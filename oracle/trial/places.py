@@ -4,9 +4,9 @@
 The rooms and space constraints that it had go. Each activity can have a few of the new rooms, so that there is a choice.
 KIND is `houses` and `rooms` (changes of building and of room), `different` (max different rooms), `same` (same room if consecutive), `pair`, `two`
 and `sets` (chosen slots of rooms), `tags` (max activity tags in a room), `most` (max activities per teacher in a room), `own` (the same for one
-teacher and room), `off` (when a teacher can't use a room) or `least` (min activities in each building). Without it, all are added. `free` takes the
-limits on gaps, hours and days away, and `pairs` gives some activities a second teacher. Some of these schools have no timetable, which tests the
-search as well.
+teacher and room), `off` (when a teacher can't use a room) or `least` (min activities in each building). Without it, all are added. `real_tags`
+is `tags` with limits for real days too, in the mode that has those. `free` takes the limits on gaps, hours and days away, and `pairs` gives some
+activities a second teacher. Some of these schools have no timetable, which tests the search as well.
 """
 import re
 import sys
@@ -123,7 +123,7 @@ def sets():
     per_room('MaxSetsOfTimeSlotsFromSelection', inner, 0.4, ('Occupies', 'Occupy'))
 
 
-def tagged():
+def tagged(times=('Day', 'Week')):
     """New tags for some activities, each at most one."""
     of = {a['Id']: rnd.choice(tags) for a in s.acts if rnd.random() < 0.8}
 
@@ -136,7 +136,7 @@ def tagged():
         s.text = s.text.replace('</Activity_Tags_List>', new + '</Activity_Tags_List>', 1)
     else:
         s.text = re.sub(r'<Activity_Tags_List\s*/>', '<Activity_Tags_List>' + new + '</Activity_Tags_List>', s.text, count=1)
-    for name in ('Day', 'Week'):
+    for name in times:
         def inner():
             some = tags[:]
             rnd.shuffle(some)
@@ -194,12 +194,13 @@ KINDS = {
     'same': lambda: groups('SameRoomIfConsecutive', lambda: '', 12, (2, 14)),
     'pair': pair, 'two': two, 'sets': sets, 'tags': tagged, 'most': most, 'own': own, 'off': off, 'least': least,
 }
+REAL = {'real_tags': lambda: tagged(('Day', 'RealDay', 'Week'))}
 if 'pairs' in kinds:
     second()
 if 'free' in kinds:
     s.free()
 for kind in [k for k in kinds if k not in ('free', 'pairs')] or list(KINDS):
-    KINDS[kind]()
+    (KINDS.get(kind) or REAL[kind])()
 size = rnd.choice([2, 3, 5, len(rooms)])
 for a in s.acts:
     if a['Students'] or a['Teacher']:
