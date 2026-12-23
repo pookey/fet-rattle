@@ -1,5 +1,5 @@
 import { clsx } from "clsx";
-import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, SearchCheck, Shapes, Tags, UserRound, Users } from "lucide-react";
+import { BarChart3, Grid3x3, BookMarked, Building2, CalendarClock, CalendarDays, ChevronLeft, Clock, Download, GitCompareArrows, GraduationCap, Handshake, History, LayoutDashboard, LayoutGrid, ListChecks, ListOrdered, Play, SearchCheck, Shapes, Tags, UserRound, Users } from "lucide-react";
 import type { ReactNode } from "react";
 import { Link, NavLink, Route, Routes, useLocation, useNavigate } from "react-router";
 import { TimetableMenu } from "../components/TimetableMenu";
@@ -12,7 +12,9 @@ import { PlanningPage } from "./tt/Planning";
 import { GeneratePage } from "./tt/Generate";
 import { FindRulePage } from "./tt/FindRule";
 import { GridPage } from "./tt/Grid";
+import { DatesPage } from "./tt/Dates";
 import { ComparePage } from "./tt/Compare";
+import { MeetingPage } from "./tt/Meeting";
 import { Overview } from "./tt/Overview";
 import { PupilsPage } from "./tt/Pupils";
 import type { Message } from "../api";
@@ -24,7 +26,9 @@ const NAV: { to: string; label: string; icon: ReactNode; section?: string }[] = 
   { to: "", label: "Overview", icon: <LayoutDashboard className="size-4" /> },
   { to: "generate", label: "Generate", icon: <Play className="size-4" /> },
   { to: "view", label: "Timetable", icon: <LayoutGrid className="size-4" /> },
+  { to: "dates", label: "Term dates", icon: <CalendarDays className="size-4" /> },
   { to: "compare", label: "Compare timetables", icon: <GitCompareArrows className="size-4" /> },
+  { to: "meet", label: "Find a time to meet", icon: <Handshake className="size-4" /> },
   { to: "history", label: "History", icon: <History className="size-4" /> },
   { to: "statistics", label: "Statistics", icon: <BarChart3 className="size-4" /> },
   { to: "planning", label: "Activity planning", icon: <Grid3x3 className="size-4" /> },
@@ -141,7 +145,9 @@ export function TimetablePage() {
           <Route path="generate" element={<GeneratePage info={t} />} />
           <Route path="find-rule" element={<FindRulePage />} />
           <Route path="view" element={<GridPage />} />
+          <Route path="dates" element={<DatesPage info={t} />} />
           <Route path="compare" element={<ComparePage />} />
+          <Route path="meet" element={<MeetingPage />} />
           <Route path="data/:section" element={<DataPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route path="statistics" element={<StatisticsPage />} />

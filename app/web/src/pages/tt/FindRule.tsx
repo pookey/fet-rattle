@@ -57,7 +57,7 @@ export function FindRulePage() {
         <p className="muted mt-1 text-sm">Describe it in your own words. You get the rule that does it, already filled in as far as it can be.</p>
         <div className="relative mt-3">
           <Search className="pointer-events-none absolute top-2.5 left-3 size-4 text-slate-400" />
-          <input className="input pl-9" value={q} onChange={(e) => (setQ(e.target.value), setOpen(null))} placeholder="Such as: a couple who can't work the same shift" aria-label="What do you need?" />
+          <input className="input pl-9" value={q} onChange={(e) => (setQ(e.target.value), setOpen(null), setDone(false))} placeholder="Such as: a couple who can't work the same shift" aria-label="What do you need?" />
         </div>
       </div>
       {done && (

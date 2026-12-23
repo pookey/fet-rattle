@@ -315,9 +315,12 @@ export const NEEDS: Need[] = [
     topic: "Teachers' free time",
     need: "Some teachers need a common free hour for a meeting each week",
     say: ["department meeting time", "staff meeting", "teachers free at the same time", "common planning period", "team coordination hour", "maths teachers all free together"],
-    how: "Add an activity with those teachers and no students, one hour long. FET finds an hour when all of them are free and keeps it for the meeting.",
+    how: "Add an activity with those teachers and no students, one hour long. FET finds an hour when all of them are free and keeps it for the meeting. If the timetable is made already, \"Find a time to meet\" shows when they are all free.",
     care: "The meeting counts as one of their hours in rules about hours a day and gaps.",
-    answers: [{ page: "data/activities", label: "Go to the activities" }],
+    answers: [
+      { page: "data/activities", label: "Go to the activities" },
+      { page: "meet", label: "Find a time in a finished timetable" },
+    ],
     forum: [3063],
   },
   {

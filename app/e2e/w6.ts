@@ -110,6 +110,7 @@ try {
   await ada.getByRole("link", { name: "Print all" }).click();
   await ada.getByRole("heading", { name: /^Print/ }).waitFor();
   const model = (await api(ada, "GET", `/orgs/${org}/timetables/${tt}/model`)).body.model;
+  await ada.getByLabel("Leave out anyone with no lessons").uncheck();
   const weeks = await ada.locator("[aria-label^='Week of']").count();
   expect(weeks === model.teachers.length, `${weeks} weeks for ${model.teachers.length} teachers`);
   await axe(ada, "print");

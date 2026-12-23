@@ -1,14 +1,15 @@
 import { useQuery } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CalendarX2, FileSpreadsheet, Lock, Printer, Search } from "lucide-react";
+import { CalendarDays, CalendarX2, FileSpreadsheet, Lock, Printer, Search } from "lucide-react";
 import { Publish } from "./Publish";
 import { useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { engineName } from "../../../../src/engine/engines";
 import { api, type FetModel, type Job, type Placement, type PupilsResponse } from "../../api";
 import { CsvDialog } from "../../components/CsvDialog";
+import { useDatedWeeks, weekAt, WeekPicker } from "../../components/DatedWeeks";
 import { EmptyState, Spinner } from "../../components/ui";
-import { useModel, useModelAt, useTimetableIds } from "../../useTimetable";
+import { useModel, useModelAt, useTimetableIds, useTimetableInfo } from "../../useTimetable";
 import { WeekGrid, type View, type WeekActions } from "../../components/WeekGrid";
 import { useCanEdit, useEdit } from "../../edit";
 import { LessonDialog } from "./Lesson";
@@ -59,6 +60,19 @@ export function locksOf(model: FetModel) {
   return out;
 }
 
+/** A generation's placements with the lessons people have moved since. Locks are the latest revision's: a lesson locked at one other
+ * time than the timetable gave it has been moved there, and is shown where it was moved to until the next generation. */
+export function withMoves(generated: Placement[], locks: ReturnType<typeof locksOf>): { placements: Placement[]; moved: Set<number> } {
+  const moved = new Set<number>();
+  const placements = generated.map((p) => {
+    const t = locks.get(p.activityId)?.times;
+    if (t?.length !== 1 || (t[0].day === p.day && t[0].hour === p.hour)) return p;
+    moved.add(p.activityId);
+    return { ...p, day: t[0].day, hour: t[0].hour };
+  });
+  return { placements, moved };
+}
+
 export function GridPage() {
   const { org, tt } = useTimetableIds();
   const [params, setParams] = useSearchParams();
@@ -79,19 +93,8 @@ export function GridPage() {
   const [opened, setOpened] = useState<number | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [csv, setCsv] = useState(false);
-  // Locks are the latest revision's. A lesson locked at one other time than the timetable gave it has been moved there, and is
-  // shown where it was moved to until the next generation.
   const locks = useMemo(() => (head.data ? locksOf(head.data.model) : new Map()), [head.data]);
-  const { placements, moved } = useMemo(() => {
-    const moved = new Set<number>();
-    const placements = generated.map((p) => {
-      const t = locks.get(p.activityId)?.times;
-      if (t?.length !== 1 || (t[0].day === p.day && t[0].hour === p.hour)) return p;
-      moved.add(p.activityId);
-      return { ...p, day: t[0].day, hour: t[0].hour };
-    });
-    return { placements, moved };
-  }, [generated, locks]);
+  const { placements, moved } = useMemo(() => withMoves(generated, locks), [generated, locks]);
   const actions: WeekActions | undefined = canEdit && head.data
     ? {
         locked: new Map([...locks].map(([id, l]) => [id, { time: l.times.length > 0, room: l.room }])),
@@ -112,6 +115,11 @@ export function GridPage() {
     : undefined;
 
   const m = model.data?.model;
+  // One dated week shows what happens on those dates. Lessons are moved and locked in the repeating week, so not there.
+  const calendar = useTimetableInfo().data?.calendar;
+  const dates = useDatedWeeks(calendar, m);
+  const week = params.get("week");
+  const dated = dates && week ? { calendar: dates.calendar, week: dates.weeks[weekAt(dates, week)] } : undefined;
   // Open on the first view that has anyone in it: a block-planning file, for one, may have no teachers.
   // Pupils, when the revision has any (src/pupils/derive.ts): each one's week is their subgroup's.
   const rev = model.data?.revision;
@@ -154,6 +162,7 @@ export function GridPage() {
   const set = (k: string, v: string) => {
     const p = new URLSearchParams(params);
     p.set(k, v);
+    if (!v) p.delete(k);
     if (k === "view") p.delete("of");
     setParams(p, { replace: true });
   };
@@ -181,6 +190,11 @@ export function GridPage() {
         )}
         {engineName(job.data?.settings.engine) && <span className="muted text-sm">Made by {engineName(job.data?.settings.engine)}</span>}
         <div className="flex-1" />
+        {!calendar && canEdit && m.mode !== "Block_Planning" && (
+          <Link className="btn-ghost" to="../dates" relative="path">
+            <CalendarDays className="size-4" /> Add term dates
+          </Link>
+        )}
         {actions && (
           <button type="button" className="btn-secondary" onClick={() => setUnlocking(true)}>
             <Lock className="size-4" /> Lock or unlock
@@ -189,10 +203,11 @@ export function GridPage() {
         <button type="button" className="btn-secondary" onClick={() => setCsv(true)}>
           <FileSpreadsheet className="size-4" /> CSV
         </button>
-        <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view })}`} relative="path">
+        <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view, ...(dated && week ? { week } : {}) })}`} relative="path">
           <Printer className="size-4" /> Print all
         </Link>
       </div>
+      {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={(d) => set("week", d ?? "")} />}
       {jobId && <Publish jobId={jobId} />}
       <CsvDialog open={csv} onOpenChange={setCsv} org={org} tt={tt} job={jobId} />
       {moved.size > 0 && (
@@ -239,9 +254,9 @@ export function GridPage() {
         </div>
         {chosen ? (
           pupil ? (
-            <WeekGrid model={m} placements={placements} view="students" of={pupil.subgroup} title={chosen.label} note={`${pupil.classes.join(", ")}. In FET, the subgroup ${pupil.subgroup}.`} actions={actions} />
+            <WeekGrid model={m} placements={placements} view="students" of={pupil.subgroup} title={chosen.label} note={`${pupil.classes.join(", ")}. In FET, the subgroup ${pupil.subgroup}.`} actions={dated ? undefined : actions} dated={dated} />
           ) : (
-            <WeekGrid model={m} placements={placements} view={view} of={chosen.key} actions={actions} />
+            <WeekGrid model={m} placements={placements} view={view} of={chosen.key} actions={dated ? undefined : actions} dated={dated} />
           )
         ) : (
           <div className="card">
