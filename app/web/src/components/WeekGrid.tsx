@@ -1,40 +1,14 @@
 // A week of one teacher, students set or room: lessons by day and hour, coloured by subject, with clashes and unplaced
-// activities shown. Used in the app, on published links and when printing.
+// activities shown. Used in the app and on published links; printed pages are PrintedWeeks.tsx.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { clsx } from "clsx";
 import { Lock, Move } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import { blocksOf, lessonsOf, type Lesson, type WeekModel, type WeekView } from "../../../src/print/week";
 import type { Placement } from "../api";
 import { activityLine, hueOf } from "../useTimetable";
 
-export type View = "teachers" | "students" | "rooms" | "pupils";
-
-/** As much of a timetable's data as a week needs: what a published link sends (publicModel in src/server/app.ts). */
-export interface WeekModel {
-  days: { name: string; longName: string }[];
-  hours: { name: string; longName: string }[];
-  studentsSets: { name: string; below: string[] }[];
-  activities: { id: number; subject: string; teachers: string[]; students: string[]; duration: number; tags?: string[] }[];
-}
-
-/** Students sets related to one: itself, the sets it is part of, and the sets that are part of it (as FET's views show). */
-export function related(model: WeekModel, name: string): Set<string> {
-  const byName = new Map(model.studentsSets.map((s) => [s.name, s]));
-  const out = new Set<string>([name]);
-  const down = (n: string) => {
-    for (const b of byName.get(n)?.below ?? []) if (!out.has(b)) (out.add(b), down(b));
-  };
-  down(name);
-  // Ancestors only of the chosen set itself, not of its parts.
-  const anc = new Set<string>();
-  const findUp = (n: string) => {
-    for (const s of model.studentsSets) if (s.below.includes(n) && !anc.has(s.name)) (anc.add(s.name), findUp(s.name));
-  };
-  findUp(name);
-  for (const a of anc) out.add(a);
-  return out;
-}
-
+export type View = WeekView | "pupils";
 
 /** What the timetable's page adds when the week can be changed: which lessons are locked or moved, and what to do when one is
  * opened or dropped on another time. */
@@ -48,35 +22,25 @@ export interface WeekActions {
   blocked: (id: number, day: number, hour: number) => string | null;
 }
 
-export function WeekGrid({ model, placements, view, of, title, note, printing, actions }: { model: WeekModel; placements: Placement[]; view: View; of: string; title?: string; note?: string; printing?: boolean; actions?: WeekActions }) {
+export function WeekGrid({ model, placements, view, of, title, note, actions }: { model: WeekModel; placements: Placement[]; view: View; of: string; title?: string; note?: string; actions?: WeekActions }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const acts = useMemo(() => new Map(model.activities.map((a) => [a.id, a])), [model]);
-  const studentsOf = useMemo(() => (view === "students" ? related(model, of) : null), [model, view, of]);
-  const cells = new Map<string, { id: number; span: number }[]>();
-  const unplaced: number[] = [];
-  for (const p of placements) {
-    const a = acts.get(p.activityId);
-    if (!a) continue;
-    const mine = view === "teachers" ? a.teachers.includes(of) : view === "rooms" ? p.room === of || p.realRooms.includes(of) : a.students.some((s) => studentsOf!.has(s));
-    if (!mine) continue;
-    if (p.day === null || p.hour === null) {
-      unplaced.push(a.id);
-      continue;
-    }
-    const k = `${p.day}:${p.hour}`;
-    const list = cells.get(k) ?? [];
-    list.push({ id: a.id, span: a.duration });
-    cells.set(k, list);
-  }
+  // The page gives a pupil's week as their subgroup's, with the view "students".
+  const lessons = useMemo(() => lessonsOf(model, placements, view === "pupils" ? "students" : view, of, acts), [model, placements, view, of, acts]);
+  // A cell holds the lessons that touch each other. One that starts later than its cell says when.
+  const cells = new Map<string, { span: number; lessons: (Lesson & { hour: number })[] }>();
   const covered = new Set<string>();
-  for (const [k, list] of cells) {
-    const [d, h] = k.split(":").map(Number);
-    const span = Math.max(...list.map((x) => x.span));
-    for (let i = 1; i < span; i++) covered.add(`${d}:${h + i}`);
-  }
+  model.days.forEach((_, day) => {
+    const today = lessons.flatMap((l) => (l.day === day && l.hour !== null ? [{ ...l, hour: l.hour, duration: l.activity.duration }] : []));
+    for (const b of blocksOf(today, model.hours.length)) {
+      cells.set(`${day}:${b.hour}`, { span: b.span, lessons: today.filter((l) => l.hour >= b.hour && l.hour < b.hour + b.span) });
+      for (let i = 1; i < b.span; i++) covered.add(`${day}:${b.hour + i}`);
+    }
+  });
+  const unplaced = lessons.filter((l) => l.day === null).map((l) => l.activity.id);
   return (
-    <div className={clsx("card overflow-hidden print:rounded-none print:border-0 print:shadow-none", printing && "break-after-page")}>
+    <div className="card overflow-hidden">
       <div className="flex items-center justify-between border-b border-slate-200 px-4 py-3 dark:border-slate-800">
         <div>
           <h2 className="font-semibold">{title ?? of}</h2>
@@ -84,8 +48,8 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
         </div>
         {unplaced.length > 0 && <span className="badge bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100">{unplaced.length} not placed</span>}
       </div>
-      <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label={`Week of ${title ?? of}`}>
-        <table className={clsx("w-full table-fixed border-collapse text-xs", !printing && "min-w-(--narrow) md:min-w-(--wide)")} style={{ "--narrow": `${4 + model.days.length * 5}rem`, "--wide": `max(40rem, ${5 + model.days.length * 7}rem)` } as CSSProperties}>
+      <div className="overflow-x-auto" tabIndex={0} role="region" aria-label={`Week of ${title ?? of}`}>
+        <table className="w-full table-fixed border-collapse text-xs min-w-(--narrow) md:min-w-(--wide)" style={{ "--narrow": `${4 + model.days.length * 5}rem`, "--wide": `max(40rem, ${5 + model.days.length * 7}rem)` } as CSSProperties}>
           <thead>
             <tr>
               <th className="w-20 border-b border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900" />
@@ -103,13 +67,13 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                 {model.days.map((_, di) => {
                   const k = `${di}:${hi}`;
                   if (covered.has(k)) return null;
-                  const list = cells.get(k) ?? [];
+                  const list = cells.get(k)?.lessons ?? [];
                   const clash = view !== "students" && list.length > 1;
-                  const span = list.length ? Math.min(Math.max(...list.map((x) => x.span)), model.hours.length - hi) : 1;
+                  const span = cells.get(k)?.span ?? 1;
                   // While a lesson is dragged, the times it can't start at are marked.
                   const why = dragging !== null && actions ? actions.blocked(dragging, di, hi) : null;
                   const fits = dragging !== null && !why;
-                  const drop = actions && !printing
+                  const drop = actions
                     ? {
                         onDragOver: (e: DragEvent) => {
                           if (!fits) return;
@@ -129,9 +93,8 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                   return (
                     <td key={di} data-day={di} rowSpan={span} {...drop} className={clsx("h-14 border-b border-l border-slate-100 p-1 align-top dark:border-slate-800", clash && "bg-rose-50 outline-2 -outline-offset-2 outline-rose-500 dark:bg-rose-950/40", over === k && "bg-accent-50 outline-2 -outline-offset-2 outline-accent-500 dark:bg-accent-500/15", why && "bg-slate-100 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(148_163_184/0.25)_6px_8px)] dark:bg-slate-800/60")} title={why ?? (clash ? `${list.length} activities at the same time` : undefined)}>
                       <div className="flex h-full flex-col gap-1">
-                        {list.map(({ id }) => {
-                          const a = acts.get(id)!;
-                          const p = placements.find((x) => x.activityId === id)!;
+                        {list.map(({ activity: a, hour, room }) => {
+                          const id = a.id;
                           const hue = hueOf(a.subject);
                           const body = (
                             <>
@@ -140,10 +103,11 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                                 {actions?.moved.has(id) ? <Move className="size-3 shrink-0" aria-label="Moved" /> : actions?.locked.get(id)?.time && <Lock className="size-3 shrink-0" aria-label="Locked" />}
                               </div>
                               <div className="truncate">{view === "teachers" ? a.students.join(", ") : a.teachers.join(", ")}</div>
-                              {view !== "rooms" && p.room && <div className="truncate">{p.room}</div>}
+                              {view !== "rooms" && room && <div className="truncate">{room}</div>}
+                              {hour !== hi && <div className="truncate">From {model.hours[hour].longName || model.hours[hour].name}</div>}
                             </>
                           );
-                          if (!actions || printing) {
+                          if (!actions) {
                             return (
                               <div key={id} className="lesson flex-1 rounded-md border-l-4 px-1.5 py-1 leading-tight" style={{ "--hue": hue } as CSSProperties} title={`Activity ${id}`}>
                                 {body}

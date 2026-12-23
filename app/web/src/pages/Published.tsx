@@ -1,19 +1,24 @@
 // A published timetable at /p/LINK: no sign-in, read only, for staff on a phone or at a desk. It shows one generation's weeks
-// by teacher, students set or room, and prints them a page each. It never shows pupils' names (publicModel on the server).
+// by teacher, students set or room, and prints them as its owner set the pages up (src/print/settings.ts). It never shows pupils' names (publicModel on the server).
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { useQuery } from "@tanstack/react-query";
 import { CalendarRange, CalendarX2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, type Placement } from "../api";
-import { AllWeeks, namesOf, PrintButton, useLightWhilePrinting, ViewTabs, type PrintView } from "../components/AllWeeks";
+import { PRINT_DEFAULTS, schoolName, type PrintSettings } from "../../../src/print/settings";
+import type { PrintModel, WeekView } from "../../../src/print/week";
+import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../components/PrintedWeeks";
 import { EmptyState, Spinner } from "../components/ui";
-import { WeekGrid, type WeekModel } from "../components/WeekGrid";
+import { WeekGrid } from "../components/WeekGrid";
 
 interface PublishedTimetable {
   org: string;
   name: string;
   publishedAt: string;
-  model: WeekModel & { institution: string; teachers: { name: string }[]; rooms: { name: string }[] };
+  madeAt: string | null;
+  print: PrintSettings | null;
+  logo: string | null;
+  model: PrintModel & { institution: string };
   placements: Placement[];
 }
 
@@ -21,16 +26,22 @@ export function Published({ link }: { link: string }) {
   useLightWhilePrinting();
   const p = useQuery({ queryKey: ["published", link], queryFn: () => api.get<PublishedTimetable>(`/p/${encodeURIComponent(link)}`), retry: false });
   const params = new URLSearchParams(window.location.search);
-  const [view, setView] = useState<PrintView>((params.get("view") as PrintView) || "teachers");
+  const [view, setView] = useState<WeekView>((params.get("view") as WeekView) || "teachers");
   const [of, setOf] = useState<string | null>(params.get("of"));
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
   const m = p.data?.model;
-  const views = useMemo(() => (m ? (["teachers", "students", "rooms"] as PrintView[]).filter((v) => namesOf(m, v).length > 0) : []), [m]);
+  const views = useMemo(() => (m ? (["teachers", "students", "rooms"] as WeekView[]).filter((v) => namesOf(m, v).length > 0) : []), [m]);
   const shownView = views.includes(view) ? view : (views[0] ?? "teachers");
   const names = m ? namesOf(m, shownView) : [];
   const chosen = of && names.includes(of) ? of : names[0];
-  const remember = (v: PrintView, o: string | null) => {
+  const settings = useMemo<PrintSettings>(() => ({ ...PRINT_DEFAULTS, ...p.data?.print }), [p.data]);
+  const printed = useMemo(() => {
+    if (!m || !p.data) return [];
+    if (!all) return chosen ? [chosen] : [];
+    return settings.skipEmpty ? withLessons(m, p.data.placements, shownView, namesOf(m, shownView)) : namesOf(m, shownView);
+  }, [m, p.data, all, chosen, shownView, settings]);
+  const remember = (v: WeekView, o: string | null) => {
     const u = new URL(window.location.href);
     u.searchParams.set("view", v);
     if (o) u.searchParams.set("of", o);
@@ -75,10 +86,19 @@ export function Published({ link }: { link: string }) {
               <div className="flex-1" />
               <PrintButton />
             </div>
-            {all ? (
-              <AllWeeks model={m} placements={p.data.placements} view={shownView} names={names} />
-            ) : (
-              <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
+            <PrintedWeeks
+              hidden={!all}
+              model={m}
+              placements={p.data.placements}
+              view={shownView}
+              names={printed}
+              settings={settings}
+              school={schoolName(settings, m.institution, p.data.org)}
+              logo={p.data.logo ? `/api/v1/p/${encodeURIComponent(link)}/logo?v=${p.data.logo}` : null}
+              stamp={`${p.data.name}${p.data.madeAt ? `, made ${new Date(p.data.madeAt).toLocaleDateString(undefined, { dateStyle: "medium" })}` : ""}`}
+            />
+            {!all && (
+              <div className="grid gap-4 print:hidden md:grid-cols-[14rem_minmax(0,1fr)]">
                 <div className="card flex max-h-[40vh] flex-col print:hidden md:max-h-[70vh]">
                   <div className="relative border-b border-slate-200 p-2 dark:border-slate-800">
                     <Search className="pointer-events-none absolute top-4.5 left-4.5 size-4 text-slate-400" />

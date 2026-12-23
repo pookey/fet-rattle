@@ -8,6 +8,7 @@ import { openDb } from "../src/db/client.js";
 import { makeApp } from "../src/server/app.js";
 import { makeData } from "../src/server/data.js";
 import { config } from "../src/server/config.js";
+import { PRINT_DEFAULTS } from "../src/print/settings.js";
 
 config.devSignIn = true;
 config.admins = ["admin@example.org"];
@@ -69,6 +70,9 @@ const ROWS: Row[] = [
   { method: "GET", route: "/orgs/:org", need: "view", url: (i) => `/orgs/${i.org}` },
   { method: "PATCH", route: "/orgs/:org", need: "manage", url: (i) => `/orgs/${i.org}`, body: () => ({ name: "Renamed" }) },
   { method: "DELETE", route: "/orgs/:org", need: "manage", url: (i) => `/orgs/${i.org}`, body: () => ({ confirmName: "x" }) },
+  { method: "PUT", route: "/orgs/:org/logo", need: "edit", url: (i) => `/orgs/${i.org}/logo`, body: () => "not a picture", type: "application/octet-stream" },
+  { method: "GET", route: "/orgs/:org/logo", need: "view", url: (i) => `/orgs/${i.org}/logo` },
+  { method: "DELETE", route: "/orgs/:org/logo", need: "edit", url: (i) => `/orgs/${i.org}/logo` },
   { method: "GET", route: "/orgs/:org/members", need: "view", url: (i) => `/orgs/${i.org}/members` },
   { method: "POST", route: "/orgs/:org/invitations", need: "manage", url: (i) => `/orgs/${i.org}/invitations`, body: () => ({ email: "new@example.org", role: "viewer" }) },
   { method: "DELETE", route: "/orgs/:org/invitations/:id", need: "manage", url: (i) => `/orgs/${i.org}/invitations/${i.invitation}` },
@@ -81,6 +85,7 @@ const ROWS: Row[] = [
   { method: "POST", route: "/orgs/:org/timetables/from-example", need: "edit", url: (i) => `/orgs/${i.org}/timetables/from-example`, body: () => ({ path: "no/such/example.fet" }) },
   { method: "GET", route: "/orgs/:org/timetables/:tt", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}` },
   { method: "PATCH", route: "/orgs/:org/timetables/:tt", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}`, body: () => ({ name: "Renamed" }) },
+  { method: "PUT", route: "/orgs/:org/timetables/:tt/print", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/print`, body: () => PRINT_DEFAULTS },
   { method: "DELETE", route: "/orgs/:org/timetables/:tt", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}` },
   { method: "GET", route: "/orgs/:org/timetables/:tt/model", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/model` },
   { method: "GET", route: "/orgs/:org/timetables/:tt/fet", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/fet` },
@@ -107,6 +112,7 @@ const ROWS: Row[] = [
   { method: "DELETE", route: "/orgs/:org/timetables/:tt/publish", need: "manage", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/publish` },
   { method: "GET", route: "/orgs/:org/export", need: "manage", url: (i) => `/orgs/${i.org}/export` },
   { method: "GET", route: "/p/:link", need: "anyone", url: () => "/p/no-such-link-at-all" },
+  { method: "GET", route: "/p/:link/logo", need: "anyone", url: () => "/p/no-such-link-at-all/logo" },
 ];
 
 const ROLE_CAN: Record<"view" | "edit" | "manage", Caller[]> = { view: ["owner", "editor", "viewer"], edit: ["owner", "editor"], manage: ["owner"] };
