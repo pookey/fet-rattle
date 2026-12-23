@@ -39,6 +39,12 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Removed activity ${s("id")}`;
     case "addConstraint":
       return `Added a ${e.space ? "space" : "time"} constraint`;
+    case "teacherTimes":
+      return `Changed the unavailable times of ${s("teacher")}`;
+    case "allWishes":
+      return e.active ? "Turned on every teacher's wishes" : "Turned off every teacher's wishes";
+    case "addConstraintForEach":
+      return `Added a ${e.space ? "space" : "time"} constraint for each of ${(e.names as string[]).length}`;
     case "changeConstraint":
       return `Changed a ${e.space ? "space" : "time"} constraint`;
     case "removeConstraint":

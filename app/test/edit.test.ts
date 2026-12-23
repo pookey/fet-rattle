@@ -113,3 +113,33 @@ describe("sets of times in a constraint", () => {
     expect(add([[{ day: 0, hour: 0 }, { day: 0, hour: 1 }], [{ day: 1, hour: 1 }]]).ok).toBe(true);
   });
 });
+
+describe("one constraint for each of several teachers or students sets", () => {
+  const r = readFet(FET);
+  if (!r.ok) throw new Error(r.error);
+  const t = (name: string) => ({ name, longName: "", code: "", comments: "", behavior: "", target: 0, qualified: [] });
+  const m = { ...r.model, teachers: [t("T"), t("U"), t("V")] } as typeof r.model;
+  const max = (n: number) => ({ type: "TeacherMaxHoursDaily", weight: 100, active: true, comments: "many", values: { Teacher: "T", MaxHoursDaily: n } });
+  it("adds the same constraint for each, in the order given, as if one by one", () => {
+    const a = applyEdit(m, { op: "addConstraintForEach", space: false, constraint: max(2), field: "Teacher", names: ["V", "T"] });
+    if (!a.ok) throw new Error(a.refusal);
+    expect(a.model.timeConstraints.slice(2)).toEqual([
+      { type: "TeacherMaxHoursDaily", weight: 100, active: true, comments: "many", values: { Teacher: "V", MaxHoursDaily: 2 } },
+      { type: "TeacherMaxHoursDaily", weight: 100, active: true, comments: "many", values: { Teacher: "T", MaxHoursDaily: 2 } },
+    ]);
+    expect(writeFet(a.model).match(/<ConstraintTeacherMaxHoursDaily>/g)).toHaveLength(2);
+  });
+  it("adds none if one is refused, saying for whom, as FET refuses a duplicate", () => {
+    const na = { type: "TeacherNotAvailableTimes", weight: 100, active: true, comments: "", values: { Teacher: "T", Slots: [{ day: 0, hour: 0 }] } };
+    // T already has its not available times.
+    expect(applyEdit(m, { op: "addConstraintForEach", space: false, constraint: na, field: "Teacher", names: ["U", "T"] })).toEqual({ ok: false, refusal: "T: Constraint NOT added - duplicate" });
+    const ok = applyEdit(m, { op: "addConstraintForEach", space: false, constraint: na, field: "Teacher", names: ["U", "V"] });
+    expect(ok.ok && ok.model.timeConstraints.length).toBe(4);
+  });
+  it("refuses an unknown or repeated name, and a field that isn't a teacher's or students set's", () => {
+    expect(applyEdit(m, { op: "addConstraintForEach", space: false, constraint: max(2), field: "Teacher", names: ["T", "Nobody"] })).toEqual({ ok: false, refusal: "Invalid teacher Nobody" });
+    expect(applyEdit(m, { op: "addConstraintForEach", space: false, constraint: max(2), field: "Teacher", names: ["T", "T"] })).toEqual({ ok: false, refusal: "A name is given twice" });
+    expect(applyEdit(m, { op: "addConstraintForEach", space: false, constraint: max(2), field: "MaxHoursDaily", names: ["T"] })).toEqual({ ok: false, refusal: "Invalid field for several teachers or students sets" });
+    expect(applyEdit(m, { op: "addConstraintForEach", space: false, constraint: { ...max(2), type: "StudentsSetMaxHoursDaily", values: { Students: "x", MaxHoursDaily: 2 } }, field: "Students", names: ["T"] })).toEqual({ ok: false, refusal: "Invalid students set T" });
+  });
+});

@@ -15,6 +15,7 @@ import { BEHAVIOURS, MAX_ROOM_CAPACITY } from "./behaviours.js";
 import { resize, type Resized } from "./dayhour-run.js";
 import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
+import { setAllWishes, setTeacherTimes, teacherTimesProblem } from "./unavailable.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 import { type PlanAsk, planAsk, planChange, SHOWN } from "./planning.js";
@@ -96,6 +97,18 @@ export const Edit = z.discriminatedUnion("op", [
   z.object({ op: z.literal("changeActivity"), id: z.number().int(), activity: activityData, parts: parts.optional() }),
   z.object({ op: z.literal("removeActivity"), id: z.number().int() }),
   z.object({ op: z.literal("addConstraint"), space: z.boolean(), constraint }),
+  // The app's own: one constraint for each of several teachers or students sets, the same in all else (FET adds them one by one).
+  z.object({ op: z.literal("addConstraintForEach"), space: z.boolean(), constraint, field: z.string(), names: z.array(z.string()).min(1).max(5000) }),
+  // The app's own: a teacher's unavailable times marked "must" or "would like", with reasons (unavailable.ts).
+  z.object({
+    op: z.literal("teacherTimes"),
+    teacher: z.string(),
+    must: z.array(z.object({ day: z.number().int(), hour: z.number().int(), reason: z.string() })).max(5000),
+    wish: z.array(z.object({ day: z.number().int(), hour: z.number().int(), reason: z.string() })).max(5000),
+    wishWeight: z.number(),
+    wishActive: z.boolean(),
+  }),
+  z.object({ op: z.literal("allWishes"), active: z.boolean() }),
   z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
   z.object({ op: z.literal("removeConstraint"), space: z.boolean(), at: z.number().int().min(0) }),
   z.object({ op: z.literal("details"), what: z.enum(["subject", "tag", "teacher", "students", "room", "building"]), name: z.string(), longName: z.string(), code: z.string(), comments: z.string() }),
@@ -390,6 +403,19 @@ function slotSets(sets: Slot[][]) {
   });
 }
 
+/** FET's add a constraint (addormodifytimeconstraint.cpp / addormodifyspaceconstraint.cpp): refused if it is a duplicate. */
+function addConstraint(m: FetModel, space: boolean, c: Constraint) {
+  const list = space ? m.spaceConstraints : m.timeConstraints;
+  if (DUPLICATES[c.type]) {
+    for (const old of list) {
+      if (old.type === c.type && isDuplicate(c.type, old, c)) {
+        refuse(DUPLICATES[c.type].any ? "Constraint NOT added - there must be another constraint of this type. Please edit that one" : "Constraint NOT added - duplicate");
+      }
+    }
+  }
+  list.push(c);
+}
+
 function checked(space: boolean, c: z.infer<typeof constraint>): Constraint {
   const type = TYPES[c.type];
   if (!type || type.space !== space) refuse("Invalid type of constraint");
@@ -540,17 +566,33 @@ function change(m: FetModel, e: Edit) {
     case "removeActivity":
       if (!m.activities.some((a) => a.id === e.id)) refuse("Invalid selected activity");
       return removeActivity(m, e.id);
-    case "addConstraint": {
-      const c = checked(e.space, e.constraint);
-      const list = e.space ? m.spaceConstraints : m.timeConstraints;
-      if (DUPLICATES[c.type]) {
-        for (const old of list) {
-          if (old.type === c.type && isDuplicate(c.type, old, c)) {
-            refuse(DUPLICATES[c.type].any ? "Constraint NOT added - there must be another constraint of this type. Please edit that one" : "Constraint NOT added - duplicate");
-          }
+    case "addConstraint":
+      return addConstraint(m, e.space, checked(e.space, e.constraint));
+    case "teacherTimes": {
+      const t = { must: e.must, wish: e.wish, wishWeight: e.wishWeight, wishActive: e.wishActive };
+      const problem = teacherTimesProblem(m, e.teacher, t);
+      if (problem) refuse(problem);
+      return setTeacherTimes(m, e.teacher, t);
+    }
+    case "allWishes":
+      if (!setAllWishes(m, e.active)) refuse(e.active ? "Every wish is already on" : "There are no wishes on to turn off");
+      return;
+    case "addConstraintForEach": {
+      // As if each were added in turn in FET's dialog, in the order given: all are added, or none if one is refused.
+      const type = TYPES[e.constraint.type];
+      const f = type?.fields.find((x) => x.name === e.field);
+      if (!f || (f.kind !== "Teacher" && f.kind !== "Students")) refuse("Invalid field for several teachers or students sets");
+      const known = new Set(f!.kind === "Teacher" ? m.teachers.map((t) => t.name) : m.studentsSets.map((x) => x.name));
+      if (new Set(e.names).size !== e.names.length) refuse("A name is given twice");
+      for (const name of e.names) {
+        if (!known.has(name)) refuse(f!.kind === "Teacher" ? `Invalid teacher ${name}` : `Invalid students set ${name}`);
+        try {
+          addConstraint(m, e.space, checked(e.space, { ...e.constraint, values: { ...e.constraint.values, [e.field]: name } }));
+        } catch (err) {
+          if (err instanceof Refused) refuse(`${name}: ${err.message}`);
+          throw err;
         }
       }
-      list.push(c);
       return;
     }
     case "changeConstraint": {

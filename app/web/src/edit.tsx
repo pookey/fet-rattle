@@ -4,7 +4,7 @@
 import { Minus, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
-import { api, type ConstraintTypeInfo, type FetModel } from "./api";
+import { api, type ConstraintTypeInfo, type FetModel, type FieldInfo } from "./api";
 import { Alert, Modal, Spinner } from "./components/ui";
 import { useTimetableIds, useTimetableInfo } from "./useTimetable";
 import { evalLimit } from "../../src/translator/limit";
@@ -615,6 +615,77 @@ function FieldInput({ f, model, value, set }: { f: ConstraintTypeInfo["fields"][
 }
 
 /** Add a constraint (choosing its kind first), or change one: a form made from the type's fields in the schema. */
+/** One teacher or students set, as FET's dialog takes, or several: the same constraint is then added for each. For several,
+ * quick choices: everyone, or the teachers of a subject, or the years, groups or subgroups. */
+function ForEach({ f, model, many, setMany, single }: { f: FieldInfo; model: FetModel; many: string[] | null; setMany: (v: string[] | null) => void; single: ReactNode }) {
+  const teachers = f.kind === "Teacher";
+  const all = teachers ? model.teachers.map((x) => x.name) : model.studentsSets.map((x) => x.name);
+  const [subject, setSubject] = useState("");
+  const ofSubject = (name: string) => {
+    const s = new Set(model.activities.filter((a) => a.subject === name).flatMap((a) => a.teachers));
+    return all.filter((x) => s.has(x));
+  };
+  const level = (l: 0 | 1 | 2) => model.studentsSets.filter((x) => x.level === l).map((x) => x.name);
+  const what = teachers ? "teacher" : "students set";
+  return (
+    <div className="space-y-2">
+      <div role="radiogroup" aria-label={`For one ${what} or several`} className="flex flex-wrap gap-4 text-sm">
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`foreach-${f.name}`} checked={many === null} onChange={() => setMany(null)} /> One {what}
+        </label>
+        <label className="flex items-center gap-2">
+          <input type="radio" name={`foreach-${f.name}`} checked={many !== null} onChange={() => setMany([])} /> Several {teachers ? "teachers" : "students sets"}, one constraint each
+        </label>
+      </div>
+      {many === null ? (
+        single
+      ) : (
+        <div className="space-y-2 rounded-lg border border-slate-200 p-3 dark:border-slate-800">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <button type="button" className="btn-secondary py-1" onClick={() => setMany(all)}>
+              All {teachers ? "teachers" : "students sets"}
+            </button>
+            {teachers ? (
+              <label className="flex items-center gap-2">
+                <span>Those who teach</span>
+                <select
+                  className="input w-auto py-1"
+                  value={subject}
+                  onChange={(e) => {
+                    setSubject(e.target.value);
+                    if (e.target.value) setMany(ofSubject(e.target.value));
+                  }}
+                  aria-label="Choose the teachers of a subject"
+                >
+                  <option value="">a subject…</option>
+                  {model.subjects.map((x) => (
+                    <option key={x.name} value={x.name}>
+                      {x.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : (
+              ([[0, "All years"], [1, "All groups"], [2, "All subgroups"]] as const).map(([l, label]) => (
+                <button key={l} type="button" className="btn-secondary py-1" onClick={() => setMany(level(l))} disabled={!level(l).length}>
+                  {label}
+                </button>
+              ))
+            )}
+            <button type="button" className="btn-ghost py-1" onClick={() => setMany([])} disabled={!many.length}>
+              Clear
+            </button>
+          </div>
+          <MultiPick id={`foreach-pick-${f.name}`} label={teachers ? "Teachers" : "Students sets"} options={all} value={many} onChange={(v) => setMany(all.filter((x) => v.includes(x)))} />
+          <p className="muted text-xs">
+            {many.length > 1 ? `${many.length} constraints will be added, the same but for the ${teachers ? "teacher" : "students set"}, as if added one by one in FET. If one can't be added, none are.` : `Each ${what} chosen gets a constraint of its own.`}
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function ConstraintDialog({ open, onOpenChange, model, space, at }: { open: boolean; onOpenChange: (o: boolean) => void; model: FetModel; space: boolean; at?: number }) {
   const schema = useSchema();
   const old = at === undefined ? undefined : (space ? model.spaceConstraints : model.timeConstraints)[at];
@@ -624,6 +695,8 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
   const [active, setActive] = useState(true);
   const [comments, setComments] = useState("");
   const [values, setValues] = useState<Values>({});
+  /** Several teachers or students sets: one constraint for each (the edit addConstraintForEach). Null: one, as in FET. */
+  const [many, setMany] = useState<string[] | null>(null);
   const types = useMemo(() => (schema.data ?? []).filter((t) => t.space === space && t.modes.includes(model.mode) && !t.name.startsWith("Basic")), [schema.data, space, model.mode]);
   const t = schema.data?.find((x) => x.name === (old?.type ?? type));
   useEffect(() => {
@@ -634,11 +707,13 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
     setActive(old?.active ?? true);
     setComments(old?.comments ?? "");
     setValues(old ? { ...old.values } : {});
+    setMany(null);
   }, [open, at]);
   const choose = (name: string) => {
     const x = schema.data!.find((y) => y.name === name)!;
     setType(name);
     setValues(startValues(x, model));
+    setMany(null);
   };
   if (!t) {
     const groups = new Map<string, ConstraintTypeInfo[]>();
@@ -671,14 +746,24 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
     );
   }
   const constraint = { type: t.name, weight, active, comments, values };
+  // The first field naming one teacher or one students set, which can be given several when adding.
+  const who = at === undefined ? t.fields.find((f) => f.kind === "Teacher" || f.kind === "Students") : undefined;
+  const edit = (): Edit | string => {
+    if (at !== undefined) return { op: "changeConstraint", space, at, constraint };
+    if (who && many) {
+      if (!many.length) return `Choose at least one ${who.kind === "Teacher" ? "teacher" : "students set"}`;
+      return { op: "addConstraintForEach", space, constraint: { ...constraint, values: { ...values, [who.name]: many[0] } }, field: who.name, names: many };
+    }
+    return { op: "addConstraint", space, constraint };
+  };
   return (
     <EditDialog
       open={open}
       onOpenChange={onOpenChange}
       title={t.label}
       description={t.longLabel !== t.label ? t.longLabel : undefined}
-      edit={() => (at === undefined ? { op: "addConstraint", space, constraint } : { op: "changeConstraint", space, at, constraint })}
-      submit={at === undefined ? "Add" : "Save"}
+      edit={edit}
+      submit={at !== undefined ? "Save" : many && many.length > 1 ? `Add ${many.length} constraints` : "Add"}
       wide
     >
       <div className="grid gap-4 sm:grid-cols-2">
@@ -692,11 +777,17 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
         <label className="mt-7 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
         </label>
-        {t.fields.map((f) => (
-          <div key={f.name} className={["Slots", "SlotSets", "ActivityIds", "ActivityIdSet"].includes(f.kind) ? "sm:col-span-2" : undefined}>
-            <FieldInput f={f} model={model} value={values[f.name]} set={(v) => setValues((x) => ({ ...x, [f.name]: v }))} />
-          </div>
-        ))}
+        {t.fields.map((f) =>
+          f === who ? (
+            <div key={f.name} className="sm:col-span-2">
+              <ForEach f={f} model={model} many={many} setMany={setMany} single={<FieldInput f={f} model={model} value={values[f.name]} set={(v) => setValues((x) => ({ ...x, [f.name]: v }))} />} />
+            </div>
+          ) : (
+            <div key={f.name} className={["Slots", "SlotSets", "ActivityIds", "ActivityIdSet"].includes(f.kind) ? "sm:col-span-2" : undefined}>
+              <FieldInput f={f} model={model} value={values[f.name]} set={(v) => setValues((x) => ({ ...x, [f.name]: v }))} />
+            </div>
+          ),
+        )}
         <div className="sm:col-span-2">
           <TextField id="c-comments" label="Comments" value={comments} onChange={setComments} multiline />
         </div>
