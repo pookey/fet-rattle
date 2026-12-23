@@ -78,6 +78,8 @@
     "check:fet-languages": "tsx scripts/fetlang-check.ts",
     "check:language-browser": "tsx e2e/language.ts",
     "check:compare-browser": "tsx e2e/compare.ts",
+    "check:needs": "tsx scripts/needs-check.ts",
+    "check:find-rule-browser": "tsx e2e/findrule.ts",
     "check:meeting": "tsx scripts/meeting-check.ts",
     "check:meeting-browser": "tsx e2e/meeting.ts",
     "check:several-browser": "tsx e2e/several.ts",

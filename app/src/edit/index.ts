@@ -16,6 +16,7 @@ import { resize, type Resized } from "./dayhour-run.js";
 import { divideYear, MAX_CATEGORIES, plan } from "./divide.js";
 import { changeOrder } from "./order.js";
 import { setAllWishes, setTeacherTimes, teacherTimesProblem } from "./unavailable.js";
+import { keepApart, keepApartProblem, oneShift, oneShiftProblem } from "./shifts.js";
 import { planRedundant, planSpread, removeRedundant, spread } from "./spread.js";
 import { lock, lockMany, move, unlockAll, unlockMany } from "./lock.js";
 import { type PlanAsk, planAsk, planChange, SHOWN } from "./planning.js";
@@ -54,6 +55,8 @@ const constraint = z.object({
   values: z.record(z.string(), z.unknown()),
 });
 
+/** The hours at which a new shift starts (shifts.ts). */
+const starts = z.array(z.number().int().min(0)).max(100);
 const lesson = z.object({ id: z.number().int(), day: z.number().int().min(0), hour: z.number().int().min(0), room: z.string(), realRooms: z.array(z.string()) });
 const which = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("all") }),
@@ -108,6 +111,9 @@ export const Edit = z.discriminatedUnion("op", [
     wishWeight: z.number(),
     wishActive: z.boolean(),
   }),
+  // The app's own: several constraints for one need (shifts.ts).
+  z.object({ op: z.literal("keepApart"), teachers: z.array(z.string()).max(5000), starts, wholeDay: z.boolean() }),
+  z.object({ op: z.literal("oneShift"), teachers: z.array(z.string()).max(5000), starts, wholeDay: z.boolean() }),
   z.object({ op: z.literal("allWishes"), active: z.boolean() }),
   z.object({ op: z.literal("changeConstraint"), space: z.boolean(), at: z.number().int().min(0), constraint }),
   z.object({ op: z.literal("removeConstraint"), space: z.boolean(), at: z.number().int().min(0) }),
@@ -573,6 +579,16 @@ function change(m: FetModel, e: Edit) {
       const problem = teacherTimesProblem(m, e.teacher, t);
       if (problem) refuse(problem);
       return setTeacherTimes(m, e.teacher, t);
+    }
+    case "keepApart": {
+      const problem = keepApartProblem(m, e.teachers, e);
+      if (problem) refuse(problem);
+      return keepApart(m, e.teachers, e);
+    }
+    case "oneShift": {
+      const problem = oneShiftProblem(m, e.teachers, e);
+      if (problem) refuse(problem);
+      return oneShift(m, e.teachers, e);
     }
     case "allWishes":
       if (!setAllWishes(m, e.active)) refuse(e.active ? "Every wish is already on" : "There are no wishes on to turn off");

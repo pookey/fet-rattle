@@ -1,0 +1,25 @@
+Activities max activity tags from set in selected time slots: its own name in its description
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. README.md explains it.
+
+--- a/src/engine/timeconstraint.cpp
++++ b/src/engine/timeconstraint.cpp
+@@ -82989,7 +82989,7 @@
+ 		timeslots.chop(translatedCommaSpace().size());
+ 		
+ 		QString s=tr("Time constraint"); s+="\n";
+-		s+=tr("Activities occupy max time slots from selection"); s+="\n";
++		s+=tr("Activities max activity tags from set in selected time slots"); s+="\n";
+ 		s+=tr("Weight (percentage)=%1%").arg(CustomFETString::number(this->weightPercentage)); s+="\n";
+ 		s+=tr("Number of activities=%1").arg(QString::number(this->activitiesIds.count())); s+="\n";
+ 		for(int id : std::as_const(this->activitiesIds)){
+@@ -83017,7 +83017,7 @@
+ 	}
+ 	else{
+ 		QString begin=tr("Time constraint"); begin+="\n";
+-		begin+=tr("Activities occupy max time slots from selection"); begin+="\n";
++		begin+=tr("Activities max activity tags from set in selected time slots"); begin+="\n";
+ 		begin+=tr("Weight (percentage)=%1%").arg(CustomFETString::number(this->weightPercentage)); begin+="\n";
+ 		begin+=tr("Number of activities=%1").arg(QString::number(this->activitiesIds.count())); begin+="\n";
+ 		for(int id : std::as_const(this->activitiesIds)){

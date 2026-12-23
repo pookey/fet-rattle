@@ -10,6 +10,10 @@ import { Alert, Modal, Spinner } from "./components/ui";
 import { useTimetableIds, useTimetableInfo } from "./useTimetable";
 import { evalLimit } from "../../src/translator/limit";
 import type { Edit } from "../../src/edit/index";
+import { needsIn } from "../../src/needs/catalog";
+import { findNeeds, needIndex } from "../../src/needs/search";
+import { NeedCard } from "./components/NeedCard";
+import { presetOf } from "./needs";
 
 export type { Edit };
 
@@ -36,9 +40,11 @@ export function useSchema() {
 }
 
 /** A dialog with a form that makes one edit; it closes when the edit is made, and shows FET's message when it is refused. */
-export function EditDialog({ open, onOpenChange, title, description, edit, children, submit = "Save", wide, danger }: {
+export function EditDialog({ open, onOpenChange, onDone, title, description, edit, children, submit = "Save", wide, danger }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
+  /** Called when the edit was made, before the dialog closes. */
+  onDone?: () => void;
   title: string;
   description?: string;
   /** The edit to send, or a message saying what is missing. */
@@ -61,12 +67,12 @@ export function EditDialog({ open, onOpenChange, title, description, edit, child
     const x = edit();
     if (typeof x === "string") return setProblem(x);
     setProblem(null);
-    send.mutate(x, { onSuccess: () => onOpenChange(false) });
+    send.mutate(x, { onSuccess: () => (onDone?.(), onOpenChange(false)) });
   };
   const error = problem ?? (send.error as Error | null)?.message;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={title} description={description} wide={wide}>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} onChange={() => problem && setProblem(null)} className="space-y-4">
         {children}
         {error && <Alert tone="error" title={problem ? undefined : "FET doesn't allow this"}>{error}</Alert>}
         <div className="flex justify-end gap-2 pt-1">
@@ -127,8 +133,10 @@ export function RemoveDialog({ open, onOpenChange, what, edit }: { open: boolean
 
 export function MultiPick({ id, label, options, value, onChange, max = 400 }: { id: string; label: string; options: string[]; value: string[]; onChange: (v: string[]) => void; max?: number }) {
   const [q, setQ] = useState("");
-  const shown = options.filter((o) => o.toLowerCase().includes(q.toLowerCase()));
+  const parts = q.toLowerCase().split(/\s+/).filter(Boolean);
+  const shown = options.filter((o) => parts.every((p) => o.toLowerCase().includes(p)));
   const chosen = new Set(value);
+  const more = parts.length ? shown.filter((o) => !chosen.has(o)) : [];
   return (
     <fieldset>
       <legend className="label">
@@ -144,6 +152,11 @@ export function MultiPick({ id, label, options, value, onChange, max = 400 }: { 
         </div>
       )}
       {options.length > 8 && <input id={id} className="input mb-1.5" placeholder="Search" value={q} onChange={(e) => setQ(e.target.value)} aria-label={`Search ${label.toLowerCase()}`} />}
+      {more.length > 1 && (
+        <button type="button" className="btn-ghost mb-1.5 px-2 py-1 text-xs" onClick={() => onChange([...value, ...more])}>
+          <Plus className="size-3.5" /> Choose all {more.length} found
+        </button>
+      )}
       <div className="max-h-40 overflow-y-auto rounded-lg border border-slate-200 p-1 dark:border-slate-700">
         {shown.slice(0, max).map((o) => (
           <label key={o} className="flex cursor-pointer items-center gap-2 rounded px-2 py-1 text-sm hover:bg-slate-50 dark:hover:bg-slate-800">
@@ -687,9 +700,36 @@ function ForEach({ f, model, many, setMany, single }: { f: FieldInfo; model: Fet
   );
 }
 
-export function ConstraintDialog({ open, onOpenChange, model, space, at }: { open: boolean; onOpenChange: (o: boolean) => void; model: FetModel; space: boolean; at?: number }) {
+/** A constraint to start the form with, for a need (needs.ts). */
+export interface Preset {
+  type: string;
+  values: Values;
+  weight?: number;
+  need: string;
+  how: string;
+  care?: string;
+}
+
+/** What is still missing from a constraint's form, or null: fields that name something the timetable has none of yet, or that need
+ * a choice. FET's dialogs don't open, or refuse, in these cases. */
+function missing(t: ConstraintTypeInfo, values: Values): string | null {
+  const NAMES: Record<string, string> = { Teacher: "teacher", Students: "students set", Subject: "subject", ActivityTag: "activity tag", Room: "room", Building: "building" };
+  for (const f of t.fields) {
+    const v = values[f.name];
+    if (NAMES[f.kind] && !f.optional && v === "") return `There is no ${NAMES[f.kind]} to choose yet. Add one first`;
+    if ((f.kind === "ActivityIds" || f.kind === "ActivityIdSet") && !(v as unknown[]).length) return `Choose the activities (${fieldLabel(f.name)})`;
+    if (f.kind === "ActivityTags" && !(v as unknown[]).length) return "Choose the activity tags";
+    if (f.kind === "Rooms" && !(v as unknown[]).length) return "Choose the rooms";
+  }
+  return null;
+}
+
+export function ConstraintDialog({ open, onOpenChange, onDone, model, space: asked, at, preset }: { open: boolean; onOpenChange: (o: boolean) => void; onDone?: () => void; model: FetModel; space: boolean; at?: number; preset?: Preset }) {
   const schema = useSchema();
-  const old = at === undefined ? undefined : (space ? model.spaceConstraints : model.timeConstraints)[at];
+  /** The need this answers, chosen here or before: its explanation stays above the form. */
+  const [help, setHelp] = useState<Preset | null>(null);
+  const [openNeed, setOpenNeed] = useState<string | null>(null);
+  const old = at === undefined ? undefined : (asked ? model.spaceConstraints : model.timeConstraints)[at];
   const [type, setType] = useState<string | null>(null);
   const [q, setQ] = useState("");
   const [weight, setWeight] = useState(100);
@@ -698,8 +738,11 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
   const [values, setValues] = useState<Values>({});
   /** Several teachers or students sets: one constraint for each (the edit addConstraintForEach). Null: one, as in FET. */
   const [many, setMany] = useState<string[] | null>(null);
-  const types = useMemo(() => (schema.data ?? []).filter((t) => t.space === space && t.modes.includes(model.mode) && !t.name.startsWith("Basic")), [schema.data, space, model.mode]);
+  const types = useMemo(() => (schema.data ?? []).filter((t) => t.space === asked && t.modes.includes(model.mode) && !t.name.startsWith("Basic")), [schema.data, asked, model.mode]);
+  const needs = useMemo(() => needIndex(needsIn(model.mode)), [model.mode]);
   const t = schema.data?.find((x) => x.name === (old?.type ?? type));
+  // A need may lead from the time constraints to a space constraint, or back.
+  const space = t?.space ?? asked;
   useEffect(() => {
     if (!open) return;
     setQ("");
@@ -709,23 +752,47 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
     setComments(old?.comments ?? "");
     setValues(old ? { ...old.values } : {});
     setMany(null);
+    setHelp(null);
+    setOpenNeed(null);
   }, [open, at]);
-  const choose = (name: string) => {
+  const choose = (name: string, p?: Preset) => {
     const x = schema.data!.find((y) => y.name === name)!;
     setType(name);
-    setValues(startValues(x, model));
+    setValues({ ...startValues(x, model), ...p?.values });
+    setWeight(x.anyWeight ? (p?.weight ?? 100) : 100);
     setMany(null);
+    setHelp(p ?? null);
   };
+  useEffect(() => {
+    if (open && preset && schema.data) choose(preset.type, preset);
+  }, [open, preset, !!schema.data]);
+  if (!t && preset && !schema.error) return null;
   if (!t) {
+    const everyday = q.trim().length > 2 ? findNeeds(needs, q, 4) : [];
     const groups = new Map<string, ConstraintTypeInfo[]>();
     for (const x of types) if ((x.label + " " + x.longLabel).toLowerCase().includes(q.toLowerCase())) groups.set(x.category, [...(groups.get(x.category) ?? []), x]);
     return (
-      <Modal open={open} onOpenChange={onOpenChange} title={`Add a ${space ? "space" : "time"} constraint`} description="Choose what kind of rule to add." wide>
-        <input className="input mb-4" placeholder="Search, such as max hours daily" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search kinds of constraint" />
+      <Modal open={open} onOpenChange={onOpenChange} title={`Add a ${space ? "space" : "time"} constraint`} description="Choose what kind of rule to add, or say what you need." wide>
+        <input className="input mb-4" placeholder="Search, such as max hours daily, or: a free lunch hour" value={q} onChange={(e) => setQ(e.target.value)} autoFocus aria-label="Search kinds of constraint" />
         {schema.isLoading ? (
           <Spinner />
         ) : (
           <div className="space-y-4">
+            {everyday.length > 0 && (
+              <section aria-label="In everyday words">
+                <h3 className="muted mb-1 text-xs font-semibold tracking-wide uppercase">In everyday words</h3>
+                <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 dark:divide-slate-800 dark:border-slate-800">
+                  {everyday.map((n) => (
+                    <NeedCard key={n.id} need={n} mode={model.mode} canEdit open={openNeed === n.id} onToggle={() => setOpenNeed(openNeed === n.id ? null : n.id)} onRule={(r, need) => { const p = presetOf(r, need, model); choose(p.type, p); }} onLeave={() => onOpenChange(false)} />
+                  ))}
+                </ul>
+              </section>
+            )}
+            {!groups.size && (
+              <p className="muted text-sm">
+                {everyday.length ? "No kind of constraint has these words in its name." : "Nothing found. Try other words, such as gaps, days or room."}
+              </p>
+            )}
             {[...groups].map(([g, list]) => (
               <section key={g}>
                 <h3 className="muted mb-1 text-xs font-semibold tracking-wide uppercase">{g}</h3>
@@ -750,6 +817,8 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
   // The first field naming one teacher or one students set, which can be given several when adding.
   const who = at === undefined ? t.fields.find((f) => f.kind === "Teacher" || f.kind === "Students") : undefined;
   const edit = (): Edit | string => {
+    const lacks = missing(t, who && many ? { ...values, [who.name]: many[0] ?? "" } : values);
+    if (lacks && at === undefined && !(who && many && !many.length)) return lacks;
     if (at !== undefined) return { op: "changeConstraint", space, at, constraint };
     if (who && many) {
       if (!many.length) return `Choose at least one ${who.kind === "Teacher" ? "teacher" : "students set"}`;
@@ -761,12 +830,19 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
     <EditDialog
       open={open}
       onOpenChange={onOpenChange}
+      onDone={onDone}
       title={t.label}
       description={t.longLabel !== t.label ? t.longLabel : undefined}
       edit={edit}
       submit={at !== undefined ? "Save" : many && many.length > 1 ? `Add ${many.length} constraints` : "Add"}
       wide
     >
+      {help && (
+        <Alert title={help.need}>
+          {help.how}
+          {help.care ? `\n\nWatch out: ${help.care}` : ""}
+        </Alert>
+      )}
       <div className="grid gap-4 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="c-weight">
@@ -799,7 +875,7 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
           <TextField id="c-comments" label="Comments" value={comments} onChange={setComments} multiline />
         </div>
       </div>
-      {at === undefined && (
+      {at === undefined && !preset && (
         <button type="button" className="text-sm text-accent-700 underline dark:text-accent-100" onClick={() => setType(null)}>
           Choose another kind
         </button>
