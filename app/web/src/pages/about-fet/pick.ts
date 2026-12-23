@@ -206,6 +206,21 @@ export const OTHER: Pick[] = [
   },
 ];
 
+export const FEATURES: Pick[] = [
+  {
+    id: "pick-dates",
+    title: "Fill in dates",
+    what: "A button in the window for the days of the week. It asks for a first and a last date, the weekdays and the days off, and replaces the days in the list by the dates that remain.",
+    gain: "A term planned by date needs no typing of dates. In the forum, the advice for this was to enter each one by hand.",
+    needs: "Works alone",
+    cost: "It adds one dialog and about 15 new texts to translate. Nothing in the search or in the file format changes. We tested it only on Linux.",
+    patch: "patches/fet-7.14.1-features/fill-in-dates.patch",
+    size: [292, 0],
+    more: "dates",
+    files: ["patches/fet-7.14.1-features/README.md"],
+  },
+];
+
 export const TOOLS: Pick[] = [
   {
     id: "pick-same",

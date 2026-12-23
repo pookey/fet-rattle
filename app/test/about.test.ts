@@ -5,7 +5,7 @@ import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { EXCERPTS, type Excerpt } from "../web/src/pages/about-fet/excerpts.js";
 import { CHANGES } from "../web/src/pages/about-fet/changes.js";
-import { CHECKS, FIXES, OTHER, SAME, TOOLS } from "../web/src/pages/about-fet/pick.js";
+import { CHECKS, FEATURES, FIXES, OTHER, SAME, TOOLS } from "../web/src/pages/about-fet/pick.js";
 import { IN_THE_APP } from "../web/src/pages/about-fet/status.js";
 
 const ROOT = path.resolve(import.meta.dirname, "../..");
@@ -36,14 +36,14 @@ describe("the About page's code", () => {
 
 describe("the About page's list to pick from", () => {
   const page = readFileSync(path.join(ROOT, "app/web/src/pages/About.tsx"), "utf8");
-  for (const p of [...FIXES, ...SAME, ...OTHER, ...CHECKS, ...TOOLS]) {
+  for (const p of [...FIXES, ...FEATURES, ...SAME, ...OTHER, ...CHECKS, ...TOOLS]) {
     it(`${p.title}: its files, size and links are right`, () => {
       for (const f of [...(p.patch ? [p.patch] : []), ...(p.files ?? [])]) expect(existsSync(path.join(ROOT, f)), f).toBe(true);
       if (p.more) expect(page).toContain(`id="${p.more}"`);
       if (!p.patch) return;
       const lines = readFileSync(path.join(ROOT, p.patch), "utf8").split("\n");
       expect([lines.filter((l) => /^\+(?!\+\+ )/.test(l)).length, lines.filter((l) => /^-(?!-- )/.test(l)).length]).toEqual(p.size);
-      expect(p.needs.startsWith("Works alone")).toBe(p.patch.includes("-fixes/") || p.patch.includes("-single/") ? !p.patch.includes("search-2") : p.patch.includes("/0001-"));
+      expect(p.needs.startsWith("Works alone")).toBe(p.patch.includes("-fixes/") || p.patch.includes("-features/") || p.patch.includes("-single/") ? !p.patch.includes("search-2") : p.patch.includes("/0001-"));
     });
   }
 
@@ -54,7 +54,7 @@ describe("the About page's list to pick from", () => {
   });
 
   it("links only to entries that exist", () => {
-    const ids = [...FIXES, ...SAME, ...OTHER, ...CHECKS, ...TOOLS].map((p) => p.id);
+    const ids = [...FIXES, ...FEATURES, ...SAME, ...OTHER, ...CHECKS, ...TOOLS].map((p) => p.id);
     for (const [, id] of page.matchAll(/#(pick-[a-z0-9-]+)/g)) expect(ids).toContain(id);
   });
 });
