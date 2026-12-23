@@ -15,6 +15,7 @@ const CONTENTS = [
   ["pick", "Pick what is useful to FET"],
   ["two-consecutive", "A crash in FET 7.14.1"],
   ["dates", "Filling in dates"],
+  ["teachers", "Sharing out teachers"],
   ["app", "How the app uses FET"],
   ["timing", "How much time it saves"],
   ["faster", "Faster, with the same timetables"],
@@ -37,6 +38,7 @@ export function About() {
         <PickList />
         <TwoConsecutive />
         <FillInDates />
+        <ShareOutTeachers />
         <HowTheAppUsesFet />
         <Timing />
         <SameTimetables />
@@ -192,6 +194,32 @@ function FillInDates() {
       </p>
       <p>
         The app itself does something else: it keeps one repeating week and shows it on the dates of the terms, without telling FET. More in <Repo path="patches/fet-7.14.1-features/README.md">the notes with the patch</Repo>.
+      </p>
+    </Section>
+  );
+}
+
+function ShareOutTeachers() {
+  return (
+    <Section id="teachers" title="Sharing out teachers">
+      <p>
+        <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5926.0">Users asked in the forum</A> for FET to decide which of several teachers takes an activity. Inside the search that would be a very large change. This patch does it before the search instead, in the Activity planning window, and FET then
+        generates as always.
+      </p>
+      <List>
+        <li>An activity takes part if it has no teachers and somebody is qualified for its subject. With a tick, those with one qualified teacher take part too. All components of a split activity get the same teacher.</li>
+        <li>
+          For each teacher and each students set, a maximum matching tells whether the activities fit in the times they are free, looking at the constraints with weight 100% for not available times, breaks, preferred times, most hours daily, most days per week and same starting time. Then come the target hours.
+        </li>
+        <li>The search is simulated annealing with its own random numbers, so the same data gives the same answer, and "Another solution" gives a different one.</li>
+        <li>An activity that nobody has room for stays without teachers, and the window says so. Nothing changes until OK, and Undo takes it all back.</li>
+      </List>
+      <p>
+        <strong className="font-semibold">Mind:</strong> it doesn't look at rooms, gaps, buildings, or constraints under 100%, except for the days of split activities. In our hard test, with every shared subject opened to up to six teachers and 10 seconds for FET, it found teachers that FET could make a full timetable with in 17 of 25
+        examples. FET can do so in all 25 with the examples' own teachers, so there is room to improve.
+      </p>
+      <p>
+        The app uses the same method, and when FET gets stuck it shares out again without those teachers. The patch doesn't do that. More in <Repo path="patches/fet-7.14.1-features/README.md">the notes with the patch</Repo>.
       </p>
     </Section>
   );
