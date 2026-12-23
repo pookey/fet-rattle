@@ -68,6 +68,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     items: [
       "Each teacher's, class's, room's and pupil's week, with clashes marked.",
       "Print every week, a page each.",
+      "Find a time to meet: choose some teachers, or all those of a subject or class, and see when they are all free. When there is no such time, see which times the fewest would miss, and why.",
       "Publish a read-only link that anyone can open without signing in.",
     ],
   },
