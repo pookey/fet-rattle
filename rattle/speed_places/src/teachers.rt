@@ -2,7 +2,7 @@
 //! `chooseRoom`, "haveRoomsMaxActivitiesPerTeacher" (line 7525), "haveTeacherMaxActivitiesInRoom" (line 8055) and
 //! "haveTeacherRoomNotAllowedTimesConstraints" (line 7226).
 
-use crate::lists::{can_go, claim, insert_sorted, is_left, list_room, pick_one, shuffle};
+use crate::lists::{can_go, claim, insert_sorted, is_left, is_own, list_own, pick_one, shuffle};
 use generate_input::chance::skip;
 use generate_input::extra::NONE;
 use generate_input::{Problem, Stop};
@@ -22,43 +22,15 @@ pub fn is_free_for(p: &Problem, rng: &mut Rng, act: usize, slot: usize, room: us
     true
 }
 
-/// Whether the activity has this teacher, or one of those of `t.act` if none is given.
-fn has_teacher(p: &Problem, act: usize, t: Trial, who: Option<usize>) -> bool
-    requires { (act < p.now.sizes.acts) × (t.act < p.now.sizes.acts) }
-{
-    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
-        let teacher = p.teachers_of.get(place);
-        let ok = match who {
-            Some(one) => one == teacher,
-            None => is_own(p, t.act, teacher),
-        };
-        if ok {
-            return true;
-        }
-    }
-    false
-}
-
-fn is_own(p: &Problem, act: usize, teacher: usize) -> bool
-    requires { act < p.now.sizes.acts }
-{
-    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
-        if p.teachers_of.get(place) == teacher {
-            return true;
-        }
-    }
-    false
-}
-
 /// Everything of the teacher, or of any teacher of the activity, leaves this room. False if some of it can't.
 fn clear_room(p: &Problem, b: &Board, gone: &Row, found: &mut Row, t: Trial, room: usize, who: Option<usize>) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    requires { (teacher : ℕ) → who ≡ Some teacher → teacher < p.now.sizes.teachers }
     ensures { found.new.bound ≡ found.old.bound }
 {
-    let list = list_room(p, b, gone, found, room, 0, p.sizes.days)?;
+    let list = list_own(p, b, t.act, room, who)?;
     for i in 0..list.len() {
-        let act = list.get(i);
-        if has_teacher(p, act, t, who) && !claim(p, b, act, gone, found) {
+        if !claim(p, b, list.get(i), gone, found) {
             return Ok(false);
         }
     }
@@ -76,14 +48,15 @@ struct Full {
 
 fn look_at(p: &Problem, b: &Board, gone: &Row, found: &Row, t: Trial, room: usize, teacher: usize, most: usize) -> Result<Full, Stop>
     requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.now t }
+    requires { teacher < p.now.sizes.teachers }
     ensures { (full : _) → result ≡ Ok full → full.list.bound ≡ p.now.sizes.acts }
 {
-    let all = list_room(p, b, gone, found, room, 0, p.sizes.days)?;
+    let all = list_own(p, b, t.act, room, Some(teacher))?;
     let mut list = Row::empty(p.sizes.acts);
     let mut count = 0usize;
     for i in 0..all.len() {
         let act = all.get(i);
-        if has_teacher(p, act, t, Some(teacher)) {
+        if is_left(act, gone, found) {
             count = count.saturating_add(1);
             if can_go(p, b, act) {
                 insert_sorted(&mut list, act);
@@ -98,6 +71,7 @@ fn make_room(
     p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, teacher: usize, most: usize,
 ) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    requires { teacher < p.now.sizes.teachers }
     ensures { found.new.bound ≡ found.old.bound }
 {
     if most == NONE {

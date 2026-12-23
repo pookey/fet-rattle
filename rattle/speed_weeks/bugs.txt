@@ -1,6 +1,6 @@
 # Each makes a bad index, an overflow or a value out of range possible, so the build must refuse it.
-src/lib.rt | group, p.sizes.teachers + group)? | group, p.sizes.teachers + group + 1)?
-src/lib.rt | for place in of.start(t.act)..of.end(t.act) {\n        let group | for place in of.start(t.act)..of.end(t.act) + 1 {\n        let group
+src/lib.rt | &p.extra.weeks.subgroups, group, p.sizes.teachers + group)? | &p.extra.weeks.subgroups, group, p.sizes.teachers + group + 1)?
+src/lib.rt | for place in of.start(t.act)..of.end(t.act) {\n        let group = of.get(place);\n        if !keep_one(p | for place in of.start(t.act)..of.end(t.act) + 1 {\n        let group = of.get(place);\n        if !keep_one(p
 src/days.rt | who >= p.sizes.teachers || p.extra.min | p.extra.min
 src/days.rt | t.day > 0 && !clear_day | !clear_day
 src/days.rt | for i in 0..list.len() { | for i in 0..list.len() + 1 {
@@ -21,3 +21,5 @@ src/halves.rt | while first > 0 && look_at | while look_at
 src/halves.rt |     if day >= p.sizes.days {\n        return Err(Stop::Internal(79));\n    }\n | 
 src/halves.rt | if t.day >= 2 && after < p.sizes.days { | if after < p.sizes.days {
 src/halves.rt | if further.0 && t.day >= 4 && is_stuck | if further.0 && is_stuck
+# 6s
+src/halves.rt | b.busy.get(who, day) != 0 { | b.busy.get(who, day + 1) != 0 {

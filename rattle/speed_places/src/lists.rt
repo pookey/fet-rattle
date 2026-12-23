@@ -91,6 +91,88 @@ pub fn without(list: &Row, gone: usize) -> Row
     left
 }
 
+/// The hours of the day when a teacher has an activity, or any of the activity's teachers if none is given.
+fn busy_hours(p: &Problem, b: &Board, act: usize, who: Option<usize>, day: usize) -> u64
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (day < p.now.sizes.days) }
+    requires { (teacher : ℕ) → who ≡ Some teacher → teacher < p.now.sizes.teachers }
+{
+    if let Some(teacher) = who {
+        return b.busy.get(teacher, day);
+    }
+    let mut hours = 0;
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        hours |= b.busy.get(p.teachers_of.get(place), day);
+    }
+    hours
+}
+
+/// The activities of a room that have this teacher, or one of those of `act` if none is given, in the order of the slots. The original goes through
+/// all slots of the room. This only looks at those when a teacher is busy.
+pub fn list_own(p: &Problem, b: &Board, act: usize, room: usize, who: Option<usize>) -> Result<Row, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    requires { (teacher : ℕ) → who ≡ Some teacher → teacher < p.now.sizes.teachers }
+    ensures { (list : _) → result ≡ Ok list → list.bound ≡ p.now.sizes.acts }
+{
+    let mut list = Row::empty(p.sizes.acts);
+    for day in 0..p.sizes.days {
+        let hours = busy_hours(p, b, act, who, day);
+        if hours != 0 {
+            add_own(p, b, act, room, who, day, hours, &mut list)?;
+        }
+    }
+    Ok(list)
+}
+
+/// Those of these hours of a day.
+fn add_own(p: &Problem, b: &Board, own: usize, room: usize, who: Option<usize>, day: usize, hours: u64, list: &mut Row) -> Result<(), Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (own < p.now.sizes.acts) × (list.old.bound ≡ p.now.sizes.acts) }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let mut left = hours;
+    let mut last = p.sizes.acts;
+    for _ in 0..p.sizes.hours {
+        if left == 0 {
+            return Ok(());
+        }
+        let hour = left.trailing_zeros() as usize;
+        left &= left.wrapping_sub(1);
+        let act = b.in_room(day.saturating_add(hour.saturating_mul(p.sizes.days)), room)?;
+        if act < p.sizes.acts && act != last && has_teacher(p, act, own, who) {
+            list.insert(act);
+        }
+        last = act;
+    }
+    Ok(())
+}
+
+/// Whether the activity has this teacher, or one of those of `own` if none is given.
+fn has_teacher(p: &Problem, act: usize, own: usize, who: Option<usize>) -> bool
+    requires { (act < p.now.sizes.acts) × (own < p.now.sizes.acts) }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let teacher = p.teachers_of.get(place);
+        let ok = match who {
+            Some(one) => one == teacher,
+            None => is_own(p, own, teacher),
+        };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+pub fn is_own(p: &Problem, act: usize, teacher: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if p.teachers_of.get(place) == teacher {
+            return true;
+        }
+    }
+    false
+}
+
 /// The activities of a room on these days that stay so far, in the order of the slots.
 pub fn list_room(p: &Problem, b: &Board, gone: &Row, found: &Row, room: usize, first: usize, last: usize) -> Result<Row, Stop>
     requires { b.now.sizes ≡ p.now.sizes }

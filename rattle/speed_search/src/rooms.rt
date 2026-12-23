@@ -284,7 +284,7 @@ impl Choice {
             return Ok(());
         }
         let t = Trial { level, act, day: f.day_of.get(slot), bits: f.bits(p, act, slot) };
-        if p.extra.places.used && !keep_places(p, f, b, gone, &mut self.found, rng, t, room, need)? {
+        if p.extra.places.used && f.limited.placed.get(act) == 1 && !keep_places(p, f, b, gone, &mut self.found, rng, t, room, need)? {
             return Ok(());
         }
         let count = self.found.len();

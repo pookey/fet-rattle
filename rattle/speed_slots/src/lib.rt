@@ -18,6 +18,7 @@ mod least;
 mod lists;
 mod most;
 mod pairs;
+mod tally;
 mod terms;
 
 pub use gaps::{Gaps, keep_early, keep_half_gaps};

@@ -29,9 +29,11 @@ src/swap.rt | keep_tie(p, f, b, rng, tie, t.act, slot, | keep_tie(p, f, b, rng, 
 src/swap.rt | if !has_one(people, t.act) { | if !has_one(people, slot) {
 src/swap.rt | related.begins_teachers.get(t.act) == NEVER | related.begins_teachers.get(slot) == NEVER
 # 5j
-src/swap.rt | &f.limited.group_weeks }, t.act) | &f.limited.group_weeks }, t.act + 1)
+src/swap.rt | !f.wanted.has(t.act, wanted::TIED, false) | !f.wanted.has(t.act + 1, wanted::TIED, false)
 # 5l
 src/swap.rt | for kind in first..last.saturating_add(1) { | for kind in first..last + 1 {
 # 5m
 src/rooms.rt | let need = Need::of(p, b, gone, act)?; | let need = Need::none(p.sizes.slots);
 src/rooms.rt | day: f.day_of.get(slot), bits: f.bits(p, act, slot) };\n        if p.extra | day: slot, bits: f.bits(p, act, slot) };\n        if p.extra
+# 6s
+src/rooms.rt | f.limited.placed.get(act) == 1 | f.limited.placed.get(act + 1) == 1

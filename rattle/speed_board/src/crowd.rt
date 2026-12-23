@@ -1,0 +1,48 @@
+//! How many activities are in each slot of the week, whoever they are for. Original: `activitiesAtTime`.
+
+use crate::masks::{Masks, hours_from};
+use generate_input::Sizes;
+use table::{ANY, Row};
+
+#[derive(Drop)]
+pub struct Crowd {
+    counts: Row,
+    /// For each day, in one row, the hours with an activity.
+    hours: Masks,
+    ghost fits: { (counts.bound ≡ 2 ^ 32) × (hours.rows ≡ 1) },
+}
+
+impl Crowd {
+    pub fn new(sizes: Sizes) -> Option<Crowd>
+        ensures { (crowd : types.crowd-Crowd) → result ≡ Some crowd → crowd.hours.width ≡ sizes.days }
+    {
+        Some(Crowd { counts: Row::new(sizes.slots, ANY, 0), hours: Masks::new(1, sizes.days)? })
+    }
+
+    /// Adds an activity to the slot, which is this hour of the day, or takes one away.
+    pub fn change(&mut self, slot: usize, day: usize, hour: usize, there: bool)
+        requires { (day < self.old.hours.width) × (hour < 63) }
+        ensures { self.new.hours.width ≡ self.old.hours.width }
+    {
+        if slot >= self.counts.len() {
+            return;
+        }
+        let old = self.counts.get(slot);
+        let new = if there { usize::min(old.saturating_add(1), ANY - 1) } else { old.saturating_sub(1) };
+        self.counts.set(slot, new);
+        let others = self.hours.get(0, day) & !hours_from(hour, 1);
+        self.hours.set(0, day, if new > 0 { others | hours_from(hour, 1) } else { others });
+    }
+
+    /// Never less than the true number.
+    pub fn count(&self, slot: usize) -> usize {
+        if slot < self.counts.len() { self.counts.get(slot) } else { 0 }
+    }
+
+    #[inline(always)]
+    pub fn on(&self, day: usize) -> u64
+        requires { day < self.now.hours.width }
+    {
+        self.hours.get(0, day)
+    }
+}

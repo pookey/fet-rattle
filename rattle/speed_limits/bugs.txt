@@ -48,3 +48,5 @@ src/rules.rt | if day % 2 == 1 && p.extra.real_weeks.teachers.no_gaps.get(who) =
 src/min_hours.rt | total: sum.total.saturating_add(more) } | total: sum.total + more }
 src/min_hours.rt | (week.day(morning), week.day(afternoon)) | (week.day(morning), week.day(afternoon + 1))
 src/teacher_hours.rt | days: p.extra.weeks.teachers.min_days.get(who), real_days: p.extra.least.teachers.real_days.get(who) | days: p.extra.weeks.teachers.min_days.get(who), real_days: p.extra.least.teachers.real_days.get(place)
+# 6s
+src/week.rt | if self.planned == who { | if self.planned == who || self.hours.get(who) == 0 {

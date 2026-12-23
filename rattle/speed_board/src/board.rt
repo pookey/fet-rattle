@@ -3,6 +3,7 @@
 ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
+use crate::crowd::Crowd;
 use crate::days::DayLists;
 use crate::fixed::Fixed;
 use crate::houses::Houses;
@@ -47,6 +48,8 @@ pub struct Board {
     pub rates: Rates,
     pub days: DayLists,
     pub houses: Houses,
+    /// Only kept if there are constraints about chosen slots.
+    pub crowd: Crowd,
     undo_acts: Row,
     undo_times: Row,
     undo_rooms: Row,
@@ -69,7 +72,7 @@ pub struct Board {
     },
     ghost for_reals: { sized.Table2Of reals sizes.acts most given.any × sized.RowOf next most given.any × (undo_reals.bound ≡ given.any) },
     ghost for_teachers: { sized.Table2Of costs sizes.teachers sizes.days given.any × sized.RowOf week sizes.teachers given.any },
-    ghost for_days: { (days.sizes ≡ sizes) × (houses.sizes ≡ sizes) },
+    ghost for_days: { (days.sizes ≡ sizes) × (houses.sizes ≡ sizes) × (crowd.hours.width ≡ sizes.days) },
     ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) × (undo_rooms.bound ≡ given.any) },
 }
 
@@ -105,6 +108,7 @@ impl Board {
             rates: Rates::new(sizes.acts),
             days: DayLists::new(p)?,
             houses: Houses::new(p)?,
+            crowd: Crowd::new(sizes)?,
             undo_acts: Row::empty(sizes.acts),
             undo_times: Row::empty(sizes.slots + 1),
             undo_rooms: Row::empty(ANY),
@@ -163,6 +167,9 @@ impl Board {
             } else if room < self.room_count {
                 self.set_room_cell(at, room, value);
             }
+            if p.extra.chosen.count > 0 {
+                self.write_crowd(at, f.day_of.get(at), f.hour_of.get(at), there);
+            }
             at += p.sizes.days;
         }
         let day = f.day_of.get(slot);
@@ -179,6 +186,13 @@ impl Board {
             }
         }
         Ok(())
+    }
+
+    fn write_crowd(&mut self, slot: usize, day: usize, hour: usize, there: bool)
+        requires { (day < self.old.sizes.days) × (hour < 63) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.crowd.change(slot, day, hour, there);
     }
 
     #[inline(always)]

@@ -33,6 +33,8 @@ pub struct Limited {
     pub quiet: Row,
     /// 1 for an activity with a teacher or subgroup that has a limit on activity tags.
     pub tagged: Row,
+    /// 1 for an activity that some constraint about rooms or buildings can be about, other than those that `speed_rooms` looks at.
+    pub placed: Row,
     /// Any limit of version 10, of teachers and of subgroups.
     pub teacher_weeks: Lists,
     pub group_weeks: Lists,
@@ -55,7 +57,7 @@ pub struct Limited {
     pub related: Related,
     /// The same for the constraints about chosen slots.
     pub slotted: Slotted,
-    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf tagged sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
+    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf tagged sizes.acts 2 × sized.RowOf placed sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
     ghost same: { (related.sizes ≡ sizes) × (slotted.sizes ≡ sizes) },
 }
 
@@ -93,7 +95,10 @@ impl Limited {
         let mut some = Row::empty(2);
         let mut quiet = Row::empty(2);
         let mut tagged = Row::empty(2);
+        let mut placed = Row::empty(2);
+        let everywhere = has_places(p);
         for act in 0..p.sizes.acts {
+            placed.push(flag(everywhere || has_own_places(p, act)));
             let tags = has_marked(&p.teachers_of, &teacher_tags, act) || has_marked(&p.subgroups_of, &group_tags, act);
             tagged.push(flag(tags));
             let limits = tags || slotted.used.get(act) == 1 || has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
@@ -107,9 +112,71 @@ impl Limited {
         }
         Limited {
             sizes: p.sizes, early, gaps, max_hours, min_hours, teacher_gaps, teacher_max, teacher_min, teacher_day_gaps, teacher_runs, group_runs,
-            teacher_weeks, group_weeks, some, quiet, tagged, ends, related, slotted,
+            teacher_weeks, group_weeks, some, quiet, tagged, placed, ends, related, slotted,
         }
     }
+}
+
+impl Limited {
+    /// Whether any constraint ties the activity to another one.
+    pub fn is_tied(&self, p: &Problem, act: usize) -> bool
+        requires { (self.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    {
+        is_tied(p, act) || self.related.tied.get(act) == 1
+    }
+
+    /// Whether any is about the ends of a day of the activity's people.
+    pub fn has_ends(&self, act: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        let related = &self.related;
+        self.ends.get(act) != NEVER || related.begins_students.get(act) != NEVER || related.begins_teachers.get(act) != NEVER
+            || related.ends_teachers.get(act) != NEVER || has_one(&related.either_students, act) || has_one(&related.either_teachers, act)
+    }
+}
+
+/// Whether there is a constraint about rooms that can be about any activity.
+fn has_places(p: &Problem) -> bool {
+    let places = &p.extra.places;
+    if places.slots.count > 0 || places.tags.count > 0 {
+        return true;
+    }
+    places.has_least() || has_limit(&places.teachers.most)
+}
+
+fn has_limit(limits: &Row) -> bool {
+    for i in 0..limits.len() {
+        if limits.get(i) != NONE {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether there is one about the activity or its people.
+fn has_own_places(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let (places, real) = (&p.extra.places, &p.extra.real_changes);
+    if places.different.has(act) || places.same.has(act) {
+        return true;
+    }
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        let own = &places.teachers.of;
+        if own.start(who) < own.end(who) || places.teacher_rooms.limits(who) || places.teacher_buildings.limits(who)
+            || real.teacher_rooms.limits(who) || real.teacher_buildings.limits(who)
+        {
+            return true;
+        }
+    }
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        let who = p.subgroups_of.get(place);
+        if places.group_rooms.limits(who) || places.group_buildings.limits(who) || real.group_rooms.limits(who) || real.group_buildings.limits(who) {
+            return true;
+        }
+    }
+    false
 }
 
 /// Whether one of the activity's teachers can't always work both in the morning and in the afternoon.

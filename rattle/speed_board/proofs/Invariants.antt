@@ -7,6 +7,11 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌, ◌<◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_board.crate.given use
     masks-impl-Masks-new-given,
+    limited-has_own_places-given,
+    limited-has_limit-given,
+    wanted-of_teachers-given,
+    wanted-of_groups-given,
+    wanted-impl-Wanted-new-given,
     people-impl-People-new-given,
     people-activities_of-given,
     people-see_all-given,
@@ -41,6 +46,7 @@ from Rattle.speed_board.crate.given use
     related-mark-given,
     related-list_either-given,
     fixed-list_usable-given,
+    fixed-list_chosen-given,
     limited-list_teachers-given,
     days-impl-DayLists-clear-given,
     days-impl-DayLists-add-given,
@@ -140,7 +146,7 @@ people-list_kept = record {
 
 abbrev pub limited-impl-Limited-new {𝓁} : limited-impl-Limited-new-given {𝓁, _}
 limited-impl-Limited-new = record {
-  loop-act = λ now. RowOf now.some now.act 2 × RowOf now.quiet now.act 2 × RowOf now.tagged now.act 2;
+  loop-act = λ now. RowOf now.some now.act 2 × RowOf now.quiet now.act 2 × RowOf now.tagged now.act 2 × RowOf now.placed now.act 2;
 }
 
 abbrev pub limited-has_marked {𝓁} : limited-has_marked-given {𝓁, _}
@@ -215,6 +221,12 @@ related-list_either = record {
   loop-place = λ now. ListsOf now.lists now.act (people now.p.now.sizes);
 }
 
+abbrev pub fixed-list_chosen {𝓁} : fixed-list_chosen-given {𝓁, _}
+fixed-list_chosen = record {
+  loop-k = λ now. MasksOf now.chosen now.p.now.extra.chosen.count now.p.now.sizes.days;
+  loop-place = λ now. MasksOf now.chosen now.p.now.extra.chosen.count now.p.now.sizes.days;
+}
+
 abbrev pub fixed-list_usable {𝓁} : fixed-list_usable-given {𝓁, _}
 fixed-list_usable = record {
   loop-day = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
@@ -275,4 +287,30 @@ limited-has_halves = record {
 abbrev pub slotted-about_groups {𝓁} : slotted-about_groups-given {𝓁, _}
 slotted-about_groups = record {
   loop-who = λ now. RowOf now.marks now.args.p.now.sizes.subgroups 2;
+}
+
+abbrev pub wanted-impl-Wanted-new {𝓁} : wanted-impl-Wanted-new-given {𝓁, _}
+wanted-impl-Wanted-new = record {
+  loop-act = λ now. MasksOf now.words now.p.now.sizes.acts 1;
+}
+
+abbrev pub wanted-of_groups {𝓁} : wanted-of_groups-given {𝓁, _}
+wanted-of_groups = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub wanted-of_teachers {𝓁} : wanted-of_teachers-given {𝓁, _}
+wanted-of_teachers = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub limited-has_limit {𝓁} : limited-has_limit-given {𝓁, _}
+limited-has_limit = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub limited-has_own_places {𝓁} : limited-has_own_places-given {𝓁, _}
+limited-has_own_places = record {
+  loop-place = λ now. ⊤;
+  loop-place-2 = λ now. ⊤;
 }

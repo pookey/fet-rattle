@@ -100,6 +100,62 @@ fn place_of(p: &Problem, room: usize, buildings: bool) -> usize
     if places.building.get(room) < places.buildings { places.building.get(room) } else { NONE }
 }
 
+/// The changes from one place to another so far, and the last place, `NONE` before the first one.
+#[derive(Clone, Copy)]
+struct Steps {
+    count: usize,
+    last: usize,
+}
+
+/// Goes on with the changes of a person in a day, as `Walk::count` for `Walk::add_day`, but it only looks at the hours with an activity.
+fn step(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &Row, t: Trial, room: usize, buildings: bool, who: usize, day: usize, before: Steps,
+) -> Result<Steps, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.now t × (who < speed.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    let tried = t.on(day);
+    let mut left = b.busy.get(who, day) | tried;
+    let mut steps = before;
+    for _ in 0..p.sizes.hours {
+        if left == 0 {
+            return Ok(steps);
+        }
+        let hour = left.trailing_zeros() as usize;
+        left &= left.wrapping_sub(1);
+        let mut place = NONE;
+        if has(tried, hour) {
+            place = place_of(p, room, buildings);
+        } else {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts {
+                let there = place_of(p, b.rooms.get(act), buildings);
+                // Without a change it makes no difference whether the activity stays.
+                if there != steps.last && is_left(act, gone, found) {
+                    place = there;
+                }
+            }
+        }
+        if place != NONE && place != steps.last {
+            let more = if steps.last == NONE { 0 } else { 1 };
+            steps = Steps { count: steps.count.saturating_add(more), last: place };
+        }
+    }
+    Ok(steps)
+}
+
+const START: Steps = Steps { count: 0, last: NONE };
+
+/// The changes of a person in the week, those in each day.
+fn count_week(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &Row, t: Trial, room: usize, buildings: bool, who: usize) -> Result<usize, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.now t × (who < speed.people p.now.sizes) }
+{
+    let mut count = 0usize;
+    for day in 0..p.sizes.days {
+        count = count.saturating_add(step(p, f, b, gone, found, t, room, buildings, who, day, START)?.count);
+    }
+    Ok(count)
+}
+
 /// Where somebody is, for each hour of a day, a real day or the week, one after the other. Each `hours` of them start anew.
 #[derive(Drop)]
 struct Walk {
@@ -264,6 +320,31 @@ fn keep_person(
     if !limits.limits(own) {
         return Ok(true);
     }
+    // Without a change in the day, only the limit for the week can matter.
+    if step(p, f, b, gone, found, t, room, buildings, who, t.day, START)?.count > 0
+        && !keep_day(p, f, b, gone, found, rng, t, room, buildings, limits, own, who)?
+    {
+        return Ok(false);
+    }
+    let most = limits.week.get(own);
+    if most == NONE || count_week(p, f, b, gone, found, t, room, buildings, who)? <= most {
+        return Ok(true);
+    }
+    let mut week = Walk::new(p);
+    for day in 0..p.sizes.days {
+        week.add_day(p, f, b, gone, found, t, room, buildings, who, day)?;
+    }
+    limit(p, b, &mut week, found, rng, t, 0, p.sizes.slots, most)
+}
+
+/// Those of the day.
+fn keep_day(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, buildings: bool, limits: &Changes,
+    own: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (own < limits.now.count) × (who < speed.people p.now.sizes) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
     let mut walk = Walk::new(p);
     walk.add_day(p, f, b, gone, found, t, room, buildings, who, t.day)?;
     let gap = limits.gaps.get(own);
@@ -273,17 +354,7 @@ fn keep_person(
     if !limit(p, b, &mut walk, found, rng, t, 0, p.sizes.hours, limits.day.get(own))? {
         return Ok(false);
     }
-    if !limit_within(p, b, &mut walk, found, rng, t, limits, own)? {
-        return Ok(false);
-    }
-    if limits.week.get(own) == NONE {
-        return Ok(true);
-    }
-    let mut week = Walk::new(p);
-    for day in 0..p.sizes.days {
-        week.add_day(p, f, b, gone, found, t, room, buildings, who, day)?;
-    }
-    limit(p, b, &mut week, found, rng, t, 0, p.sizes.slots, limits.week.get(own))
+    limit_within(p, b, &mut walk, found, rng, t, limits, own)
 }
 
 /// The limits on some hours of a day, or of a real day.
@@ -318,6 +389,10 @@ fn keep_real_day(
     let morning = t.day - t.day % 2;
     if morning + 1 >= p.sizes.days {
         return Err(Stop::Internal(73));
+    }
+    let steps = step(p, f, b, gone, found, t, room, buildings, who, morning, START)?;
+    if step(p, f, b, gone, found, t, room, buildings, who, morning + 1, steps)?.count == 0 {
+        return Ok(true);
     }
     let mut walk = Walk::new(p);
     walk.hours = p.sizes.hours.saturating_mul(2);

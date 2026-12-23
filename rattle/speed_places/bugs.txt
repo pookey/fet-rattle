@@ -31,3 +31,8 @@ src/tags.rt | let morning = t.day - t.day % 2; | let morning = t.day - 1;
 src/changes.rt | let morning = t.day - t.day % 2;\n    if morning + 1 >= p.sizes.days {\n        return Err(Stop::Internal(73));\n    }\n | let morning = t.day - t.day % 2;\n
 src/changes.rt | limits, who, p.sizes.teachers + who)? { | limits, p.sizes.teachers + who, p.sizes.teachers + who)? {
 src/changes.rt | let limits = if buildings { &all.teacher_buildings } | let limits = if buildings { &all.group_buildings }
+# 6s
+src/lists.rt | hours |= b.busy.get(p.teachers_of.get(place), day); | hours |= b.busy.get(p.teachers_of.get(place), day + 1);
+src/lists.rt | if act < p.sizes.acts && act != last && has_teacher | if act != last && has_teacher
+src/changes.rt | place = place_of(p, room, buildings);\n        } else {\n            let act = b.at(f, who, day, hour)?; | place = place_of(p, room, buildings);\n        } else {\n            let act = b.at(f, who, day + 1, hour)?;
+src/changes.rt | if act < p.sizes.acts {\n                let there | if act <= p.sizes.acts {\n                let there

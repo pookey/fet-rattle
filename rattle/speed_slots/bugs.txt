@@ -10,7 +10,7 @@ src/lists.rt | while at > 0 && at | while at
 src/groups.rt | if i < self.of.len() { self.of.get(i) } else { NO_GROUP } | self.of.get(i)
 src/groups.rt | slot = slot.saturating_add(p.sizes.days); | slot += p.sizes.days;
 src/groups.rt | if place >= c.acts.total() {\n            return Err(Stop::Internal(64));\n        }\n | 
-src/groups.rt | } else if place < ANY && stays | } else if stays
+src/groups.rt | } else if place < ANY && is_there(p, f, b, act, k) && stays | } else if is_there(p, f, b, act, k) && stays
 src/groups.rt | if act < p.sizes.acts && !week.found | if !week.found
 src/gaps.rt | if act < p.sizes.acts && b.moved | if b.moved
 src/gaps.rt | hour > 0 && hour + 1 < p.sizes.hours | hour - 1 < p.sizes.hours
@@ -18,8 +18,9 @@ src/gaps.rt | p.extra.students.hours.get(who - p.sizes.teachers) | p.extra.stude
 src/gaps.rt | count.busy = count.busy.saturating_add(busy.count_ones() as usize); | count.busy += busy.count_ones() as usize;
 src/most.rt | load.all = load.all.saturating_add(one); | load.all += one;
 src/most.rt | let mut ties = Row::empty(p.sizes.slots); | let mut ties = Row::empty(ANY);
-src/least.rt | if i >= filled.slots.len() || i >= filled.stuck.len() {\n                return true;\n            }\n | 
-src/least.rt | filled.slots.push(usize::min(count, ANY - 1)); | filled.slots.push(count);
+src/least.rt | if slot >= p.sizes.slots {\n        return false;\n    }\n | 
+src/tally.rt | if slot < self.all.len() {\n                let more | if slot <= self.all.len() {\n                let more
+src/tally.rt | self.all.set(slot, more); | self.all.set(slot, more + 1);
 # 5n, the modes for block planning and terms
 src/blocks.rt | middle, end, start) };\n    let partner = act_at(p, k, partners.saturating_add(own.saturating_sub(from)))?; | middle, end, start) };\n    let partner = acts.get(partners + own - from);
 src/blocks.rt | if place < acts.end(k) { Ok(acts.get(place)) } else { Err(Stop::Internal(91)) } | Ok(acts.get(place))
@@ -36,3 +37,7 @@ src/gaps.rt | if hours == 0 { 0 } else { 1 << (63 - (hours.leading_zeros() & 63)
 src/gaps.rt | let most = limits.get(who);\n        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, gaps | let most = limits.get(who + 1);\n        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, gaps
 src/gaps.rt | rng, t, p.sizes.teachers + who, gaps, most) | rng, t, p.sizes.teachers + who + 1, gaps, most)
 src/gaps.rt | Gaps::Slots(k) => gaps_in(p, f, k, day | Gaps::Slots(k) => gaps_in(p, f, k + 1, day
+# 6s
+src/tally.rt | if at < p.sizes.slots && f.day_of | if f.day_of
+src/tally.rt | .saturating_add(each), ANY - 1) | .saturating_add(each), ANY)
+src/most.rt | for place in c.slots.start(k)..c.slots.end(k) {\n        let slot = c.slots.get(place);\n        if is_tried_in(f, t, slot) && b.crowd | for place in c.slots.start(k)..c.slots.end(k) + 1 {\n        let slot = c.slots.get(place);\n        if is_tried_in(f, t, slot) && b.crowd

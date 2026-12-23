@@ -18,7 +18,7 @@ pub fn keep_total(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
-    if !is_tried(p, f, t, k) {
+    if !is_tried(f, t, k) {
         return Ok(true);
     }
     let c = &p.extra.chosen;
@@ -26,7 +26,7 @@ pub fn keep_total(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut 
     let mut list = Row::empty(p.sizes.acts);
     for place in c.acts.start(k)..c.acts.end(k) {
         let act = c.acts.get(place);
-        if act != t.act && stays(b, act, &week.found) && is_there(p, f, b, act, k) {
+        if act != t.act && is_there(p, f, b, act, k) && stays(b, act, &week.found) {
             count = count.saturating_add(1);
             if can_go(b, act, &week.found) {
                 list.push(act);
@@ -49,7 +49,7 @@ pub fn keep_sections(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &m
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
-    if is_tried(p, f, t, k) {
+    if is_tried(f, t, k) {
         return Ok(true);
     }
     let acts = &p.extra.chosen.acts;

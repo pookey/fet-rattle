@@ -15,10 +15,10 @@ use table::Row;
 /// At most `max` mornings with an activity if the activity is tried in a morning, or afternoons in an afternoon. If they are too many, one of
 /// the others has to become empty. False if none can.
 pub fn free_a_half(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
-    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
-    if max == NONE {
+    if max == NONE || most_used(b, t, who) <= max {
         return Ok(true);
     }
     let mut occupied: usize = 1;
@@ -33,6 +33,19 @@ pub fn free_a_half(p: &Problem, b: &Board, week: &mut Week, rng: &mut Rng, t: Tr
         }
     }
     if occupied <= max { Ok(true) } else { choice.empty_one(b, week, rng, who) }
+}
+
+/// The mornings with an activity, or afternoons, as `free_a_half` counts them if nothing had to go.
+fn most_used(b: &Board, t: Trial, who: usize) -> usize
+    requires { who < specs.people b.now.sizes }
+{
+    let mut used: usize = 1;
+    for day in 0..b.sizes.days {
+        if day != t.day && day % 2 == t.day % 2 && b.busy.get(who, day) != 0 {
+            used = used.saturating_add(1);
+        }
+    }
+    used
 }
 
 /// The same for real days, of which both halves have to become empty.

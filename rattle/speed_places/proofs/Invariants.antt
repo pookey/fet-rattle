@@ -7,6 +7,8 @@ from Prim.Native.Nat use ◌+◌, ◌^◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_places.crate.given use
     changes-keep_kind-given,
+    changes-count_week-given,
+    changes-step-given,
     changes-impl-Walk-add_day-given,
     changes-impl-Walk-count-given,
     changes-impl-Walk-remove-given,
@@ -31,6 +33,9 @@ from Rattle.speed_places.crate.given use
     lists-shuffle-given,
     lists-without-given,
     lists-list_room-given,
+    lists-add_own-given,
+    lists-list_own-given,
+    lists-busy_hours-given,
     slots-keep_slots-given,
     slots-own_set-given,
     slots-clear_other-given,
@@ -38,8 +43,8 @@ from Rattle.speed_places.crate.given use
     tags-limit_all-given,
     tags-limit_one-given,
     teachers-is_free_for-given,
-    teachers-has_teacher-given,
-    teachers-is_own-given,
+    lists-has_teacher-given,
+    lists-is_own-given,
     teachers-clear_room-given,
     teachers-look_at-given,
     teachers-make_room_for_all-given,
@@ -218,13 +223,13 @@ teachers-is_free_for = record {
   loop-place = λ now. ⊤;
 }
 
-abbrev pub teachers-has_teacher {𝓁} : teachers-has_teacher-given {𝓁, _}
-teachers-has_teacher = record {
+abbrev pub lists-has_teacher {𝓁} : lists-has_teacher-given {𝓁, _}
+lists-has_teacher = record {
   loop-place = λ now. ⊤;
 }
 
-abbrev pub teachers-is_own {𝓁} : teachers-is_own-given {𝓁, _}
-teachers-is_own = record {
+abbrev pub lists-is_own {𝓁} : lists-is_own-given {𝓁, _}
+lists-is_own = record {
   loop-place = λ now. ⊤;
 }
 
@@ -291,4 +296,29 @@ changes-limit_within = record {
 abbrev pub changes-keep_person {𝓁} : changes-keep_person-given {𝓁, _}
 changes-keep_person = record {
   loop-day = λ now. now.week.acts.bound ≡ now.p.now.sizes.acts + 1;
+}
+
+abbrev pub lists-busy_hours {𝓁} : lists-busy_hours-given {𝓁, _}
+lists-busy_hours = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub lists-list_own {𝓁} : lists-list_own-given {𝓁, _}
+lists-list_own = record {
+  loop-day = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub lists-add_own {𝓁} : lists-add_own-given {𝓁, _}
+lists-add_own = record {
+  loop-left = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub changes-step {𝓁} : changes-step-given {𝓁, _}
+changes-step = record {
+  loop-left = λ now. ⊤;
+}
+
+abbrev pub changes-count_week {𝓁} : changes-count_week-given {𝓁, _}
+changes-count_week = record {
+  loop-day = λ now. ⊤;
 }

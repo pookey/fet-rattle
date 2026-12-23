@@ -1,0 +1,161 @@
+//! Which limits an activity's people have, of those that the search goes through one after the other. Most activities have few of them, so the
+//! search passes by the others with one look at a word.
+//! In the original each check loops over all people of the activity and finds that they don't have the limit.
+
+use generate_input::extra::NONE;
+use generate_input::half_weeks::HalfWeekly;
+use generate_input::least::Least;
+use generate_input::real_weeks::RealWeekly;
+use generate_input::weeks::Weekly;
+use generate_input::{Problem, Sizes};
+use crate::limited::Limited;
+use crate::masks::Masks;
+
+/// The limits of a day or a week.
+pub const DAYS_IN: u64 = 1;
+pub const SPAN: u64 = 2;
+pub const REST: u64 = 4;
+pub const GAPS: u64 = 8;
+pub const HOURS_IN: u64 = 16;
+pub const NO_TWO_DAYS: u64 = 32;
+pub const MIN_DAYS: u64 = 64;
+/// Those on mornings, afternoons and real days.
+pub const THREE: u64 = 128;
+pub const REAL_DAYS: u64 = 256;
+pub const AFTERNOONS: u64 = 512;
+pub const MORNINGS: u64 = 1024;
+pub const MORNINGS_IN: u64 = 2048;
+pub const AFTERNOONS_IN: u64 = 4096;
+/// Those of a real day's hours.
+pub const REAL_SPAN: u64 = 8192;
+pub const REAL_REST: u64 = 16384;
+pub const REAL_WEEK_GAPS: u64 = 32768;
+pub const REAL_GAPS: u64 = 65536;
+pub const HALF_GAPS: u64 = 131072;
+pub const AFTERNOON_GAPS: u64 = 262144;
+pub const REAL_HOURS: u64 = 524288;
+pub const REAL_RUN: u64 = 1048576;
+pub const AFTERNOON_HOURS: u64 = 2097152;
+/// Early beginnings, and the least hours and days.
+pub const AFTERNOONS_EARLY: u64 = 4194304;
+pub const MORNINGS_EARLY: u64 = 8388608;
+pub const BOTH_EARLY: u64 = 16777216;
+pub const LEAST_REAL_HOURS: u64 = 33554432;
+pub const LEAST_REAL_DAYS: u64 = 67108864;
+pub const HALF_DAYS: u64 = 134217728;
+
+/// Constraints that tie the activity to others, and those about the ends of its people's days. These are only among the limits of subgroups.
+pub const TIED: u64 = 268435456;
+pub const ENDS: u64 = 536870912;
+
+/// The limits of teachers are this much further to the left than those of subgroups.
+const TEACHERS: usize = 32;
+
+#[derive(Drop)]
+pub struct Wanted {
+    words: Masks,
+    ghost fits: { words.width ≡ 1 },
+}
+
+impl Wanted {
+    /// None if there are too many activities.
+    pub fn new(p: &Problem, limited: &Limited) -> Option<Wanted>
+        requires { limited.now.sizes ≡ p.now.sizes }
+        ensures { (wanted : types.wanted-Wanted) → result ≡ Some wanted → wanted.words.rows ≡ p.now.sizes.acts }
+    {
+        let mut words = Masks::new(p.sizes.acts, 1)?;
+        for act in 0..p.sizes.acts {
+            words.set(act, 0, of_groups(p, act) | of_teachers(p, act) << TEACHERS | bit(TIED, limited.is_tied(p, act)) | bit(ENDS, limited.has_ends(act)));
+        }
+        Some(Wanted { words })
+    }
+
+    /// Whether one of the activity's teachers, or else of its subgroups, has one of these limits.
+    #[inline(always)]
+    pub fn has(&self, act: usize, limits: u64, teachers: bool) -> bool
+        requires { act < self.now.words.rows }
+    {
+        self.words.get(act, 0) & (if teachers { limits << TEACHERS } else { limits }) != 0
+    }
+}
+
+fn of_teachers(p: &Problem, act: usize) -> u64
+    requires { act < p.now.sizes.acts }
+{
+    let mut word: u64 = 0;
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        word |= of_week(&p.extra.weeks.teachers, who);
+        if p.extra.modes.halves.used {
+            word |= of_halves(&p.extra.half_weeks.teachers, who) | of_real(&p.extra.real_weeks.teachers, who) | of_least(&p.extra.least.teachers, who);
+        }
+    }
+    word
+}
+
+fn of_groups(p: &Problem, act: usize) -> u64
+    requires { act < p.now.sizes.acts }
+{
+    let mut word: u64 = 0;
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        let who = p.subgroups_of.get(place);
+        word |= of_week(&p.extra.weeks.subgroups, who);
+        if p.extra.modes.halves.used {
+            word |= of_halves(&p.extra.half_weeks.subgroups, who) | of_real(&p.extra.real_weeks.subgroups, who) | of_least(&p.extra.least.subgroups, who);
+        }
+    }
+    word
+}
+
+fn bit(limit: u64, wanted: bool) -> u64 {
+    if wanted { limit } else { 0 }
+}
+
+fn of_week(limits: &Weekly, who: usize) -> u64
+    requires { who < limits.now.count }
+{
+    bit(DAYS_IN, limits.days.of.start(who) < limits.days.of.end(who))
+        | bit(HOURS_IN, limits.hours.of.start(who) < limits.hours.of.end(who))
+        | bit(SPAN, limits.span.get(who) != NONE)
+        | bit(REST, limits.circle.get(who) != NONE || limits.line.get(who) != NONE)
+        | bit(GAPS, limits.gaps.get(who) != NONE)
+        | bit(NO_TWO_DAYS, limits.no_two.get(who) != 0)
+        | bit(MIN_DAYS, limits.min_days.get(who) != NONE)
+}
+
+fn of_halves(limits: &HalfWeekly, who: usize) -> u64
+    requires { who < limits.now.count }
+{
+    bit(THREE, limits.three.get(who) != NONE)
+        | bit(REAL_DAYS, limits.real_days.get(who) != NONE)
+        | bit(AFTERNOONS, limits.afternoons.get(who) != NONE)
+        | bit(MORNINGS, limits.mornings.get(who) != NONE)
+        | bit(MORNINGS_IN, limits.mornings_in.of.start(who) < limits.mornings_in.of.end(who))
+        | bit(AFTERNOONS_IN, limits.afternoons_in.of.start(who) < limits.afternoons_in.of.end(who))
+}
+
+fn of_real(limits: &RealWeekly, who: usize) -> u64
+    requires { who < limits.now.count }
+{
+    bit(REAL_SPAN, limits.span.get(who) != NONE)
+        | bit(REAL_REST, limits.rest.get(who) != NONE)
+        | bit(REAL_WEEK_GAPS, limits.week_gaps.get(who) != NONE)
+        | bit(REAL_GAPS, limits.gaps.get(who) != NONE)
+        | bit(HALF_GAPS, limits.half_gaps.get(who) != NONE)
+        | bit(AFTERNOON_GAPS, limits.no_gaps.get(who) != 0)
+        | bit(REAL_HOURS, limits.hours.limits(who))
+        | bit(REAL_RUN, limits.runs.limits(who))
+        | bit(AFTERNOON_HOURS, limits.afternoon_hours.get(who) != NONE)
+}
+
+fn of_least(limits: &Least, who: usize) -> u64
+    requires { who < limits.now.count }
+{
+    let (mornings, afternoons) = (limits.early_mornings.get(who) != NONE, limits.early_afternoons.get(who) != NONE);
+    bit(AFTERNOONS_EARLY, afternoons)
+        | bit(MORNINGS_EARLY, mornings)
+        | bit(BOTH_EARLY, afternoons && mornings)
+        | bit(LEAST_REAL_HOURS, limits.real_hours.get(who) != NONE)
+        | bit(LEAST_REAL_DAYS, limits.real_days.get(who) != NONE)
+        | bit(HALF_DAYS, limits.mornings.get(who) != NONE || limits.afternoons.get(who) != NONE)
+}

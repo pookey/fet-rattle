@@ -12,6 +12,7 @@ use speed_board::{Board, Fixed, Trial};
 use speed_board::learn;
 use speed_board::masks::has;
 use speed_board::related::{NEVER, has_one};
+use speed_board::wanted;
 use speed_least::{LeastRule, keep_least};
 use speed_limits::gaps::{limit_day_gaps, limit_gaps};
 use speed_limits::halves::limit_halves;
@@ -36,6 +37,11 @@ use table::{ANY, Lists, Row};
 
 /// From this level on, FET's own search tries only the best slot.
 const BEST_ONLY_FROM: usize = 5;
+
+/// The limits of `keep_weeks`.
+const WEEKS: u64 = wanted::DAYS_IN | wanted::SPAN | wanted::REST | wanted::NO_TWO_DAYS | wanted::THREE | wanted::REAL_DAYS | wanted::AFTERNOONS
+    | wanted::MORNINGS | wanted::MORNINGS_IN | wanted::AFTERNOONS_IN | wanted::REAL_SPAN | wanted::REAL_REST | wanted::AFTERNOONS_EARLY
+    | wanted::MORNINGS_EARLY | wanted::BOTH_EARLY;
 
 /// Gives `act` a slot and returns true, or leaves everything as it was. The first of `levels` is for this activity and the others for
 /// those that it moves.
@@ -166,7 +172,7 @@ impl Work {
         ensures sizes { self.new.sizes ≡ self.old.sizes }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
-        self.week.found.truncate(0);
+        self.week.start();
         self.bar.start_slot();
         self.choice.choose_room(p, f, b, rng, &mut self.week.found, level, act, slot)
     }
@@ -196,7 +202,7 @@ impl Work {
         ensures sizes { self.new.sizes ≡ self.old.sizes }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
-        self.week.found.truncate(0);
+        self.week.start();
         if has(f.maybe.get(act, day), first) && !skip(p.not_allowed.get(act, slot), rng) {
             return Ok(None);
         }
@@ -237,26 +243,14 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) × (slot < p.now.sizes.slots) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        Ok(self.keep_ties(p, f, b, rng, t, slot)?
-            && self.keep_student_ends(p, f, b, rng, t, slot)?
-            && self.keep_teacher_ends(p, f, b, rng, t, slot)?
+        Ok((!f.wanted.has(t.act, wanted::TIED, false) || self.keep_ties(p, f, b, rng, t, slot)?)
+            && (!f.wanted.has(t.act, wanted::ENDS, false)
+                || self.keep_student_ends(p, f, b, rng, t, slot)? && self.keep_teacher_ends(p, f, b, rng, t, slot)?)
             && self.keep_slot_kinds(p, f, b, rng, t, slots::PAIR, slots::GROUP_PAIR_OF_SETS)?
             && self.keep_halves(p, f, b, rng, t)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Three, false)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::RealDays, false)?
-            && self.keep_least(p, f, b, rng, t, LeastRule::AfternoonsEarly, false)?
-            && self.keep_least(p, f, b, rng, t, LeastRule::MorningsEarly, false)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, false)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, false)?
-            && self.keep_week(p, f, b, rng, t, Rule::DaysIn, false)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, false)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, false)?
-            && self.keep_week(p, f, b, rng, t, Rule::Span, false)?
-            && self.keep_real(p, f, b, rng, t, RealRule::Span, false)?
-            && self.keep_week(p, f, b, rng, t, Rule::Rest, false)?
-            && self.keep_real(p, f, b, rng, t, RealRule::Rest, false)?
+            && (!f.wanted.has(t.act, WEEKS, false) || self.keep_weeks(p, f, b, rng, t, false)?)
             && limit_early(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
@@ -267,21 +261,31 @@ impl Work {
             && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
-            && self.keep_week(p, f, b, rng, t, Rule::NoTwoDays, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Three, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::RealDays, true)?
-            && self.keep_least(p, f, b, rng, t, LeastRule::AfternoonsEarly, true)?
-            && self.keep_least(p, f, b, rng, t, LeastRule::MorningsEarly, true)?
-            && self.keep_least(p, f, b, rng, t, LeastRule::BothEarly, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, true)?
-            && self.keep_week(p, f, b, rng, t, Rule::DaysIn, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, true)?
-            && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, true)?
-            && self.keep_week(p, f, b, rng, t, Rule::Span, true)?
-            && self.keep_real(p, f, b, rng, t, RealRule::Span, true)?
-            && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?
-            && self.keep_real(p, f, b, rng, t, RealRule::Rest, true)?)
+            && (!f.wanted.has(t.act, WEEKS, true) || self.keep_weeks(p, f, b, rng, t, true)?))
+    }
+
+    /// The limits on which days have activities, when a day begins and ends, and how long people are free between days, all in `WEEKS`. Only
+    /// teachers have the first and `BothEarly`.
+    fn keep_weeks(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, teachers: bool) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok((!teachers || self.keep_week(p, f, b, rng, t, Rule::NoTwoDays, true)?)
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Three, teachers)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::RealDays, teachers)?
+            && self.keep_least(p, f, b, rng, t, LeastRule::AfternoonsEarly, teachers)?
+            && self.keep_least(p, f, b, rng, t, LeastRule::MorningsEarly, teachers)?
+            && (!teachers || self.keep_least(p, f, b, rng, t, LeastRule::BothEarly, true)?)
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, teachers)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, teachers)?
+            && self.keep_week(p, f, b, rng, t, Rule::DaysIn, teachers)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, teachers)?
+            && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, teachers)?
+            && self.keep_week(p, f, b, rng, t, Rule::Span, teachers)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Span, teachers)?
+            && self.keep_week(p, f, b, rng, t, Rule::Rest, teachers)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Rest, teachers)?)
     }
 
     /// The halves of the real days in which the activity's teachers can work, and no more than two mornings or afternoons after each other.
@@ -467,6 +471,9 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        if f.limited.tagged.get(t.act) == 0 && f.limited.slotted.used.get(t.act) == 0 {
+            return self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true);
+        }
         Ok(self.keep_all_tags(p, f, b, rng, t, Tags::PerDay, true)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::TEACHER_MAX_SETS, slots::GROUP_MAX_SETS)?
             && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true)?
@@ -486,6 +493,7 @@ impl Work {
     }
 
     /// The most hours of the activity's teachers in a term.
+    #[inline(always)]
     fn keep_term_hours(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
@@ -498,6 +506,7 @@ impl Work {
     }
 
     /// The limits on single gaps of the activity's teachers or of its subgroups, first those at the start of a day.
+    #[inline(always)]
     fn keep_gaps(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, teachers: bool) -> Result<bool, Stop>
         requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
@@ -525,6 +534,7 @@ impl Work {
     }
 
     /// The constraints of version 12, one kind after the other.
+    #[inline(always)]
     fn keep_slot_kinds(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, first: usize, last: usize,
     ) -> Result<bool, Stop>
@@ -553,6 +563,7 @@ impl Work {
     }
 
     /// One kind of the limits on activity tags for days, then for real days, and then between a morning and its afternoon.
+    #[inline(always)]
     fn keep_all_tags(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, teachers: bool,
     ) -> Result<bool, Stop>
@@ -560,12 +571,16 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
+        if f.limited.tagged.get(t.act) == 0 {
+            return Ok(true);
+        }
         Ok(self.keep_tags(p, f, b, rng, t, rule, Per::Day, teachers)?
             && self.keep_tags(p, f, b, rng, t, rule, Per::RealDay, teachers)?
             && self.keep_tags(p, f, b, rng, t, rule, Per::Halves, teachers)?)
     }
 
     /// One kind of the limits of version 11, for the activity's teachers or for its subgroups.
+    #[inline(always)]
     fn keep_tags(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, per: Per, teachers: bool,
     ) -> Result<bool, Stop>
@@ -580,6 +595,7 @@ impl Work {
     }
 
     /// One kind of the limits of version 16, for the activity's teachers or for its subgroups.
+    #[inline(always)]
     fn keep_half_week(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: HalfRule, teachers: bool,
     ) -> Result<bool, Stop>
@@ -587,13 +603,14 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        if !p.extra.modes.halves.used || !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+        if !f.wanted.has(t.act, half_limit(rule), teachers) {
             return Ok(true);
         }
         Ok(keep_half_week(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 17, for the activity's teachers or for its subgroups.
+    #[inline(always)]
     fn keep_real(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: RealRule, teachers: bool,
     ) -> Result<bool, Stop>
@@ -601,13 +618,14 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        if !p.extra.modes.halves.used || !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+        if !f.wanted.has(t.act, real_limit(rule), teachers) {
             return Ok(true);
         }
         Ok(keep_real(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 18, for the activity's teachers or for its subgroups.
+    #[inline(always)]
     fn keep_least(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: LeastRule, teachers: bool,
     ) -> Result<bool, Stop>
@@ -615,13 +633,14 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        if !p.extra.modes.halves.used || !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+        if !f.wanted.has(t.act, least_limit(rule), teachers) {
             return Ok(true);
         }
         Ok(keep_least(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 10, for the activity's teachers or for its subgroups.
+    #[inline(always)]
     fn keep_week(
         &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Rule, teachers: bool,
     ) -> Result<bool, Stop>
@@ -629,7 +648,7 @@ impl Work {
         requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        if !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+        if !f.wanted.has(t.act, week_limit(rule), teachers) {
             return Ok(true);
         }
         Ok(keep_week(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
@@ -795,4 +814,56 @@ fn make_room(
         }
     }
     Ok(true)
+}
+
+#[inline(always)]
+fn week_limit(rule: Rule) -> u64 {
+    match rule {
+        Rule::DaysIn => wanted::DAYS_IN,
+        Rule::Span => wanted::SPAN,
+        Rule::Rest => wanted::REST,
+        Rule::Gaps => wanted::GAPS,
+        Rule::HoursIn => wanted::HOURS_IN,
+        Rule::NoTwoDays => wanted::NO_TWO_DAYS,
+        Rule::MinDays => wanted::MIN_DAYS,
+    }
+}
+
+#[inline(always)]
+fn half_limit(rule: HalfRule) -> u64 {
+    match rule {
+        HalfRule::Three => wanted::THREE,
+        HalfRule::RealDays => wanted::REAL_DAYS,
+        HalfRule::Afternoons => wanted::AFTERNOONS,
+        HalfRule::Mornings => wanted::MORNINGS,
+        HalfRule::MorningsIn => wanted::MORNINGS_IN,
+        HalfRule::AfternoonsIn => wanted::AFTERNOONS_IN,
+    }
+}
+
+#[inline(always)]
+fn real_limit(rule: RealRule) -> u64 {
+    match rule {
+        RealRule::Span => wanted::REAL_SPAN,
+        RealRule::Rest => wanted::REAL_REST,
+        RealRule::WeekGaps => wanted::REAL_WEEK_GAPS,
+        RealRule::Gaps => wanted::REAL_GAPS,
+        RealRule::HalfGaps => wanted::HALF_GAPS,
+        RealRule::AfternoonGaps => wanted::AFTERNOON_GAPS,
+        RealRule::Hours => wanted::REAL_HOURS,
+        RealRule::Run => wanted::REAL_RUN,
+        RealRule::AfternoonHours => wanted::AFTERNOON_HOURS,
+    }
+}
+
+#[inline(always)]
+fn least_limit(rule: LeastRule) -> u64 {
+    match rule {
+        LeastRule::AfternoonsEarly => wanted::AFTERNOONS_EARLY,
+        LeastRule::MorningsEarly => wanted::MORNINGS_EARLY,
+        LeastRule::BothEarly => wanted::BOTH_EARLY,
+        LeastRule::RealHours => wanted::LEAST_REAL_HOURS,
+        LeastRule::RealDays => wanted::LEAST_REAL_DAYS,
+        LeastRule::HalfDays => wanted::HALF_DAYS,
+    }
 }
