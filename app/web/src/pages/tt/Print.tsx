@@ -8,6 +8,7 @@ import { Link, useSearchParams } from "react-router";
 import { PAPERS, PRINT_DEFAULTS, schoolName, type PrintSettings } from "../../../../src/print/settings";
 import type { WeekView } from "../../../../src/print/week";
 import { api, type Job, type Me } from "../../api";
+import { useDatedWeeks, weekAt, WeekPicker } from "../../components/DatedWeeks";
 import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../../components/PrintedWeeks";
 import { Alert, plural, Spinner } from "../../components/ui";
 import { useModel, useModelAt, useTimetableIds, useTimetableInfo } from "../../useTimetable";
@@ -33,6 +34,11 @@ export function PrintPage() {
   const drawn = useDeferredValue(settings);
   const [left, setLeft] = useState<Record<string, Set<string>>>({});
   const [long, setLong] = useState(0);
+  // With term dates, one week can be printed by its dates.
+  const dates = useDatedWeeks(info.data?.calendar, model);
+  const week = params.get("week");
+  const dated = useMemo(() => (dates && week ? { calendar: dates.calendar, week: dates.weeks[weekAt(dates, week)] } : undefined), [dates, week]);
+  const go = (view: string, week: string | null) => setParams({ ...(jobId ? { job: jobId } : {}), view, ...(week ? { week } : {}) }, { replace: true });
   const views = model ? (["teachers", "students", "rooms"] as WeekView[]).filter((v) => namesOf(model, v).length > 0) : [];
   const view = views.includes(params.get("view") as WeekView) ? (params.get("view") as WeekView) : (views[0] ?? "teachers");
   const all = useMemo(() => (model ? (settings.skipEmpty ? withLessons(model, placements, view, namesOf(model, view)) : namesOf(model, view)) : []), [model, placements, view, settings.skipEmpty]);
@@ -50,11 +56,12 @@ export function PrintPage() {
           <ChevronLeft className="size-4" /> Back
         </Link>
         <h1 className="text-lg font-semibold">Print {info.data.name}</h1>
-        <ViewTabs views={views} view={view} onChange={(v) => setParams({ ...(jobId ? { job: jobId } : {}), view: v }, { replace: true })} />
+        <ViewTabs views={views} view={view} onChange={(v) => go(v, week)} />
         <div className="flex-1" />
         {placements.length > 0 && names.length > 0 && <span className="muted text-sm">{plural(Math.ceil(names.length / drawn.perPage), "sheet")}</span>}
         <PrintButton primary />
       </div>
+      {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={(d) => go(view, d)} />}
       {placements.length ? (
         <div className="grid gap-6 lg:grid-cols-[19rem_minmax(0,1fr)] print:block">
           <SettingsPanel
@@ -80,6 +87,7 @@ export function PrintPage() {
                 placements={placements}
                 view={view}
                 names={names}
+                dated={dated}
                 settings={drawn}
                 school={schoolName(drawn, model.institution, orgName)}
                 logo={info.data.logo ? `/api/v1/orgs/${org}/logo?v=${info.data.logo}` : null}

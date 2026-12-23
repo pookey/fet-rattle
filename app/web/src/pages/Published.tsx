@@ -5,9 +5,11 @@ import { useQuery } from "@tanstack/react-query";
 import { CalendarRange, CalendarX2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
 import { api, type Placement } from "../api";
+import type { Calendar, DatedModel } from "../../../src/calendar/calendar";
 import { PRINT_DEFAULTS, schoolName, type PrintSettings } from "../../../src/print/settings";
 import type { PrintModel, WeekView } from "../../../src/print/week";
 import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../components/PrintedWeeks";
+import { useDatedWeeks, weekAt, WeekPicker } from "../components/DatedWeeks";
 import { EmptyState, Spinner } from "../components/ui";
 import { WeekGrid } from "../components/WeekGrid";
 
@@ -18,7 +20,9 @@ interface PublishedTimetable {
   madeAt: string | null;
   print: PrintSettings | null;
   logo: string | null;
-  model: PrintModel & { institution: string };
+  /** The terms, holidays and lesson times, if the school has set them. */
+  calendar: Calendar | null;
+  model: PrintModel & DatedModel & { institution: string };
   placements: Placement[];
 }
 
@@ -31,6 +35,10 @@ export function Published({ link }: { link: string }) {
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
   const m = p.data?.model;
+  // With dates, it opens on this week.
+  const dates = useDatedWeeks(p.data?.calendar, m);
+  const [week, setWeek] = useState<string | null | undefined>(undefined);
+  const dated = useMemo(() => (dates && week !== null ? { calendar: dates.calendar, week: dates.weeks[weekAt(dates, week)] } : undefined), [dates, week]);
   const views = useMemo(() => (m ? (["teachers", "students", "rooms"] as WeekView[]).filter((v) => namesOf(m, v).length > 0) : []), [m]);
   const shownView = views.includes(view) ? view : (views[0] ?? "teachers");
   const names = m ? namesOf(m, shownView) : [];
@@ -86,7 +94,9 @@ export function Published({ link }: { link: string }) {
               <div className="flex-1" />
               <PrintButton />
             </div>
+            {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={setWeek} />}
             <PrintedWeeks
+              dated={dated}
               hidden={!all}
               model={m}
               placements={p.data.placements}
@@ -120,7 +130,7 @@ export function Published({ link }: { link: string }) {
                       ))}
                   </ul>
                 </div>
-                {chosen && <WeekGrid model={m} placements={p.data.placements} view={shownView} of={chosen} />}
+                {chosen && <WeekGrid model={m} placements={p.data.placements} view={shownView} of={chosen} dated={dated} />}
               </div>
             )}
           </>

@@ -4,6 +4,7 @@
 import { sql } from "drizzle-orm";
 import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
 import type { PrintSettings } from "../print/settings.js";
+import type { Calendar } from "../calendar/calendar.js";
 import type { Summary } from "../translator/model.js";
 
 const now = () => sql`(unixepoch('subsec') * 1000)`;
@@ -103,6 +104,11 @@ export const timetables = sqliteTable(
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
     /** How its pages are printed; null until someone saves that (src/print/settings.ts). */
     print: text("print", { mode: "json" }).$type<PrintSettings>(),
+    /** Terms, holidays, weekdays and lesson times (src/calendar/calendar.ts); null until someone sets them. Beside the revisions,
+     * not in them: FET has no dates, and restoring an older revision shouldn't move the terms. */
+    calendar: text("calendar", { mode: "json" }).$type<Calendar>(),
+    /** Counts the changes to `calendar`, so that two people can't overwrite each other's. */
+    calendarVersion: integer("calendar_version").notNull().default(0),
   },
   (t) => [index("timetables_org").on(t.orgId)],
 );

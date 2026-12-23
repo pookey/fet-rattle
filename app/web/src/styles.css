@@ -58,7 +58,9 @@
   .sheet-grid { flex: 1 1 0; min-height: 0; display: grid; border: 0.3mm solid #64748b; }
   .sheet-day { padding: 0.35em 0.3em; text-align: center; font-weight: 700; background: #e2e8f0; border-inline-start: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .sheet-corner { border-inline-start: 0; }
-  .sheet-hour { display: flex; align-items: center; justify-content: flex-end; padding: 0.2em 0.5em; font-weight: 600; white-space: nowrap; background: #f1f5f9; border-top: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-hour { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0.2em 0.5em; font-weight: 600; white-space: nowrap; background: #f1f5f9; border-top: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-hour small { font-size: 0.75em; font-weight: 400; }
+  .sheet-closed { display: grid; place-items: center; padding: 0.3em; text-align: center; overflow-wrap: anywhere; background: #f1f5f9; border-top: 0.2mm solid #cbd5e1; border-inline-start: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
   .sheet-slot { border-top: 0.2mm solid #cbd5e1; border-inline-start: 0.2mm solid #94a3b8; }
   .sheet-block { z-index: 1; display: grid; grid-template-rows: subgrid; gap: 0 0.5mm; padding: 0.6mm; min-width: 0; }
   .sheet-stack { display: flex; flex-direction: column; gap: 0.4mm; min-width: 0; }

@@ -5,10 +5,12 @@
 import { clsx } from "clsx";
 import { Printer } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { showDate, timesOf } from "../../../src/calendar/calendar";
 import { sheetGrid, sheetSize, type PrintSettings } from "../../../src/print/settings";
 import { blocksOf, lessonsOf, notesOf, usedHours, type Lesson, type Named, type PrintModel, type WeekView } from "../../../src/print/week";
 import type { Placement } from "../api";
 import { hueOf } from "../useTimetable";
+import type { Dated } from "./DatedWeeks";
 
 export const VIEW_NAMES: Record<WeekView, string> = { teachers: "Teachers", students: "Students", rooms: "Rooms" };
 
@@ -112,6 +114,8 @@ export interface PrintedWeeksProps {
   logo: string | null;
   /** Which timetable this is, at the foot of each week. */
   stamp: string;
+  /** One week by its dates, instead of the repeating timetable. */
+  dated?: Dated;
   /** Only laid out to be printed, and not shown on screen. */
   hidden?: boolean;
   /** Told how many weeks don't fit their share of a sheet. */
@@ -125,7 +129,7 @@ export function withLessons(model: PrintModel, placements: Placement[], view: We
 }
 
 export function PrintedWeeks(props: PrintedWeeksProps) {
-  const { model, placements, view, names, settings: s, hidden, onLong } = props;
+  const { model, placements, view, names, settings: s, dated, hidden, onLong } = props;
   const outer = useRef<HTMLDivElement>(null);
   const root = useRef<HTMLDivElement>(null);
   const [zoom, setZoom] = useState(1);
@@ -158,7 +162,7 @@ export function PrintedWeeks(props: PrintedWeeksProps) {
   useLayoutEffect(() => {
     const n = fitWeeks(root.current!);
     onLong?.(n);
-  }, [model, placements, view, shown, s, props.school, props.logo, props.stamp, fonts]);
+  }, [model, placements, view, shown, s, props.school, props.logo, props.stamp, dated, fonts]);
 
   return (
     <div ref={outer} className={clsx("sheets-outer", hidden && "sheets-hidden")} aria-hidden={hidden || undefined}>
@@ -178,7 +182,7 @@ export function PrintedWeeks(props: PrintedWeeksProps) {
 
 type LongNames = Record<"subjects" | "teachers" | "students" | "rooms", Map<string, string>>;
 
-function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stamp, first, last, long }: PrintedWeeksProps & { of: string; lessons: Lesson[]; first: number; last: number; long: LongNames }) {
+function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stamp, dated, first, last, long }: PrintedWeeksProps & { of: string; lessons: Lesson[]; first: number; last: number; long: LongNames }) {
   const who = listOf(model, view).find((x) => x.name === of);
   const kind = view === "students" ? "students" : view;
   const name = (what: keyof LongNames, n: string) => (s.names === "long" ? (long[what].get(n) ?? n) : n);
@@ -190,13 +194,23 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
   };
   const hours = model.hours.slice(first, last + 1);
   const placed = lessons.flatMap((l) => (l.day === null || l.hour === null ? [] : [{ ...l, day: l.day, hour: l.hour, duration: l.activity.duration }]));
+  // With dates, only the days of that week, in the order of their dates; else every one of FET's days.
+  const columns: { day: number; date?: string; closed?: string | null; bell: number }[] = dated ? dated.week.days : model.days.map((_, day) => ({ day, bell: 0 }));
+  const open = new Set(columns.filter((c) => !c.closed).map((c) => c.day));
+  // As on screen (WeekGrid.tsx): beside the hours if the whole week has the same lesson times, else on each lesson.
+  const bells = new Set(columns.filter((c) => !c.closed).map((c) => c.bell));
+  const time = (bell: number, hour: number, span = 1) => {
+    const t = dated ? timesOf(dated.calendar, bell, hour, span) : null;
+    return t ? `${t.start}–${t.end}` : "";
+  };
   const missing = lessons.filter((l) => l.day === null);
-  const notes = s.notes ? notesOf(view, of, lessons) : [];
+  const notes = s.notes ? notesOf(view, of, lessons.filter((l) => l.day === null || open.has(l.day))) : [];
   const title = long[kind].get(of) ?? of;
-  const lessonText = (l: Lesson) => [
+  const lessonText = (l: Lesson, bell?: number) => [
     view === "teachers" ? "" : many("teachers", l.activity.teachers),
     view === "students" && l.activity.students.length === 1 && l.activity.students[0] === of ? "" : many("students", l.activity.students),
     view === "rooms" ? "" : l.room && name("rooms", l.room),
+    bells.size > 1 && bell !== undefined && l.hour !== null ? time(bell, l.hour, l.activity.duration) : "",
   ].filter(Boolean) as string[];
   return (
     <section className="sheet-week" aria-label={`Week of ${of}`}>
@@ -212,14 +226,15 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
           {s.comments && who?.comments && <div className="sheet-heading">{who.comments}</div>}
         </div>
       </header>
-      <div className={clsx("sheet-grid", !s.colours && "sheet-plain")} role="table" aria-label={`Lessons of ${of}`} style={{ gridTemplateColumns: `auto repeat(${model.days.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${hours.length}, 1fr)` }}>
+      <div className={clsx("sheet-grid", !s.colours && "sheet-plain")} role="table" aria-label={`Lessons of ${of}`} style={{ gridTemplateColumns: `auto repeat(${columns.length}, minmax(0, 1fr))`, gridTemplateRows: `auto repeat(${hours.length}, 1fr)` }}>
         <div role="row" className="contents">
           <div role="columnheader" className="sheet-day sheet-corner" style={{ gridArea: "1 / 1" }}>
             <span className="sr-only">Hour</span>
           </div>
-          {model.days.map((d, i) => (
-            <div key={d.name} role="columnheader" className="sheet-day" style={{ gridArea: `1 / ${i + 2}` }}>
-              {d.longName || d.name}
+          {columns.map(({ day, date }, i) => (
+            <div key={day} role="columnheader" className="sheet-day" style={{ gridArea: `1 / ${i + 2}` }}>
+              {model.days[day].longName || model.days[day].name}
+              {date && <div className="font-normal">{showDate(date, { day: "numeric", month: "short" })}</div>}
             </div>
           ))}
         </div>
@@ -227,11 +242,19 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
           <div key={h.name} role="row" className="contents">
             <div role="rowheader" className="sheet-hour" style={{ gridArea: `${hi + 2} / 1` }}>
               {h.longName || h.name}
+              {bells.size === 1 && time([...bells][0], first + hi) && <small>{time([...bells][0], first + hi)}</small>}
             </div>
-            {model.days.map((d, di) => {
-              const blocks = blocksOf(placed.filter((l) => l.day === di), model.hours.length).filter((b) => b.hour === first + hi);
+            {columns.map(({ day, closed, bell }, di) => {
+              if (closed) {
+                return hi === 0 ? (
+                  <div key={day} role="cell" className="sheet-closed" style={{ gridArea: `2 / ${di + 2} / span ${hours.length}` }}>
+                    {closed}
+                  </div>
+                ) : null;
+              }
+              const blocks = blocksOf(placed.filter((l) => l.day === day), model.hours.length).filter((b) => b.hour === first + hi);
               return (
-                <div key={d.name} role="cell" className="contents">
+                <div key={day} role="cell" className="contents">
                   <div className="sheet-slot" style={{ gridArea: `${hi + 2} / ${di + 2}` }} />
                   {blocks.map((b) => (
                     <div key={b.hour} className="sheet-block" style={{ gridArea: `${hi + 2} / ${di + 2} / span ${b.span}`, gridTemplateColumns: `repeat(${b.lanes.length}, minmax(0, 1fr))` }}>
@@ -242,7 +265,7 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
                               // Many lessons at once, as a whole year has, run on in one line each to save height.
                               <div key={l.activity.id} className={clsx("sheet-lesson", st.items.length > 2 && "sheet-run-on")} style={{ "--hue": hueOf(l.activity.subject) } as CSSProperties}>
                                 <b>{name("subjects", l.activity.subject)}</b>
-                                {lessonText(l).length > 0 && <span>{lessonText(l).join(" · ")}</span>}
+                                {lessonText(l, bell).length > 0 && <span>{lessonText(l, bell).join(" · ")}</span>}
                               </div>
                             ))}
                           </div>
@@ -276,7 +299,7 @@ function PrintedWeek({ model, view, of, lessons, settings: s, school, logo, stam
       <footer className="sheet-foot">
         <span className="sheet-heading">{s.footer}</span>
         <span>
-          {[notes.length > 0 ? "Numbers are periods a week" : "", stamp].filter(Boolean).join(" · ")}
+          {[notes.length > 0 ? "× the number of periods" : "", stamp].filter(Boolean).join(" · ")}
         </span>
       </footer>
     </section>

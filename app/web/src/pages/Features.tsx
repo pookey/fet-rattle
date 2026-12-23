@@ -69,6 +69,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Each teacher's, class's, room's and pupil's week, with clashes marked.",
       "Print every week, a page each.",
       "Publish a read-only link that anyone can open without signing in.",
+      "Real dates: give your terms, holidays and lesson times, and see any week of the year with its dates, in the app and on the published link. Timetables of two weeks or more (week A and week B) take turns. FET plans one repeating week and has no dates.",
     ],
   },
   {
