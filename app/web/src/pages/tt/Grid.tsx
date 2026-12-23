@@ -60,6 +60,19 @@ export function locksOf(model: FetModel) {
   return out;
 }
 
+/** A generation's placements with the lessons people have moved since. Locks are the latest revision's: a lesson locked at one other
+ * time than the timetable gave it has been moved there, and is shown where it was moved to until the next generation. */
+export function withMoves(generated: Placement[], locks: ReturnType<typeof locksOf>): { placements: Placement[]; moved: Set<number> } {
+  const moved = new Set<number>();
+  const placements = generated.map((p) => {
+    const t = locks.get(p.activityId)?.times;
+    if (t?.length !== 1 || (t[0].day === p.day && t[0].hour === p.hour)) return p;
+    moved.add(p.activityId);
+    return { ...p, day: t[0].day, hour: t[0].hour };
+  });
+  return { placements, moved };
+}
+
 export function GridPage() {
   const { org, tt } = useTimetableIds();
   const [params, setParams] = useSearchParams();
@@ -80,19 +93,8 @@ export function GridPage() {
   const [opened, setOpened] = useState<number | null>(null);
   const [unlocking, setUnlocking] = useState(false);
   const [csv, setCsv] = useState(false);
-  // Locks are the latest revision's. A lesson locked at one other time than the timetable gave it has been moved there, and is
-  // shown where it was moved to until the next generation.
   const locks = useMemo(() => (head.data ? locksOf(head.data.model) : new Map()), [head.data]);
-  const { placements, moved } = useMemo(() => {
-    const moved = new Set<number>();
-    const placements = generated.map((p) => {
-      const t = locks.get(p.activityId)?.times;
-      if (t?.length !== 1 || (t[0].day === p.day && t[0].hour === p.hour)) return p;
-      moved.add(p.activityId);
-      return { ...p, day: t[0].day, hour: t[0].hour };
-    });
-    return { placements, moved };
-  }, [generated, locks]);
+  const { placements, moved } = useMemo(() => withMoves(generated, locks), [generated, locks]);
   const actions: WeekActions | undefined = canEdit && head.data
     ? {
         locked: new Map([...locks].map(([id, l]) => [id, { time: l.times.length > 0, room: l.room }])),
