@@ -5,14 +5,16 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Globe, Link2Off } from "lucide-react";
 import { useState } from "react";
 import { Link } from "react-router";
-import { feedReady } from "../../../../src/calendar/feed";
+import { fitCalendar } from "../../../../src/calendar/calendar";
+import { CalendarHint } from "../../components/Subscribe";
 import { api } from "../../api";
 import { Alert } from "../../components/ui";
-import { useTimetableIds, useTimetableInfo } from "../../useTimetable";
+import { useModel, useTimetableIds, useTimetableInfo } from "../../useTimetable";
 
 export function Publish({ jobId }: { jobId: string }) {
   const { org, tt } = useTimetableIds();
   const info = useTimetableInfo().data;
+  const model = useModel().data?.model;
   const qc = useQueryClient();
   const [copied, setCopied] = useState(false);
   const done = () => qc.invalidateQueries({ queryKey: ["timetable", org, tt] });
@@ -49,19 +51,17 @@ export function Publish({ jobId }: { jobId: string }) {
               <Link2Off className="size-4" /> Stop publishing
             </button>
           )}
-          <span className="muted w-full pl-7 text-xs">
-            {feedReady(info.calendar) ? (
-              "Staff can add their own lessons to Google Calendar, Outlook or their phone from that page. Those calendars stop too if you stop publishing."
-            ) : (
-              <>
-                To let staff add their lessons to their own calendars, give the terms and the school's time zone in{" "}
-                <Link className="underline" to={`/o/${org}/t/${tt}/dates`}>
-                  Term dates
+          <div className="w-full">
+            <CalendarHint
+              calendar={info.calendar && model ? fitCalendar(info.calendar, model).calendar : info.calendar}
+              mode={model?.mode}
+              link={(text) => (
+                <Link className="font-medium underline" to={`/o/${org}/t/${tt}/dates`}>
+                  {text}
                 </Link>
-                .
-              </>
-            )}
-          </span>
+              )}
+            />
+          </div>
         </>
       ) : (
         <>

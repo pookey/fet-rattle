@@ -1,12 +1,12 @@
 // Calendar feeds (src/calendar/feed.ts): the file itself, the moments of its lessons, and who can fetch it.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { startingCalendar, type Calendar } from "../src/calendar/calendar.js";
-import { clockIn, feed, feedPath, feedReady, isTimeZone, readFeedName, type FeedModel, type FeedSource } from "../src/calendar/feed.js";
+import { clockIn, feed, feedNeeds, feedPath, feedReady, isTimeZone, needsText, readFeedName, type FeedModel, type FeedSource } from "../src/calendar/feed.js";
 import { openDb } from "../src/db/client.js";
-import { jobs, timetables } from "../src/db/schema.js";
+import { jobs, memberships, timetables } from "../src/db/schema.js";
 import type { Placement } from "../src/translator/results.js";
 import { makeApp } from "../src/server/app.js";
 import { config } from "../src/server/config.js";
@@ -79,6 +79,14 @@ describe("a feed", () => {
     expect(starts(feed(source({ calendar: c }), "teachers", "Ann", NOW)).map((x) => x.slice(0, 8))).toEqual(["20270315", "20270329", "20270330", "20270412"]);
   });
   it("isn't offered without terms or a time zone", () => expect([null, calendar({ terms: [] }), calendar({ timeZone: undefined }), calendar()].map(feedReady)).toEqual([false, false, false, true]));
+  it("says what is missing", () => {
+    expect([null, calendar({ terms: [] }), calendar({ timeZone: undefined }), calendar()].map((c) => feedNeeds(c))).toEqual([["terms", "weekdays", "timeZone"], ["terms"], ["timeZone"], []]);
+    const undated = calendar({ days: calendar().days.map((d) => ({ ...d, weekday: null })) });
+    expect([feedNeeds(undated), feedReady(undated)]).toEqual([["weekdays"], false]);
+    expect(needsText(["terms", "weekdays", "timeZone"])).toBe("its terms, weekdays for its days, and the school's time zone");
+    expect(needsText(["weekdays", "timeZone"])).toBe("weekdays for its days and the school's time zone");
+    expect(feedNeeds(null, "Block_Planning")).toBeNull();
+  });
   it("says where, with whom, and until when", () => {
     const [ma, , art] = events(feed(source(), "teachers", "Ann", NOW));
     expect(ma).toEqual({ UID: "1-2027-03-15@tt", DTSTAMP: "20270101T120000Z", DTSTART: "20270315T083000Z", DTEND: "20270315T093000Z", SUMMARY: "Ma\\, Y7", LOCATION: "R1", DESCRIPTION: "Teachers: Ann\\nStudents: Y7" });
@@ -159,6 +167,17 @@ describe("the server", () => {
     const link = await publish(await finish(0));
     const seen = async (l: string) => (await get(`/api/v1/p/${l}`)).json();
     expect((await seen(link)).feed).toBeNull();
+    // Only its editors are told where to give what is missing.
+    const editor = async (token: string) => (await (await app.request(`/api/v1/p/${link}`, { headers: { Cookie: `fet_session=${token}` } })).json()).editor;
+    expect((await seen(link)).editor).toBeNull();
+    expect(await editor(cookie.split("=")[1])).toBe(`/o/${org}/t/${id}`);
+    const other = data.signInDev("feed-other@example.org", "Other");
+    expect(await editor(other.token)).toBeNull();
+    const personId = data.personForToken(other.token)!.id;
+    db.insert(memberships).values({ orgId: org, personId, role: "viewer" }).run();
+    expect(await editor(other.token)).toBeNull();
+    db.update(memberships).set({ role: "editor" }).where(and(eq(memberships.orgId, org), eq(memberships.personId, personId))).run();
+    expect(await editor(other.token)).toBe(`/o/${org}/t/${id}`);
 
     const shape = { mode: "Official" as const, days: named("Monday", "Tuesday"), hours: named("08:30", "09:30") };
     const dates = { ...startingCalendar(shape), terms: [term("2027-01-04", "2027-01-17")] };
@@ -171,6 +190,12 @@ describe("the server", () => {
     const ics = await r.text();
     expect(starts(ics)).toEqual(["20270104T073000Z Maths", "20270111T073000Z Maths"]);
     for (const secret of ["Not for the public", id, key, link]) expect(unfold(ics)).not.toContain(secret);
+
+    // Weekdays that no longer fit the timetable's days don't count.
+    const kept = { ...dates, timeZone: "Europe/Paris" };
+    db.update(timetables).set({ calendar: { ...kept, days: [...kept.days, { name: "Gone", week: 0, weekday: 3, bell: 0 }].map((d, i) => (i < 2 ? { ...d, name: `Old ${i}` } : d)) } }).run();
+    expect((await seen(link)).feed).toBeNull();
+    db.update(timetables).set({ calendar: kept }).run();
 
     const again = await publish(await finish(1));
     expect(again).not.toBe(link);

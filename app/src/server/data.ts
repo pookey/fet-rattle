@@ -185,6 +185,13 @@ export function makeData(db: Db) {
 
     // ---- the organisation: members, invitations, its name (the "Roles" table of webapp.md)
 
+    /** Where someone signed in can edit a published timetable, or null. Never an error: most who open a link aren't members. */
+    editorPath(personId: string | undefined, orgId: string, timetableId: string): string | null {
+      if (!personId) return null;
+      const m = db.select({ role: memberships.role }).from(memberships).where(and(eq(memberships.orgId, orgId), eq(memberships.personId, personId))).get();
+      return m && ALLOWED[m.role].includes("edit") ? `/o/${orgId}/t/${timetableId}` : null;
+    },
+
     getOrg(s: Scope) {
       const o = db.select({ id: orgs.id, name: orgs.name, createdAt: orgs.createdAt }).from(orgs).where(eq(orgs.id, s.orgId)).get()!;
       return { ...o, role: s.role };
@@ -593,7 +600,7 @@ export function makeData(db: Db) {
       const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
       if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
-      return { id: t.id, feedKey: t.feedKey, org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
+      return { id: t.id, orgId: t.orgId, feedKey: t.feedKey, org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
     },
 
     /** The logo a published timetable prints with, if it does. */

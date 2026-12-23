@@ -10,7 +10,7 @@ import { PRINT_DEFAULTS, schoolName, type PrintSettings } from "../../../src/pri
 import type { PrintModel, WeekView } from "../../../src/print/week";
 import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../components/PrintedWeeks";
 import { useDatedWeeks, weekAt, WeekPicker } from "../components/DatedWeeks";
-import { Subscribe } from "../components/Subscribe";
+import { CalendarHint, Subscribe } from "../components/Subscribe";
 import { EmptyState, Spinner } from "../components/ui";
 import { WeekGrid } from "../components/WeekGrid";
 
@@ -25,6 +25,8 @@ interface PublishedTimetable {
   calendar: Calendar | null;
   /** For the addresses of its calendar feeds; null when there is nothing to subscribe to. */
   feed: string | null;
+  /** The timetable's place in the app, for someone signed in who may edit it; null for everyone else. */
+  editor: string | null;
   model: PrintModel & DatedModel & { institution: string };
   placements: Placement[];
 }
@@ -98,6 +100,21 @@ export function Published({ link }: { link: string }) {
               {p.data.feed && chosen && !all && <Subscribe feedKey={p.data.feed} view={shownView} of={chosen} />}
               <PrintButton />
             </div>
+            {p.data.editor && !p.data.feed && (
+              <div className="print:hidden">
+                <CalendarHint
+                  calendar={p.data.calendar}
+                  mode={m.mode}
+                  link={(text) => (
+                    <a className="font-medium underline" href={`${p.data.editor}/dates`}>
+                      {text}
+                    </a>
+                  )}
+                />
+                <p className="muted mt-1 text-xs">Only people who can edit this timetable see this note.</p>
+              </div>
+            )}
+            {p.data.feed && all && <p className="muted text-sm print:hidden">To add lessons to your calendar, turn off "Show all at once" and choose a name.</p>}
             {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={setWeek} />}
             <PrintedWeeks
               dated={dated}

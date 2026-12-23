@@ -2,7 +2,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { describe, expect, it } from "vitest";
 import path from "node:path";
-import { calendarProblem, countDays, fitCalendar, guessDays, guessHours, isDate, schoolWeeks, startingCalendar, timesOf, weekFor, type Calendar, type DatedModel } from "../src/calendar/calendar.js";
+import { calendarProblem, countDays, fitCalendar, guessDays, guessHours, isDate, schoolWeeks, startingCalendar, suggestDays, timesOf, weekFor, type Calendar, type DatedModel } from "../src/calendar/calendar.js";
 import { openDb } from "../src/db/client.js";
 import { makeApp } from "../src/server/app.js";
 import { config } from "../src/server/config.js";
@@ -25,6 +25,15 @@ describe("guessing", () => {
     expect(weekdays(model(["Mo", "Di", "Mi", "Do", "Fr"]))).toBe("010 020 030 040 050");
     expect(weekdays(model(["Sun", "Mon", "Tue", "Wed", "Thu"]))).toBe("000 010 020 030 040");
     expect(weekdays({ ...model([]), days: [{ name: "D1", longName: "Sábado" }, { name: "D2", longName: "Domingo" }] })).toBe("060 000");
+  });
+  it("suggests weeks for days named by letter and number, and only suggests", () => {
+    const got = (days: string[], more = {}) => suggestDays(model(days, more))?.map((d) => `${d.name}:${d.week}${d.weekday}`).join(" ") ?? null;
+    const eight = ["A1", "B1", "C1", "D1", "A2", "B2", "C2", "D2"];
+    expect(got(eight)).toBe("A1:01 B1:02 C1:03 D1:04 A2:11 B2:12 C2:13 D2:14");
+    expect(got(["A1", "A2", "A3", "B1", "B2", "B3"])).toBe("A1:01 A2:02 A3:03 B1:11 B2:12 B3:13");
+    expect(startingCalendar(model(eight)).days.every((d) => d.weekday === null)).toBe(true);
+    for (const no of [["A1", "B1", "C1", "A2", "B2"], ["A1", "B1", "A2", "C1"], ["A1", "B1", "A2", "B2", "A1x"], ["A1", "B1", "A2", "B2", "A1", "B1"], ["D1", "D2", "D3"], ["A1", "B2"], FIVE]) expect(got(no), no.join()).toBeNull();
+    expect(got(eight, { mode: "Mornings_Afternoons" })).toBeNull();
   });
   it("goes by place when the names say nothing", () => {
     expect(weekdays(model(["D1", "D2", "D3"]))).toBe("010 020 030");

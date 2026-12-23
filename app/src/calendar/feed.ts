@@ -20,8 +20,24 @@ export function isTimeZone(zone: string): boolean {
   }
 }
 
-/** Whether there is anything to subscribe to. Without a time zone nobody else's calendar could tell when 08:30 is. */
-export const feedReady = (c: Calendar | null | undefined): c is Calendar & { timeZone: string } => !!c?.timeZone && c.terms.length > 0;
+export type FeedNeed = "terms" | "weekdays" | "timeZone";
+
+/** What a timetable still needs before anyone can subscribe to its lessons; the first two are needed for any dates at all. Without
+ * a time zone nobody else's calendar could tell when 08:30 is. `c` must fit the timetable (fitCalendar). Empty when it is ready;
+ * null in block planning, which has no dates. */
+export function feedNeeds(c: Calendar | null | undefined, mode?: DatedModel["mode"]): FeedNeed[] | null {
+  if (mode === "Block_Planning") return null;
+  const has = { terms: !!c?.terms.length, weekdays: !!c?.days.some((d) => d.weekday !== null), timeZone: !!c?.timeZone };
+  return (["terms", "weekdays", "timeZone"] as const).filter((x) => !has[x]);
+}
+
+export const feedReady = (c: Calendar | null | undefined): c is Calendar & { timeZone: string } => feedNeeds(c)?.length === 0;
+
+/** "its terms, weekdays for its days, and the school's time zone" */
+export function needsText(needs: FeedNeed[]): string {
+  const words = needs.map((n) => ({ terms: "its terms", weekdays: "weekdays for its days", timeZone: "the school's time zone" })[n]);
+  return words.length < 3 ? words.join(" and ") : `${words.slice(0, -1).join(", ")}, and ${words.at(-1)}`;
+}
 
 // ---- addresses: the name is in base64url, since a name can hold anything, such as a slash
 
@@ -121,10 +137,10 @@ export function feed(s: FeedSource, view: WeekView, of: string, now = new Date()
     "REFRESH-INTERVAL;VALUE=DURATION:PT4H",
     "X-PUBLISHED-TTL:PT4H",
   ];
-  if (feedReady(s.calendar)) {
-    const { calendar } = fitCalendar(s.calendar, m);
-    const at = clockIn(s.calendar.timeZone);
-    lines.push(`X-WR-TIMEZONE:${s.calendar.timeZone}`);
+  const calendar = s.calendar && fitCalendar(s.calendar, m).calendar;
+  if (feedReady(calendar)) {
+    const at = clockIn(calendar.timeZone);
+    lines.push(`X-WR-TIMEZONE:${calendar.timeZone}`);
     const byDay = new Map<number, ReturnType<typeof lessonsOf>>();
     for (const l of lessonsOf(m, s.placements, view, of)) if (l.day !== null) byDay.set(l.day, [...(byDay.get(l.day) ?? []), l]);
     for (const w of schoolWeeks(calendar, m)) {

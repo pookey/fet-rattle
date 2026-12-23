@@ -7,7 +7,8 @@ import { clsx } from "clsx";
 import { ArrowRight, Plus, Trash2 } from "lucide-react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router";
-import { addDays, calendarProblem, countDays, datesSupported, fitCalendar, isDate, MAX_WEEKS, schoolWeeks, showDate, startingCalendar, WEEKDAYS, weekdayOf, weekLetter, weeksIn, type Calendar, type DatedModel } from "../../../../src/calendar/calendar";
+import { addDays, calendarProblem, countDays, datesSupported, fitCalendar, isDate, MAX_WEEKS, schoolWeeks, showDate, startingCalendar, suggestDays, WEEKDAYS, weekdayOf, weekLetter, weeksIn, type Calendar, type DatedModel } from "../../../../src/calendar/calendar";
+import { feedNeeds, needsText } from "../../../../src/calendar/feed";
 import { api, type TimetableInfo } from "../../api";
 import { Alert, Modal, plural, Spinner } from "../../components/ui";
 import { useCanEdit } from "../../edit";
@@ -111,6 +112,9 @@ function DatesForm({ info, model }: { info: TimetableInfo; model: DatedModel }) 
   const problem = calendarProblem(c, model);
   const weeks = weeksIn(c);
   const saved = save.isSuccess && !draft;
+  const needs = feedNeeds(c, model.mode) ?? [];
+  const suggested = useMemo(() => suggestDays(model), [model]);
+  const undated = needs.includes("weekdays");
   return (
     <div className="space-y-4">
       <div>
@@ -182,6 +186,22 @@ function DatesForm({ info, model }: { info: TimetableInfo; model: DatedModel }) 
             )}
           </Section>
           <Section title="Days of the week" text={<>Which weekday each of the timetable's days is. {weeks > 1 ? "Weeks take turns; a week that is all holiday isn't counted." : "If the timetable covers two weeks, put the second one in week B."}</>}>
+            {undated && (
+              <div className="mb-4">
+                <Alert tone="warning" title="None of these days has a weekday yet">
+                  Until they do, no lesson has a date.
+                  {suggested && can && (
+                    <>
+                      {" "}
+                      From their names, they may be {weeksIn({ ...c, days: suggested })} weeks of {plural(suggested.filter((d) => d.week === 0).length, "day")}, from Monday to {WEEKDAYS[suggested[suggested.length - 1].weekday!]}. If your days carry on over the weekend instead, that isn't supported yet.
+                      <button type="button" className="btn-secondary mt-2 flex" onClick={() => set({ days: suggested.map((d, i) => ({ ...d, bell: c.days[i].bell })) })}>
+                        Fill in Monday to {WEEKDAYS[suggested[suggested.length - 1].weekday!]}
+                      </button>
+                    </>
+                  )}
+                </Alert>
+              </div>
+            )}
             <div className="max-h-96 overflow-y-auto" tabIndex={0} role="region" aria-label="Days of the week">
               <table className="w-full text-left text-sm">
                 <thead>
@@ -291,6 +311,12 @@ function DatesForm({ info, model }: { info: TimetableInfo; model: DatedModel }) 
         <div className="space-y-4 xl:sticky xl:top-20">
           {can && (
             <div className="card space-y-3 p-4">
+              {needs.length > 0 && (info.calendar || draft) && (
+                <Alert tone="info" title="Still missing">
+                  {needs.includes("terms") || undated ? "To show dates" : "For staff to add their lessons to their own calendars"}, this timetable needs {needsText(needs.includes("terms") || undated ? needs.filter((n) => n !== "timeZone") : needs)}.
+                  {needs.length > 1 && needs.includes("timeZone") ? " Staff's own calendars need the school's time zone too." : ""}
+                </Alert>
+              )}
               {tried && problem && <Alert tone="error">{problem}</Alert>}
               {save.error && <Alert tone="error">{(save.error as Error).message}</Alert>}
               {saved && info.calendar && (
@@ -349,7 +375,7 @@ function Year({ c, model }: { c: Calendar; model: DatedModel }) {
     return (
       <div className="card p-4 text-sm">
         <h3 className="font-semibold">Your year</h3>
-        <p className="muted mt-1">Add a term to see its school days here.</p>
+        <p className="muted mt-1">{c.terms.length && !c.days.some((d) => d.weekday !== null) ? "Give the days their weekdays to see the school days here." : "Add a term to see its school days here."}</p>
       </div>
     );
   }
