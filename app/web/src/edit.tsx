@@ -5,6 +5,7 @@ import { Minus, Plus } from "lucide-react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { api, type ConstraintTypeInfo, type FetModel, type FieldInfo } from "./api";
+import { HelpLink } from "./components/HelpLink";
 import { Alert, Modal, Spinner } from "./components/ui";
 import { useTimetableIds, useTimetableInfo } from "./useTimetable";
 import { evalLimit } from "../../src/translator/limit";
@@ -772,7 +773,13 @@ export function ConstraintDialog({ open, onOpenChange, model, space, at }: { ope
             Weight (percent)
           </label>
           <input id="c-weight" className="input" type="number" min={0} max={100} step="any" value={weight} disabled={!t.anyWeight} onChange={(e) => setWeight(Number(e.target.value))} />
-          {!t.anyWeight && <p className="muted mt-1 text-xs">FET needs this kind at 100%.</p>}
+          {t.anyWeight ? (
+            <p className="mt-1 text-xs">
+              <HelpLink to="weights">What the weight means</HelpLink>
+            </p>
+          ) : (
+            <p className="muted mt-1 text-xs">FET needs this kind at 100%.</p>
+          )}
         </div>
         <label className="mt-7 flex items-center gap-2 text-sm">
           <input type="checkbox" checked={active} onChange={(e) => setActive(e.target.checked)} /> Active
