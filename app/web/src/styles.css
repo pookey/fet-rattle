@@ -39,3 +39,50 @@
   .table td { @apply border-b border-slate-100 px-3 py-2 align-top dark:border-slate-800/70; }
   .table tr:hover td { @apply bg-slate-50 dark:bg-slate-800/40; }
 }
+
+/* Printed pages (components/PrintedWeeks.tsx): paper at its real size, white in either theme. --fit is the size of a week's text,
+   which fitWeeks sets; --head is that of its heading. */
+@layer components {
+  .sheets-outer { width: 100%; }
+  .sheets-hidden { position: fixed; inset: 0 auto auto 0; height: 0; overflow: hidden; visibility: hidden; pointer-events: none; }
+  .sheets { display: flex; flex-direction: column; align-items: center; gap: 6mm; color: #0f172a; }
+  .sheet { display: grid; gap: 8mm; box-sizing: border-box; flex: none; width: var(--sheet-w); height: calc(var(--sheet-h) - 1px); padding: 9mm; background: white; box-shadow: 0 1px 4px rgb(15 23 42 / 0.25); }
+  .sheet-week { display: flex; flex-direction: column; gap: 2mm; min-width: 0; min-height: 0; overflow: hidden; font-size: var(--fit, 9pt); line-height: 1.2; }
+  .sheet-head { display: flex; align-items: center; gap: 4mm; font-size: var(--head); }
+  .sheet-logo { height: var(--logo); max-width: calc(var(--logo) * 3); object-fit: contain; }
+  .sheet-school { flex: 1; min-width: 0; }
+  .sheet-school-name { font-size: 1.25em; font-weight: 600; }
+  .sheet-heading { white-space: pre-line; }
+  .sheet-who { max-width: 60%; text-align: end; }
+  .sheet-who h2 { font-size: 1.7em; font-weight: 700; line-height: 1.15; }
+  .sheet-grid { flex: 1 1 0; min-height: 0; display: grid; border: 0.3mm solid #64748b; }
+  .sheet-day { padding: 0.35em 0.3em; text-align: center; font-weight: 700; background: #e2e8f0; border-inline-start: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-corner { border-inline-start: 0; }
+  .sheet-hour { display: flex; flex-direction: column; align-items: flex-end; justify-content: center; padding: 0.2em 0.5em; font-weight: 600; white-space: nowrap; background: #f1f5f9; border-top: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-hour small { font-size: 0.75em; font-weight: 400; }
+  .sheet-closed { display: grid; place-items: center; padding: 0.3em; text-align: center; overflow-wrap: anywhere; background: #f1f5f9; border-top: 0.2mm solid #cbd5e1; border-inline-start: 0.2mm solid #94a3b8; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-slot { border-top: 0.2mm solid #cbd5e1; border-inline-start: 0.2mm solid #94a3b8; }
+  .sheet-block { z-index: 1; display: grid; grid-template-rows: subgrid; gap: 0 0.5mm; padding: 0.6mm; min-width: 0; }
+  .sheet-stack { display: flex; flex-direction: column; gap: 0.4mm; min-width: 0; }
+  .sheet-lesson { flex: 1 0 auto; display: flex; flex-direction: column; justify-content: center; align-items: center; text-align: center; min-width: 0; padding: 0.15em 0.3em; border-radius: 0.8mm; border: 0.2mm solid oklch(0.7 0.1 var(--hue)); background: oklch(0.95 0.04 var(--hue)); color: oklch(0.25 0.07 var(--hue)); print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .sheet-lesson > * { max-width: 100%; }
+  .sheet-run-on { display: block; text-align: start; }
+  .sheet-run-on > span::before { content: ", "; }
+  .sheet-plain .sheet-lesson { background: white; border-color: #334155; color: black; }
+  .sheet-break-words { overflow-wrap: anywhere; }
+  .sheet-missing { color: #9f1239; }
+  .sheet-notes { font-size: clamp(6pt, 0.85em, 9pt); columns: 5 45mm; column-gap: 4mm; }
+  .sheet-notes li { break-inside: avoid; }
+  .sheet-foot { display: flex; justify-content: space-between; align-items: flex-end; gap: 4mm; font-size: calc(var(--head) * 0.75); color: #475569; }
+  .sheet-foot > :last-child { text-align: end; }
+  /* Too much for one sheet even in the smallest text: it runs on to the next rather than being cut off. */
+  .sheet-long { height: auto; min-height: calc(var(--sheet-h) - 1px); grid-template-rows: none !important; }
+  .sheet-long .sheet-week { overflow: visible; }
+  .sheet-long .sheet-grid { flex: 1 0 auto; }
+}
+@media print {
+  .sheets-hidden { position: static; height: auto; overflow: visible; visibility: visible; }
+  .sheets { display: block; zoom: 1 !important; }
+  .sheet { box-shadow: none; break-after: page; }
+  .sheet:last-child { break-after: auto; }
+}

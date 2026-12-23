@@ -16,6 +16,8 @@ import { enoughDisk, LOW_DISK } from "./disk.js";
 import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { fitCalendar, MAX_WEEKS } from "../calendar/calendar.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
+import { PAPERS, type Paper, type PrintSettings } from "../print/settings.js";
+import { logoType, MAX_LOGO_BYTES } from "../print/logo.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
 import { linesOf } from "../edit/importcsv-format.js";
@@ -64,6 +66,24 @@ export function listExamples(root: string): ExampleFile[] {
   walk(root);
   return out.sort((a, b) => a.path.localeCompare(b.path));
 }
+
+const line = z.string().trim().max(200);
+const PRINT = z.object({
+  school: line,
+  heading: z.string().trim().max(1000),
+  footer: z.string().trim().max(1000),
+  logo: z.boolean(),
+  paper: z.enum(Object.keys(PAPERS) as [Paper, ...Paper[]]),
+  orientation: z.enum(["landscape", "portrait"]),
+  perPage: z.union([z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  notes: z.boolean(),
+  comments: z.boolean(),
+  names: z.enum(["short", "long"]),
+  colours: z.boolean(),
+  trimHours: z.boolean(),
+  skipEmpty: z.boolean(),
+  rightToLeft: z.boolean(),
+}) satisfies z.ZodType<PrintSettings>;
 
 /** A name for a new timetable, from a file name. */
 function nameFrom(fileName: string): string {
@@ -209,6 +229,25 @@ export function makeApp(data: Data) {
     const s = scope(c, "manage");
     const body = z.object({ name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
     data.renameOrg(s, body.name);
+    return c.json({ ok: true });
+  });
+
+  const showLogo = (c: Context<Env>, logo: Buffer) => c.body(new Uint8Array(logo), 200, { "Content-Type": logoType(logo) ?? "application/octet-stream" });
+
+  api.get("/orgs/:org/logo", (c) => showLogo(c, data.getLogo(scope(c, "view"))));
+
+  api.put("/orgs/:org/logo", async (c) => {
+    const s = scope(c, "edit");
+    const tooBig = () => new HttpError(413, `The logo is larger than ${MAX_LOGO_BYTES / 1024} KB`);
+    if (Number(c.req.header("content-length") ?? 0) > MAX_LOGO_BYTES) throw tooBig();
+    const logo = Buffer.from(await c.req.arrayBuffer());
+    if (logo.length > MAX_LOGO_BYTES) throw tooBig();
+    if (!logoType(logo)) throw new HttpError(422, "The logo must be a PNG, JPEG or WebP picture");
+    return c.json({ logo: data.setLogo(s, logo) });
+  });
+
+  api.delete("/orgs/:org/logo", (c) => {
+    data.setLogo(scope(c, "edit"), null);
     return c.json({ ok: true });
   });
 
@@ -358,7 +397,7 @@ export function makeApp(data: Data) {
       const a = applyEdit(model, { op: "unlockAll", time: true, space: true });
       if (a.ok) model = a.model;
     }
-    const id = data.createTimetable(s, body.name, r.timetable.source, model, { kind: "copy", name: r.timetable.name, revision: r.number, unlocked: body.unlock }, r.timetable.calendar);
+    const id = data.createTimetable(s, body.name, r.timetable.source, model, { kind: "copy", name: r.timetable.name, revision: r.number, unlocked: body.unlock }, { print: r.timetable.print, calendar: r.timetable.calendar });
     return c.json({ id }, 201);
   });
 
@@ -384,13 +423,20 @@ export function makeApp(data: Data) {
   api.get("/orgs/:org/timetables/:tt", (c) => {
     const s = scope(c, "view");
     const r = data.getRevision(s, c.req.param("tt"));
-    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role });
+    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role, logo: data.logoVersion(s) });
   });
 
   api.patch("/orgs/:org/timetables/:tt", async (c) => {
     const s = scope(c, "edit");
     const { name } = z.object({ name: z.string().trim().min(1).max(200) }).parse(await c.req.json());
     data.renameTimetable(s, c.req.param("tt"), name);
+    return c.json({ ok: true });
+  });
+
+  /** How its pages are printed (src/print/settings.ts), for everyone and for its published link. */
+  api.put("/orgs/:org/timetables/:tt/print", async (c) => {
+    const s = scope(c, "edit");
+    data.setPrint(s, c.req.param("tt"), PRINT.parse(await c.req.json()));
     return c.json({ ok: true });
   });
 
@@ -689,11 +735,17 @@ export function makeApp(data: Data) {
     };
     const { members, invited } = data.listMembers(s);
     tree["members.csv"] = enc.encode(csv([["Name", "Email", "Role", "Since"], ...members.map((m) => [m.name, m.email, m.role, iso(m.since)]), ...invited.map((i) => ["", i.email, i.role + " (invited)", iso(i.createdAt)])]));
+    const version = data.logoVersion(s);
+    if (version) {
+      const logo = data.getLogo(s);
+      tree[`logo.${logoType(logo)?.split("/")[1] ?? "bin"}`] = new Uint8Array(logo);
+    }
     const list = data.listTimetables(s);
     for (const t of list) {
       const dir = folderFor(t.name);
       const head = data.getRevision(s, t.id);
       tree[`${dir}/${dir}.fet`] = enc.encode(writeFet(head.model));
+      if (head.timetable.print) tree[`${dir}/print.json`] = enc.encode(JSON.stringify(head.timetable.print, null, 1));
       tree[`${dir}/history.json`] = enc.encode(JSON.stringify(data.listRevisions(s, t.id), null, 1));
       const { calendar } = head.timetable;
       if (calendar) tree[`${dir}/dates.json`] = enc.encode(JSON.stringify(calendar, null, 1));
@@ -731,7 +783,12 @@ export function makeApp(data: Data) {
     const p = data.getPublished(link);
     c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex");
-    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, model: publicModel(p.model), placements: p.placements });
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements });
+  });
+
+  api.get("/p/:link/logo", (c) => {
+    c.header("X-Robots-Tag", "noindex");
+    return showLogo(c, data.getPublishedLogo(c.req.param("link")));
   });
 
   app.route("/api/v1", api);
@@ -740,8 +797,14 @@ export function makeApp(data: Data) {
 }
 
 /** What a published link shows of a timetable: the week, the names of its teachers, students sets and rooms, and its active
- * activities. Not its constraints, comments, or anything about pupils. */
-export function publicModel(m: FetModel) {
+ * activities. Not its constraints, or anything about pupils. Long names and comments are sent only if someone saved print settings
+ * that show them: a link published before that goes on showing what it did. */
+export function publicModel(m: FetModel, print: PrintSettings | null = null) {
+  const named = (e: { name: string; longName: string; comments: string }) => ({
+    name: e.name,
+    ...(print && (print.notes || print.names === "long") && e.longName ? { longName: e.longName } : {}),
+    ...(print?.comments && e.comments ? { comments: e.comments } : {}),
+  });
   const activities = [];
   for (const a of m.activities) if (a.active) activities.push({ id: a.id, subject: a.subject, teachers: a.teachers, students: a.students, duration: a.duration, active: true });
   return {
@@ -750,9 +813,10 @@ export function publicModel(m: FetModel) {
     daysPerTerm: m.daysPerTerm,
     days: m.days.map((d) => ({ name: d.name, longName: d.longName })),
     hours: m.hours.map((h) => ({ name: h.name, longName: h.longName })),
-    teachers: m.teachers.map((t) => ({ name: t.name })),
-    studentsSets: m.studentsSets.map((x) => ({ name: x.name, below: x.below })),
-    rooms: m.rooms.map((r) => ({ name: r.name })),
+    subjects: m.subjects.map((x) => ({ ...named(x), comments: undefined })),
+    teachers: m.teachers.map(named),
+    studentsSets: m.studentsSets.map((x) => ({ ...named(x), below: x.below })),
+    rooms: m.rooms.map(named),
     activities,
   };
 }

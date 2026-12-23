@@ -3,6 +3,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { sql } from "drizzle-orm";
 import { blob, index, integer, primaryKey, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import type { PrintSettings } from "../print/settings.js";
 import type { Calendar } from "../calendar/calendar.js";
 import type { Summary } from "../translator/model.js";
 
@@ -22,6 +23,9 @@ export const orgs = sqliteTable("orgs", {
   createdAt: created(),
   /** Set by a platform administrator: its people can't open anything until it is lifted. */
   suspendedAt: integer("suspended_at", { mode: "timestamp_ms" }),
+  /** Printed on its timetables: a small PNG, JPEG or WebP (src/print/logo.ts), and a new version each time it changes. */
+  logo: blob("logo", { mode: "buffer" }),
+  logoVersion: text("logo_version"),
 });
 
 export const ROLES = ["owner", "editor", "viewer"] as const;
@@ -98,6 +102,8 @@ export const timetables = sqliteTable(
     publishedJobId: text("published_job_id"),
     publishedLink: text("published_link").unique(),
     publishedAt: integer("published_at", { mode: "timestamp_ms" }),
+    /** How its pages are printed; null until someone saves that (src/print/settings.ts). */
+    print: text("print", { mode: "json" }).$type<PrintSettings>(),
     /** Terms, holidays, weekdays and lesson times (src/calendar/calendar.ts); null until someone sets them. Beside the revisions,
      * not in them: FET has no dates, and restoring an older revision shouldn't move the terms. */
     calendar: text("calendar", { mode: "json" }).$type<Calendar>(),
