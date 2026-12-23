@@ -2,6 +2,7 @@
 //! Original: `generate_pre.cpp`, `computeMaxDaysPerWeekForTeachers` (line 14526) and `computeMaxDaysPerWeekForStudents` (14968);
 //! the choice is the loop on `dayAvailable` in `computeNHoursPerTeacher` (13053) and `computeTeachersMaxHoursDaily` (8025).
 
+use model::text::Text;
 use crate::FULL;
 use model::text::fill;
 use precompute_internal::log::{Log, skip_or_next};
@@ -191,4 +192,18 @@ pub fn free_per_day(breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>) -> Result<Vec
         out.push(n);
     }
     Ok(out)
+}
+
+/// The places that a constraint is about: those of `who`, or all.
+pub fn places(who: &Option<(Text, Vec<usize>)>, n: usize) -> Vec<usize> {
+    match who {
+        Some((_, list)) => list.clone(),
+        None => {
+            let mut all = Vec::new();
+            for i in 0..n {
+                all.push(i);
+            }
+            all
+        }
+    }
 }

@@ -1,0 +1,105 @@
+//! What version 18 of the input adds: early beginnings, and the least hours and days of mornings, afternoons and real days. All are at 100%. The
+//! least hours of a morning are in `extra.rt`, with those of a day.
+//! Original, in `generate_pre.cpp`: `...MorningsEarlyMaxBeginningsAtSecondHourMaxBeginnings`, `...AfternoonsEarly...`,
+//! `...MinHoursPerAfternoonMinHours`, `...AllowEmptyMornings`, `...AllowEmptyAfternoons`, `teachersMinHoursDailyRealDaysMinHours`,
+//! `teachersMinRealDaysPerWeekMinDays`, `...MinMorningsPerWeekMinMornings` and `...MinAfternoonsPerWeekMinAfternoons`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+/// The limits of `count` teachers or subgroups, `NONE` where there isn't one.
+#[derive(Drop)]
+pub struct Least {
+    pub count: usize,
+    /// The most mornings, and the most afternoons, that don't begin at the first hour.
+    pub early_mornings: Row,
+    pub early_afternoons: Row,
+    /// The least hours of an afternoon that isn't empty, and whether mornings and afternoons can be.
+    pub afternoon_hours: Row,
+    pub empty_mornings: Row,
+    pub empty_afternoons: Row,
+    /// The least hours of a real day that isn't empty.
+    pub real_hours: Row,
+    /// The least real days, mornings and afternoons with an activity.
+    pub real_days: Row,
+    pub mornings: Row,
+    pub afternoons: Row,
+    ghost fits: {
+        specs.LeastFit count early_mornings early_afternoons afternoon_hours empty_mornings empty_afternoons real_hours real_days mornings afternoons
+    },
+}
+
+#[derive(Drop)]
+pub struct LeastWeeks {
+    pub sizes: Sizes,
+    pub teachers: Least,
+    pub subgroups: Least,
+    ghost same: { (teachers.count ≡ sizes.teachers) × (subgroups.count ≡ sizes.subgroups) },
+}
+
+impl Least {
+    fn none(count: usize) -> Least
+        ensures { result.count ≡ count }
+    {
+        Least {
+            count,
+            early_mornings: Row::new(count, ANY, NONE),
+            early_afternoons: Row::new(count, ANY, NONE),
+            afternoon_hours: Row::new(count, ANY, NONE),
+            empty_mornings: Row::new(count, 2, 1),
+            empty_afternoons: Row::new(count, 2, 1),
+            real_hours: Row::new(count, ANY, NONE),
+            real_days: Row::new(count, ANY, NONE),
+            mornings: Row::new(count, ANY, NONE),
+            afternoons: Row::new(count, ANY, NONE),
+        }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<Least, ReadError>
+        ensures { (least : types.least-Least) → result ≡ Ok least → least.count ≡ count }
+    {
+        let early_mornings = from.limits(count, ANY)?;
+        let early_afternoons = from.limits(count, ANY)?;
+        let afternoon_hours = from.limits(count, ANY)?;
+        let empty_mornings = from.row(count, 2)?;
+        let empty_afternoons = from.row(count, 2)?;
+        let real_hours = from.limits(count, ANY)?;
+        let real_days = from.limits(count, ANY)?;
+        let mornings = from.limits(count, ANY)?;
+        let afternoons = from.limits(count, ANY)?;
+        Ok(Least {
+            count, early_mornings, early_afternoons, afternoon_hours, empty_mornings, empty_afternoons, real_hours, real_days, mornings, afternoons,
+        })
+    }
+
+    /// Whether the person has any limit of these, but for the hours of an afternoon, which need min hours daily too.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.early_mornings.get(who) != NONE || self.early_afternoons.get(who) != NONE || self.real_hours.get(who) != NONE
+            || self.real_days.get(who) != NONE || self.mornings.get(who) != NONE || self.afternoons.get(who) != NONE
+    }
+}
+
+impl LeastWeeks {
+    pub fn none(sizes: Sizes) -> LeastWeeks
+        ensures { result.sizes ≡ sizes }
+    {
+        LeastWeeks { sizes, teachers: Least::none(sizes.teachers), subgroups: Least::none(sizes.subgroups) }
+    }
+
+    /// None in a version before 18.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<LeastWeeks, ReadError>
+        ensures { (weeks : types.least-LeastWeeks) → result ≡ Ok weeks → weeks.sizes ≡ sizes }
+    {
+        if version < 18 {
+            return Ok(LeastWeeks::none(sizes));
+        }
+        let teachers = Least::read(from, sizes.teachers)?;
+        let subgroups = Least::read(from, sizes.subgroups)?;
+        Ok(LeastWeeks { sizes, teachers, subgroups })
+    }
+}

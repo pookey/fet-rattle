@@ -12,13 +12,14 @@ mod intervals;
 mod rest;
 pub mod span;
 
-pub use days::{gaps, min_days, no_two_days};
+pub use days::{count_acts, gaps, min_days, no_two_days};
 pub use halves::HalfWeeks;
 pub use intervals::{Interval, Kind, intervals};
 pub use rest::{Rest, rest};
 pub use span::{Span, span};
 
 use model::text::Text;
+pub use precompute_limits::days::places;
 use precompute_internal::{Internal, Stop};
 
 /// What teachers or subgroups are limited to, -1 for no limit.
@@ -101,20 +102,6 @@ pub fn all(n: usize, value: bool) -> Vec<bool> {
         out.push(value);
     }
     out
-}
-
-/// The places that a constraint is about: those of `who`, or all.
-pub fn places(who: &Option<(Text, Vec<usize>)>, n: usize) -> Vec<usize> {
-    match who {
-        Some((_, list)) => list.clone(),
-        None => {
-            let mut all = Vec::new();
-            for i in 0..n {
-                all.push(i);
-            }
-            all
-        }
-    }
 }
 
 fn no_name() -> Text {

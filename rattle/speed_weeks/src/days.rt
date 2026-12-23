@@ -6,8 +6,8 @@ use generate_input::extra::NONE;
 use generate_input::{Problem, Stop};
 use rng::Rng;
 use speed_board::{Board, Fixed, Trial};
-use speed_limits::rules::{Rules, int, rules_of};
-use speed_limits::teacher_hours::fill_days;
+use speed_limits::rules::{ONE_EACH, Rules, int, rules_of};
+use speed_limits::teacher_hours::{Days, fill_days};
 use speed_limits::week::{Part, Week};
 use speed_ties::claim;
 
@@ -19,7 +19,7 @@ pub fn spread(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng,
     if days == NONE || who >= p.sizes.teachers || p.extra.min.teacher1.get(who) != NONE {
         return Ok(true);
     }
-    fill_days(p, f, b, week, rng, t, who, 1)
+    fill_days(p, f, b, week, rng, t, who, ONE_EACH, Days { days, real_days: NONE })
 }
 
 /// Clears the day before and the day after.

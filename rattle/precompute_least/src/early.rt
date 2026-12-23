@@ -1,0 +1,96 @@
+//! The most mornings, and the most afternoons, that don't begin at the first hour.
+//! Original: `generate_pre.cpp`, `computeTeachersAfternoonsEarlyMaxBeginningsAtSecondHourPercentages` (line 13381), the same for mornings (13468) and
+//! for subgroups (13555, 13652).
+
+use model::number::{digits, write_int};
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::{Half, Weekly};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_limits::students::Limits;
+use precompute_weeks::{at, count, names, no, none, places};
+
+const WEIGHT: &[u8] = b"Cannot optimize for %1 %2, because you have an %3 early max beginnings at second hour constraint with weight percentage less than 100%. Currently, the algorithm can only optimize with not existing constraint early m.b.a.s.h. or existing with 100% weight for it. Please modify your data correspondingly and try again";
+const LONG: &[u8] = b"Cannot optimize for %1 %2, because %3 early max beginnings at second hour constraint has max beginnings at second hour %4, and the number of %3 per week is %5, which is less. It must be that the number of %3 per week must be greater or equal with the max beginnings at second hour\nPlease modify your data correspondingly and try again";
+
+/// For each teacher or subgroup, -1 for no limit.
+#[derive(Drop)]
+pub struct Early {
+    pub mornings: Vec<i32>,
+    pub afternoons: Vec<i32>,
+}
+
+/// The limits of the teachers or of the subgroups. The afternoons come first.
+pub fn early(internal: &Internal, teachers: bool, log: &mut Log) -> Result<Early, Stop> {
+    let afternoons = one_half(internal, teachers, true, log)?;
+    let mornings = one_half(internal, teachers, false, log)?;
+    Ok(Early { mornings, afternoons })
+}
+
+fn one_half(internal: &Internal, teachers: bool, afternoon: bool, log: &mut Log) -> Result<Vec<i32>, Stop> {
+    let n = count(internal, teachers);
+    let mut out = none(n);
+    let mut full = no(n);
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        match (limit.what, afternoon) {
+            (Weekly::Early(Half::Morning), false) => {}
+            (Weekly::Early(Half::Afternoon), true) => {}
+            _ => continue,
+        }
+        if limit.teachers != teachers {
+            continue;
+        }
+        for &i in &places(&limit.who, n) {
+            // The original keeps the greatest weight and, apart from it, the least limit.
+            let (Some(most), Some(full)) = (out.get_mut(i), full.get_mut(i)) else { return Err(Stop::Internal(1601)) };
+            *full = *full || used.weight as i64 == FULL;
+            if *most == -1 || *most > limit.most {
+                *most = limit.most;
+            }
+        }
+    }
+    let mut ok = true;
+    let what: &[u8] = if afternoon { b"afternoons" } else { b"mornings" };
+    let who: &[u8] = if teachers { b"teacher" } else { b"subgroup" };
+    let halves = internal.days / 2;
+    for i in 0..n {
+        let (most, Some(&full), Some(name)) = (at(&out, i)?, full.get(i), names(internal, teachers).get(i)) else { return Err(Stop::Internal(1602)) };
+        if most < 0 {
+            continue;
+        }
+        if !full {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(WEIGHT, &[who, name, what]), skip_or_next());
+        }
+        if (most as u64) > (halves as u64) {
+            ok = false;
+            let message = fill(LONG, &[who, name, what, &write_int(most), &digits(halves as u64)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// A limit on the late beginnings of all half days also limits the mornings and the afternoons, and those two together limit all half days. In that
+/// case, a subgroup that had no limit on all half days gets one without a weight, since the original gives the weight to the mornings by mistake.
+pub fn join(early: &mut Early, limits: &mut Limits) -> Result<(), Stop> {
+    for s in 0..limits.early_limit.len() {
+        let all = at(&limits.early_limit, s)?;
+        let (Some(mornings), Some(afternoons), Some(limit)) = (early.mornings.get_mut(s), early.afternoons.get_mut(s), limits.early_limit.get_mut(s)) else {
+            return Err(Stop::Internal(1603));
+        };
+        if all >= 0 {
+            *mornings = (*mornings).min(all);
+            *afternoons = (*afternoons).min(all);
+        }
+        if *mornings >= 0 && *afternoons >= 0 {
+            let both = (*mornings).saturating_add(*afternoons);
+            if all == -1 || both < all {
+                *limit = both;
+            }
+        }
+    }
+    Ok(())
+}

@@ -218,7 +218,7 @@ fn is_group_limited(p: &Problem, kind: Kind, who: usize) -> bool
         Kind::Min => is_limit(min.subgroup1.get(who), min.subgroup_weight1.get(who)),
         Kind::DayGaps => false,
         Kind::Runs => p.extra.runs.subgroups.limits(who),
-        Kind::Weeks => p.extra.weeks.subgroups.limits(who) || p.extra.half_weeks.subgroups.limits(who) || p.extra.real_weeks.subgroups.limits(who),
+        Kind::Weeks => p.extra.weeks.subgroups.limits(who) || p.extra.half_weeks.subgroups.limits(who) || p.extra.real_weeks.subgroups.limits(who) || p.extra.least.subgroups.limits(who),
     }
 }
 
@@ -235,7 +235,7 @@ fn is_teacher_limited(p: &Problem, kind: Kind, who: usize) -> bool
         Kind::Min => is_limit(min.teacher1.get(who), min.teacher_weight1.get(who)),
         Kind::DayGaps => p.extra.runs.gaps.get(who) != NONE,
         Kind::Runs => p.extra.runs.teachers.limits(who),
-        Kind::Weeks => p.extra.weeks.teachers.limits(who) || p.extra.half_weeks.teachers.limits(who) || p.extra.real_weeks.teachers.limits(who),
+        Kind::Weeks => p.extra.weeks.teachers.limits(who) || p.extra.half_weeks.teachers.limits(who) || p.extra.real_weeks.teachers.limits(who) || p.extra.least.teachers.limits(who),
     }
 }
 

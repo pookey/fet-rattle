@@ -231,6 +231,23 @@ static bool trialHasHalfWeeks(){
 	return false;
 }
 
+// Whether there are early beginnings, or least hours or days, of mornings, afternoons or real days.
+static bool trialHasLeast(){
+	for(int i=0; i<gt.rules.nInternalTeachers; i++)
+		if(teachersMorningsEarlyMaxBeginningsAtSecondHourMaxBeginnings[i]>=0 || teachersAfternoonsEarlyMaxBeginningsAtSecondHourMaxBeginnings[i]>=0
+		 || teachersMinHoursDailyMinHours[i][0]!=teachersMinHoursDailyMinHours[i][1] || teachersMinHoursPerAfternoonMinHours[i]>=0
+		 || teachersMinHoursDailyRealDaysMinHours[i]>=0 || teachersMinRealDaysPerWeekMinDays[i]>=0
+		 || teachersMinMorningsPerWeekMinMornings[i]>=0 || teachersMinAfternoonsPerWeekMinAfternoons[i]>=0)
+			return true;
+	for(int i=0; i<gt.rules.nInternalSubgroups; i++)
+		if(subgroupsMorningsEarlyMaxBeginningsAtSecondHourMaxBeginnings[i]>=0 || subgroupsAfternoonsEarlyMaxBeginningsAtSecondHourMaxBeginnings[i]>=0
+		 || subgroupsMinHoursDailyMinHours[i][0]!=subgroupsMinHoursDailyMinHours[i][1] || subgroupsMinHoursPerAfternoonMinHours[i]>=0
+		 || !subgroupsMinHoursPerMorningAllowEmptyMornings[i] || !subgroupsMinHoursPerAfternoonAllowEmptyAfternoons[i]
+		 || subgroupsMinMorningsPerWeekMinMornings[i]>=0 || subgroupsMinAfternoonsPerWeekMinAfternoons[i]>=0)
+			return true;
+	return false;
+}
+
 // Whether there is a limit on real days, or on the gaps or hours of afternoons.
 static bool trialHasRealDays(){
 	for(int i=0; i<gt.rules.nInternalTeachers; i++)
@@ -853,7 +870,22 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_REAL_DAY && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_REAL_DAY
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_REAL_DAY
 		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS
-		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS)
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS
+		 // Since 5r: early beginnings, and the least hours and days of mornings, afternoons and real days, only in version 18.
+		 && c->type!=CONSTRAINT_TEACHER_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_TEACHER_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_PER_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHER_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_TEACHER_MIN_AFTERNOONS_PER_WEEK
+		 && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_TEACHER_MIN_REAL_DAYS_PER_WEEK
+		 && c->type!=CONSTRAINT_TEACHERS_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_TEACHERS_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 && c->type!=CONSTRAINT_TEACHERS_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_TEACHERS_MIN_HOURS_PER_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHERS_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_TEACHERS_MIN_AFTERNOONS_PER_WEEK
+		 && c->type!=CONSTRAINT_TEACHERS_MIN_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_MIN_REAL_DAYS_PER_WEEK
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_STUDENTS_SET_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_STUDENTS_SET_MIN_HOURS_PER_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_SET_MIN_AFTERNOONS_PER_WEEK
+		 && c->type!=CONSTRAINT_STUDENTS_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_STUDENTS_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_STUDENTS_MIN_HOURS_PER_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MIN_AFTERNOONS_PER_WEEK)
 			trialRefuse("a time constraint");
 	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
@@ -938,7 +970,9 @@ static void trialDump(Generate& gen){
 	// Version 15 is version 14 and then what the other modes add.
 	// Version 16 is version 15 and then the limits that only the mode for mornings and afternoons has.
 	// Version 17 is version 16 and then the limits on real days, and on afternoons for their gaps and hours.
-	bool byRealDay=r.mode==MORNINGS_AFTERNOONS && trialHasRealDays();
+	// Version 18 is version 17 and then early beginnings and the least hours and days of mornings, afternoons and real days.
+	bool least=r.mode==MORNINGS_AFTERNOONS && trialHasLeast();
+	bool byRealDay=least || (r.mode==MORNINGS_AFTERNOONS && trialHasRealDays());
 	bool halved=byRealDay || (r.mode==MORNINGS_AFTERNOONS && trialHasHalfWeeks());
 	bool moded=r.mode!=OFFICIAL;
 	bool real=moded || trialHasReal();
@@ -966,7 +1000,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", byRealDay ? 17 : halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", least ? 18 : byRealDay ? 17 : halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -1452,6 +1486,35 @@ static void trialDump(Generate& gen){
 		column(subgroups, &subgroupsMaxGapsPerRealDayMaxGaps);
 		truths(subgroups, nullptr);
 		column(subgroups, &subgroupsMaxGapsPerWeekForRealDaysMaxGaps);
+	}
+	if(least){
+		// For teachers and then for subgroups: the most mornings and afternoons that begin late, the least hours of an afternoon, whether
+		// mornings and afternoons can be empty, the least hours of a real day, and the least real days, mornings and afternoons.
+		auto truths=[f](int count, Matrix1D<bool>* values){
+			for(int i=0; i<count; i++)
+				std::fprintf(f, "%d ", values==nullptr || (*values)[i] ? 1 : 0);
+			std::fprintf(f, "\n");
+		};
+		int teachers=r.nInternalTeachers;
+		column(teachers, &teachersMorningsEarlyMaxBeginningsAtSecondHourMaxBeginnings);
+		column(teachers, &teachersAfternoonsEarlyMaxBeginningsAtSecondHourMaxBeginnings);
+		column(teachers, &teachersMinHoursPerAfternoonMinHours);
+		truths(teachers, nullptr);
+		truths(teachers, nullptr);
+		column(teachers, &teachersMinHoursDailyRealDaysMinHours);
+		column(teachers, &teachersMinRealDaysPerWeekMinDays);
+		column(teachers, &teachersMinMorningsPerWeekMinMornings);
+		column(teachers, &teachersMinAfternoonsPerWeekMinAfternoons);
+		int subgroups=r.nInternalSubgroups;
+		column(subgroups, &subgroupsMorningsEarlyMaxBeginningsAtSecondHourMaxBeginnings);
+		column(subgroups, &subgroupsAfternoonsEarlyMaxBeginningsAtSecondHourMaxBeginnings);
+		column(subgroups, &subgroupsMinHoursPerAfternoonMinHours);
+		truths(subgroups, &subgroupsMinHoursPerMorningAllowEmptyMornings);
+		truths(subgroups, &subgroupsMinHoursPerAfternoonAllowEmptyAfternoons);
+		column(subgroups, nullptr);
+		column(subgroups, nullptr);
+		column(subgroups, &subgroupsMinMorningsPerWeekMinMornings);
+		column(subgroups, &subgroupsMinAfternoonsPerWeekMinAfternoons);
 	}
 	std::fclose(f);
 }

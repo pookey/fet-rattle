@@ -1,0 +1,4 @@
+# Each makes a bad index, an overflow or a value out of range possible, so the build must refuse it.
+# 5r, the least hours and days
+src/days.rt | for d in 0..free.len() { | for d in 0..free.len() + 1 {
+src/days.rt | open = open.saturating_add(1); | open = open + 1;

@@ -281,9 +281,68 @@ def loose():
             lambda need: rnd.choice([0, 2, 4]), 2 * hours)
 
 
+def begin():
+    """The mornings and the afternoons that can start late. Some have both limits, or the one for all days too."""
+    for name, one, all_ in PEOPLE:
+        for half in ('Mornings', 'Afternoons'):
+            few('%s%sEarlyMaxBeginningsAtSecondHour' % (one, half), name, '%s%sEarlyMaxBeginningsAtSecondHour' % (all_, half),
+                lambda n: number('Max_Beginnings_At_Second_Hour', n), lambda need: rnd.choice([0, 0, 1, 2]), real)
+
+
+def can_be_empty(half, yes):
+    return '<Allow_Empty_%ss>%s</Allow_Empty_%ss>' % (half, 'true' if yes else 'false', half)
+
+
+def floor():
+    """The least hours of a morning and of an afternoon, which FET only takes with those of a day, and not below 2. If a class can't have empty
+    ones, it needs the hours for them."""
+    for name, one, all_ in PEOPLE:
+        for who in s.teachers if name == 'Teacher' else s.classes:
+            if rnd.random() < 0.3:
+                continue
+            person = '<%s>%s</%s>' % (name, who, name)
+            s.add(one + 'MinHoursDaily', '100', person + number('Minimum_Hours_Daily', rnd.choice([1, 1, 2])) + '<Allow_Empty_Days>true</Allow_Empty_Days>')
+            for half in ('Morning', 'Afternoon'):
+                empty = name == 'Teacher' or rnd.random() < 0.6
+                top = min(hours, 3 if empty else HOURS[name][who] // days)
+                if rnd.random() < 0.7 and top >= 2:
+                    s.add('%sMinHoursPer%s' % (one, half), '100', person + number('Minimum_Hours_Per_' + half, rnd.randint(2, top)) + can_be_empty(half, empty))
+
+
+def many():
+    """The least mornings, afternoons and real days."""
+    for name, one, all_ in PEOPLE:
+        for half in ('Mornings', 'Afternoons'):
+            tag = 'Minimum_%s_Per_Week' % half if name == 'Teacher' else 'Min_%s_Per_Week' % half
+            names = s.teachers if name == 'Teacher' else s.classes
+            for who in names:
+                top = min(real, HOURS[name][who] // 2)
+                if rnd.random() < 0.5 and top > 0:
+                    s.add('%sMin%sPerWeek' % (one, half), '100', '<%s>%s</%s>' % (name, who, name) + number(tag, rnd.randint(1, top)))
+            if rnd.random() < 0.1:
+                s.add('%sMin%sPerWeek' % (all_, half), '100', number(tag, 1))
+    for who in s.teachers:
+        if rnd.random() < 0.5:
+            s.add('TeacherMinRealDaysPerWeek', '100', '<Teacher>%s</Teacher>' % who + number('Minimum_Days_Per_Week', rnd.randint(1, min(
+                real, max(1, HOURS['Teacher'][who] // 2)))))
+    if rnd.random() < 0.1:
+        s.add('TeachersMinRealDaysPerWeek', '100', number('Minimum_Days_Per_Week', 1))
+
+
+def filled():
+    """The least hours of a teacher's real day."""
+    for who in s.teachers:
+        if rnd.random() < 0.6:
+            s.add('TeacherMinHoursDailyRealDays', '100', '<Teacher>%s</Teacher>' % who + number('Minimum_Hours_Daily', rnd.choice([2, 2, 3, 4])) + (
+                '<Allow_Empty_Days>true</Allow_Empty_Days>'))
+    if rnd.random() < 0.2:
+        s.add('TeachersMinHoursDailyRealDays', '100', number('Minimum_Hours_Daily', 2) + '<Allow_Empty_Days>true</Allow_Empty_Days>')
+
+
 DO = {'both': lambda: None, 'pairs': lambda: None, 'apart': apart, 'near': near, 'least': least, 'teachers': of_teachers, 'gaps': gaps, 'early': early, 'days': in_days,
       'part': part, 'real': whole, 'runs': runs, 'during': during, 'after': after,
-      'rest': rest, 'unbroken': unbroken, 'span': span, 'long': long, 'loose': loose}
+      'rest': rest, 'unbroken': unbroken, 'span': span, 'long': long, 'loose': loose,
+      'begin': begin, 'floor': floor, 'many': many, 'filled': filled}
 for kind in kinds:
     DO[kind]()
 s.write(sys.argv[1])

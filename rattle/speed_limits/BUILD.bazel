@@ -3,6 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library")
 rattle_library(
     name = "speed_limits",
     visibility = [
+        "//speed_least:__subpackages__",
         "//speed_real:__subpackages__",
         "//speed_search:__subpackages__",
         "//speed_slots:__subpackages__",

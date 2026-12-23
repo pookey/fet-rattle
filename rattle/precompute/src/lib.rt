@@ -39,6 +39,7 @@ use precompute_rooms::{Rooms, wishes};
 use precompute_slots::{Chosen, chosen};
 use precompute_tags::{PerDay, Tags, between, min_daily, ordered, per_day};
 use precompute_internal::weekly::Half;
+use precompute_least::{Hours, LeastWeeks, early, half_days, join, real_days, real_hours};
 use precompute_real::{RealWeeks, all_afternoons, daily, half_gaps, half_rest, no_afternoon_gaps, real_span, runs, student_gaps, teacher_gaps};
 use precompute_weeks::halves::{most, three, two};
 use precompute_weeks::{HalfWeeks, Kind, Weeks, gaps as gaps_of_a_day, intervals, min_days, no_two_days, no, none, rest, span};
@@ -115,6 +116,9 @@ pub struct Dense {
     /// Those on real days, each a morning with the afternoon after it.
     pub teacher_real: RealWeeks,
     pub subgroup_real: RealWeeks,
+    /// Early beginnings, and the least hours and days of mornings, afternoons and real days.
+    pub teacher_least: LeastWeeks,
+    pub subgroup_least: LeastWeeks,
     /// The limits on activity tags, and the sets that some of them are about.
     pub teacher_tags: Tags,
     pub subgroup_tags: Tags,
@@ -176,6 +180,8 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let students_gaps = gaps_of_a_day(internal, &mut students, log)?;
     let students_real_gaps = student_gaps(internal, log)?;
     slots::check_gaps(rules, internal, log)?;
+    let mut subgroup_early = early(internal, false, log)?;
+    join(&mut subgroup_early, &mut students)?;
     let max_days = days::teachers(internal, log)?;
     let no_two = no_two_days(internal, log)?;
     let teachers_three = three(internal, true, log)?;
@@ -185,6 +191,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let teachers_most = MostDays { days: &max_days.max, real: &teachers_real };
     let teacher_hours = hours::teacher_hours(internal, &off, teachers_most, log)?;
     let term_hours = terms::max_hours(rules, internal, &teacher_hours, log)?;
+    let teacher_early = early(internal, true, log)?;
     let (mut gaps_weight, mut gaps_limit) = gaps::teachers(rules, internal, false, log)?;
     let (_, mut gaps_daily) = gaps::teachers(rules, internal, true, log)?;
     let teacher_half_gaps = half_gaps(internal, &mut gaps_daily, &mut gaps_limit, &mut gaps_weight, log)?;
@@ -201,7 +208,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let teacher_run = max_run::teachers(internal, log)?;
     let teacher_tag_max = tags::max(internal, true, &off.breaks, &off.teacher_off, log)?;
     let teachers_min = min_hours::teachers(internal, &teacher_hours, log)?;
-    let teacher_min_days = min_days(internal, &off.breaks, &off.teacher_off, &teacher_hours, &max_days.max, &teachers_min.0, log)?;
+    let teacher_real_hours = real_hours(internal, &teacher_hours, log)?;
+    let teacher_min_days = min_days(internal, &off.breaks, &off.teacher_off, &teacher_hours, &max_days.max, &teachers_min.min, log)?;
+    let teacher_real_days = real_days(internal, &off, &teacher_hours, &teachers_min, &teacher_real_hours, &teachers_real, log)?;
+    let least = Hours { week: &teacher_hours, day: &teachers_min.min, morning: &teachers_min.half.morning, afternoon: &teachers_min.half.afternoon };
+    let teacher_half_days = half_days(internal, true, least, (&teachers_mornings, &teachers_afternoons), log)?;
     let teacher_afternoons = all_afternoons(internal, true, &off, &teacher_hours, log)?;
     let subgroup_max = max_hours::subgroups(internal, &off, &subgroup_hours, &students_days.max, log)?;
     let subgroup_hours_in = intervals(internal, false, Kind::Hours, log)?;
@@ -217,6 +228,13 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     };
     max_hours::check_durations(internal, &teacher_max, &teacher_run, &subgroup_max, &subgroup_run, &tagged, log)?;
     let min_hours = min_hours::subgroups(rules, internal, &off, &subgroup_hours, teachers_min, log)?;
+    let least = Hours {
+        week: &subgroup_hours,
+        day: &min_hours.subgroup_min,
+        morning: &min_hours.subgroup_half.morning,
+        afternoon: &min_hours.subgroup_half.afternoon,
+    };
+    let subgroup_half_days = half_days(internal, false, least, (&students_mornings, &students_afternoons), log)?;
     let subgroup_afternoons = all_afternoons(internal, false, &off, &subgroup_hours, log)?;
     let subgroup_tag_min = min_daily(internal, false, log)?;
     let teacher_tag_min = min_daily(internal, true, log)?;
@@ -292,6 +310,9 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         half_gaps: none(count),
         gaps: students_real_gaps,
     };
+    let teacher_least =
+        LeastWeeks { early: teacher_early, real_hours: teacher_real_hours, real_days: teacher_real_days, half_days: teacher_half_days };
+    let subgroup_least = LeastWeeks { early: subgroup_early, real_hours: none(count), real_days: none(count), half_days: subgroup_half_days };
     let PerDay { sets: tag_sets, teachers: teacher_sets, subgroups: subgroup_sets } = per_day(internal, log)?;
     slots::check_sections(rules, internal, log)?;
     let relations = relations::relations(internal, log)?;
@@ -308,7 +329,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let rooms = wishes::rooms(rules, internal, log)?;
     let places = places::places(rules, internal, shared, &rooms, &off.breaks, log)?;
     wishes::check_hours(rules, internal, &off.breaks, &rooms, log)?;
-    contradictions::check(internal, &min_hours, MostHours { day: &teacher_max, real_day: &teacher_real.hours }, MostHours { day: &subgroup_max, real_day: &subgroup_real.hours }, &teacher_hours, &subgroup_hours, log)?;
+    contradictions::check(internal, &min_hours, &teacher_least.real_hours, MostHours { day: &teacher_max, real_day: &teacher_real.hours }, MostHours { day: &subgroup_max, real_day: &subgroup_real.hours }, &teacher_hours, &subgroup_hours, log)?;
     tags::check_min_and_max(internal, &teacher_tag_min, &teacher_tag_max.0, &subgroup_tag_min, &subgroup_tag_max.0, log)?;
     let teacher_tags = tags::list(
         internal, true, &teacher_tag_max, &teacher_tag_min, teacher_ordered, teacher_between, &tag_sets, &teacher_sets, teacher_changes,
@@ -319,9 +340,9 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let chosen = chosen(internal)?;
     // Two limits compress to the first if there is one, so the first says whether there is any.
     let (subgroup_counted, subgroups_of) =
-        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1, &subgroup_weeks.needed(), &subgroup_halves.needed(), &subgroup_real.needed(), &subgroup_tags.needed, &chosen.needed(false)?, &places.needed(false)], &min_hours.subgroup_weight)?;
+        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1, &subgroup_weeks.needed(), &subgroup_halves.needed(), &subgroup_real.needed(), &subgroup_least.needed(), &subgroup_tags.needed, &chosen.needed(false)?, &places.needed(false)], &min_hours.subgroup_weight)?;
     let (teacher_counted, counted_of) =
-        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed(), &teacher_halves.needed(), &teacher_real.needed(), &teacher_tags.needed, &chosen.needed(true)?, &places.needed(true)])?;
+        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed(), &teacher_halves.needed(), &teacher_real.needed(), &teacher_least.needed(), &teacher_tags.needed, &chosen.needed(true)?, &places.needed(true)])?;
     fixed::check(rules, internal, &off.not_allowed, log)?;
     let limited = order::Days {
         teachers: &max_days,
@@ -392,6 +413,8 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         subgroup_halves,
         teacher_real,
         subgroup_real,
+        teacher_least,
+        subgroup_least,
         teacher_tags,
         subgroup_tags,
         tag_sets,

@@ -1,6 +1,5 @@
 //! Min hours daily above max hours daily, which no timetable can keep.
-//! Original: `generate_pre.cpp`, `checkRelationshipBetweenMinMaxHoursDailyRealDays` (line 27411), new in 7.14.1. Of its five messages for a teacher
-//! the three about min hours daily per real day need constraints that aren't ported.
+//! Original: `generate_pre.cpp`, `checkRelationshipBetweenMinMaxHoursDailyRealDays` (line 27411), new in 7.14.1.
 //! `checkRelationshipBetweenActivityTagMinMaxHoursDailyRealDays` needs constraints that aren't ported.
 
 use crate::max_hours::Two;
@@ -15,6 +14,10 @@ const SUBGROUP: &[u8] = b"Cannot start the generation, because for the subgroup 
 
 const TEACHER_REAL: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily per real day (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
 const SUBGROUP_REAL: &[u8] = b"Cannot start the generation, because for the subgroup %1 you have contradicting constraints: min %2 hours daily and max %3 hours daily per real day (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily can only be 100%, while the weight of the constraints of type max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+
+const REAL: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily per real day and max %3 hours daily per real day (%2 is greater than %3). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily per real day can only be 100%, while the weight of the constraints of type max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+const REAL_AND_DAY: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily per real day and max %3 hours daily (%2 is greater than 2x%3=%4). Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily per real day can only be 100%, while the weight of the constraints of type max hours daily can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
+const BOTH_HALVES: &[u8] = b"Cannot start the generation, because for the teacher %1 you have contradicting constraints: min %2 hours daily per real day and max %3 hours daily (%2 is greater than %3, so the teacher must have two nonempty half days in each nonempty real day), and then this teacher must have min %4 hours daily and max %5 hours daily per real day, and 2x%4=%6 is greater than %5. Please correct and try again!\n\n(Note that the weight of the constraints of type min hours daily and min hours daily per real day can only be 100%, while the weight of the constraints of type max hours daily and max hours daily per real day can have any value from 0% to 100%! In any case, such a combination of constraints is wrong and you need to correct this situation, by modifying or removing one or more constraints from the ones reported above.)";
 
 /// The most hours of a day and of a real day.
 #[derive(Clone, Copy)]
@@ -35,6 +38,43 @@ fn most(max: &Two, i: usize) -> Result<Option<i32>, Stop> {
     })
 }
 
+/// The same, or all these hours if there is no limit or a higher one.
+fn most_or_all(max: &Two, i: usize, hours: usize) -> Result<i32, Stop> {
+    let all = i32::try_from(hours).unwrap_or(i32::MAX);
+    Ok(match most(max, i)? {
+        Some(most) => most.min(all),
+        None => all,
+    })
+}
+
+/// A teacher's min hours of a real day and of a day, 0 or less for none, and the max hours of a day.
+#[derive(Clone, Copy)]
+struct RealDay {
+    real: i32,
+    day: i32,
+    max: i32,
+}
+
+impl RealDay {
+    /// Whether two half days can have enough hours, and not too many if both are needed. `most` are the max hours of a real day.
+    fn fits(self, name: &Text, most: i32, log: &mut Log) -> bool {
+        let RealDay { real, day, max } = self;
+        let (double, both) = (max.saturating_mul(2), day.saturating_mul(2));
+        let mut ok = true;
+        if real > double {
+            ok = false;
+            let message = fill(REAL_AND_DAY, &[name, &write_int(real), &write_int(max), &write_int(double)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+        if real > max && both > most {
+            ok = false;
+            let values: [&[u8]; 6] = [name, &write_int(real), &write_int(max), &write_int(day), &write_int(most), &write_int(both)];
+            log.confirm(true, b"FET warning", fill(BOTH_HALVES, &values), skip_or_next());
+        }
+        ok
+    }
+}
+
 /// Whether `i` can keep both limits. If not, a message says so. A min above the hours of a day was refused before.
 fn fits(message: &[u8], name: &Text, min: i32, max: &Two, i: usize, log: &mut Log) -> Result<bool, Stop> {
     let Some(most) = most(max, i)? else { return Ok(true) };
@@ -46,17 +86,28 @@ fn fits(message: &[u8], name: &Text, min: i32, max: &Two, i: usize, log: &mut Lo
 }
 
 pub fn check(
-    internal: &Internal, min: &MinHours, teacher_max: MostHours, subgroup_max: MostHours, teacher_hours: &Vec<usize>, subgroup_hours: &Vec<usize>, log: &mut Log,
+    internal: &Internal, min: &MinHours, real_min: &Vec<i32>, teacher_max: MostHours, subgroup_max: MostHours, teacher_hours: &Vec<usize>, subgroup_hours: &Vec<usize>, log: &mut Log,
 ) -> Result<(), Stop> {
     let mut ok = true;
     for t in 0..teacher_hours.len() {
         let (Some(name), Some(&least), Some(&weight)) = (internal.teacher_names.get(t), min.teacher_min.get(t), min.teacher_weight.get(t)) else {
             return Err(Stop::Internal(922));
         };
-        if teacher_hours[t] > 0 && weight >= 0 {
+        if teacher_hours[t] == 0 {
+            continue;
+        }
+        let Some(&real) = real_min.get(t) else { return Err(Stop::Internal(924)) };
+        let real_day = RealDay { real, day: if weight >= 0 { least } else { 0 }, max: most_or_all(teacher_max.day, t, internal.hours)? };
+        if weight >= 0 {
             ok = fits(TEACHER, name, least, teacher_max.day, t, log)? && ok;
+        }
+        if real >= 0 {
+            ok = fits(REAL, name, real, teacher_max.real_day, t, log)? && ok;
+        }
+        if weight >= 0 {
             ok = fits(TEACHER_REAL, name, least, teacher_max.real_day, t, log)? && ok;
         }
+        ok = real_day.fits(name, most_or_all(teacher_max.real_day, t, internal.hours.saturating_mul(2))?, log) && ok;
     }
     for s in 0..subgroup_hours.len() {
         let (Some(name), Some(&least), Some(&weight), Some(&empty)) =

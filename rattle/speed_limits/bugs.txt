@@ -44,3 +44,7 @@ src/max_days.rt | if act < p.sizes.acts {\n                self | if act <= p.si
 src/max_days.rt | count: self.count.saturating_add(other.count), | count: self.count + other.count,
 # 5q, real days
 src/rules.rt | if day % 2 == 1 && p.extra.real_weeks.teachers.no_gaps.get(who) == 1 { | if day % 2 == 1 && p.extra.real_weeks.teachers.no_gaps.get(who + 1) == 1 {
+# 5r, the least hours and days, and early beginnings
+src/min_hours.rt | total: sum.total.saturating_add(more) } | total: sum.total + more }
+src/min_hours.rt | (week.day(morning), week.day(afternoon)) | (week.day(morning), week.day(afternoon + 1))
+src/teacher_hours.rt | days: p.extra.weeks.teachers.min_days.get(who), real_days: p.extra.least.teachers.real_days.get(who) | days: p.extra.weeks.teachers.min_days.get(who), real_days: p.extra.least.teachers.real_days.get(place)

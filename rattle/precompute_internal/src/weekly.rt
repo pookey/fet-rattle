@@ -8,7 +8,7 @@ use crate::log::Log;
 use crate::{Internal, Stop, with_description};
 use model::names::Names;
 use model::rules::{Constraint, Rules};
-use model::text::{Text, add, same, text};
+use model::text::{Text, add, fill, same, text};
 use model_schema::kind;
 
 /// Which half days count, in the mode for mornings and afternoons. `Both` are all days, or real days.
@@ -82,6 +82,12 @@ pub enum Weekly {
     /// No limit: at most two mornings, or two afternoons, after each other have activities.
     Two(Half),
     Real(Real),
+    /// The mornings or afternoons that don't begin at the first hour.
+    Early(Half),
+    /// The hours of a morning, an afternoon or a real day that isn't empty, at least. With `true` it can be empty.
+    MinHours(Half, bool),
+    /// The mornings, afternoons or real days with an activity, at least.
+    MinOf(Half),
 }
 
 /// One such constraint.
@@ -116,11 +122,14 @@ enum Type {
     MaxDays(Half),
     Three,
     Two(Half),
+    Early(Half),
+    MinHours(Half),
+    MinOf(Half),
     /// With `true` the field after the number says whether there is an exception.
     Real(Real, bool),
 }
 
-const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 80] = [
+const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 108] = [
     (b"TeacherIntervalMaxDaysPerWeek", true, Some(0), 1, Type::DaysIn(Half::Both)),
     (b"TeachersIntervalMaxDaysPerWeek", true, None, 0, Type::DaysIn(Half::Both)),
     (b"StudentsSetIntervalMaxDaysPerWeek", false, Some(0), 1, Type::DaysIn(Half::Both)),
@@ -201,6 +210,34 @@ const TYPES: [(&[u8], bool, Option<usize>, usize, Type); 80] = [
     (b"TeachersMaxGapsPerWeekForRealDays", true, None, 0, Type::Real(Real::WeekGaps, false)),
     (b"StudentsSetMaxGapsPerWeekForRealDays", false, Some(1), 0, Type::Real(Real::WeekGaps, false)),
     (b"StudentsMaxGapsPerWeekForRealDays", false, None, 0, Type::Real(Real::WeekGaps, false)),
+    (b"TeacherMorningsEarlyMaxBeginningsAtSecondHour", true, Some(1), 0, Type::Early(Half::Morning)),
+    (b"TeacherMinHoursPerMorning", true, Some(0), 1, Type::MinHours(Half::Morning)),
+    (b"TeacherMinMorningsPerWeek", true, Some(0), 1, Type::MinOf(Half::Morning)),
+    (b"TeacherAfternoonsEarlyMaxBeginningsAtSecondHour", true, Some(1), 0, Type::Early(Half::Afternoon)),
+    (b"TeacherMinHoursPerAfternoon", true, Some(0), 1, Type::MinHours(Half::Afternoon)),
+    (b"TeacherMinAfternoonsPerWeek", true, Some(0), 1, Type::MinOf(Half::Afternoon)),
+    (b"TeacherMinHoursDailyRealDays", true, Some(0), 1, Type::MinHours(Half::Both)),
+    (b"TeacherMinRealDaysPerWeek", true, Some(0), 1, Type::MinOf(Half::Both)),
+    (b"TeachersMorningsEarlyMaxBeginningsAtSecondHour", true, None, 0, Type::Early(Half::Morning)),
+    (b"TeachersMinHoursPerMorning", true, None, 0, Type::MinHours(Half::Morning)),
+    (b"TeachersMinMorningsPerWeek", true, None, 0, Type::MinOf(Half::Morning)),
+    (b"TeachersAfternoonsEarlyMaxBeginningsAtSecondHour", true, None, 0, Type::Early(Half::Afternoon)),
+    (b"TeachersMinHoursPerAfternoon", true, None, 0, Type::MinHours(Half::Afternoon)),
+    (b"TeachersMinAfternoonsPerWeek", true, None, 0, Type::MinOf(Half::Afternoon)),
+    (b"TeachersMinHoursDailyRealDays", true, None, 0, Type::MinHours(Half::Both)),
+    (b"TeachersMinRealDaysPerWeek", true, None, 0, Type::MinOf(Half::Both)),
+    (b"StudentsSetMorningsEarlyMaxBeginningsAtSecondHour", false, Some(1), 0, Type::Early(Half::Morning)),
+    (b"StudentsSetMinHoursPerMorning", false, Some(1), 0, Type::MinHours(Half::Morning)),
+    (b"StudentsSetMinMorningsPerWeek", false, Some(0), 1, Type::MinOf(Half::Morning)),
+    (b"StudentsSetAfternoonsEarlyMaxBeginningsAtSecondHour", false, Some(1), 0, Type::Early(Half::Afternoon)),
+    (b"StudentsSetMinHoursPerAfternoon", false, Some(1), 0, Type::MinHours(Half::Afternoon)),
+    (b"StudentsSetMinAfternoonsPerWeek", false, Some(0), 1, Type::MinOf(Half::Afternoon)),
+    (b"StudentsMorningsEarlyMaxBeginningsAtSecondHour", false, None, 0, Type::Early(Half::Morning)),
+    (b"StudentsMinHoursPerMorning", false, None, 0, Type::MinHours(Half::Morning)),
+    (b"StudentsMinMorningsPerWeek", false, None, 0, Type::MinOf(Half::Morning)),
+    (b"StudentsAfternoonsEarlyMaxBeginningsAtSecondHour", false, None, 0, Type::Early(Half::Afternoon)),
+    (b"StudentsMinHoursPerAfternoon", false, None, 0, Type::MinHours(Half::Afternoon)),
+    (b"StudentsMinAfternoonsPerWeek", false, None, 0, Type::MinOf(Half::Afternoon)),
 ];
 
 fn shape(c: &Constraint) -> Option<Shape> {
@@ -248,6 +285,16 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
                 Type::Gaps => Weekly::Gaps,
                 Type::MinDays => Weekly::MinDays,
                 Type::MaxDays(half) => Weekly::MaxDays(half),
+                Type::MinOf(half) => Weekly::MinOf(half),
+                Type::Early(half) => Weekly::Early(half),
+                Type::MinHours(half) => {
+                    let empty = flag(c, if shape.name.is_some() { 2 } else { 1 })?;
+                    if shape.teachers && !empty {
+                        refuse_no_empty(rules, c, half, shape.name.is_some(), log);
+                        return Ok(None);
+                    }
+                    Weekly::MinHours(half, empty)
+                }
                 Type::Real(real, exception) => Weekly::Real(with_exception(real, exception && flag(c, second)?)),
                 Type::Rest => rest(internal, flag(c, if shape.teachers || shape.name.is_none() { second } else { 2 })?)?,
                 _ => Weekly::Span(shape.teachers && flag(c, second)?),
@@ -274,6 +321,20 @@ pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint
         subgroups.clone()
     };
     Ok(Some(Kept::Weekly(Limit { what, teachers: shape.teachers, who: Some((of.clone(), list)), most })))
+}
+
+const NO_EMPTY: &[u8] = b"Cannot generate a timetable with a constraint %1 min hours %2 with allow empty %3=false. Please modify it, so that it allows empty %3. If you need a facility like that, please use constraint %1 min %3 per week\n\nConstraint is:\n";
+
+/// The original's message for a teacher whose mornings, afternoons or days must not be empty.
+fn refuse_no_empty(rules: &Rules, c: &Constraint, half: Half, one: bool, log: &mut Log) {
+    let whose: &[u8] = if one { b"teacher" } else { b"teachers" };
+    let (per, what): (&[u8], &[u8]) = match half {
+        Half::Morning => (b"per morning", b"mornings"),
+        Half::Afternoon => (b"per afternoon", b"afternoons"),
+        Half::Both => (b"daily for real days", b"days"),
+    };
+    let description = model_describe::long(rules, c);
+    log.inform(true, b"FET warning", with_description(&fill(NO_EMPTY, &[whose, per, what]), &description));
 }
 
 fn with_exception(real: Real, exception: bool) -> Real {
@@ -307,6 +368,12 @@ fn set_type(kind: Type) -> &'static [u8] {
         Type::MaxDays(Half::Afternoon) => b"students set max afternoons per week",
         Type::Three => b"students set max three consecutive days",
         Type::Real(real, _) => set_type_of_real_days(real),
+        Type::Early(Half::Morning) => b"students set mornings early",
+        Type::Early(_) => b"students set afternoons early",
+        Type::MinHours(Half::Morning) => b"students set min hours per morning",
+        Type::MinHours(_) => b"students set min hours per afternoon",
+        Type::MinOf(Half::Morning) => b"students set min mornings per week",
+        Type::MinOf(_) => b"students set min afternoons per week",
         Type::MinDays | Type::NoTwoDays | Type::Two(_) => b"",
     }
 }

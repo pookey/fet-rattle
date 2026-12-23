@@ -7,6 +7,7 @@
 #![total]
 
 pub mod contradictions;
+pub mod half_hours;
 pub mod max_hours;
 pub mod max_run;
 pub mod min_hours;

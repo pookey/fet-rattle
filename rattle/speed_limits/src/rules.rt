@@ -42,3 +42,37 @@ pub fn rules_of(p: &Problem, who: usize, max: usize) -> Rules
         gaps_limit: signed(students.gaps_limit.get(who)),
     }
 }
+
+/// The least hours of a morning, an afternoon and a day that aren't empty, 1 without a limit: `mhd` in the original. Only the mode for mornings
+/// and afternoons has different ones for the halves.
+#[derive(Clone, Copy)]
+pub struct Floors {
+    pub morning: i64,
+    pub afternoon: i64,
+    pub day: i64,
+}
+
+pub const ONE_EACH: Floors = Floors { morning: 1, afternoon: 1, day: 1 };
+
+pub fn teacher_floors(p: &Problem, who: usize) -> Floors
+    requires { who < p.now.sizes.teachers }
+{
+    let min = &p.extra.min;
+    floors(p.extra.modes.halves.used, min.teacher0.get(who), p.extra.least.teachers.afternoon_hours.get(who), min.teacher1.get(who))
+}
+
+pub fn group_floors(p: &Problem, who: usize) -> Floors
+    requires { who < p.now.sizes.subgroups }
+{
+    let min = &p.extra.min;
+    floors(p.extra.modes.halves.used, min.subgroup0.get(who), p.extra.least.subgroups.afternoon_hours.get(who), min.subgroup1.get(who))
+}
+
+fn floors(halves: bool, morning: usize, afternoon: usize, day: usize) -> Floors {
+    let day = if day == NONE { 1 } else { int(day) };
+    Floors {
+        morning: if halves && morning != NONE { int(morning) } else { day },
+        afternoon: if halves && afternoon != NONE { int(afternoon) } else { day },
+        day,
+    }
+}

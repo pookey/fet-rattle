@@ -69,3 +69,5 @@ src/limited.rt | if p.extra.modes.halves.both.get(p.teachers_of.get(place)) != N
 src/limited.rt | || p.extra.half_weeks.teachers.limits(who) | || p.extra.half_weeks.teachers.limits(who + 1)
 # 5q, real days
 src/limited.rt | p.extra.real_weeks.teachers.limits(who) | p.extra.real_weeks.subgroups.limits(who)
+# 5r, the least hours and days, and early beginnings
+src/limited.rt | p.extra.least.teachers.limits(who) | p.extra.least.subgroups.limits(who)

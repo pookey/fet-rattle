@@ -1,0 +1,66 @@
+//! The least hours of a teacher's real day.
+//! Original: `generate.cpp`, `randomSwap`, "teachers min hours daily real days" (line 32854).
+
+use crate::need::{Need, Real};
+use speed_limits::Week;
+use speed_limits::rules::int;
+
+/// The gaps that raising each real day to its least hours can't fill, the hours, and the real days that aren't empty.
+#[derive(Clone, Copy)]
+struct Sum {
+    rest: i64,
+    total: i64,
+    used: i64,
+}
+
+/// The hours of a half and its gaps. Those above the limit count as hours.
+#[derive(Clone, Copy)]
+struct Half {
+    hours: i64,
+    gaps: i64,
+}
+
+/// Whether the teacher has the hours, and with a limit on the gaps of the week not too many gaps then.
+pub fn fits(need: Need, week: &Week) -> bool {
+    let real = need.real;
+    let mut sum = Sum { rest: 0, total: 0, used: 0 };
+    for one in 0..week.sizes.days / 2 {
+        let morning = one.saturating_mul(2);
+        let afternoon = morning.saturating_add(1);
+        if morning < week.sizes.days && afternoon < week.sizes.days {
+            let (first, second) = (half(week.day(morning), real.gaps.0), half(week.day(afternoon), real.gaps.1));
+            sum = add(need, sum, first, second);
+        }
+    }
+    let each = if real.halves { i64::max(real.least, need.floors.day) } else { real.least };
+    let total = sum.total.saturating_add(i64::max(0, real.days.saturating_sub(sum.used)).saturating_mul(each));
+    total <= need.hours && (!real.weekly || sum.rest.saturating_add(total) <= need.hours.saturating_add(real.week_gaps))
+}
+
+fn half(day: (usize, usize, usize), allowed: usize) -> Half
+    requires { (day.0 < 65) × (day.1 < 65) }
+{
+    let over = day.1.saturating_sub(allowed);
+    Half { hours: int(day.0.saturating_add(over)), gaps: int(day.1.saturating_sub(over)) }
+}
+
+/// With a limit on the gaps of the week, the least hours of each half don't count here.
+fn add(need: Need, sum: Sum, first: Half, second: Half) -> Sum {
+    let real = need.real;
+    let hours = first.hours.saturating_add(second.hours);
+    if hours <= 0 {
+        return sum;
+    }
+    let used = sum.used.saturating_add(1);
+    let whole = i64::max(hours, real.least);
+    if real.weekly {
+        let rest = first.gaps.saturating_add(second.gaps).saturating_sub(whole.saturating_sub(hours));
+        return Sum { rest: sum.rest.saturating_add(i64::max(0, rest)), total: sum.total.saturating_add(whole), used };
+    }
+    let halves = if real.halves { raise(first, need.floors.morning).saturating_add(raise(second, need.floors.afternoon)) } else { 0 };
+    Sum { rest: 0, total: sum.total.saturating_add(i64::max(whole, halves)), used }
+}
+
+fn raise(half: Half, least: i64) -> i64 {
+    if half.hours > 0 { i64::max(half.hours, least) } else { 0 }
+}

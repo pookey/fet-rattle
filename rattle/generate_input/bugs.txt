@@ -106,3 +106,8 @@ src/half_weeks.rt | let teachers = HalfWeekly::read(from, sizes.teachers)?; | le
 src/real_weeks.rt | let no_gaps = from.row(count, 2)?; | let no_gaps = from.row(count, 3)?;
 src/real_weeks.rt | let subgroups = RealWeekly::read(from, sizes.subgroups)?; | let subgroups = RealWeekly::read(from, sizes.teachers)?;
 src/real_weeks.rt | hours: Two::none(count), | hours: Two::none(0),
+# 5r, the least hours and days, and early beginnings
+src/least.rt | let empty_mornings = from.row(count, 2)?; | let empty_mornings = from.row(count, 3)?;
+src/least.rt | let real_days = from.limits(count, ANY)?; | let real_days = from.limits(count + 1, ANY)?;
+src/least.rt | let subgroups = Least::read(from, sizes.subgroups)?; | let subgroups = Least::read(from, sizes.teachers)?;
+src/least.rt | early_mornings: Row::new(count, ANY, NONE), | early_mornings: Row::new(0, ANY, NONE),

@@ -1,0 +1,262 @@
+//! Teachers' min real days per week, and teachers' and students' min mornings and min afternoons per week.
+//! Original: `generate_pre.cpp`, `computeTeachersMinRealDaysPerWeek` (line 10979), `computeTeachersMinMorningsAfternoonsPerWeek` (11513) and
+//! `computeStudentsMinMorningsAfternoonsPerWeek` (12003).
+
+use model::number::{digits, write_int};
+use model::text::{Text, fill};
+use precompute_daily::min_hours::TeacherMin;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::{Half, Limit, Weekly};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_limits::days::free_per_day;
+use precompute_limits::times::Off;
+use precompute_weeks::{at, count, count_acts, names, none, places};
+
+/// For each teacher or subgroup the least mornings and afternoons with an activity, -1 for none.
+#[derive(Drop)]
+pub struct MinDays {
+    pub mornings: Vec<i32>,
+    pub afternoons: Vec<i32>,
+}
+
+/// The hours that these people have in the week, and at least on a day, in a morning and in an afternoon with any.
+#[derive(Clone, Copy)]
+pub struct Hours<'a> {
+    pub week: &'a Vec<usize>,
+    pub day: &'a Vec<i32>,
+    pub morning: &'a Vec<i32>,
+    pub afternoon: &'a Vec<i32>,
+}
+
+const WEIGHT: &[u8] = b"Cannot optimize, because you have constraint %1 with weight (percentage) below 100. Please make weight 100% and try again";
+const LONG: &[u8] = b"Cannot optimize, because you have constraint %1 with %2 min %3 per week, and the number of working %4 per week is only %5. Please correct and try again";
+const FEW: &[u8] = b"Cannot optimize because for %1 %2 you have min %3 per week %4 and %5 has only %6 activities - impossible. Please correct and try again.";
+const SHORT: &[u8] = b"Cannot optimize because for %1 %2 you have min %3 per week %4 and min hours %5 %6 and %7 has only %8 working hours - impossible. Please correct and try again.";
+const MOST: &[u8] = b"Cannot optimize because for %1 %2 you have min %3 per week %4 > max %3 per week %5 - impossible (min %6 must be <= max %6). Please correct and try again.";
+const FREE_MIN: &[u8] = b"Cannot optimize because for teacher %1 you have min real days per week %2 and only %3 available days considering breaks and not available and min hours daily for this teacher. Please correct and try again.";
+const FREE_REAL: &[u8] = b"Cannot optimize because for teacher %1 you have min real days per week %2 and only %3 available days considering breaks and not available and min hours daily for real days for this teacher. Please correct and try again.";
+const FREE: &[u8] = b"Cannot optimize because for teacher %1 you have min real days per week %2 and only %3 available days considering breaks and not available for this teacher. Please correct and try again.";
+
+/// Whose and what days the messages are about.
+#[derive(Clone, Copy)]
+struct About {
+    teachers: bool,
+    what: &'static [u8],
+}
+
+impl About {
+    fn new(teachers: bool, half: Half) -> About {
+        let what: &'static [u8] = match half {
+            Half::Morning => b"mornings",
+            Half::Afternoon => b"afternoons",
+            Half::Both => b"real days",
+        };
+        About { teachers, what }
+    }
+
+    fn who(self) -> &'static [u8] {
+        if self.teachers { b"teacher" } else { b"subgroup" }
+    }
+
+    fn pronoun(self) -> &'static [u8] {
+        if self.teachers { b"he/she" } else { b"it" }
+    }
+}
+
+/// How the messages name the constraint.
+fn title(limit: &Limit, what: &[u8]) -> Text {
+    match (&limit.who, limit.teachers) {
+        (Some((name, _)), true) => fill(b"teacher min %1 per week for teacher %2", &[what, name]),
+        (Some((name, _)), false) => fill(b"students set min %1 per week for students set %2", &[what, name]),
+        (None, true) => fill(b"teachers min %1 per week", &[what]),
+        (None, false) => fill(b"students min %1 per week", &[what]),
+    }
+}
+
+/// Raises the least days of the people of one constraint. False if its weight or its number is wrong.
+fn raise(internal: &Internal, limit: &Limit, weight: u32, about: About, out: &mut Vec<i32>, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    if weight as i64 != FULL {
+        ok = false;
+        log.confirm(true, b"FET warning", fill(WEIGHT, &[&title(limit, about.what)]), skip_or_next());
+    }
+    let halves = internal.days / 2;
+    if limit.most > 0 && (limit.most as u64) > (halves as u64) {
+        ok = false;
+        let days: &[u8] = if let Weekly::MinOf(Half::Both) = limit.what { b"days" } else { about.what };
+        let message = fill(LONG, &[&title(limit, about.what), &write_int(limit.most), days, about.what, &digits(halves as u64)]);
+        log.confirm(true, b"FET warning", message, skip_or_next());
+    }
+    for &i in &places(&limit.who, out.len()) {
+        let Some(least) = out.get_mut(i) else { return Err(Stop::Internal(1621)) };
+        *least = (*least).max(limit.most);
+    }
+    Ok(ok)
+}
+
+/// Someone's least days, activities and hours.
+#[derive(Clone, Copy)]
+struct Room<'a> {
+    name: &'a Text,
+    days: i32,
+    acts: usize,
+    hours: usize,
+}
+
+impl Room<'_> {
+    fn has_acts(self, about: About, log: &mut Log) -> bool {
+        if self.days < 0 || (self.days as u64) <= (self.acts as u64) {
+            return true;
+        }
+        let values: [&[u8]; 6] = [about.who(), self.name, about.what, &write_int(self.days), about.pronoun(), &digits(self.acts as u64)];
+        log.confirm(true, b"FET warning", fill(FEW, &values), skip_or_next());
+        false
+    }
+
+    /// `per` is how the message calls the least hours.
+    fn has_hours(self, about: About, least: i32, per: &[u8], log: &mut Log) -> bool {
+        if least < 0 || self.days < 0 || (self.days as u64).saturating_mul(least as u64) <= (self.hours as u64) {
+            return true;
+        }
+        let values: [&[u8]; 8] =
+            [about.who(), self.name, about.what, &write_int(self.days), per, &write_int(least), about.pronoun(), &digits(self.hours as u64)];
+        log.confirm(true, b"FET warning", fill(SHORT, &values), skip_or_next());
+        false
+    }
+}
+
+fn room<'a>(internal: &'a Internal, teachers: bool, i: usize, days: i32, acts: &Vec<usize>, hours: &Vec<usize>) -> Result<Room<'a>, Stop> {
+    let (Some(name), Some(&acts), Some(&hours)) = (names(internal, teachers).get(i), acts.get(i), hours.get(i)) else {
+        return Err(Stop::Internal(1622));
+    };
+    Ok(Room { name, days, acts, hours })
+}
+
+/// Whether the least days are at most the most ones.
+fn fits_most(name: &Text, about: About, least: i32, most: i32, log: &mut Log) -> bool {
+    if least < 0 || most < 0 || most >= least {
+        return true;
+    }
+    let short: &[u8] = if let b"real days" = about.what { b"days" } else { about.what };
+    let message = fill(MOST, &[about.who(), name, about.what, &write_int(least), &write_int(most), short]);
+    log.confirm(true, b"FET warning", message, skip_or_next());
+    false
+}
+
+/// `teachersMinRealDaysPerWeekMinDays`. `min` are the teachers' min hours daily and `real_hours` those of a real day, and `most` the max real days.
+pub fn real_days(
+    internal: &Internal, off: &Off, hours: &Vec<usize>, min: &TeacherMin, real_hours: &Vec<i32>, most: &Vec<i32>, log: &mut Log,
+) -> Result<Vec<i32>, Stop> {
+    let n = internal.teachers;
+    let about = About::new(true, Half::Both);
+    let mut out = none(n);
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let Weekly::MinOf(Half::Both) = limit.what else { continue };
+        ok = raise(internal, limit, used.weight, about, &mut out, log)? && ok;
+    }
+    let acts = count_acts(internal, true)?;
+    for t in 0..n {
+        let days = at(&out, t)?;
+        if days >= 0 {
+            let room = room(internal, true, t, days, &acts, hours)?;
+            ok = room.has_acts(about, log) && ok;
+            ok = room.has_hours(about, at(&min.min, t)?, b"daily", log) && ok;
+            ok = room.has_hours(about, at(real_hours, t)?, b"daily per real day", log) && ok;
+        }
+    }
+    for t in 0..n {
+        let days = at(&out, t)?;
+        let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1623)) };
+        if days >= 0 {
+            ok = fits_most(name, about, days, at(most, t)?, log) && ok;
+            ok = has_free_days(internal, off, min, at(real_hours, t)?, t, days, log)? && ok;
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// Whether so many days have enough free hours. As in the original, each half of a real day counts as a day, and then whole real days are looked
+/// at too.
+fn has_free_days(internal: &Internal, off: &Off, min: &TeacherMin, real_hours: i32, t: usize, days: i32, log: &mut Log) -> Result<bool, Stop> {
+    let (Some(name), Some(off_days)) = (internal.teacher_names.get(t), off.teacher_off.get(t)) else { return Err(Stop::Internal(1624)) };
+    let (day, morning) = (at(&min.min, t)?, at(&min.half.morning, t)?);
+    let free = free_per_day(&off.breaks, off_days)?;
+    let (mut open, mut open_real): (i32, i32) = (0, 0);
+    let mut in_morning: i64 = 0;
+    for d in 0..free.len() {
+        if free[d] >= one_or(if d % 2 == 1 { day } else { morning }) {
+            open = open.saturating_add(1);
+        }
+        if d % 2 == 0 {
+            in_morning = free[d];
+        } else if in_morning.saturating_add(free[d]) >= one_or(real_hours) {
+            open_real = open_real.saturating_add(1);
+        }
+    }
+    let mut ok = true;
+    for (open, message) in [(open, if day >= 0 { FREE_MIN } else { FREE }), (open_real, if real_hours >= 0 { FREE_REAL } else { FREE })] {
+        if open < days {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(message, &[name, &write_int(days), &write_int(open)]), skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
+/// A limit, or 1 if there is none.
+fn one_or(limit: i32) -> i64 {
+    if limit >= 0 { limit as i64 } else { 1 }
+}
+
+/// The least mornings and afternoons of the teachers or the subgroups. `most` are their max mornings and max afternoons.
+pub fn half_days(
+    internal: &Internal, teachers: bool, hours: Hours, most: (&Vec<i32>, &Vec<i32>), log: &mut Log,
+) -> Result<MinDays, Stop> {
+    let n = count(internal, teachers);
+    let (morning, afternoon) = (About::new(teachers, Half::Morning), About::new(teachers, Half::Afternoon));
+    let mut out = MinDays { mornings: none(n), afternoons: none(n) };
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        if limit.teachers != teachers {
+            continue;
+        }
+        match limit.what {
+            Weekly::MinOf(Half::Morning) => ok = raise(internal, limit, used.weight, morning, &mut out.mornings, log)? && ok,
+            Weekly::MinOf(Half::Afternoon) => ok = raise(internal, limit, used.weight, afternoon, &mut out.afternoons, log)? && ok,
+            _ => {}
+        }
+    }
+    let acts = count_acts(internal, teachers)?;
+    for i in 0..n {
+        let day = at(hours.day, i)?;
+        let mornings = room(internal, teachers, i, at(&out.mornings, i)?, &acts, hours.week)?;
+        ok = has_room(mornings, morning, day, at(hours.morning, i)?, b"per morning", log) && ok;
+        let afternoons = room(internal, teachers, i, at(&out.afternoons, i)?, &acts, hours.week)?;
+        ok = has_room(afternoons, afternoon, day, at(hours.afternoon, i)?, b"per afternoon", log) && ok;
+    }
+    for i in 0..n {
+        let Some(name) = names(internal, teachers).get(i) else { return Err(Stop::Internal(1625)) };
+        ok = fits_most(name, morning, at(&out.mornings, i)?, at(most.0, i)?, log) && ok;
+    }
+    for i in 0..n {
+        let Some(name) = names(internal, teachers).get(i) else { return Err(Stop::Internal(1626)) };
+        ok = fits_most(name, afternoon, at(&out.afternoons, i)?, at(most.1, i)?, log) && ok;
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+fn has_room(room: Room, about: About, day: i32, half: i32, per: &[u8], log: &mut Log) -> bool {
+    if room.days < 0 {
+        return true;
+    }
+    let mut ok = room.has_acts(about, log);
+    ok = room.has_hours(about, day, b"daily", log) && ok;
+    if half > day {
+        ok = room.has_hours(about, half, per, log) && ok;
+    }
+    ok
+}

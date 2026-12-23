@@ -1,8 +1,9 @@
 //! Min hours daily, for teachers and for students.
 //! Original: `generate_pre.cpp`, `computeTeachersMinHoursDaily` (line 10049) and `computeSubgroupsMinHoursDaily` (6827), without
-//! the limits per morning and per afternoon. Without those index 0 of each array is a copy of index 1, so it is kept once here. The original's
+//! the limits per morning and per afternoon, which `half_hours.rt` adds. The original's
 //! "two constraints" message can't come, since every weight is 100% by then.
 
+use crate::half_hours::{HalfHours, half_hours};
 use precompute_limits::times::Off;
 use precompute_limits::FULL;
 use model::number::{digits, write_int};
@@ -20,6 +21,8 @@ pub struct MinHours {
     pub subgroup_weight: Vec<i64>,
     /// `subgroupsMinHoursDailyAllowEmptyDays`.
     pub subgroup_empty: Vec<bool>,
+    pub teacher_half: HalfHours,
+    pub subgroup_half: HalfHours,
 }
 
 fn count(n: usize) -> Text {
@@ -41,8 +44,16 @@ fn raise_teacher(min: &mut Vec<i32>, weight: &mut Vec<i64>, t: usize, limit: i32
     Ok(())
 }
 
-/// `teachersMinHoursDailyMinHours` and `teachersMinHoursDailyPercentages`, with the hours of each teacher.
-pub fn teachers(internal: &Internal, teacher_hours: &Vec<usize>, log: &mut Log) -> Result<(Vec<i32>, Vec<i64>), Stop> {
+/// What the teachers have: `teachersMinHoursDailyMinHours`, `teachersMinHoursDailyPercentages`, and what `half_hours.rt` adds.
+#[derive(Drop)]
+pub struct TeacherMin {
+    pub min: Vec<i32>,
+    pub weight: Vec<i64>,
+    pub half: HalfHours,
+}
+
+/// Those, checked with the hours of each teacher.
+pub fn teachers(internal: &Internal, teacher_hours: &Vec<usize>, log: &mut Log) -> Result<TeacherMin, Stop> {
     let mut min: Vec<i32> = Vec::new();
     let mut weight: Vec<i64> = Vec::new();
     for _ in 0..internal.teachers {
@@ -83,6 +94,8 @@ pub fn teachers(internal: &Internal, teacher_hours: &Vec<usize>, log: &mut Log) 
             }
         }
     }
+    let (half, are_good) = half_hours(internal, true, &min, log)?;
+    ok = are_good && ok;
     for t in 0..internal.teachers {
         let (Some(&m), Some(&w), Some(&n), Some(name)) = (min.get(t), weight.get(t), teacher_hours.get(t), internal.teacher_names.get(t))
         else { return Err(Stop::Internal(903)) };
@@ -94,7 +107,7 @@ pub fn teachers(internal: &Internal, teacher_hours: &Vec<usize>, log: &mut Log) 
     if !ok {
         return Err(Stop::Refused);
     }
-    Ok((min, weight))
+    Ok(TeacherMin { min, weight, half })
 }
 
 const S_WEIGHT: &[u8] = b"Cannot optimize for students, because the constraint of type min hours daily relating to students has no 100% weight. Please modify your data accordingly and try again";
@@ -103,6 +116,7 @@ const SET_WEIGHT: &[u8] = b"Cannot optimize for students set %1, because the con
 const SET_HOURS: &[u8] = b"Cannot optimize, because you have constraint students set min hours daily for students set %1 with %2 min hours daily, and the number of working hours per day is only %3. Please correct and try again";
 const TWO: &[u8] = b"Cannot optimize for subgroup %1, because there are two constraints of type min hours daily relating to it, and the weight percentage is higher on the constraint with less minimum hours. You are allowed only to have for each subgroup the most important constraint with maximum weight percentage and largest minimum hours daily allowed. Please modify your data accordingly and try again";
 const FEW: &[u8] = b"For subgroup %1 you have too few activities to respect the constraint(s) of type min hours daily (the constraint(s) do not allow empty days). Please modify your data accordingly and try again.";
+const FEW_IN_HALF: &[u8] = b"For subgroup %1 you have too few activities to respect the constraint(s) of type min hours per %2 (the constraint(s) do not allow empty %2s). Please modify your data accordingly and try again.";
 const ON_DAY: &[u8] = b"The constraint(s) of type min hours daily cannot be respected for subgroup %1 (the constraint(s) do not allow empty days) on day %2, because of students set not available and/or break. Please modify your data accordingly and try again";
 const S_TOTAL: &[u8] = b"Cannot optimize, because you have constraint students min %1 hours daily for subgroup %2 (the constraint allows empty days). This subgroup has in total only %3 hours per week, so impossible constraint. Please correct and try again";
 const AT_LEAST_TWO: &[u8] = b"Cannot optimize, because you have constraint students min %1 hours daily for subgroup %2 and the constraint allows empty days. The number of min hours daily should be at least 2, to make a non-trivial constraint. Please correct and try again";
@@ -212,14 +226,37 @@ fn check_subgroup(rules: &Rules, internal: &Internal, off: &Off, m: &MinHours, s
     Ok(ok)
 }
 
+/// Whether the subgroup has the hours for all mornings and for all afternoons, if they can't be empty (line 7425).
+fn check_halves(internal: &Internal, half: &HalfHours, s: usize, hours: usize, log: &mut Log) -> Result<bool, Stop> {
+    let halves: [(&[u8], &Vec<i32>, &Vec<bool>); 2] =
+        [(b"morning", &half.morning, &half.empty_mornings), (b"afternoon", &half.afternoon, &half.empty_afternoons)];
+    let mut ok = true;
+    for (what, min, empty) in halves {
+        let (Some(&min), Some(&empty), Some(name)) = (min.get(s), empty.get(s), internal.students.subgroups.get(s))
+        else { return Err(Stop::Internal(911)) };
+        if min >= 0 && !empty && (internal.days as u64 / 2).saturating_mul(min as u64) > hours as u64 {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(FEW_IN_HALF, &[name, what]), skip_or_next());
+        }
+    }
+    Ok(ok)
+}
+
 /// `subgroupsMinHoursDailyMinHours`, `subgroupsMinHoursDailyPercentages` and `subgroupsMinHoursDailyAllowEmptyDays`, added
 /// to the teachers' `MinHours`.
-pub fn subgroups(rules: &Rules, internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, teachers: (Vec<i32>, Vec<i64>), log: &mut Log)
+pub fn subgroups(rules: &Rules, internal: &Internal, off: &Off, subgroup_hours: &Vec<usize>, teachers: TeacherMin, log: &mut Log)
     -> Result<MinHours, Stop>
 {
-    let (teacher_min, teacher_weight) = teachers;
-    let mut m = MinHours { teacher_min, teacher_weight, subgroup_min: Vec::new(), subgroup_weight: Vec::new(), subgroup_empty: Vec::new() };
     let n = internal.students.subgroups.len();
+    let mut m = MinHours {
+        teacher_min: teachers.min,
+        teacher_weight: teachers.weight,
+        subgroup_min: Vec::new(),
+        subgroup_weight: Vec::new(),
+        subgroup_empty: Vec::new(),
+        teacher_half: teachers.half,
+        subgroup_half: HalfHours::none(n),
+    };
     for _ in 0..n {
         m.subgroup_min.push(-1);
         m.subgroup_weight.push(-1);
@@ -245,9 +282,13 @@ pub fn subgroups(rules: &Rules, internal: &Internal, off: &Off, subgroup_hours: 
             }
         }
     }
+    let (half, are_good) = half_hours(internal, false, &m.subgroup_min, log)?;
+    m.subgroup_half = half;
+    ok = are_good && ok;
     for s in 0..n {
         let Some(&hours) = subgroup_hours.get(s) else { return Err(Stop::Internal(910)) };
         ok = check_subgroup(rules, internal, off, &m, s, hours, log)? && ok;
+        ok = check_halves(internal, &m.subgroup_half, s, hours, log)? && ok;
     }
     if !ok {
         return Err(Stop::Refused);

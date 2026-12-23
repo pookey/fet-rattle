@@ -1,0 +1,61 @@
+//! Teachers' min hours of a real day that isn't empty.
+//! Original: `generate_pre.cpp`, `computeTeachersMinHoursDailyRealDays` (line 10486).
+
+use model::number::{digits, write_int};
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::{Half, Weekly};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_weeks::{at, name_in, none, places};
+
+const WEIGHT: &[u8] = b"Cannot optimize, because you have constraint teacher min hours daily for real days for teacher %1 with weight (percentage) below 100. Starting with FET version 5.4.0 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const LONG: &[u8] = b"Cannot optimize, because you have constraint teacher min hours daily for real days for teacher %1 with %2 min hours daily, and the number of working hours per real day is only %3. Please correct and try again";
+const ALL_WEIGHT: &[u8] = b"Cannot optimize, because you have constraint teachers min hours daily for real days with weight (percentage) below 100. Starting with FET version 5.4.0 it is only possible to use 100% weight for such constraints. Please make weight 100% and try again";
+const ALL_LONG: &[u8] = b"Cannot optimize, because you have constraint teachers min hours daily for real days with %1 min hours daily, and the number of working hours per real day is only %2. Please correct and try again";
+const TOTAL: &[u8] = b"Cannot optimize, because you have constraint teacher min %1 hours daily for real days for teacher %2 (the constraint allows empty days). This teacher has in total only %3 hours per week, so impossible constraint. Please correct and try again";
+const TWO: &[u8] = b"Cannot optimize, because you have constraint teacher min %1 hours daily for real days for teacher %2 (the constraint allows empty days). The number of min hours daily for real days should be at least 2, to make a non-trivial constraint. Please correct and try again";
+
+/// `teachersMinHoursDailyRealDaysMinHours`, -1 for none.
+pub fn real_hours(internal: &Internal, teacher_hours: &Vec<usize>, log: &mut Log) -> Result<Vec<i32>, Stop> {
+    let n = internal.teachers;
+    let mut out = none(n);
+    let mut ok = true;
+    let hours = (internal.hours as u64).saturating_mul(2);
+    for used in &internal.time {
+        let Kept::Weekly(limit) = &used.kept else { continue };
+        let Weekly::MinHours(Half::Both, _) = limit.what else { continue };
+        let name = name_in(&limit.who);
+        if used.weight as i64 != FULL {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(if limit.who.is_some() { WEIGHT } else { ALL_WEIGHT }, &[&name]), skip_or_next());
+        }
+        if limit.most > 0 && (limit.most as u64) > hours {
+            ok = false;
+            let (min, hours) = (write_int(limit.most), digits(hours));
+            let message = if limit.who.is_some() { fill(LONG, &[&name, &min, &hours]) } else { fill(ALL_LONG, &[&min, &hours]) };
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+        for &t in &places(&limit.who, n) {
+            let Some(least) = out.get_mut(t) else { return Err(Stop::Internal(1611)) };
+            *least = (*least).max(limit.most);
+        }
+    }
+    for t in 0..n {
+        let (min, Some(&hours), Some(name)) = (at(&out, t)?, teacher_hours.get(t), internal.teacher_names.get(t)) else {
+            return Err(Stop::Internal(1612));
+        };
+        if min < 0 {
+            continue;
+        }
+        if hours > 0 && (min as u64) > (hours as u64) {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(TOTAL, &[&write_int(min), name, &digits(hours as u64)]), skip_or_next());
+        }
+        if min < 2 {
+            ok = false;
+            log.confirm(true, b"FET warning", fill(TWO, &[&write_int(min), name]), skip_or_next());
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}

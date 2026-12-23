@@ -1,0 +1,60 @@
+//! Early beginnings and the least hours and days of mornings, afternoons and real days, which only the mode for mornings and afternoons has: steps of
+//! `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which. The least hours of a morning and of an afternoon are in
+//! `precompute_daily`, since the original looks at them with those of a day.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod days;
+mod early;
+mod hours;
+
+pub use days::{Hours, MinDays, half_days, real_days};
+pub use early::{Early, early, join};
+pub use hours::real_hours;
+
+use precompute_daily::half_hours::HalfHours;
+
+/// What teachers or subgroups are limited to, -1 for no limit.
+#[derive(Drop)]
+pub struct LeastWeeks {
+    /// The most mornings and afternoons that don't begin at the first hour.
+    pub early: Early,
+    /// The least hours of a real day that isn't empty, and the least real days with an activity. Only for teachers.
+    pub real_hours: Vec<i32>,
+    pub real_days: Vec<i32>,
+    /// The least mornings and afternoons with an activity.
+    pub half_days: MinDays,
+}
+
+impl LeastWeeks {
+    /// For each one 0 if there is a limit that needs its timetable (`mustComputeTimetable...`), else -1. All of them do.
+    pub fn needed(&self) -> Vec<i32> {
+        let mut out = Vec::new();
+        for i in 0..self.real_hours.len() {
+            let mut any = false;
+            for limits in [&self.early.mornings, &self.early.afternoons, &self.real_hours, &self.real_days, &self.half_days.mornings, &self.half_days.afternoons] {
+                if let Some(&limit) = limits.get(i) {
+                    any = any || limit >= 0;
+                }
+            }
+            out.push(if any { 0 } else { -1 });
+        }
+        out
+    }
+
+    /// Whether there is any limit, also of the hours of a morning or an afternoon that aren't those of a day, `daily`.
+    pub fn are_used(&self, half: &HalfHours, daily: &Vec<i32>) -> bool {
+        let needed = self.needed();
+        for i in 0..needed.len() {
+            let (Some(&morning), Some(&afternoon), Some(&day)) = (half.morning.get(i), half.afternoon.get(i), daily.get(i)) else { continue };
+            let (Some(&mornings), Some(&afternoons)) = (half.empty_mornings.get(i), half.empty_afternoons.get(i)) else { continue };
+            if needed[i] >= 0 || morning != day || afternoon >= 0 || !mornings || !afternoons {
+                return true;
+            }
+        }
+        false
+    }
+}
