@@ -72,7 +72,7 @@ export function EditDialog({ open, onOpenChange, onDone, title, description, edi
   const error = problem ?? (send.error as Error | null)?.message;
   return (
     <Modal open={open} onOpenChange={onOpenChange} title={title} description={description} wide={wide}>
-      <form onSubmit={onSubmit} className="space-y-4">
+      <form onSubmit={onSubmit} onChange={() => problem && setProblem(null)} className="space-y-4">
         {children}
         {error && <Alert tone="error" title={problem ? undefined : "FET doesn't allow this"}>{error}</Alert>}
         <div className="flex justify-end gap-2 pt-1">

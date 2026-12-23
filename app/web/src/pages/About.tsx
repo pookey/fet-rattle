@@ -108,7 +108,7 @@ function PickList() {
           </li>
         </ol>
       </div>
-      <Sub title="A correction">
+      <Sub title="Corrections">
         <Picks of={FIXES} />
       </Sub>
       <Sub title="Same timetables, less time">

@@ -6,6 +6,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import { needsIn, TOPICS, type Need, type Rule, type Tool } from "../../../../src/needs/catalog";
 import { findNeeds, needIndex } from "../../../../src/needs/search";
+import { HelpLink } from "../../components/HelpLink";
 import { NeedCard } from "../../components/NeedCard";
 import { Alert, Spinner } from "../../components/ui";
 import { ConstraintDialog, useCanEdit, type Preset } from "../../edit";
@@ -62,7 +63,7 @@ export function FindRulePage() {
       </div>
       {done && (
         <Alert tone="success" title="Added">
-          It counts from the next time you generate. You can change or remove it in the list of constraints.
+          It counts from the next time you generate. You can change or remove it in the list of constraints. <HelpLink to="impossible">What if there is no timetable after that?</HelpLink>
         </Alert>
       )}
       <p className="sr-only" role="status">

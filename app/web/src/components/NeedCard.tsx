@@ -5,6 +5,7 @@ import { ArrowRight, ChevronDown, Plus } from "lucide-react";
 import { Link } from "react-router";
 import { answersIn, forumLink, isPlace, isRule, isTool, type Need, type Rule, type Tool } from "../../../src/needs/catalog";
 import { useTimetableIds } from "../useTimetable";
+import { HelpLink } from "./HelpLink";
 
 export function NeedCard({ need, mode, open, onToggle, onRule, onTool, canEdit, onLeave }: {
   need: Need;
@@ -57,6 +58,11 @@ export function NeedCard({ need, mode, open, onToggle, onRule, onTool, canEdit, 
               );
             })}
           </div>
+          {need.help && (
+            <p>
+              <HelpLink to={need.help}>More about this in Help</HelpLink>
+            </p>
+          )}
           {need.forum && (
             <p className="muted text-xs">
               On FET's forum:{" "}

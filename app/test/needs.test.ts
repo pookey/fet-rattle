@@ -5,6 +5,7 @@
 // first six) is the fair one, since a few ways of saying things were added to the catalogue after it.
 // That the rules do what the needs say is checked by FET itself, in scripts/needs-check.ts.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { applyEdit, type Edit } from "../src/edit/index.js";
 import { answersIn, isRule, isTool, NEEDS, needsIn, TOPICS, typeIn } from "../src/needs/catalog.js";
@@ -68,6 +69,11 @@ describe("the catalogue of needs", () => {
         }
       expect(wrong).toEqual([]);
     });
+
+  it("points to answers that the Help page has", () => {
+    const text = readFileSync(new URL("../src/help/questions.md", import.meta.url), "utf8");
+    for (const n of NEEDS) if (n.help) expect(text, n.id).toContain(`{#${n.help}}`);
+  });
 
   it("offers the couples' form for couples", () => {
     expect(NEEDS.find((n) => n.id === "couple-apart")!.answers.filter(isTool).map((a) => a.tool)).toEqual(["keepApart"]);

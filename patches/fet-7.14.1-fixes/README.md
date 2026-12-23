@@ -27,3 +27,10 @@ One run that crashes, with the first file:
     fet-cl --inputfile=two-consecutive-12-teachers.fet --randomseeds10=85 --randomseeds11=86 --randomseeds12=87 --randomseeds20=86 --randomseeds21=87 --randomseeds22=88
 
 Files that use these constraints and have activities with several teachers can get another timetable for the same seed. Only the command-line program on Linux was tested.
+
+## `max-activity-tags-description`
+**What happens:** the detailed description of the constraint "activities max activity tags from set in selected time slots" starts with the name of another constraint,
+"Activities occupy max time slots from selection". The short description in the list is right.
+
+**Why:** in `getDetailedDescription` (`timeconstraint.cpp`, lines 82992 and 83020) the name is the one of `ConstraintActivitiesOccupyMaxTimeSlotsFromSelection`. The patch puts in
+the constraint's own name, in the plain and the rich text. Found by reading the source; the new text needs translating in FET's language files.

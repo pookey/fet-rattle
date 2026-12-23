@@ -97,7 +97,7 @@ try {
   await d.getByRole("button", { name: "Add", exact: true }).click();
   await d.waitFor({ state: "detached" });
   const off = (await model()).timeConstraints.at(-1)!;
-  if (off.type !== "TeacherMaxDaysPerWeek" || off.values.Teacher !== busy[0] || off.values.MaxDaysPerWeek !== m0.days.length - 1) problems.push(`the day off is ${JSON.stringify(off)}`);
+  if (off.type !== "TeacherMaxDaysPerWeek" || off.values.Teacher !== busy[0] || off.values.MaxDaysPerWeek !== Math.max(1, m0.days.length - 1)) problems.push(`the day off is ${JSON.stringify(off)}`);
 
   step("a rule with no lessons chosen is refused");
   await box.fill("two lessons at the same time");

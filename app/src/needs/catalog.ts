@@ -58,6 +58,8 @@ export interface Need {
   answers: Answer[];
   /** Threads on FET's forum about it. */
   forum?: number[];
+  /** The answer on the Help page (src/help/questions.md) that says more. */
+  help?: string;
 }
 
 export const TOPICS = ["Teachers' days and hours", "Teachers' free time", "Students' days", "When lessons happen", "Lessons that belong together", "Rooms and buildings"] as const;
@@ -249,6 +251,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "teacher-chosen",
+    help: "choose-teacher",
     topic: "Teachers' days and hours",
     need: "Either of two teachers could take a class, and the program should choose",
     say: ["dynamic allocation of teachers", "assign teachers automatically", "any art teacher can teach this", "it doesn't matter which teacher", "choose the teacher for me"],
@@ -315,11 +318,11 @@ export const NEEDS: Need[] = [
     topic: "Teachers' free time",
     need: "Some teachers need a common free hour for a meeting each week",
     say: ["department meeting time", "staff meeting", "teachers free at the same time", "common planning period", "team coordination hour", "maths teachers all free together"],
-    how: "Add an activity with those teachers and no students, one hour long. FET finds an hour when all of them are free and keeps it for the meeting. If the timetable is made already, \"Find a time to meet\" shows when they are all free.",
+    how: "Add an activity with those teachers and no students, one hour long. FET finds an hour when all of them are free and keeps it for the meeting.",
     care: "The meeting counts as one of their hours in rules about hours a day and gaps.",
     answers: [
       { page: "data/activities", label: "Go to the activities" },
-      { page: "meet", label: "Find a time in a finished timetable" },
+      { page: "meet", label: "Find a time to meet" },
     ],
     forum: [3063],
   },
@@ -464,6 +467,7 @@ export const NEEDS: Need[] = [
   // ---- when lessons happen
   {
     id: "different-days",
+    help: "min-days",
     topic: "When lessons happen",
     need: "A subject's lessons should be on different days",
     say: ["maths twice on the same day", "same subject two times in a day", "spread lessons over the week", "distribute a subject's hours", "uniform distribution in the week", "not three of the four periods on Monday", "too many hours of one subject on a day"],
@@ -477,6 +481,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "days-between",
+    help: "min-days",
     topic: "When lessons happen",
     need: "There should be a day's rest between a subject's lessons",
     say: ["two lessons not on consecutive days", "Monday and Wednesday rather than Monday and Tuesday", "at least two days apart", "time for homework between lessons", "PE not on neighbouring days"],
@@ -487,6 +492,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "double-if-same-day",
+    help: "min-days",
     topic: "When lessons happen",
     need: "If a class has a subject twice on one day, the two lessons should be together",
     say: ["split hours of the same teacher on the same day", "consecutive if on same day", "same class twice a day but not one after the other", "group the two hours", "no separated lessons of one subject"],
@@ -604,6 +610,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "every-other-week",
+    help: "two-weeks",
     topic: "When lessons happen",
     need: "A lesson is taught only every other week",
     say: ["week A and week B", "fortnightly lesson", "odd and even weeks", "A/B timetable", "two week rotation", "alternate weeks"],
@@ -717,6 +724,7 @@ export const NEEDS: Need[] = [
   // ---- rooms and buildings
   {
     id: "teacher-room",
+    help: "home-room",
     topic: "Rooms and buildings",
     need: "A teacher has their own room",
     say: ["home room for a teacher", "teacher always in room 12", "teachers keep the same classroom", "assign rooms to teachers"],
@@ -730,6 +738,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "class-room",
+    help: "home-room",
     topic: "Rooms and buildings",
     need: "A class has its own room",
     say: ["home room for students", "class stays in its classroom", "each class in one room", "pupils don't move, teachers do", "form room"],
@@ -830,6 +839,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "two-rooms",
+    help: "two-rooms",
     topic: "Rooms and buildings",
     need: "A lesson needs two rooms at the same time",
     say: ["one activity two teachers two classrooms", "class split between two rooms", "book both halls together", "virtual room", "several rooms for one lesson"],
@@ -842,6 +852,7 @@ export const NEEDS: Need[] = [
   },
   {
     id: "shared-gym",
+    help: "rooms-shared",
     topic: "Rooms and buildings",
     need: "Two classes can use the same room at once, such as a big gym",
     say: ["sports hall fits three classes", "share the gym", "divided hall", "more than one lesson in a room", "room with several courts", "multi capacity gym"],
