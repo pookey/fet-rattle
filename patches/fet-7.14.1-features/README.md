@@ -1,7 +1,7 @@
 # Additions for FET 7.14.1
 
-Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 like FET. The result is not the official FET. The app doesn't use these: they change
-FET's windows, and the app has its own pages.
+Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 like FET. The result is not the official FET. The app doesn't use these: it has
+its own pages, and prints from them.
 
     cd fet-7.14.1 && patch -p1 -F0 < PATH/TO/patches/fet-7.14.1-features/NAME.patch
 
@@ -30,3 +30,35 @@ both lists of source files. No change in `src/engine`. About 15 new texts to tra
 `check-fill-in-dates.cpp` opened the real window in both builds, pressed the buttons, and passed all 50 checks in each: the four modes, seven kinds of
 wrong input, Cancel, exactly 1,000 days, and one. FET's command-line program then generated a timetable from a saved file, with the dates in its pages.
 Not tested: Windows and Mac, other languages than English and French, and right-to-left ones.
+
+## `printed-timetables-fill-the-page`
+**Why:** printed from a browser, FET's HTML timetables come out small, in a corner of the page.
+
+**What it does:** `TimetableExport::getCssString` writes one more block, `@media print`, in the stylesheet (or in the head of each page, with that setting):
+
+- Each timetable is as wide as the page and at least as high as the page less `8em`, which leaves room for the names above it. One that needs more still takes it.
+- A timetable keeps its size if it has comments above it, or its own legend below it. Those need the space, and would go on a second page.
+- The line at the foot of the table stays low, and the "back to the top" links aren't printed.
+
+Nothing changes on the screen, in the other files, or in FET's own Print window, which doesn't use a browser.
+
+**Mind:** FET's stylesheet says how to take out the page breaks to get several timetables on a page. Whoever does that has to delete this block too. A comment above it says so, which
+is the one new text to translate. The block uses `:has()`. A browser without it (Firefox before 121, Safari before 15.4, Chrome before 105) prints the size as before.
+
+**Checked** on Linux on 2026-12-23, with FET's command-line program built with Qt 5.15. It applies with `-F0`, also together with `fill-in-dates`, and compiles without warnings.
+FET generated 13 files, 12 of its own examples and a made-up school, with its default settings, with every name, code, comment and legend on, and with the
+stylesheet in the pages. Two more made-up files had comments of 3 and 8 lines. The examples include exams, terms, block planning, mornings-afternoons and names in Arabic.
+
+- **Other output:** without the new block and the time, all 2,288 files compared are the same as those of the original FET. A 14th file, `MSA.fet`, was left out:
+  it isn't solved in the 40 seconds given, so two runs stop at different places.
+- **Pages**, printed before and after with 10 mm margins, upright and sideways:
+
+| Browser | Printouts compared | More pages | Fewer pages | Pages before | Pages after |
+|---|---|---|---|---|---|
+| Chromium, A4 and Letter | 2,536 | 0 | 132 | 21,378 | 20,979 |
+| WebKitGTK, A4 | 346 | 0 | 46 | 4,205 | 4,095 |
+| Firefox 153, A4 | 38 | 0 | 7 | 628 | 584 |
+
+WebKitGTK has Safari's engine, but isn't Safari. We looked at a few pages of each by eye, and counted the pages of the others.
+Our first try stretched every timetable. Legends and long comments then went on a page of their own, and one file went from 76 pages to 147.
+Not tested: Safari, Windows, Mac, a right-to-left layout, and paper.

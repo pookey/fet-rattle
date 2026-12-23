@@ -1,0 +1,15 @@
+--- a/src/engine/timetableexport.cpp
++++ b/src/engine/timetableexport.cpp
+@@ -2773,6 +2773,12 @@
+ 	cssString+="tr.daySeparator {\n  background-color: silver;\n}\n\n";
+ 	cssString+="td.daySeparator {\n  background-color: silver;\n}\n\n";
+ 
++	//When printing from a browser, each timetable fills its page, unless it has comments above it or its own legend below it, which need the space.
++	//The height is the least one: a timetable that needs more still takes it. The 8em are for the caption, which is not part of the height of a table.
++	cssString+="/* "+protect3(TimetableExport::tr("To print the timetables in their natural size, or more of them on a page, delete the whole \"@media print\" section.",
++		"Please keep fields in quotes as they are, untranslated."))+" */\n";
++	cssString+="@media print {\n  table.odd_table:has(+ p.back):not(:has(span.comment)), table.even_table:has(+ p.back):not(:has(span.comment)) {\n    width: 100%;\n    height: calc(100vh - 8em);\n  }\n\n  tr.foot {\n    height: 1px;\n  }\n\n  p.back {\n    display: none;\n  }\n}\n\n";
++
+ 	cssString+="td.detailed {\n  border: 1px dashed silver;\n  border-bottom: 0;\n  border-top: 0;\n}\n\n";
+ 	if(TIMETABLE_HTML_LEVEL>=2){
+ 		cssString+="th.xAxis {\n/* width: 8em; */\n}\n\n";
