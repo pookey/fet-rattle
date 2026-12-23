@@ -6,7 +6,7 @@ import { zipSync } from "fflate";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { z } from "zod";
 import { DEFAULT_ENGINE, ENGINE_IDS } from "../engine/engines.js";
 import { offeredEngines } from "../engine/available.js";
@@ -15,10 +15,13 @@ import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { enoughDisk, LOW_DISK } from "./disk.js";
 import { changedOutput, outputProblem } from "../engine/fetoutput.js";
 import { fitCalendar, MAX_WEEKS } from "../calendar/calendar.js";
+import { feed, feedReady, isTimeZone, readFeedName } from "../calendar/feed.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
-import { PAPERS, type Paper, type PrintSettings } from "../print/settings.js";
+import { PAPERS, schoolName, type Paper, type PrintSettings } from "../print/settings.js";
 import { logoType, MAX_LOGO_BYTES } from "../print/logo.js";
 import { summarize, type FetModel } from "../translator/model.js";
+import { choices } from "../edit/teacherchoice.js";
+import { chooses } from "../engine/choosing.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
 import { linesOf } from "../edit/importcsv-format.js";
 import { filterProblem, hasRegexp } from "../edit/activityfilter.js";
@@ -412,6 +415,7 @@ export function makeApp(data: Data) {
       closed: z.array(z.object({ name, start: date, end: date })).max(500),
       days: z.array(z.object({ name: z.string().max(1000), week: z.number().int().min(0).max(MAX_WEEKS - 1), weekday: z.number().int().min(0).max(6).nullable(), bell: z.number().int().min(0).max(19) })).max(1000),
       bells: z.array(z.object({ name, hours: z.array(z.object({ name: z.string().max(1000), start: time, end: time })).max(1440) })).min(1).max(20),
+      timeZone: z.string().max(64).refine(isTimeZone, "That isn't a time zone").optional(),
     });
     const body = z.object({ version: z.number().int().min(0), calendar: Dates.nullable() }).parse(await c.req.json());
     const byStart = (a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start);
@@ -423,7 +427,7 @@ export function makeApp(data: Data) {
   api.get("/orgs/:org/timetables/:tt", (c) => {
     const s = scope(c, "view");
     const r = data.getRevision(s, c.req.param("tt"));
-    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role, logo: data.logoVersion(s) });
+    return c.json({ ...r.timetable, revisionCreatedAt: r.createdAt, summary: summarize(r.model), role: s.role, choices: choiceCounts(r.model), logo: data.logoVersion(s) });
   });
 
   api.patch("/orgs/:org/timetables/:tt", async (c) => {
@@ -451,7 +455,10 @@ export function makeApp(data: Data) {
   };
 
   api.get("/orgs/:org/timetables/:tt/model", (c) => {
-    const r = data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    // With `job`, the data that generation's timetable was made from: its revision, with the teachers the app chose for it.
+    const job = c.req.query("job");
+    const r = job ? data.getJobModel(scope(c, "view"), job) : data.getRevision(scope(c, "view"), c.req.param("tt"), revParam(c));
+    if (r.timetable.id !== c.req.param("tt")) throw new HttpError(404, "No such job");
     const ctx = contextOf(r.model);
     // FET's own descriptions of the constraints, so the app shows them as FET does.
     const describe = (list: typeof r.model.timeConstraints) => list.map((x) => shortDescription(ctx, x));
@@ -484,15 +491,13 @@ export function makeApp(data: Data) {
       if (!jobId) throw new HttpError(422, "This timetable hasn't been generated yet");
     }
     let placements: Placement[] | null = null;
-    let rev: number | undefined;
     if (jobId) {
       const j = data.getJob(s, jobId);
       if (j.timetableId !== tt) throw new HttpError(404, "No such job");
       placements = (j.result as { placements?: Placement[] } | null)?.placements ?? null;
       if (!placements?.length) throw new HttpError(422, "That generation has no timetable");
-      rev = j.revision;
     }
-    const r = data.getRevision(s, tt, rev);
+    const r = jobId ? data.getJobModel(s, jobId) : data.getRevision(s, tt);
     const files = exportCsv(r.model, placements, {
       fieldSeparator: ({ comma: ",", semicolon: ";", verticalbar: "|" } as const)[q.sep],
       textQuote: ({ double: '"', single: "'", none: "" } as const)[q.quote],
@@ -600,6 +605,8 @@ export function makeApp(data: Data) {
         count: z.number().int().min(1).max(Math.min(MAX_TIMETABLES, config.maxSeries)).default(1),
         /** FET's settings for its files (src/engine/fetoutput.ts). */
         output: z.record(z.string(), z.union([z.boolean(), z.number(), z.string()])).optional(),
+        /** Choose the teachers of lessons that have a list of possible ones (src/engine/choosing.ts). */
+        chooseTeachers: z.boolean().default(true),
       })
       .parse(await c.req.json().catch(() => ({})));
     if (body.seeds) {
@@ -615,7 +622,7 @@ export function makeApp(data: Data) {
     if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) throw new HttpError(507, LOW_DISK);
     const seeds = body.seeds ?? randomSeeds();
     const series: Series | undefined = body.count > 1 ? { id: randomUUID(), number: 1, count: body.count, seeds } : undefined;
-    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}) };
+    const settings = { timeLimitSeconds: body.timeLimitSeconds, engine: body.engine, fileName: fileStem(r.timetable.source.replace(/^FET example: /, ""), r.timetable.name), ...(series ? { series } : {}), ...(Object.keys(output).length ? { output } : {}), ...(body.chooseTeachers && chooses(r.model) ? { chooseTeachers: true } : {}) };
     const id = data.startJob(s, r.timetable.id, settings, series ? seriesSeeds(seeds, 1, series.count) : seeds, config.maxActiveJobsPerOrg);
     return c.json({ id }, 201);
   });
@@ -780,10 +787,24 @@ export function makeApp(data: Data) {
   api.get("/p/:link", (c) => {
     const link = c.req.param("link");
     if (!/^[A-Za-z0-9_-]{10,64}$/.test(link)) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
-    const p = data.getPublished(link);
+    const p = data.getPublished({ link });
     c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex");
-    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements });
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, madeAt: p.madeAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, print: p.print, logo: p.logo, model: publicModel(p.model, p.print), placements: p.placements, feed: feedReady(p.calendar) ? p.feedKey : null });
+  });
+
+  // A calendar feed (src/calendar/feed.ts): fetched by Google, Outlook and phones, which can't sign in. It says no more than the link.
+  api.get("/feed/:key/:file", (c) => {
+    c.header("X-Robots-Tag", "noindex");
+    const key = c.req.param("key");
+    const what = readFeedName(c.req.param("file"));
+    if (!what || !/^[A-Za-z0-9_-]{10,64}$/.test(key)) throw new HttpError(404, "There is no such calendar");
+    const p = data.getPublished({ feedKey: key });
+    const model = publicModel(p.model, p.print);
+    // People share events, so the timetable's id isn't in them as it is.
+    const id = createHash("sha256").update(p.id).digest("hex").slice(0, 24);
+    const body = feed({ id, school: schoolName({ school: p.print?.school ?? "" }, model.institution, p.org), timetable: p.name, model, placements: p.placements as Placement[], calendar: p.calendar, long: p.print?.names === "long" }, what.view, what.of);
+    return c.body(body, 200, { "Content-Type": "text/calendar; charset=utf-8", "Content-Disposition": 'inline; filename="lessons.ics"', "Cache-Control": "private, max-age=900" });
   });
 
   api.get("/p/:link/logo", (c) => {
@@ -819,6 +840,12 @@ export function publicModel(m: FetModel, print: PrintSettings | null = null) {
     rooms: m.rooms.map(named),
     activities,
   };
+}
+
+/** How many lessons (a split one counts once) have a list of possible teachers, and how many of those have no teacher yet. */
+function choiceCounts(m: FetModel) {
+  const list = choices(m).filter((c) => !c.byHand && c.hours > 0);
+  return { total: list.length, without: list.filter((c) => c.teacher === null).length };
 }
 
 const iso = (d: Date | string | number) => new Date(d).toISOString();

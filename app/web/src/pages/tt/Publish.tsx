@@ -4,6 +4,8 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, Globe, Link2Off } from "lucide-react";
 import { useState } from "react";
+import { Link } from "react-router";
+import { feedReady } from "../../../../src/calendar/feed";
 import { api } from "../../api";
 import { Alert } from "../../components/ui";
 import { useTimetableIds, useTimetableInfo } from "../../useTimetable";
@@ -47,11 +49,24 @@ export function Publish({ jobId }: { jobId: string }) {
               <Link2Off className="size-4" /> Stop publishing
             </button>
           )}
+          <span className="muted w-full pl-7 text-xs">
+            {feedReady(info.calendar) ? (
+              "Staff can add their own lessons to Google Calendar, Outlook or their phone from that page. Those calendars stop too if you stop publishing."
+            ) : (
+              <>
+                To let staff add their lessons to their own calendars, give the terms and the school's time zone in{" "}
+                <Link className="underline" to={`/o/${org}/t/${tt}/dates`}>
+                  Term dates
+                </Link>
+                .
+              </>
+            )}
+          </span>
         </>
       ) : (
         <>
           <span className="min-w-0 flex-1">
-            {info.publishedLink ? "Another generation is published. Publish this one instead? The old link stops working." : "Publish this timetable: anyone with the link can see it, without signing in. Pupils' names are never shown."}
+            {info.publishedLink ? "Another generation is published. Publish this one instead? The old link stops working. Calendars that people have added follow the new one." : "Publish this timetable: anyone with the link can see it, without signing in. Pupils' names are never shown."}
           </span>
           <button className="btn-primary py-1.5" onClick={() => publish.mutate()} disabled={publish.isPending}>
             Publish

@@ -7,7 +7,7 @@ import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import { api, type Activity, type Job } from "../../api";
 import { Alert, Spinner } from "../../components/ui";
-import { activityLine, useModelAt, useTimetableIds } from "../../useTimetable";
+import { activityLine, useJobModel, useTimetableIds } from "../../useTimetable";
 
 export function ActivityItem({ a, id, note }: { a: Activity | undefined; id: number; note?: string }) {
   return (
@@ -25,7 +25,7 @@ export function ActivityItem({ a, id, note }: { a: Activity | undefined; id: num
  * one in its initial order after the most it placed), then the chain of placed activities that led to the dead end, the last
  * ones most likely the difficult ones (src/cl/fetcl.cpp). The chain is shown last first, so the likely culprits come first. */
 export function Difficult({ job }: { job: Job }) {
-  const model = useModelAt(job.revision);
+  const model = useJobModel(job);
   const d = job.result?.difficult;
   const acts = useMemo(() => new Map((model.data?.model.activities ?? []).map((a) => [a.id, a])), [model.data]);
   const unplaced = (job.result?.placements ?? []).filter((p) => p.day === null).map((p) => p.activityId);
@@ -180,5 +180,35 @@ export function JobActions({ job, canEdit }: { job: Job; canEdit: boolean }) {
       {hasTimetable && <p className="muted text-xs">Keeping it saves a new revision with every activity locked in its place, as FET's own "data and timetable" file does.</p>}
       {(keep.error || again.error) && <Alert tone="error">{((keep.error || again.error) as Error).message}</Alert>}
     </div>
+  );
+}
+
+/** The teachers the app chose for this timetable (src/engine/choosing.ts). Keeping the timetable keeps them. */
+export function ChosenTeachers({ job }: { job: Job }) {
+  const model = useJobModel(job);
+  const chosen = job.result?.teachers;
+  const acts = useMemo(() => new Map((model.data?.model.activities ?? []).map((a) => [a.id, a])), [model.data]);
+  if (!chosen?.length) return null;
+  const none = chosen.filter((t) => t.teacher === null).length;
+  return (
+    <details className="text-sm">
+      <summary className="cursor-pointer font-medium">
+        Teachers chosen for {chosen.length.toLocaleString()} {chosen.length === 1 ? "activity" : "activities"}
+        {(job.result?.goes ?? 1) > 1 && <span className="muted font-normal"> (after {job.result!.goes} goes)</span>}
+        {none > 0 && <span className="font-normal text-amber-800 dark:text-amber-200">, {none} without a teacher: nobody on the list has room</span>}
+      </summary>
+      <ul className="mt-2 max-h-72 divide-y divide-slate-100 overflow-y-auto rounded-lg border border-slate-200 px-3 dark:divide-slate-800 dark:border-slate-800" tabIndex={0} aria-label="Teachers chosen">
+        {chosen.map((t) => {
+          const a = acts.get(t.id);
+          return (
+            <li key={t.id} className="flex justify-between gap-3 py-1.5">
+              <span>{a ? [a.subject, a.students.join(", ")].filter(Boolean).join(" · ") : `Activity ${t.id}`}</span>
+              <span className="font-medium">{t.teacher ?? "no teacher"}</span>
+            </li>
+          );
+        })}
+      </ul>
+      <p className="muted mt-1 text-xs">They belong to this timetable. Keep the timetable to put them in the data.</p>
+    </details>
   );
 }

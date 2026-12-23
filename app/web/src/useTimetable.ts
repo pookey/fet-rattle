@@ -1,6 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import { useParams } from "react-router";
-import { api, type FetModel, type TimetableInfo } from "./api";
+import { api, type FetModel, type Job, type TimetableInfo } from "./api";
 
 export interface ModelResponse {
   revision: number;
@@ -39,6 +39,19 @@ export function useModelAt(rev: number | undefined) {
     enabled: rev !== undefined,
     staleTime: Infinity,
   });
+}
+
+/** The data a generation's timetable was made from: its revision, with the teachers the app chose for it, if it chose any. */
+export function useJobModel(job: Job | undefined) {
+  const { org, tt } = useTimetableIds();
+  const plain = useModelAt(job && !job.result?.teachers ? job.revision : undefined);
+  const chosen = useQuery({
+    queryKey: ["model", org, tt, "job", job?.id],
+    queryFn: () => api.get<ModelResponse>(`/orgs/${org}/timetables/${tt}/model?job=${job!.id}`),
+    enabled: !!job?.result?.teachers,
+    staleTime: Infinity,
+  });
+  return job?.result?.teachers ? chosen : plain;
 }
 
 /** One line about an activity, as FET's lists show it: subject, teachers, students, duration. */

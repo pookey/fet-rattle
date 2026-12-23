@@ -11,7 +11,7 @@ import { api, type Job, type Me } from "../../api";
 import { useDatedWeeks, weekAt, WeekPicker } from "../../components/DatedWeeks";
 import { namesOf, PrintButton, PrintedWeeks, useLightWhilePrinting, ViewTabs, withLessons } from "../../components/PrintedWeeks";
 import { Alert, plural, Spinner } from "../../components/ui";
-import { useModel, useModelAt, useTimetableIds, useTimetableInfo } from "../../useTimetable";
+import { useJobModel, useModel, useTimetableIds, useTimetableInfo } from "../../useTimetable";
 import { placementsOfFile } from "./Grid";
 
 export function PrintPage() {
@@ -24,7 +24,7 @@ export function PrintPage() {
   const head = useModel();
   const me = useQuery({ queryKey: ["me"], queryFn: () => api.get<Me>("/me") });
   const job = useQuery({ queryKey: ["job", org, jobId], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${jobId}`), enabled: !!jobId });
-  const atJob = useModelAt(jobId ? job.data?.revision : undefined);
+  const atJob = useJobModel(jobId ? job.data : undefined);
   const model = jobId ? atJob.data?.model : head.data?.model;
   const placements = useMemo(() => (jobId ? (job.data?.result?.placements ?? []) : head.data ? placementsOfFile(head.data.model) : []), [jobId, job.data, head.data]);
   /** What was changed here and isn't saved. */
