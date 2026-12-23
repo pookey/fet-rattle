@@ -4,8 +4,10 @@
 import { clsx } from "clsx";
 import { Lock, Move } from "lucide-react";
 import { useMemo, useState, type CSSProperties, type DragEvent } from "react";
+import { showDate, timesOf } from "../../../src/calendar/calendar";
 import type { Placement } from "../api";
 import { activityLine, hueOf } from "../useTimetable";
+import type { Dated } from "./DatedWeeks";
 
 export type View = "teachers" | "students" | "rooms" | "pupils";
 
@@ -48,7 +50,7 @@ export interface WeekActions {
   blocked: (id: number, day: number, hour: number) => string | null;
 }
 
-export function WeekGrid({ model, placements, view, of, title, note, printing, actions }: { model: WeekModel; placements: Placement[]; view: View; of: string; title?: string; note?: string; printing?: boolean; actions?: WeekActions }) {
+export function WeekGrid({ model, placements, view, of, title, note, printing, actions, dated }: { model: WeekModel; placements: Placement[]; view: View; of: string; title?: string; note?: string; printing?: boolean; actions?: WeekActions; dated?: Dated }) {
   const [dragging, setDragging] = useState<number | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const acts = useMemo(() => new Map(model.activities.map((a) => [a.id, a])), [model]);
@@ -69,6 +71,14 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
     list.push({ id: a.id, span: a.duration });
     cells.set(k, list);
   }
+  // With dates, only the days of that week, in the order of their dates; else every one of FET's days.
+  const columns: { di: number; date?: string; closed?: string | null; bell: number }[] = dated ? dated.week.days.map((d) => ({ di: d.day, date: d.date, closed: d.closed, bell: d.bell })) : model.days.map((_, di) => ({ di, bell: 0 }));
+  // Lesson times go beside the hours when they hold for the whole week, and otherwise on each lesson.
+  const bells = new Set(columns.filter((c) => !c.closed).map((c) => c.bell));
+  const time = (bell: number, hour: number, span = 1) => {
+    const t = dated ? timesOf(dated.calendar, bell, hour, span) : null;
+    return t && `${t.start}–${t.end}`;
+  };
   const covered = new Set<string>();
   for (const [k, list] of cells) {
     const [d, h] = k.split(":").map(Number);
@@ -85,13 +95,14 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
         {unplaced.length > 0 && <span className="badge bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-100">{unplaced.length} not placed</span>}
       </div>
       <div className="overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label={`Week of ${title ?? of}`}>
-        <table className={clsx("w-full table-fixed border-collapse text-xs", !printing && "min-w-(--narrow) md:min-w-(--wide)")} style={{ "--narrow": `${4 + model.days.length * 5}rem`, "--wide": `max(40rem, ${5 + model.days.length * 7}rem)` } as CSSProperties}>
+        <table className={clsx("w-full table-fixed border-collapse text-xs", !printing && "min-w-(--narrow) md:min-w-(--wide)")} style={{ "--narrow": `${4 + columns.length * 5}rem`, "--wide": `max(40rem, ${5 + columns.length * 7}rem)` } as CSSProperties}>
           <thead>
             <tr>
               <th className="w-20 border-b border-slate-200 bg-slate-50 p-2 dark:border-slate-800 dark:bg-slate-900" />
-              {model.days.map((d) => (
-                <th key={d.name} className="border-b border-l border-slate-200 bg-slate-50 p-2 text-sm font-semibold break-words dark:border-slate-800 dark:bg-slate-900">
-                  {d.longName || d.name}
+              {columns.map(({ di, date }) => (
+                <th key={di} className="border-b border-l border-slate-200 bg-slate-50 p-2 text-sm font-semibold break-words dark:border-slate-800 dark:bg-slate-900">
+                  {model.days[di].longName || model.days[di].name}
+                  {date && <div className="text-xs font-normal text-slate-600 dark:text-slate-300">{showDate(date, { weekday: "short", day: "numeric", month: "short" })}</div>}
                 </th>
               ))}
             </tr>
@@ -99,8 +110,18 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
           <tbody>
             {model.hours.map((h, hi) => (
               <tr key={h.name}>
-                <th className="border-b border-slate-100 p-2 text-right font-medium whitespace-nowrap text-slate-500 dark:border-slate-800 dark:text-slate-400">{h.longName || h.name}</th>
-                {model.days.map((_, di) => {
+                <th className="border-b border-slate-100 p-2 text-right font-medium whitespace-nowrap text-slate-500 dark:border-slate-800 dark:text-slate-400">
+                  {h.longName || h.name}
+                  {bells.size === 1 && time([...bells][0], hi) && <div className="text-[0.65rem] font-normal">{time([...bells][0], hi)}</div>}
+                </th>
+                {columns.map(({ di, closed, bell }) => {
+                  if (closed) {
+                    return hi === 0 ? (
+                      <td key={di} rowSpan={model.hours.length} className="border-b border-l border-slate-100 bg-slate-100 p-2 text-center align-middle text-sm break-words text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+                        {closed}
+                      </td>
+                    ) : null;
+                  }
                   const k = `${di}:${hi}`;
                   if (covered.has(k)) return null;
                   const list = cells.get(k) ?? [];
@@ -129,7 +150,7 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                   return (
                     <td key={di} data-day={di} rowSpan={span} {...drop} className={clsx("h-14 border-b border-l border-slate-100 p-1 align-top dark:border-slate-800", clash && "bg-rose-50 outline-2 -outline-offset-2 outline-rose-500 dark:bg-rose-950/40", over === k && "bg-accent-50 outline-2 -outline-offset-2 outline-accent-500 dark:bg-accent-500/15", why && "bg-slate-100 bg-[repeating-linear-gradient(135deg,transparent_0_6px,rgb(148_163_184/0.25)_6px_8px)] dark:bg-slate-800/60")} title={why ?? (clash ? `${list.length} activities at the same time` : undefined)}>
                       <div className="flex h-full flex-col gap-1">
-                        {list.map(({ id }) => {
+                        {list.map(({ id, span: lasts }) => {
                           const a = acts.get(id)!;
                           const p = placements.find((x) => x.activityId === id)!;
                           const hue = hueOf(a.subject);
@@ -141,6 +162,7 @@ export function WeekGrid({ model, placements, view, of, title, note, printing, a
                               </div>
                               <div className="truncate">{view === "teachers" ? a.students.join(", ") : a.teachers.join(", ")}</div>
                               {view !== "rooms" && p.room && <div className="truncate">{p.room}</div>}
+                              {bells.size > 1 && time(bell, hi, lasts) && <div className="truncate">{time(bell, hi, lasts)}</div>}
                             </>
                           );
                           if (!actions || printing) {

@@ -85,6 +85,7 @@ const ROWS: Row[] = [
   { method: "GET", route: "/orgs/:org/timetables/:tt/model", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/model` },
   { method: "GET", route: "/orgs/:org/timetables/:tt/fet", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/fet` },
   { method: "GET", route: "/orgs/:org/timetables/:tt/csv", need: "view", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/csv` },
+  { method: "PUT", route: "/orgs/:org/timetables/:tt/calendar", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/calendar`, body: () => ({ version: 0, calendar: null }) },
   { method: "POST", route: "/orgs/:org/timetables/:tt/copy", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/copy`, body: () => ({ name: "A copy" }) },
   { method: "POST", route: "/orgs/:org/timetables/:tt/edits", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/edits`, body: () => ({ edit: { op: "add", what: "teacher", name: "Made-up teacher" } }) },
   { method: "POST", route: "/orgs/:org/timetables/:tt/edits/preview", need: "edit", url: (i) => `/orgs/${i.org}/timetables/${i.tt}/edits/preview`, body: () => ({ edit: { op: "add", what: "teacher", name: "Made-up teacher" } }) },

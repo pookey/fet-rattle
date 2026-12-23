@@ -35,6 +35,10 @@ function school(classes: number, hours = 1, options: string[] | null = ["Ann", "
   m.spaceConstraints = [time("BasicCompulsorySpace", {})];
   return m;
 }
+/** Maths lessons that a teacher has already, `hours` in all, with no students. */
+const busy = (m: FetModel, teacher: string, hours: number) => {
+  for (let i = 0; i < hours; i++) m.activities.push({ ...m.activities[0], id: 500 + m.activities.length, groupId: 0, teachers: [teacher], subject: "Maths", students: [], comments: "" });
+};
 const slots = (days: number[], nh = 4) => days.flatMap((day) => Array.from({ length: nh }, (_, hour) => ({ day, hour })));
 const edit = (m: FetModel, e: Edit) => {
   const r = applyEdit(m, e);
@@ -146,6 +150,22 @@ describe("sharing out", () => {
     m.timeConstraints.push(time("TeacherMaxDaysPerWeek", { Teacher: "Ann", MaxDaysPerWeek: 2 }), time("TeachersMaxHoursDaily", { MaxHoursDaily: 2 }));
     expect(hoursOf(share(m))).toEqual({ Ann: 4, Bob: 8 });
   });
+  it("goes over nobody's target when it can help it, even if that is less even", () => {
+    const m = school(3);
+    m.activities.forEach((a) => Object.assign(a, { duration: 3, totalDuration: 3 }));
+    m.teachers[0].target = 2;
+    m.teachers[1].target = 9;
+    expect(hoursOf(share(m))).toEqual({ Ann: 0, Bob: 9 });
+  });
+  it("leaves room for the lessons a teacher has already, and for breaks", () => {
+    const m = school(12);
+    m.teachers[0].target = m.teachers[1].target = 20;
+    busy(m, "Ann", 2);
+    m.timeConstraints.push(time("TeacherNotAvailableTimes", { Teacher: "Ann", Slots: slots([1, 2, 3, 4]) }));
+    expect(hoursOf(share(m)).Ann).toBe(4);
+    m.timeConstraints.push(time("BreakTimes", { Slots: [{ day: 0, hour: 1 }] }));
+    expect(hoursOf(share(m)).Ann).toBe(3);
+  });
   it("gives a class to a teacher who is free when the class is", () => {
     const m = school(4);
     // Ann only on Monday, Bob not then; classes 1 and 2 only on Monday, the others not then.
@@ -164,19 +184,28 @@ describe("sharing out", () => {
     const only = (Teacher: string) => time("TeacherNotAvailableTimes", { Teacher, Slots: slots([0, 1, 2, 3, 4]).slice(1) });
     m.activities.push({ ...m.activities[0], id: 2, subject: "Maths", teachers: ["Cat"], comments: "" });
     m.timeConstraints.push(only("Ann"), only("Cat"));
+    busy(m, "Bob", 12); // or he would get it for being freer
     for (let seed = 1; seed < 6; seed++) expect(share(m, true, seed).given[0].teacher).toBe("Bob");
   });
   it("gives lessons that must start together to different teachers", () => {
     const m = school(4);
     m.timeConstraints.push(time("ActivitiesSameStartingTime", { ActivityIds: [1, 2] }), time("ActivitiesSameStartingTime", { ActivityIds: [3, 4] }));
-    const t = share(m).given.map((g) => g.teacher);
-    expect(t[0]).not.toBe(t[1]);
-    expect(t[2]).not.toBe(t[3]);
+    for (let seed = 1; seed < 10; seed++) {
+      const t = share(m, true, seed).given.map((g) => g.teacher);
+      expect(t[0]).not.toBe(t[1]);
+      expect(t[2]).not.toBe(t[3]);
+    }
+    const n = school(1);
+    busy(n, "Ann", 1);
+    busy(n, "Bob", 6);
+    n.timeConstraints.push(time("ActivitiesSameStartingTime", { ActivityIds: [1, n.activities[1].id] }));
+    expect(share(n).given[0].teacher).toBe("Bob");
     expect(problems(give(m, [1, 2, 3, 4].map((id) => ({ id, teacher: "Ann" })))).join()).toMatch(/start at the same time/);
   });
   it("prefers a teacher who is there on enough days for the lessons to be on different ones", () => {
     const m = school(1, 3);
     m.timeConstraints.push(time("MinDaysBetweenActivities", { ConsecutiveIfSameDay: true, ActivityIds: [1, 2, 3], MinDays: 1 }, 95), time("TeacherNotAvailableTimes", { Teacher: "Ann", Slots: slots([2, 3, 4]) }));
+    busy(m, "Bob", 6); // or he would get it for being freer
     for (let seed = 1; seed < 6; seed++) expect(share(m, true, seed).given[0].teacher).toBe("Bob");
   });
   it("leaves a lesson without a teacher when nobody has room, and says so", () => {

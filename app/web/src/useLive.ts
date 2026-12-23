@@ -14,6 +14,7 @@ interface LiveState {
   head: { number: number; edit: { op: string } & Record<string, unknown>; authorId: string | null; author: string | null };
   jobs: { id: string; state: string; outcome: string | null; progress: unknown }[];
   publishedLink: string | null;
+  calendarVersion: number;
 }
 
 export interface Change {
@@ -35,7 +36,7 @@ export function useLive(org: string, tt: string, me: string) {
       const before = last.current;
       last.current = now;
       const info = qc.getQueryData<TimetableInfo>(["timetable", org, tt]);
-      if ((info && info.headRevision !== now.head.number) || (info && info.publishedLink !== now.publishedLink)) {
+      if ((info && info.headRevision !== now.head.number) || (info && info.publishedLink !== now.publishedLink) || (info && info.calendarVersion !== now.calendarVersion)) {
         qc.invalidateQueries({ queryKey: ["timetable", org, tt] });
         qc.invalidateQueries({ queryKey: ["revisions", org, tt] });
         qc.invalidateQueries({ queryKey: ["timetables", org] });
