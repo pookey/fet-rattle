@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { changedBy, lessonsOf, movedLessons, type Change, type MovedLesson, type Place } from "../../../../src/edit/movedlessons";
 import { api, type Job } from "../../api";
 import { Alert, Spinner, timeAgo } from "../../components/ui";
-import { activityLine, useModelAt, useTimetableIds } from "../../useTimetable";
+import { activityLine, useJobModel, useTimetableIds } from "../../useTimetable";
 
 /** Generations that have a timetable to compare, complete or the best one found before a stop. */
 const HAS_TIMETABLE = new Set(["solved", "timed out", "interrupted"]);
@@ -18,6 +18,7 @@ const CHANGES: { change: Change; label: string; one: string; tone: string }[] = 
   { change: "moved", label: "moved", one: "Moved", tone: "bg-amber-100 text-amber-900 dark:bg-amber-500/20 dark:text-amber-100" },
   { change: "room", label: "changed room only", one: "Room", tone: "bg-sky-100 text-sky-900 dark:bg-sky-500/20 dark:text-sky-100" },
   { change: "placed", label: "now placed", one: "Placed", tone: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100" },
+  { change: "teacher", label: "changed teacher only", one: "Teacher", tone: "bg-violet-100 text-violet-900 dark:bg-violet-500/20 dark:text-violet-100" },
   { change: "unplaced", label: "no longer placed", one: "No place", tone: "bg-rose-100 text-rose-900 dark:bg-rose-500/20 dark:text-rose-100" },
   { change: "added", label: "new lessons", one: "New", tone: "bg-emerald-100 text-emerald-900 dark:bg-emerald-500/20 dark:text-emerald-100" },
   { change: "removed", label: "lessons removed", one: "Removed", tone: "bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100" },
@@ -57,8 +58,8 @@ export function ComparePage() {
   };
   const jobA = useQuery({ queryKey: ["job", org, earlier], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${earlier}`), enabled: !!earlier, staleTime: Infinity });
   const jobB = useQuery({ queryKey: ["job", org, later], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${later}`), enabled: !!later, staleTime: Infinity });
-  const modelA = useModelAt(jobA.data?.revision);
-  const modelB = useModelAt(jobB.data?.revision);
+  const modelA = useJobModel(jobA.data);
+  const modelB = useJobModel(jobB.data);
   const lessons = useMemo(() => {
     if (!jobA.data?.result || !jobB.data?.result || !modelA.data || !modelB.data) return null;
     return movedLessons({ model: modelA.data.model, placements: jobA.data.result.placements }, { model: modelB.data.model, placements: jobB.data.result.placements });

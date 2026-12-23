@@ -5,6 +5,7 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Db } from "../db/client.js";
+import { give } from "../edit/teacherchoice.js";
 import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
 import { calendarProblem, type Calendar } from "../calendar/calendar.js";
 import type { EngineId } from "../engine/engines.js";
@@ -512,6 +513,13 @@ export function makeData(db: Db) {
       return j;
     },
 
+    /** The data a generation's timetable was made from: its revision, with the teachers the app chose (src/engine/choosing.ts). */
+    getJobModel(s: Scope, jobId: string) {
+      const j = this.getJob(s, jobId);
+      const r = this.getRevision(s, j.timetableId, j.revision);
+      return { ...r, model: withChosen(r.model, j.result) };
+    },
+
     stopJob(s: Scope, jobId: string) {
       const j = this.getJob(s, jobId);
       if (j.state === "queued") {
@@ -585,7 +593,7 @@ export function makeData(db: Db) {
       const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
       if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
-      return { id: t.id, feedKey: t.feedKey, org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: r.model as FetModel, placements: (j.result as { placements: unknown[] }).placements };
+      return { id: t.id, feedKey: t.feedKey, org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
     },
 
     /** The logo a published timetable prints with, if it does. */
@@ -599,6 +607,11 @@ export function makeData(db: Db) {
       return db.select({ n: sql<number>`count(*)` }).from(jobs).where(and(eq(jobs.state, "queued"), sql`${jobs.createdAt} < ${createdAt.getTime()}`)).get()?.n ?? 0;
     },
   };
+}
+
+function withChosen(m: FetModel, result: unknown): FetModel {
+  const teachers = (result as { teachers?: { id: number; teacher: string | null }[] } | null)?.teachers;
+  return teachers ? give(m, teachers) : m;
 }
 
 export type Data = ReturnType<typeof makeData>;

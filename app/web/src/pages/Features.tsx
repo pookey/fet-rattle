@@ -35,6 +35,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "When FET wouldn't allow a change, the app refuses it with FET's own message.",
       "A guide that shows a new timetable what to add, in order.",
       "Help pages that answer the questions people ask most on FET's forum, in plain words, each with its own link.",
+      "Lessons with several possible teachers: the app chooses one of them, from their free times, their target hours and what each class can fit. When FET can't place the result, the app shares the lessons out again and tries once more, within your time limit. FET needs every teacher decided beforehand.",
       "Statistics, as FET's: lessons and hours per teacher (against their target), per class and per subject.",
       "FET's activity planning: a table of classes by subjects and one of teachers, from which activities are added, given a new teacher, swapped or deleted.",
     ],

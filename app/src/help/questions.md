@@ -136,7 +136,7 @@ No. Every activity needs its teachers before FET starts, and FET won't swap them
 If the timetable then turns out impossible or poor, swap a class or two and generate again.
 
 In FET: Advanced > Activity planning shows who teaches what, with each teacher's hours.
-In Timetabler: Activity planning does the same.
+In Timetabler: list everyone who could take a class, and the app picks one of them each time you generate, sharing the hours fairly. Choose teachers shows who has what. The app decides before FET starts, so FET itself still never swaps a teacher.
 Forum: 5926, 6026
 
 ### Lessons that happen every second week {#two-weeks}

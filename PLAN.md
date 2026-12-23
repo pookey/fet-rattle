@@ -193,6 +193,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - Term dates (`docs/status/term-dates.md`): terms, holidays and lesson times, and any week shown by date (src/calendar/calendar.ts), from FET's forum.
 - Printed pages (`docs/status/printing.md`): full sheets with the school's name, logo and notes (web/src/components/PrintedWeeks.tsx), from FET's forum.
 - Meeting finder (`docs/status/meeting-finder.md`): when chosen teachers are all free (src/edit/meeting.ts), from FET's forum.
+- Choosing teachers (`docs/status/teacher-choice.md`): lessons with several possible teachers, shared out before FET places them (src/edit/teacherchoice.ts, src/engine/choosing.ts), from FET's forum.
 - Find a rule (`docs/status/find-rule.md`): a need in everyday words gives the right constraint, filled in (src/needs), and a form for couples who can't share a shift (src/edit/shifts.ts), from FET's forum.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.

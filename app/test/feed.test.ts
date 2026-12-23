@@ -189,6 +189,18 @@ describe("the server", () => {
     expect((await get(url)).status).toBe(404);
     const after = (await seen(await publish(await finish(0)))).feed;
     expect(after).not.toBe(key);
+
+    // A generation that chose a lesson's teacher (src/engine/choosing.ts): the link and the feed show that teacher, and not who else could.
+    await edit({ op: "add", what: "teacher", name: "Bob" });
+    expect((await edit({ op: "teacherOptions", ids: [1], options: ["Ann", "Bob"] })).error).toBeUndefined();
+    const chose = await finish(0);
+    const placements = [{ activityId: 1, day: 0, hour: 0, room: "", realRooms: [] }];
+    db.update(jobs).set({ result: { placements, teachers: [{ id: 1, teacher: "Bob" }] } }).where(eq(jobs.id, chose)).run();
+    const shown = await seen(await publish(chose));
+    expect(shown.model.activities[0].teachers).toEqual(["Bob"]);
+    expect(JSON.stringify(shown)).not.toContain("Possible teachers");
+    const lessonsOf = async (name: string) => starts(await (await get(feedPath(shown.feed, "teachers", name))).text()).length;
+    expect([await lessonsOf("Bob"), await lessonsOf("Ann")]).toEqual([2, 0]);
     expect(db.select().from(timetables).all()).toHaveLength(1);
   });
 });
