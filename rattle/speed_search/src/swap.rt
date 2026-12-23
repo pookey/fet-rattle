@@ -5,6 +5,7 @@ ghost { use Rattle.generate_input.specs as given };
 
 use crate::work::{Level, Work};
 use generate_input::chance::{choose, skip};
+use generate_input::chosen as slots;
 use generate_input::{LEVELS, Problem, Stop};
 use rng::Rng;
 use speed_board::{Board, Fixed, Trial};
@@ -24,6 +25,8 @@ use speed_ties::ends::{End, keep_end};
 use speed_ties::three::keep_three;
 use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
+use speed_slots::{keep_early, keep_slots};
+use speed_tags::{Rule as Tags, keep_tags};
 use speed_weeks::{Rule, keep_week};
 use table::{ANY, Lists, Row};
 
@@ -232,6 +235,7 @@ impl Work {
         Ok(self.keep_ties(p, f, b, rng, t, slot)?
             && self.keep_student_ends(p, f, b, rng, t, slot)?
             && self.keep_teacher_ends(p, f, b, rng, t, slot)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::PAIR, slots::GROUP_PAIR_OF_SETS)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, false)?
@@ -364,8 +368,15 @@ impl Work {
             && self.keep_week(p, f, b, rng, t, Rule::HoursIn, false)?
             && limit_group_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxDaily, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, false)?
             && limit_group_min(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b))
+            && !self.is_useless(b)
+            && self.keep_tags(p, f, b, rng, t, Tags::PerDay, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::Ordered, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::Between, false)?
+            && self.keep_gaps(p, f, b, rng, t, false)?)
     }
 
     /// Those after the teachers' gaps per week.
@@ -381,9 +392,88 @@ impl Work {
             && self.keep_week(p, f, b, rng, t, Rule::HoursIn, true)?
             && limit_teacher_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxDaily, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, true)?
             && limit_teacher_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
-            && self.keep_week(p, f, b, rng, t, Rule::MinDays, true)?)
+            && self.keep_week(p, f, b, rng, t, Rule::MinDays, true)?
+            && self.keep_tag_groups(p, f, b, rng, t)?)
+    }
+
+    /// The last limits on activity tags: the teachers' and then the changes, also those of subgroups.
+    fn keep_tag_groups(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(self.keep_tags(p, f, b, rng, t, Tags::PerDay, true)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::TEACHER_MAX_SETS, slots::GROUP_MAX_SETS)?
+            && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::Ordered, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::Between, true)?
+            && self.keep_gaps(p, f, b, rng, t, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, true)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, false)?
+            && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, false)?
+            && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOGETHER, slots::MIN_TOGETHER)?)
+    }
+
+    /// The limits on single gaps of the activity's teachers or of its subgroups, first those at the start of a day.
+    fn keep_gaps(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, teachers: bool) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if f.limited.slotted.used.get(t.act) == 0 {
+            return Ok(true);
+        }
+        if !keep_early(p, f, b, &mut self.week, rng, t, teachers)? || self.is_useless(b) {
+            return Ok(false);
+        }
+        let kind = if teachers { slots::TEACHER_GAPS } else { slots::GROUP_GAPS };
+        self.keep_slot_kinds(p, f, b, rng, t, kind, kind)
+    }
+
+    /// The constraints of version 12, one kind after the other.
+    fn keep_slot_kinds(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, first: usize, last: usize,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if f.limited.slotted.used.get(t.act) == 0 {
+            return Ok(true);
+        }
+        for kind in first..last.saturating_add(1) {
+            if !self.keep_slot_kind(p, f, b, rng, t, kind)? {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn keep_slot_kind(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, kind: usize) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(keep_slots(p, f, b, &mut self.week, rng, t, kind)? && !self.is_useless(b))
+    }
+
+    /// One kind of the limits of version 11, for the activity's teachers or for its subgroups.
+    fn keep_tags(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: Tags, teachers: bool,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if f.limited.tagged.get(t.act) == 0 {
+            return Ok(true);
+        }
+        Ok(keep_tags(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 10, for the activity's teachers or for its subgroups.

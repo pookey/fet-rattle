@@ -1,0 +1,151 @@
+//! Limits as the search uses them: for each activity those that count for it, one after the other. The original finds them again for each try.
+
+use crate::people;
+use crate::max::Most;
+use crate::min::Least;
+use crate::sets::SetLimit;
+use precompute_internal::{Internal, Stop};
+
+/// Limits on people: `who` is the place among teachers or subgroups. What `a`, `b` and `c` are depends on the kind.
+#[derive(Drop)]
+pub struct Listed {
+    /// For each activity, the places of its limits in the lists below.
+    pub of: Vec<Vec<usize>>,
+    pub who: Vec<usize>,
+    pub tag: Vec<usize>,
+    pub a: Vec<i64>,
+    pub b: Vec<i64>,
+    pub c: Vec<i64>,
+}
+
+/// The limits on tags of the teachers or of the subgroups.
+#[derive(Drop)]
+pub struct Tags {
+    /// The most hours and their weight, for a day and one after the other.
+    pub daily: Listed,
+    pub run: Listed,
+    /// The least hours, the least days, and all hours.
+    pub min: Listed,
+    /// The gaps to another tag, and whether that comes after. Then those to the same tag.
+    pub ordered: Listed,
+    pub between: Listed,
+    /// The most tags of a set, and the place of that set. `tag` is the one that the activity has.
+    pub per_day: Listed,
+    /// The most changes in a day and in a week for each person, -1 for no limit.
+    pub changes_day: Vec<i32>,
+    pub changes_week: Vec<i32>,
+    /// For each person 0 if there is a limit that needs its timetable (`mustComputeTimetable...`), else -1. Gaps don't.
+    pub needed: Vec<i32>,
+}
+
+impl Listed {
+    pub fn new(acts: usize) -> Listed {
+        let mut of = Vec::new();
+        for _ in 0..acts {
+            of.push(Vec::new());
+        }
+        Listed { of, who: Vec::new(), tag: Vec::new(), a: Vec::new(), b: Vec::new(), c: Vec::new() }
+    }
+
+    pub fn add(&mut self, act: usize, who: usize, tag: usize, a: i64, b: i64, c: i64) -> Result<(), Stop> {
+        let Some(own) = self.of.get_mut(act) else { return Err(Stop::Internal(1561)) };
+        own.push(self.who.len());
+        self.who.push(who);
+        self.tag.push(tag);
+        self.a.push(a);
+        self.b.push(b);
+        self.c.push(c);
+        Ok(())
+    }
+
+    /// The same limits, one activity after the other. Those that were made one constraint after the other need this.
+    pub fn by_activity(&self) -> Result<Listed, Stop> {
+        let mut out = Listed::new(self.of.len());
+        for act in 0..self.of.len() {
+            for &i in &self.of[act] {
+                let (Some(&who), Some(&tag), Some(&a), Some(&b), Some(&c)) =
+                    (self.who.get(i), self.tag.get(i), self.a.get(i), self.b.get(i), self.c.get(i))
+                else {
+                    return Err(Stop::Internal(1567));
+                };
+                out.add(act, who, tag, a, b, c)?;
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn is_used(&self) -> bool {
+        self.who.len() > 0
+    }
+}
+
+pub fn list_max(internal: &Internal, teachers: bool, of: &Vec<Vec<Most>>) -> Result<Listed, Stop> {
+    let mut out = Listed::new(internal.activities.len());
+    for a in 0..internal.activities.len() {
+        let act = &internal.activities[a];
+        for &i in people(act, teachers) {
+            let Some(limits) = of.get(i) else { return Err(Stop::Internal(1562)) };
+            for one in limits {
+                if act.tags.contains(&one.tag) {
+                    out.add(a, i, one.tag, one.max as i64, one.weight, 0)?;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+pub fn list_min(internal: &Internal, teachers: bool, of: &Vec<Vec<Least>>) -> Result<Listed, Stop> {
+    let mut out = Listed::new(internal.activities.len());
+    for a in 0..internal.activities.len() {
+        let act = &internal.activities[a];
+        for &i in people(act, teachers) {
+            let Some(limits) = of.get(i) else { return Err(Stop::Internal(1563)) };
+            for one in limits {
+                if act.tags.contains(&one.tag) {
+                    let Ok(hours) = i64::try_from(one.hours) else { return Err(Stop::Internal(1564)) };
+                    out.add(a, i, one.tag, one.min as i64, one.days as i64, hours)?;
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `...MaxActivityTagsPerDayForActivity`. An activity has at most one tag of a set.
+pub fn list_sets(internal: &Internal, teachers: bool, sets: &Vec<Vec<usize>>, of: &Vec<Vec<SetLimit>>) -> Result<Listed, Stop> {
+    let mut out = Listed::new(internal.activities.len());
+    for a in 0..internal.activities.len() {
+        let act = &internal.activities[a];
+        for &i in people(act, teachers) {
+            let Some(limits) = of.get(i) else { return Err(Stop::Internal(1565)) };
+            for one in limits {
+                let (Some(tags), Ok(set)) = (sets.get(one.set), i64::try_from(one.set)) else { return Err(Stop::Internal(1566)) };
+                for &tag in &act.tags {
+                    if tags.contains(&tag) {
+                        out.add(a, i, tag, one.max as i64, set, 0)?;
+                    }
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Whether each person has any of these limits, 0, or none, -1.
+pub fn needed(daily: &Vec<Vec<Most>>, run: &Vec<Vec<Most>>, min: &Vec<Vec<Least>>, sets: &Vec<Vec<SetLimit>>, changes: [&Vec<i32>; 2]) -> Vec<i32> {
+    let mut out = Vec::new();
+    for i in 0..daily.len() {
+        let mut any = daily[i].len() > 0;
+        if let (Some(run), Some(min), Some(sets)) = (run.get(i), min.get(i), sets.get(i)) {
+            any = any || run.len() > 0 || min.len() > 0 || sets.len() > 0;
+        }
+        for limits in changes {
+            if let Some(&limit) = limits.get(i) {
+                any = any || limit >= 0;
+            }
+        }
+        out.push(if any { 0 } else { -1 });
+    }
+    out
+}

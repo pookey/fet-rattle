@@ -1,0 +1,140 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_tags.crate.given use
+    keep_tags-given,
+    with_tag-given,
+    staying-given,
+    hours-thin_out-given,
+    hours-break_up-given,
+    gaps-keep_away-given,
+    changes-keep_changes-given,
+    changes-keep_one-given,
+    changes-tagged-given,
+    changes-count-given,
+    changes-count_day-given,
+    sets-drop_a_tag-given,
+    sets-look_at-given,
+    sets-clear-given,
+    min-fill_up-given,
+    min-look_at-given,
+    min-can_go-given,
+    min-candidates-given,
+    min-add_all-given,
+    min-sort-given,
+    min-without-given
+from Rattle.generate_input.specs use any
+from std.Path use ◌≡◌
+
+abbrev pub keep_tags {𝓁} : keep_tags-given {𝓁, _}
+keep_tags = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub with_tag {𝓁} : with_tag-given {𝓁, _}
+with_tag = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub staying {𝓁} : staying-given {𝓁, _}
+staying = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub hours-thin_out {𝓁} : hours-thin_out-given {𝓁, _}
+hours-thin_out = record {
+  loop-left = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub hours-break_up {𝓁} : hours-break_up-given {𝓁, _}
+hours-break_up = record {
+  loop-left = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-keep_away {𝓁} : gaps-keep_away-given {𝓁, _}
+gaps-keep_away = record {
+  loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub changes-keep_changes {𝓁} : changes-keep_changes-given {𝓁, _}
+changes-keep_changes = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-place-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub changes-keep_one {𝓁} : changes-keep_one-given {𝓁, _}
+changes-keep_one = record {
+  loop-p = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub changes-tagged {𝓁} : changes-tagged-given {𝓁, _}
+changes-tagged = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub changes-count {𝓁} : changes-count-given {𝓁, _}
+changes-count = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub changes-count_day {𝓁} : changes-count_day-given {𝓁, _}
+changes-count_day = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub sets-drop_a_tag {𝓁} : sets-drop_a_tag-given {𝓁, _}
+sets-drop_a_tag = record {
+  loop-place = λ now. now.ties.bound ≡ any;
+}
+
+abbrev pub sets-look_at {𝓁} : sets-look_at-given {𝓁, _}
+sets-look_at = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub sets-clear {𝓁} : sets-clear-given {𝓁, _}
+sets-clear = record {
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub min-fill_up {𝓁} : min-fill_up-given {𝓁, _}
+min-fill_up = record {
+  loop-days = λ now. (now.week.old.sizes ≡ now.args.week.old.sizes) × (now.list.bound ≡ now.args.p.now.sizes.acts);
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub min-look_at {𝓁} : min-look_at-given {𝓁, _}
+min-look_at = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub min-can_go {𝓁} : min-can_go-given {𝓁, _}
+min-can_go = record {
+  loop-hour = λ now. ⊤;
+}
+
+abbrev pub min-candidates {𝓁} : min-candidates-given {𝓁, _}
+min-candidates = record {
+  loop-day = λ now. now.list.bound ≡ now.args.p.now.sizes.acts;
+}
+
+abbrev pub min-add_all {𝓁} : min-add_all-given {𝓁, _}
+min-add_all = record {
+  loop-hour = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub min-sort {𝓁} : min-sort-given {𝓁, _}
+min-sort = record {
+  loop-end = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+  loop-at = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub min-without {𝓁} : min-without-given {𝓁, _}
+min-without = record {
+  loop-i = λ now. now.left.bound ≡ now.args.b.now.sizes.acts;
+}

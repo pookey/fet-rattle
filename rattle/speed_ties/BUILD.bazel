@@ -4,6 +4,8 @@ rattle_library(
     name = "speed_ties",
     visibility = [
         "//speed_search:__subpackages__",
+        "//speed_slots:__subpackages__",
+        "//speed_tags:__subpackages__",
         "//speed_weeks:__subpackages__",
     ],
     deps = [

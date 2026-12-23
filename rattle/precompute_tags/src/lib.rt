@@ -1,0 +1,44 @@
+//! The limits on activities with a tag of each teacher and subgroup: hours daily and continuously, gaps between them, tags per day from a set,
+//! and changes of tags. These are steps of `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod changes;
+mod gaps;
+mod listed;
+mod max;
+mod min;
+mod sets;
+
+pub use changes::changes;
+pub use gaps::{between, ordered};
+pub use listed::{Listed, Tags, list_max, list_min, list_sets, needed};
+pub use max::{Most, check_duration, daily, run};
+pub use min::{Least, check_min_and_max, min_daily};
+pub use sets::{PerDay, SetLimit, per_day};
+
+use precompute_internal::{Act, Internal, Stop};
+
+fn people(act: &Act, teachers: bool) -> &Vec<usize> {
+    if teachers { &act.teachers } else { &act.subgroups }
+}
+
+/// The hours of each teacher or subgroup in activities with the tag.
+fn hours_with(internal: &Internal, teachers: bool, tag: usize) -> Result<Vec<usize>, Stop> {
+    let mut out: Vec<usize> = Vec::new();
+    for _ in 0..precompute_weeks::count(internal, teachers) {
+        out.push(0);
+    }
+    for act in &internal.activities {
+        if act.tags.contains(&tag) {
+            for &i in people(act, teachers) {
+                let Some(hours) = out.get_mut(i) else { return Err(Stop::Internal(1501)) };
+                *hours = (*hours).saturating_add(act.duration);
+            }
+        }
+    }
+    Ok(out)
+}

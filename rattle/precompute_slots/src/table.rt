@@ -1,0 +1,256 @@
+//! The constraints as the search uses them: for each activity those that it has a part in.
+
+use model::text::Text;
+use precompute_internal::chosen::{Choice, Rule, Whose};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_weeks::{count, places};
+
+use crate::check::{Side, is_rule, is_side};
+
+/// One constraint, or for one about teachers or students, that of one teacher or subgroup.
+#[derive(Drop)]
+pub struct Item {
+    /// The place of its kind in `KINDS`.
+    pub kind: usize,
+    /// The teacher or subgroup, 0 for activities.
+    pub who: usize,
+    pub limit: i32,
+    pub empty_allowed: bool,
+    pub acts: Vec<usize>,
+    /// For each of these the place of its tag among those of the constraint, or its number of students, or 0.
+    pub labels: Vec<usize>,
+    pub slots: Vec<usize>,
+    /// For each slot which set it is in.
+    pub parts: Vec<usize>,
+}
+
+#[derive(Drop)]
+pub struct Chosen {
+    pub items: Vec<Item>,
+    /// For each activity its constraints, in the order in which the search looks at them.
+    pub of: Vec<Vec<usize>>,
+    /// `teachersMaxSingleEarlyGapsMaxGaps` and `subgroupsMaxSingleEarlyGapsMaxGaps`, -1 for no limit.
+    pub teacher_early: Vec<i32>,
+    pub subgroup_early: Vec<i32>,
+}
+
+/// The kinds, in the order in which `randomSwap` looks at them.
+const KINDS: [(Rule, Side); 17] = [
+    (Rule::PairOfSlots, Side::Activities),
+    (Rule::PairOfSets, Side::Activities),
+    (Rule::MaxSets, Side::Activities),
+    (Rule::PairOfSlots, Side::Teachers),
+    (Rule::PairOfSlots, Side::Students),
+    (Rule::PairOfSets, Side::Teachers),
+    (Rule::PairOfSets, Side::Students),
+    (Rule::SingleGaps, Side::Students),
+    (Rule::MaxSets, Side::Teachers),
+    (Rule::MaxSets, Side::Students),
+    (Rule::SingleGaps, Side::Teachers),
+    (Rule::MaxTogether, Side::Activities),
+    (Rule::MaxSlots, Side::Activities),
+    (Rule::MaxTags, Side::Activities),
+    (Rule::MaxStudents, Side::Activities),
+    (Rule::MinSlots, Side::Activities),
+    (Rule::MinTogether, Side::Activities),
+];
+
+impl Chosen {
+    /// Whether there is any.
+    pub fn are_used(&self) -> bool {
+        if self.items.len() > 0 {
+            return true;
+        }
+        for early in [&self.teacher_early, &self.subgroup_early] {
+            for &limit in early {
+                if limit >= 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// For each teacher or subgroup 0 if there is a limit on single gaps, else -1: these need the timetable (`mustComputeTimetable...`).
+    pub fn needed(&self, teachers: bool) -> Result<Vec<i32>, Stop> {
+        let mut out = Vec::new();
+        for &limit in if teachers { &self.teacher_early } else { &self.subgroup_early } {
+            out.push(if limit >= 0 { 0 } else { -1 });
+        }
+        for item in &self.items {
+            if item.kind == if teachers { 10 } else { 7 } {
+                let Some(own) = out.get_mut(item.who) else { return Err(Stop::Internal(1710)) };
+                *own = 0;
+            }
+        }
+        Ok(out)
+    }
+}
+
+pub fn chosen(internal: &Internal) -> Result<Chosen, Stop> {
+    let mut out = Chosen { items: Vec::new(), of: Vec::new(), teacher_early: early(internal, true)?, subgroup_early: early(internal, false)? };
+    for _ in 0..internal.activities.len() {
+        out.of.push(Vec::new());
+    }
+    for k in 0..KINDS.len() {
+        let (rule, side) = KINDS[k];
+        match side {
+            Side::Activities => add_for_activities(internal, k, rule, &mut out)?,
+            _ => add_for_people(internal, k, rule, side, &mut out)?,
+        }
+    }
+    Ok(out)
+}
+
+/// The people that a constraint is about, if it is about teachers or students.
+fn who(choice: &Choice) -> Option<(&Option<(Text, Vec<usize>)>, bool)> {
+    match &choice.whose {
+        Whose::Activities(_) => None,
+        Whose::Teachers(who) => Some((who, true)),
+        Whose::Students(who) => Some((who, false)),
+    }
+}
+
+/// The least limit on early single gaps of each person.
+fn early(internal: &Internal, teachers: bool) -> Result<Vec<i32>, Stop> {
+    let n = count(internal, teachers);
+    let mut out = precompute_weeks::none(n);
+    for used in &internal.time {
+        let Kept::Chosen(choice) = &used.kept else { continue };
+        let Some((who, of_teachers)) = who(choice) else { continue };
+        if of_teachers != teachers || !is_rule(choice.rule, Rule::EarlyGaps) {
+            continue;
+        }
+        for i in places(who, n) {
+            let Some(limit) = out.get_mut(i) else { return Err(Stop::Internal(1711)) };
+            if *limit < 0 || *limit > choice.limit {
+                *limit = choice.limit;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The constraint with the slots of all its sets in one list.
+fn item(choice: &Choice, kind: usize, who: usize) -> Item {
+    let mut slots = Vec::new();
+    let mut parts = Vec::new();
+    for part in 0..choice.sets.len() {
+        for &slot in &choice.sets[part] {
+            slots.push(slot);
+            parts.push(part);
+        }
+    }
+    Item { kind, who, limit: choice.limit, empty_allowed: choice.empty_allowed, acts: Vec::new(), labels: Vec::new(), slots, parts }
+}
+
+fn add_for_activities(internal: &Internal, kind: usize, rule: Rule, out: &mut Chosen) -> Result<(), Stop> {
+    for used in &internal.time {
+        let Kept::Chosen(choice) = &used.kept else { continue };
+        let Whose::Activities(acts) = &choice.whose else { continue };
+        if !is_rule(choice.rule, rule) {
+            continue;
+        }
+        let mut new = item(choice, kind, 0);
+        for &a in &ordered(rule, acts, internal.activities.len()) {
+            let Some(own) = out.of.get_mut(a) else { return Err(Stop::Internal(1712)) };
+            own.push(out.items.len());
+            new.acts.push(a);
+            new.labels.push(label(internal, choice, a)?);
+        }
+        out.items.push(new);
+    }
+    Ok(())
+}
+
+/// For tags the original only has a set of the activities, which it puts in order.
+fn ordered(rule: Rule, acts: &Vec<usize>, count: usize) -> Vec<usize> {
+    let mut out = Vec::new();
+    if is_rule(rule, Rule::MaxTags) {
+        for a in 0..count {
+            if acts.contains(&a) {
+                out.push(a);
+            }
+        }
+    } else {
+        for &a in acts {
+            out.push(a);
+        }
+    }
+    out
+}
+
+fn label(internal: &Internal, choice: &Choice, a: usize) -> Result<usize, Stop> {
+    let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1713)) };
+    match choice.rule {
+        Rule::MaxStudents => Ok(act.number.max(0) as usize),
+        Rule::MaxTags => {
+            for i in 0..choice.tags.len() {
+                if act.tags.contains(&choice.tags[i]) {
+                    return Ok(i);
+                }
+            }
+            Err(Stop::Internal(1714))
+        }
+        _ => Ok(0),
+    }
+}
+
+/// As in the original, first for one person after the other, and for each the constraints in their order.
+fn add_for_people(internal: &Internal, kind: usize, rule: Rule, side: Side, out: &mut Chosen) -> Result<(), Stop> {
+    let teachers = match side {
+        Side::Teachers => true,
+        _ => false,
+    };
+    let mut lists: Vec<Vec<Item>> = Vec::new();
+    for _ in 0..count(internal, teachers) {
+        lists.push(Vec::new());
+    }
+    for used in &internal.time {
+        let Kept::Chosen(choice) = &used.kept else { continue };
+        let Some((who, _)) = who(choice) else { continue };
+        if !is_rule(choice.rule, rule) || !is_side(&choice.whose, side) {
+            continue;
+        }
+        for i in places(who, lists.len()) {
+            let Some(own) = lists.get_mut(i) else { return Err(Stop::Internal(1715)) };
+            let new = item(choice, kind, i);
+            if !repeats(&new, own) {
+                own.push(new);
+            }
+        }
+    }
+    let mut numbers: Vec<Vec<usize>> = Vec::new();
+    for list in lists {
+        let mut own = Vec::new();
+        for item in list {
+            own.push(out.items.len());
+            out.items.push(item);
+        }
+        numbers.push(own);
+    }
+    for a in 0..internal.activities.len() {
+        let act = &internal.activities[a];
+        let Some(own) = out.of.get_mut(a) else { return Err(Stop::Internal(1716)) };
+        for &i in if teachers { &act.teachers } else { &act.subgroups } {
+            let Some(list) = numbers.get(i) else { return Err(Stop::Internal(1717)) };
+            for &item in list {
+                own.push(item);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Only for pairs of single slots the original leaves out what a person has already.
+fn repeats(new: &Item, own: &Vec<Item>) -> bool {
+    if new.kind != 3 && new.kind != 4 {
+        return false;
+    }
+    for old in own {
+        if old.slots.get(0) == new.slots.get(0) && old.slots.get(1) == new.slots.get(1) {
+            return true;
+        }
+    }
+    false
+}

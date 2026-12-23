@@ -1,0 +1,13 @@
+//! The constraints about chosen slots of the week, checked and laid out for the search. These are steps of `processTimeSpaceConstraints` in
+//! `generate_pre.cpp`: `check.rt` says which. Each looks at the weights and gives the original's messages, and `table.rt` makes the lists.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod check;
+mod table;
+
+pub use check::{Side, check};
+pub use table::{Chosen, Item, chosen};

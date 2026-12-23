@@ -24,6 +24,7 @@ from Rattle.speed_search.crate.given use
     work-impl-Level-sink-given,
     swap-random_swap-given,
     swap-find_slots-given,
+    swap-impl-Work-keep_slot_kinds-given,
     swap-try_slots-given,
     swap-find_clashes-given,
     swap-keep_apart-given,
@@ -199,4 +200,9 @@ run-impl-Run-unplace_lost = record {
 abbrev pub run-is_in {𝓁} : run-is_in-given {𝓁, _}
 run-is_in = record {
   loop-i = λ now. ⊤;
+}
+
+abbrev pub swap-impl-Work-keep_slot_kinds {𝓁} : swap-impl-Work-keep_slot_kinds-given {𝓁, _}
+swap-impl-Work-keep_slot_kinds = record {
+  loop-kind = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }

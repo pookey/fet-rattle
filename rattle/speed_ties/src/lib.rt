@@ -17,7 +17,7 @@ mod relations;
 pub mod three;
 pub mod ties;
 
-pub use rank::{Rank, WORST, claim};
+pub use rank::{Rank, WORST, claim, pick, stays};
 
 ghost { use Rattle.generate_input.specs as given };
 

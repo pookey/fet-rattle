@@ -1,0 +1,149 @@
+//! Limits on the activities of a teacher or a subgroup that have an activity tag: their hours on a day and one after the other, the gaps
+//! between them, the tags of a day that are in a set, and the changes from one tag to another. Each function says whether an activity can be
+//! where it is tried, and adds what else has to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod changes;
+mod gaps;
+mod hours;
+mod min;
+mod sets;
+
+use generate_input::tags::Limits;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::claim;
+use table::Row;
+
+/// The kinds of limit.
+#[derive(Clone, Copy)]
+pub enum Rule {
+    MaxDaily,
+    MaxRun,
+    PerDay,
+    MinDaily,
+    Ordered,
+    Between,
+    ChangesDay,
+    ChangesWeek,
+}
+
+/// One limit: the person among all people, the tag, and the numbers of `generate_input::tags::Limits`.
+#[derive(Clone, Copy)]
+struct Limit {
+    who: usize,
+    tag: usize,
+    a: usize,
+    b: usize,
+    c: usize,
+}
+
+/// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
+/// possible.
+pub fn keep_tags(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, teachers: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let side = if teachers { &p.extra.tags.teachers } else { &p.extra.tags.subgroups };
+    let limits = match rule {
+        Rule::MaxDaily => &side.daily,
+        Rule::MaxRun => &side.run,
+        Rule::PerDay => &side.per_day,
+        Rule::MinDaily => &side.min,
+        Rule::Ordered => &side.ordered,
+        Rule::Between => &side.between,
+        Rule::ChangesDay | Rule::ChangesWeek => return changes::keep_changes(p, f, b, week, rng, t, teachers, is_week(rule)),
+    };
+    for place in limits.of.start(t.act)..limits.of.end(t.act) {
+        let limit = get(p, limits, limits.of.get(place), teachers)?;
+        if !keep_one(p, f, b, week, rng, t, rule, limit)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn is_week(rule: Rule) -> bool {
+    match rule {
+        Rule::ChangesWeek => true,
+        _ => false,
+    }
+}
+
+/// The limit at place `i`.
+fn get(p: &Problem, limits: &Limits, i: usize, teachers: bool) -> Result<Limit, Stop>
+    requires { i < length limits.now.who.items }
+    ensures { (limit : types.Limit) → result ≡ Ok limit → limit.who < specs.people p.now.sizes }
+{
+    let own = limits.who.get(i);
+    let who = if teachers { own } else { p.sizes.teachers + own };
+    if own >= if teachers { p.sizes.teachers } else { p.sizes.subgroups } {
+        return Err(Stop::Internal(41));
+    }
+    Ok(Limit { who, tag: limits.tag.get(i), a: limits.a.get(i), b: limits.b.get(i), c: limits.c.get(i) })
+}
+
+fn keep_one(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    match rule {
+        Rule::MaxDaily => hours::thin_out(p, f, b, week, rng, t, limit),
+        Rule::MaxRun => hours::break_up(p, f, b, week, rng, t, limit),
+        Rule::PerDay => sets::drop_a_tag(p, f, b, week, rng, t, limit),
+        Rule::MinDaily => min::fill_up(p, f, b, week, rng, t, limit),
+        Rule::Ordered => gaps::keep_away(p, f, b, week, t, limit, limit.b == 1),
+        Rule::Between => Ok(gaps::keep_away(p, f, b, week, t, limit, true)? && gaps::keep_away(p, f, b, week, t, limit, false)?),
+        Rule::ChangesDay | Rule::ChangesWeek => Ok(true),
+    }
+}
+
+/// Adds an activity to those that go. False if it can't be moved.
+fn clear_one(b: &Board, week: &mut Week, act: usize) -> bool
+    requires { (week.old.sizes ≡ b.now.sizes) × (act < b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    claim(b, act, &mut week.found)
+}
+
+/// Which of some hours of a person's day have an activity with the tag.
+fn with_tag(p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize, hours: u64, tag: usize) -> Result<u64, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    let mut out = 0;
+    let busy = b.busy.get(who, day) & hours;
+    for hour in 0..64 {
+        if has(busy, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts && p.extra.tags.has(act, tag) {
+                out |= 1u64 << (hour & 63);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// Which of these hours have an activity that isn't going already.
+fn staying(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usize, hours: u64) -> Result<u64, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    let mut out = 0;
+    for hour in 0..64 {
+        if has(hours, hour) && !found.contains(b.at(f, who, day, hour)?) {
+            out |= 1u64 << (hour & 63);
+        }
+    }
+    Ok(out)
+}

@@ -1,0 +1,234 @@
+//! What version 11 of the input adds: limits on activities with an activity tag, for each teacher and subgroup.
+//! Original, in `generate_pre.cpp`: `...ActivityTagMaxHoursDaily...`, `...ActivityTagMaxHoursContinuously...`, `tatmhdListForTeacher` and
+//! `satmhdListForSubgroup`, `smgbopoatListForActivity` and `smgbatListForActivity` and the same for teachers,
+//! `...MaxActivityTagsPerDayFromSet...`, and `...MaxActivityTagChangesPerDay...` and `...PerWeek...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::{NONE, empty_lists};
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+/// Limits of one kind. For each activity those that count for it: the person, the tag, and up to three numbers that depend on the kind.
+#[derive(Drop)]
+pub struct Limits {
+    pub acts: usize,
+    pub people: usize,
+    pub of: Lists,
+    pub who: Row,
+    pub tag: Row,
+    pub a: Row,
+    pub b: Row,
+    pub c: Row,
+    ghost fits: { specs.TagLimitsFit acts people of who tag a b c },
+}
+
+/// The limits of `people` teachers or subgroups.
+#[derive(Drop)]
+pub struct Side {
+    pub acts: usize,
+    pub people: usize,
+    /// `a` is the most hours and `b` the weight, for a day and one after the other.
+    pub daily: Limits,
+    pub run: Limits,
+    /// `a` is the least hours of a day with the tag, `b` the least days with it, `c` all hours with it.
+    pub min: Limits,
+    /// `tag` is the other tag, `a` the least gaps, `b` whether the other one comes after.
+    pub ordered: Limits,
+    /// `a` is the least gaps to the same tag.
+    pub between: Limits,
+    /// `tag` is the one in the set that the activity has, `a` the most tags of a day, `b` the set's place.
+    pub per_day: Limits,
+    /// The most changes in a day and in a week, `NONE` where there is no limit.
+    pub changes_day: Row,
+    pub changes_week: Row,
+    ghost acts_same: {
+        (daily.acts ≡ acts) × (run.acts ≡ acts) × (min.acts ≡ acts) × (ordered.acts ≡ acts) × (between.acts ≡ acts) × (per_day.acts ≡ acts)
+    },
+    ghost people_same: {
+        (daily.people ≡ people) × (run.people ≡ people) × (min.people ≡ people) × (ordered.people ≡ people) × (between.people ≡ people)
+        × (per_day.people ≡ people)
+    },
+    ghost fits: { sized.RowOf changes_day people specs.any × sized.RowOf changes_week people specs.any },
+}
+
+#[derive(Drop)]
+pub struct Tags {
+    pub sizes: Sizes,
+    /// The tags of each activity, and of each set in a limit of tags per day. Both are in order.
+    pub of: Lists,
+    pub sets: Lists,
+    pub set_count: usize,
+    pub teachers: Side,
+    pub subgroups: Side,
+    ghost fits: { sized.ListsOf of sizes.acts specs.any × sized.ListsOf sets set_count specs.any },
+    ghost same: {
+        (teachers.acts ≡ sizes.acts) × (teachers.people ≡ sizes.teachers) × (subgroups.acts ≡ sizes.acts)
+        × (subgroups.people ≡ sizes.subgroups)
+    },
+}
+
+impl Limits {
+    fn none(acts: usize, people: usize) -> Limits
+        requires { people ≤ specs.any }
+        ensures { (result.acts ≡ acts) × (result.people ≡ people) }
+    {
+        let (a, b, c) = (Row::new(0, ANY, 0), Row::new(0, ANY, 0), Row::new(0, ANY, 0));
+        Limits { acts, people, of: empty_lists(acts, 0), who: Row::empty(people), tag: Row::new(0, ANY, 0), a, b, c }
+    }
+
+    fn read(from: &mut Numbers, acts: usize, people: usize) -> Result<Limits, ReadError>
+        requires { people ≤ specs.any }
+        ensures { (limits : types.tags-Limits) → result ≡ Ok limits → (limits.acts ≡ acts) × (limits.people ≡ people) }
+    {
+        let all = from.below(ANY)?;
+        let of = from.lists(acts, all)?;
+        let who = from.row(all, people)?;
+        let tag = from.row(all, ANY)?;
+        let a = from.row(all, ANY)?;
+        let b = from.row(all, ANY)?;
+        let c = from.row(all, ANY)?;
+        Ok(Limits { acts, people, of, who, tag, a, b, c })
+    }
+
+    /// Whether any limit counts for the activity.
+    #[inline(always)]
+    pub fn is_about(&self, act: usize) -> bool
+        requires { act < self.now.acts }
+    {
+        self.of.start(act) < self.of.end(act)
+    }
+
+    /// Adds the people that have such a limit.
+    fn mark(&self, marks: &mut Row)
+        requires { sized.RowOf marks.old self.now.people 2 }
+        ensures { sized.RowOf marks.new self.now.people 2 }
+    {
+        for i in 0..self.who.len() {
+            marks.set(self.who.get(i), 1);
+        }
+    }
+}
+
+impl Side {
+    fn none(acts: usize, people: usize) -> Side
+        requires { people ≤ specs.any }
+        ensures { (result.acts ≡ acts) × (result.people ≡ people) }
+    {
+        Side {
+            acts,
+            people,
+            daily: Limits::none(acts, people),
+            run: Limits::none(acts, people),
+            min: Limits::none(acts, people),
+            ordered: Limits::none(acts, people),
+            between: Limits::none(acts, people),
+            per_day: Limits::none(acts, people),
+            changes_day: Row::new(people, ANY, NONE),
+            changes_week: Row::new(people, ANY, NONE),
+        }
+    }
+
+    fn read(from: &mut Numbers, acts: usize, people: usize) -> Result<Side, ReadError>
+        requires { people ≤ specs.any }
+        ensures { (side : types.tags-Side) → result ≡ Ok side → (side.acts ≡ acts) × (side.people ≡ people) }
+    {
+        let daily = Limits::read(from, acts, people)?;
+        let run = Limits::read(from, acts, people)?;
+        let min = Limits::read(from, acts, people)?;
+        let ordered = Limits::read(from, acts, people)?;
+        let between = Limits::read(from, acts, people)?;
+        let per_day = Limits::read(from, acts, people)?;
+        let changes_day = from.limits(people, ANY)?;
+        let changes_week = from.limits(people, ANY)?;
+        Ok(Side { acts, people, daily, run, min, ordered, between, per_day, changes_day, changes_week })
+    }
+
+    /// For each person whether it has a limit on the tags of a day.
+    pub fn has_sets(&self) -> Row
+        ensures { sized.RowOf result self.now.people 2 }
+    {
+        let mut marks = Row::new(self.people, 2, 0);
+        self.per_day.mark(&mut marks);
+        marks
+    }
+
+    /// For each person whether it has any limit.
+    pub fn limited(&self) -> Row
+        ensures { sized.RowOf result self.now.people 2 }
+    {
+        let mut marks = self.has_sets();
+        self.daily.mark(&mut marks);
+        self.run.mark(&mut marks);
+        self.min.mark(&mut marks);
+        self.ordered.mark(&mut marks);
+        self.between.mark(&mut marks);
+        for who in 0..self.people {
+            if self.changes_day.get(who) != NONE || self.changes_week.get(who) != NONE {
+                marks.set(who, 1);
+            }
+        }
+        marks
+    }
+}
+
+impl Tags {
+    pub fn none(sizes: Sizes) -> Tags
+        requires { (sizes.teachers ≤ specs.any) × (sizes.subgroups ≤ specs.any) }
+        ensures { result.sizes ≡ sizes }
+    {
+        let (of, sets) = (empty_lists(sizes.acts, ANY), empty_lists(0, ANY));
+        Tags {
+            sizes, of, sets, set_count: 0, teachers: Side::none(sizes.acts, sizes.teachers), subgroups: Side::none(sizes.acts, sizes.subgroups),
+        }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Tags, ReadError>
+        requires { (sizes.teachers ≤ specs.any) × (sizes.subgroups ≤ specs.any) }
+        ensures { (tags : types.tags-Tags) → result ≡ Ok tags → tags.sizes ≡ sizes }
+    {
+        let of = from.lists(sizes.acts, ANY)?;
+        let set_count = from.below(ANY)?;
+        let sets = from.lists(set_count, ANY)?;
+        let teachers = Side::read(from, sizes.acts, sizes.teachers)?;
+        let subgroups = Side::read(from, sizes.acts, sizes.subgroups)?;
+        Ok(Tags { sizes, of, sets, set_count, teachers, subgroups })
+    }
+
+    /// Whether the activity has the tag.
+    pub fn has(&self, act: usize, tag: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        for place in self.of.start(act)..self.of.end(act) {
+            if self.of.get(place) == tag {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether two activities have a tag in common.
+    pub fn share(&self, one: usize, other: usize) -> bool
+        requires { (one < self.now.sizes.acts) × (other < self.now.sizes.acts) }
+    {
+        for place in self.of.start(one)..self.of.end(one) {
+            if self.has(other, self.of.get(place)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The tag of a set that the activity has, or `ANY` for none.
+    pub fn in_set(&self, act: usize, set: usize) -> usize
+        requires { (act < self.now.sizes.acts) × (set < self.now.set_count) }
+    {
+        for place in self.sets.start(set)..self.sets.end(set) {
+            let tag = self.sets.get(place);
+            if self.has(act, tag) {
+                return tag;
+            }
+        }
+        ANY
+    }
+}

@@ -1,0 +1,215 @@
+//! Whether the constraints of a kind have a weight of 100% and can be met at all.
+//! Original: `generate_pre.cpp`, `computeTeachersPairOfMutuallyExclusiveTimeSlots` (line 4781), `computeTeachersOccupyMaxSetsOfTimeSlotsFromSelection`
+//! (4085), `computeTeachersMaxSingleGapsInSelectedTimeSlots` (7551), `computeTeachersMaxSingleEarlyGapsPercentages` (15986),
+//! `computeActivitiesPairOfMutuallyExclusiveTimeSlots` (19727), and the others next to them.
+
+use model::number::{digits, write_int};
+use model::rules::Rules;
+use model::text::{Text, add, fill};
+use precompute_internal::chosen::{Choice, Rule, Whose};
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_weeks::name_in;
+
+/// Whether constraints are about activities, teachers or students.
+#[derive(Clone, Copy)]
+pub enum Side {
+    Activities,
+    Teachers,
+    Students,
+}
+
+/// The message for a weight under 100%, with the name of the type.
+const THERE_IS: &[u8] = b"Cannot optimize, because there is a time constraint %1 with weight under 100%. Please correct and try again";
+const YOU_HAVE: &[u8] = b"Cannot optimize, because you have constraint(s) of type '%1' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const EARLY: &[u8] = b"Cannot optimize, because you have a time constraint %1 with weight under 100%. Please correct and try again!";
+const GAPS: &[u8] = b"Cannot optimize for %1, because the constraint of type max single gaps in selected time slots relating to %2 has no 100% weight. Please modify your data accordingly and try again";
+
+const FEW_SLOTS: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities occupy min time slots from selection' with the number of selected slots being %1, but the number of requested minimum slots is %2, which is greater - impossible. The constraint is:\n%3\nPlease correct and try again.";
+const FEW_HOURS: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities occupy min time slots from selection' with the total duration of the selected activities being %1, but the number of requested minimum slots is %2, which is greater - impossible. The constraint is:\n%3\nPlease correct and try again.";
+const FEW_TOGETHER: &[u8] = b"Cannot optimize, because you have a constraint of type 'activities min simultaneous in selected time slots' with the total duration of the selected activities being %1, but the required number of occupying slots is %2 (minimum simultaneous) x %3 (selected slots) = %4, which is greater - impossible (the constraint does not allow empty slots). The constraint is:\n%5\nPlease correct and try again.";
+const TWO_TAGS: &[u8] = b"Activity with id=%1 has more than one activity tag contained in the list of activity tags of your constraint of type activities max activity tags from set in selected time slots - please correct this! The constraint is:\n%2";
+const NO_TAG: &[u8] = b"Activity with id=%1 has no activity tags contained in the list of activity tags of your constraint of type activities max activity tags from set in selected time slots - please correct this! (The activity is included in the list of activities of the constraint, but this activity cannot affect this constraint.) The constraint is:\n%2";
+
+/// One kind of rule for one side, after the messages of all its constraints that are wrong. `Stop::Refused` if there are any.
+pub fn check(rules: &Rules, internal: &Internal, rule: Rule, side: Side, log: &mut Log) -> Result<(), Stop> {
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Chosen(choice) = &used.kept else { continue };
+        if !is_rule(choice.rule, rule) || !is_side(&choice.whose, side) {
+            continue;
+        }
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, under(choice));
+        }
+        let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(1700)) };
+        ok = match rule {
+            Rule::MinSlots => enough_slots(internal, choice, &model_describe::long(rules, c), log)? && ok,
+            Rule::MinTogether => enough_hours(internal, choice, &model_describe::long(rules, c), log)? && ok,
+            Rule::MaxTags => one_tag_each(internal, choice, &model_describe::long(rules, c), log)? && ok,
+            _ => ok,
+        };
+    }
+    if ok { Ok(()) } else { Err(Stop::Refused) }
+}
+
+fn warn(log: &mut Log, message: Text) {
+    log.confirm(true, b"FET warning", message, skip_or_next());
+}
+
+fn number_of(rule: Rule) -> usize {
+    match rule {
+        Rule::PairOfSlots => 0,
+        Rule::PairOfSets => 1,
+        Rule::MaxSets => 2,
+        Rule::SingleGaps => 3,
+        Rule::EarlyGaps => 4,
+        Rule::MaxTogether => 5,
+        Rule::MaxSlots => 6,
+        Rule::MaxTags => 7,
+        Rule::MaxStudents => 8,
+        Rule::MinSlots => 9,
+        Rule::MinTogether => 10,
+    }
+}
+
+pub fn is_rule(one: Rule, other: Rule) -> bool {
+    number_of(one) == number_of(other)
+}
+
+pub fn is_side(whose: &Whose, side: Side) -> bool {
+    match (whose, side) {
+        (Whose::Activities(_), Side::Activities) | (Whose::Teachers(_), Side::Teachers) | (Whose::Students(_), Side::Students) => true,
+        _ => false,
+    }
+}
+
+/// Who the names of types say it is about, and for one teacher or set its name.
+fn subject(whose: &Whose) -> (&'static [u8], bool, Text) {
+    match whose {
+        Whose::Activities(_) => (b"activities", true, Vec::new()),
+        Whose::Teachers(who) => (if who.is_some() { b"teacher" } else { b"teachers" }, who.is_none(), name_in(who)),
+        Whose::Students(who) => (if who.is_some() { b"students set" } else { b"students" }, who.is_none(), name_in(who)),
+    }
+}
+
+/// The message for a constraint with a weight under 100%.
+fn under(choice: &Choice) -> Text {
+    let (who, many, name) = subject(&choice.whose);
+    let (message, what): (&[u8], &[u8]) = match choice.rule {
+        Rule::PairOfSlots => (THERE_IS, b" pair of mutually exclusive time slots"),
+        Rule::PairOfSets => (THERE_IS, b" pair of mutually exclusive sets of time slots"),
+        Rule::MaxSets if many => (THERE_IS, b" occupy max sets of time slots from selection"),
+        Rule::MaxSets => (THERE_IS, b" occupies max sets of time slots from selection"),
+        Rule::EarlyGaps => (EARLY, b" max single early gaps"),
+        Rule::SingleGaps => return gaps_under(choice, who, name),
+        Rule::MaxTogether => (YOU_HAVE, b" max simultaneous in selected time slots"),
+        Rule::MaxSlots => (YOU_HAVE, b" occupy max time slots from selection"),
+        Rule::MaxTags => (YOU_HAVE, b" max activity tags from set in selected time slots"),
+        Rule::MaxStudents => (YOU_HAVE, b" max total number of students in selected time slots"),
+        Rule::MinSlots => (YOU_HAVE, b" occupy min time slots from selection"),
+        Rule::MinTogether => (YOU_HAVE, b" min simultaneous in selected time slots"),
+    };
+    let mut of = model::text::text(who);
+    // Only this message about a set of students has its name.
+    if let (Rule::EarlyGaps, Whose::Students(Some(_))) = (choice.rule, &choice.whose) {
+        add(&mut of, b" ");
+        add(&mut of, &name);
+    }
+    add(&mut of, what);
+    let message = match (&choice.whose, choice.rule) {
+        (Whose::Activities(_), Rule::PairOfSlots | Rule::PairOfSets) => YOU_HAVE,
+        _ => message,
+    };
+    fill(message, &[&of])
+}
+
+fn gaps_under(choice: &Choice, who: &[u8], name: Text) -> Text {
+    let mut of = model::text::text(who);
+    if name.len() > 0 {
+        add(&mut of, b" ");
+        add(&mut of, &name);
+    }
+    let all: &[u8] = match choice.whose {
+        Whose::Teachers(_) => b"teachers",
+        _ => b"students",
+    };
+    fill(GAPS, &[all, &of])
+}
+
+fn activities(choice: &Choice) -> Result<&Vec<usize>, Stop> {
+    match &choice.whose {
+        Whose::Activities(acts) => Ok(acts),
+        _ => Err(Stop::Internal(1701)),
+    }
+}
+
+fn slot_count(choice: &Choice) -> Result<usize, Stop> {
+    match choice.sets.get(0) {
+        Some(set) => Ok(set.len()),
+        None => Err(Stop::Internal(1702)),
+    }
+}
+
+fn number(n: usize) -> Text {
+    digits(n as u64)
+}
+
+/// Whether the least number of something is more than there is.
+fn is_over(least: i32, there: usize) -> bool {
+    least > 0 && least as usize > there
+}
+
+fn all_hours(internal: &Internal, choice: &Choice) -> Result<usize, Stop> {
+    let mut hours: usize = 0;
+    for &a in activities(choice)? {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1703)) };
+        hours = hours.saturating_add(act.duration);
+    }
+    Ok(hours)
+}
+
+fn enough_slots(internal: &Internal, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    let slots = slot_count(choice)?;
+    if is_over(choice.limit, slots) {
+        ok = false;
+        warn(log, fill(FEW_SLOTS, &[&number(slots), &write_int(choice.limit), description]));
+    }
+    let hours = all_hours(internal, choice)?;
+    if is_over(choice.limit, hours) {
+        ok = false;
+        warn(log, fill(FEW_HOURS, &[&number(hours), &write_int(choice.limit), description]));
+    }
+    Ok(ok)
+}
+
+fn enough_hours(internal: &Internal, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let (slots, hours) = (slot_count(choice)?, all_hours(internal, choice)?);
+    let needed = (choice.limit.max(0) as usize).saturating_mul(slots);
+    if choice.empty_allowed || hours >= needed {
+        return Ok(true);
+    }
+    warn(log, fill(FEW_TOGETHER, &[&number(hours), &write_int(choice.limit), &number(slots), &number(needed), description]));
+    Ok(false)
+}
+
+fn one_tag_each(internal: &Internal, choice: &Choice, description: &Text, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for &a in activities(choice)? {
+        let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1704)) };
+        let mut count: usize = 0;
+        for tag in &act.tags {
+            if choice.tags.contains(tag) {
+                count = count.saturating_add(1);
+            }
+        }
+        if count != 1 {
+            ok = false;
+            warn(log, fill(if count == 0 { NO_TAG } else { TWO_TAGS }, &[&write_int(act.id), description]));
+        }
+    }
+    Ok(ok)
+}

@@ -140,8 +140,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   overlap (`docs/status/5d.md`) and activities with a fixed time (`docs/status/5e.md`). Since then on the faster core of
   `docs/status/rattle-speed.md`, with rooms and FET 7.14.1's new check (`docs/status/5f.md`), then teachers' max gaps per day, max hours continuously
   and consecutive activities (`docs/status/5g.md`), then the end of the students' day, gaps between activities and times for parts of split activities
-  (`docs/status/5h.md`), then 21 types of relations between activities (`docs/status/5i.md`) and 22 types of limits per day and week
-  (`docs/status/5j.md`): it takes 110 of FET's 267 examples and does the same as the original on each.
+  (`docs/status/5h.md`), then 21 types of relations between activities (`docs/status/5i.md`), 22 types of limits per day and week
+  (`docs/status/5j.md`), and 61 about activity tags and chosen time slots (`docs/status/5k.md`): it takes 120 of FET's 267 examples and does the same as the original on each.
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and

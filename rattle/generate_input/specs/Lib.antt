@@ -115,3 +115,17 @@ abbrev pub WeeklyFit : (count : ℕ) → (gaps span extra circle line min_days n
 WeeklyFit count gaps span extra circle line min_days no_two =
     RowOf gaps count any × RowOf span count any × RowOf extra count 2 × RowOf circle count any × RowOf line count any × RowOf min_days count any
     × RowOf no_two count 2
+
+-- For each of `acts` activities its limits on activity tags, and for each limit the person, the tag and three numbers.
+abbrev pub TagLimitsFit : (acts people : ℕ) → (of : Lists) → (who tag a b c : Row) → Type 0
+TagLimitsFit acts people of who tag a b c =
+    ListsOf of acts (length who.items) × (who.bound ≡ people) × RowOf tag (length who.items) any × RowOf a (length who.items) any
+    × RowOf b (length who.items) any × RowOf c (length who.items) any
+
+-- For each of `count` constraints about chosen slots its kind, person, limit, and whether slots may be empty; its activities with a number for
+-- each; its slots with the set of each; and for each activity the constraints that it has a part in.
+abbrev pub ChosenFit : Sizes → (count : ℕ) → (kind who limit empty : Row) → (acts : Lists) → (labels : Row) → (slots : Lists) → (parts : Row) → (of : Lists) → Type 0
+ChosenFit sizes count kind who limit empty acts labels slots parts of =
+    RowOf kind count any × RowOf who count any × RowOf limit count any × RowOf empty count 2
+    × ListsOf acts count sizes.acts × RowOf labels (length acts.items.items) any
+    × ListsOf slots count sizes.slots × RowOf parts (length slots.items.items) any × ListsOf of sizes.acts count

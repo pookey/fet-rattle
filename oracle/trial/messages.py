@@ -390,6 +390,143 @@ def weekly_cases(c, acts):
     case('no-two-days-weights', [weekly(T + 'NoTwoConsecutiveDays', '', 'T0', 95), weekly(T + 'NoTwoConsecutiveDays', '', w=90)])
 
 
+def tag(name, field='Activity_Tag'):
+    return '<%s>%s</%s>' % (field, name, field)
+
+
+def tag_cases(c):
+    """Limits on activities with a tag. All of T1, C1 and C1b have A0, T2 and C2 have A0 and A1, and the split activity of T0 and C0 has A2."""
+    acts = base_acts()
+    acts = [tagged(a, *names) for a, names in zip(acts, (['A2'], ['A2'], ['A2'], ['A0'], ['A1'], ['A0', 'A3'], ['A0']))]
+    more = [tagged(activity(70 + i, 'T2', 'C2'), 'A0') for i in range(4)] + [tagged(activity(80, 'T1', 'C1b1', 3), 'A1', 'A2')]
+
+    def case(name, time, of=acts + more):
+        c[name] = school(of, [basic_time()] + time)
+
+    def most(kind, n, a, who=None, w=100):
+        """The set's number comes before its name."""
+        field = 'Maximum_Hours_' + kind[8:]
+        number = '<%s>%d</%s>' % (field, n, field)
+        kind = 'ActivityTag' + kind
+        if who and not who.startswith('T'):
+            return relation('StudentsSet' + kind, number + '<Students>%s</Students>' % who + tag(a), w)
+        if who:
+            return relation('Teacher' + kind, '<Teacher>%s</Teacher>' % who + tag(a) + number, w)
+        return relation(kind_of_all[0] + kind, tag(a) + number, w)
+
+    least = lambda a, n, days: tag(a) + '<Minimum_Hours_Daily>%d</Minimum_Hours_Daily><Minimum_Days_With_Tag>%d</Minimum_Days_With_Tag>' % (n, days)
+    pair = lambda a, b, n: tag(a, 'First_Activity_Tag') + tag(b, 'Second_Activity_Tag') + '<MinGaps>%d</MinGaps>' % n
+    gaps = lambda a, n: tag(a) + '<MinGaps>%d</MinGaps>' % n
+    sets = lambda names, n: '<Number_of_Activity_Tags>%d</Number_of_Activity_Tags>' % len(names) + ''.join(tag(a) for a in names) + (
+        '<Maximum_Allowed_Activity_Tags>%d</Maximum_Allowed_Activity_Tags>' % n)
+    changes = lambda per, n: '<Max_Activity_Tag_Changes_Per_%s>%d</Max_Activity_Tag_Changes_Per_%s>' % (per, n, per)
+    people = (('Teacher*', None), ('Teacher*', 'T1'), ('Students*', None), ('Students*', 'C1b'))
+    kind_of_all = ['Teachers']
+    T, S = 'Teacher*', 'Students*'
+    for kind in ('MaxHoursDaily', 'MaxHoursContinuously'):
+        name = 'tag-' + kind[8:].lower()
+        kind_of_all[0] = 'Teachers'
+        some = [most(kind, 3, 'A0', 'T1'), most(kind, 4, 'A1', 'C1', 95), most(kind, 5, 'A0', None), most(kind, 6, 'A3', 'C2')]
+        kind_of_all[0] = 'Students'
+        some += [most(kind, 5, 'A1', None, 90), most(kind, 3, 'A1', 'T1')]
+        case(name, some)
+        for who, a in (('T1', 'A1'), ('C1b', 'A1')):
+            case('%s-many-%s' % (name, who), [most(kind, n, a, who, w) for n, w in ((3, 50), (4, 60), (5, 70), (6, 80))])
+            case('%s-two-%s' % (name, who), [most(kind, n, a, who, w) for n, w in ((4, 90), (5, 100), (3, 40), (3, 95), (6, 100))])
+            case('%s-long-%s' % (name, who), [most(kind, 2, a, who), most(kind, 1, 'A2', who, 90), most(kind, 1, 'A0', who)])
+        for whole in ('Teachers', 'Students'):
+            kind_of_all[0] = whole
+            case('%s-long-%s' % (name, whole.lower()), [most(kind, 1, 'A0'), most(kind, 2, 'A2')])
+            case('%s-many-%s' % (name, whole.lower()), [most(kind, n, 'A0', None, w) for n, w in ((3, 50), (4, 60), (5, 70), (6, 80))])
+    full = acts + [tagged(activity(70 + i, 'T2', 'C2'), 'A0') for i in range(9)]
+    case('tag-daily-slots', [most('MaxHoursDaily', 1, 'A0', 'T2'), most('MaxHoursDaily', 1, 'A0', 'C2')], full)
+    case('tag-daily-slots-90', [most('MaxHoursDaily', 1, 'A0', 'T2', 90), most('MaxHoursDaily', 1, 'A0', 'C2', 90)], full)
+    case('tag-min', [weekly(S + 'ActivityTagMinHoursDaily', least('A0', 1, 0)), weekly(T + 'ActivityTagMinHoursDaily', least('A2', 1, 3), 'T0'),
+                     weekly(S + 'ActivityTagMinHoursDaily', least('A2', 1, 2), 'C0'), weekly(T + 'ActivityTagMinHoursDaily', least('A0', 1, 1))])
+    case('tag-min-weights', [weekly(p + 'ActivityTagMinHoursDaily', least('A0', 1, 0), who, 95) for p, who in people])
+    case('tag-min-short', [weekly(p + 'ActivityTagMinHoursDaily', least('A0', n, days), who) for p, who in people for n, days in ((3, 0), (2, 2), (3, 4))])
+    case('tag-min-above-max', [weekly(p + 'ActivityTagMinHoursDaily', least('A0', 3, 0), who) for p, who in ((T, 'T2'), (S, 'C2'))]
+         + [most('MaxHoursDaily', 2, 'A0', who, 50) for who in ('T2', 'C2')])
+    case('tag-ordered', [weekly(p + 'MinGapsBetweenOrderedPairOfActivityTags', pair('A0', 'A1', 2), who) for p, who in people])
+    case('tag-ordered-weights', [weekly(p + 'MinGapsBetweenOrderedPairOfActivityTags', pair('A0', 'A1', 2), who, 90) for p, who in people])
+    case('tag-ordered-both', [weekly(p + 'MinGapsBetweenOrderedPairOfActivityTags', pair('A2', 'A1', 1), who) for p, who in people])
+    case('tag-ordered-same', [weekly(p + 'MinGapsBetweenOrderedPairOfActivityTags', pair('A0', 'A0', 1), who) for p, who in people])
+    case('tag-same', [weekly(p + 'MinGapsBetweenActivityTag', gaps('A0', 2), who) for p, who in people])
+    case('tag-same-weights', [weekly(p + 'MinGapsBetweenActivityTag', gaps('A0', 2), who, 90) for p, who in people])
+    case('tag-sets', [weekly(p + 'MaxActivityTagsPerDayFromSet', sets(['A1', 'A0'], 1), who) for p, who in people])
+    case('tag-sets-weights', [weekly(p + 'MaxActivityTagsPerDayFromSet', sets(['A1', 'A0'], 1), who, 90) for p, who in people])
+    case('tag-sets-both', [weekly(p + 'MaxActivityTagsPerDayFromSet', sets(['A2', 'A0', 'A1'], 2), who) for p, who in people])
+    for per in ('Day', 'Week'):
+        case('tag-changes-' + per.lower(), [weekly(p + 'MaxActivityTagChangesPer' + per, changes(per, n), who) for p, who in people for n in (3, 2, 4)])
+        case('tag-changes-weights-' + per.lower(), [weekly(p + 'MaxActivityTagChangesPer' + per, changes(per, 2), who, 90) for p, who in people])
+
+
+def slot(field, at):
+    return '<%s><Day>%s</Day><Hour>%s</Hour></%s>' % (field, DAYS[at[0]], HOURS[at[1]], field)
+
+
+def slot_list(some, field='Selected_Time_Slot'):
+    count = field.replace('Selected_Time_Slot', 'Number_of_Selected_Time_Slots')
+    return '<%s>%d</%s>' % (count, len(some), count) + ''.join(slot(field, at) for at in some)
+
+
+def slot_cases(c):
+    """Constraints about chosen slots: the weights, what is wrong with the slots, and numbers that are too large for them."""
+    acts = [tagged(a, *names) for a, names in zip(base_acts(), (['A2'], ['A2'], ['A2'], ['A0'], ['A1'], ['A0', 'A3'], ['A0']))]
+    ids = [int(re.search('<Id>(.*?)</Id>', a).group(1)) for a in acts]
+    people = (('Teacher*', None), ('Teacher*', 'T1'), ('Students*', None), ('Students*', 'C1b'))
+    day = lambda d: [(d, h) for h in range(6)]
+    number = lambda field, n: '<%s>%d</%s>' % (field, n, field)
+    pair = lambda one, two: slot('First_Time_Slot', one) + slot('Second_Time_Slot', two)
+    two = lambda one, other: slot_list(one, 'Selected_Time_Slot_in_First_Set') + slot_list(other, 'Selected_Time_Slot_in_Second_Set')
+    sets = lambda n, some: number('Maximum_Number_of_Occupied_Sets', n) + number('Number_of_Selected_Sets_of_Time_Slots', len(some)) + ''.join(
+        '<Selected_Set_of_Time_Slots>%s</Selected_Set_of_Time_Slots>' % slot_list(one) for one in some)
+    gaps = lambda n, some: number('Max_Single_Gaps', n) + slot_list(some)
+
+    def case(name, time):
+        c['slot-' + name] = school(acts + [activity(99, 'T1', 'C1', active=False)], [basic_time()] + time)
+
+    def all_of(kind, inner, w=100, own=ids):
+        out = [weekly((p + kind).replace('VERB', 'Occupies' if who else 'Occupy'), inner, who, w) for p, who in people]
+        return out + ([relation('Activities' + kind.replace('VERB', 'Occupy'), id_list(own) + inner, w)] if own else [])
+
+    kinds = (('PairOfMutuallyExclusiveTimeSlots', pair((0, 0), (1, 1)), ids), ('PairOfMutuallyExclusiveSetsOfTimeSlots', two(day(0), day(1)), ids),
+             ('VERBMaxSetsOfTimeSlotsFromSelection', sets(1, [day(0), day(2)]), ids),
+             ('MaxSingleGapsInSelectedTimeSlots', gaps(1, day(3)), None), ('MaxSingleEarlyGaps', number('Max_Single_Gaps', 1), None))
+    for i, (kind, inner, own) in enumerate(kinds):
+        case('people-%d' % i, all_of(kind, inner, own=own))
+        case('people-weights-%d' % i, all_of(kind, inner, 90, own))
+    case('pair-same', all_of(kinds[0][0], pair((2, 2), (2, 2))))
+    case('two-meet', all_of(kinds[1][0], two(day(0), [(1, 1), (0, 5)])))
+    case('two-empty', all_of(kinds[1][0], two([], day(0))) + all_of(kinds[1][0], two(day(0), [])))
+    case('sets-meet', all_of(kinds[2][0], sets(2, [day(0), day(1), [(3, 3), (1, 2)], [(1, 2)]])))
+    case('sets-few', all_of(kinds[2][0], sets(1, [day(0)])))
+    case('sets-empty', all_of(kinds[2][0], sets(2, [day(0), [], []])))
+    case('gaps-none', all_of(kinds[3][0], gaps(1, []), own=None))
+    fields = (('MaxSimultaneousInSelectedTimeSlots', 'Max_Number_of_Simultaneous_Activities', 2, ''),
+              ('OccupyMaxTimeSlotsFromSelection', 'Max_Number_of_Occupied_Time_Slots', 3, ''),
+              ('MaxTotalNumberOfStudentsInSelectedTimeSlots', 'Max_Total_Number_of_Students', 60, ''),
+              ('OccupyMinTimeSlotsFromSelection', 'Min_Number_of_Occupied_Time_Slots', 2, ''),
+              ('MinSimultaneousInSelectedTimeSlots', 'Min_Number_of_Simultaneous_Activities', 1, '<Allow_Empty_Slots>true</Allow_Empty_Slots>'),
+              ('MinSimultaneousInSelectedTimeSlots', 'Min_Number_of_Simultaneous_Activities', 1, '<Allow_Empty_Slots>false</Allow_Empty_Slots>'))
+    some = lambda i, n, at, own=ids, w=100: relation('Activities' + fields[i][0], id_list(own) + slot_list(at) + number(fields[i][1], n) + fields[i][3], w)
+    tags = lambda names, n, at, own=ids, w=100: relation('ActivitiesMaxActivityTagsFromSetInSelectedTimeSlots', id_list(own) + '<Number_of_Activity_Tags>%d'
+                                                         '</Number_of_Activity_Tags>' % len(names) + ''.join(tag(a) for a in names)
+                                                         + number('Maximum_Allowed_Activity_Tags', n) + slot_list(at), w)
+    for i in range(6):
+        case('some-%d' % i, [some(i, fields[i][2], [(0, 0), (1, 1)]), some(i, fields[i][2], day(2), ids[2:5])])
+        case('some-weight-%d' % i, [some(i, fields[i][2], [(0, 0), (1, 1)], w=95), some(i, fields[i][2], day(2), ids[2:5], 50)])
+        case('some-empty-%d' % i, [some(i, 0, [])])
+        case('some-inactive-%d' % i, [some(i, 1, day(0), [99])])
+    case('fill-many', [some(3, 5, day(0)[:3]), some(3, 6, day(0), ids[:2])])
+    case('least-many', [some(4, 40, day(0)), some(5, 9, day(1)), some(5, 1, day(2), ids[:2])])
+    case('tags', [tags(['A0', 'A1', 'A2'], 2, day(1))])
+    case('tags-weight', [tags(['A0', 'A1', 'A2'], 2, day(1), w=80)])
+    case('tags-none', [tags(['A1', 'A2'], 1, day(1)), tags(['A1', 'A2'], 1, day(1), ids[4:5])])
+    case('tags-many', [tags(['A0', 'A3', 'A1', 'A2'], 1, day(1))])
+    case('tags-empty', [tags(['A0', 'A1', 'A2'], 1, [])])
+
+
 def cases():
     acts = base_acts()
     c = {}
@@ -499,6 +636,8 @@ def cases():
     relation_cases(c, own_school, own, lambda time: school(inactive, [basic_time()] + time))
 
     weekly_cases(c, acts)
+    tag_cases(c)
+    slot_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

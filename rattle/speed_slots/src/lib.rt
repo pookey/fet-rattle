@@ -1,0 +1,105 @@
+//! Constraints about chosen slots of the week: pairs of slots or sets of them of which only one can be used, the most sets that can be used, single
+//! gaps, and how many activities, activity tags or students are in the slots. Each function says whether an activity can be where it is tried, and
+//! adds what else has to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod gaps;
+mod groups;
+mod least;
+mod lists;
+mod most;
+mod pairs;
+
+pub use gaps::keep_early;
+
+use generate_input::chosen as kinds;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::claim;
+
+/// Finds what else has to go for the constraints of one kind that the activity has a part in. False if that isn't possible.
+pub fn keep_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, kind: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let c = &p.extra.chosen;
+    for place in c.of.start(t.act)..c.of.end(t.act) {
+        let k = c.of.get(place);
+        if c.kind.get(k) == kind && !keep_one(p, f, b, week, rng, t, kind, k)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Constraint `k`, which is of this kind.
+fn keep_one(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, kind: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if kinds::is_about_teacher(kind) || kinds::is_about_group(kind) {
+        return keep_person(p, f, b, week, rng, t, kind, k);
+    }
+    match kind {
+        kinds::PAIR | kinds::PAIR_OF_SETS => pairs::clear_activities(p, f, b, week, t, k),
+        kinds::MAX_SETS => groups::empty_a_set(p, f, b, week, rng, t, k),
+        kinds::MAX_TOGETHER => most::thin_out(p, f, b, week, rng, t, k, false),
+        kinds::MAX_SLOTS => most::empty_slots(p, f, b, week, rng, t, k),
+        kinds::MAX_TAGS => groups::drop_a_tag(p, f, b, week, rng, t, k),
+        kinds::MAX_STUDENTS => most::thin_out(p, f, b, week, rng, t, k, true),
+        kinds::MIN_SLOTS => least::fill_slots(p, f, b, week, rng, t, k, false),
+        kinds::MIN_TOGETHER => least::fill_slots(p, f, b, week, rng, t, k, true),
+        _ => Err(Stop::Internal(60)),
+    }
+}
+
+/// The same for one that is about a teacher or a subgroup.
+fn keep_person(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, kind: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let own = p.extra.chosen.who.get(k);
+    let teachers = kinds::is_about_teacher(kind);
+    if own >= if teachers { p.sizes.teachers } else { p.sizes.subgroups } {
+        return Err(Stop::Internal(61));
+    }
+    let who = if teachers { own } else { p.sizes.teachers + own };
+    match kind {
+        kinds::TEACHER_GAPS | kinds::GROUP_GAPS => gaps::keep_single(p, f, b, week, rng, t, who, k),
+        kinds::TEACHER_MAX_SETS | kinds::GROUP_MAX_SETS => groups::empty_a_set_of(p, f, b, week, rng, t, who, k),
+        _ => pairs::clear_person(p, f, b, week, t, who, k),
+    }
+}
+
+/// Adds an activity to those that go. False if it can't be moved.
+fn clear_one(b: &Board, week: &mut Week, act: usize) -> bool
+    requires { (week.old.sizes ≡ b.now.sizes) × (act < b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    claim(b, act, &mut week.found)
+}
+
+/// Whether the activity that is being tried would be in this slot.
+fn is_tried_in(f: &Fixed, t: Trial, slot: usize) -> bool
+    requires { slot < f.now.sizes.slots }
+{
+    f.day_of.get(slot) == t.day && has(t.bits, f.hour_of.get(slot))
+}
+
+/// Whether an activity is in this slot now.
+fn is_in(p: &Problem, f: &Fixed, b: &Board, act: usize, slot: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+{
+    let at = b.times.get(act);
+    at < p.sizes.slots && f.day_of.get(at) == f.day_of.get(slot) && has(f.bits(p, act, at), f.hour_of.get(slot))
+}

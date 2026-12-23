@@ -33,3 +33,5 @@ src/week.rt | self.busy.get(0, day) & hours; | self.busy.get(0, day + 1) & hours
 src/max_days.rt | self.count = self.count.saturating_add(1); | self.count += 1;
 src/teacher_hours.rt | week.end_of(f, b, t, who, day, true)? | week.end_of(f, b, t, who, day + 1, true)?
 src/teacher_hours.rt | used = used.saturating_add(1); | used -= 1;
+# 5k
+src/week.rt | if act < self.sizes.acts && act != before {\n            self.choices | if act != before {\n            self.choices

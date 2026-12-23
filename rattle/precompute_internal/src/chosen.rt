@@ -1,0 +1,403 @@
+//! Constraints about chosen slots of the week: pairs of slots or sets of them of which only one can be used, the most sets that can be used, single
+//! gaps, and how many activities, activity tags or students are in the slots.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherPairOfMutuallyExclusiveTimeSlots` and of the other constraints of
+//! `TYPES`. The messages are those of `model_schema`.
+
+use crate::constraints::{Kept, flag, int, ints, name, slots, texts};
+use crate::log::Log;
+use crate::tagged::add_in_order;
+use crate::{Internal, Stop};
+use model::names::Names;
+use model::number::digits;
+use model::rules::{Constraint, Rules, Slot, Value};
+use model::text::{Text, fill, same, text};
+use model_schema::kind;
+
+/// What a constraint asks of its slots.
+#[derive(Clone, Copy)]
+pub enum Rule {
+    /// Only one of two slots, or of two sets of slots, may be used.
+    PairOfSlots,
+    PairOfSets,
+    /// At most so many of the sets may be used.
+    MaxSets,
+    /// At most so many single gaps in the slots, or at the start of the days.
+    SingleGaps,
+    EarlyGaps,
+    /// At most so many of the activities at the same time, or in the slots so many of them used, tags or students.
+    MaxTogether,
+    MaxSlots,
+    MaxTags,
+    MaxStudents,
+    /// At least so many of the slots used, or activities at the same time.
+    MinSlots,
+    MinTogether,
+}
+
+#[derive(Drop, Clone)]
+pub enum Whose {
+    Activities(Vec<usize>),
+    /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
+    Teachers(Option<(Text, Vec<usize>)>),
+    Students(Option<(Text, Vec<usize>)>),
+}
+
+/// One such constraint.
+#[derive(Drop, Clone)]
+pub struct Choice {
+    pub rule: Rule,
+    pub whose: Whose,
+    /// The most or the least of what the rule counts.
+    pub limit: i32,
+    /// Whether slots without any of the activities are allowed, for `MinTogether`.
+    pub empty_allowed: bool,
+    /// The slots, `day + hour * days`: two sets for pairs, any number for `MaxSets`, and else one.
+    pub sets: Vec<Vec<usize>>,
+    /// The activity tags in order, for `MaxTags`.
+    pub tags: Vec<usize>,
+}
+
+#[derive(Clone, Copy)]
+enum Who {
+    Activities,
+    Teacher,
+    Teachers,
+    Set,
+    Students,
+}
+
+const TYPES: [(&[u8], Who, Rule); 29] = [
+    (b"TeacherPairOfMutuallyExclusiveTimeSlots", Who::Teacher, Rule::PairOfSlots),
+    (b"TeachersPairOfMutuallyExclusiveTimeSlots", Who::Teachers, Rule::PairOfSlots),
+    (b"StudentsSetPairOfMutuallyExclusiveTimeSlots", Who::Set, Rule::PairOfSlots),
+    (b"StudentsPairOfMutuallyExclusiveTimeSlots", Who::Students, Rule::PairOfSlots),
+    (b"ActivitiesPairOfMutuallyExclusiveTimeSlots", Who::Activities, Rule::PairOfSlots),
+    (b"TeacherPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Teacher, Rule::PairOfSets),
+    (b"TeachersPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Teachers, Rule::PairOfSets),
+    (b"StudentsSetPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Set, Rule::PairOfSets),
+    (b"StudentsPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Students, Rule::PairOfSets),
+    (b"ActivitiesPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Activities, Rule::PairOfSets),
+    (b"TeacherOccupiesMaxSetsOfTimeSlotsFromSelection", Who::Teacher, Rule::MaxSets),
+    (b"TeachersOccupyMaxSetsOfTimeSlotsFromSelection", Who::Teachers, Rule::MaxSets),
+    (b"StudentsSetOccupiesMaxSetsOfTimeSlotsFromSelection", Who::Set, Rule::MaxSets),
+    (b"StudentsOccupyMaxSetsOfTimeSlotsFromSelection", Who::Students, Rule::MaxSets),
+    (b"ActivitiesOccupyMaxSetsOfTimeSlotsFromSelection", Who::Activities, Rule::MaxSets),
+    (b"TeacherMaxSingleGapsInSelectedTimeSlots", Who::Teacher, Rule::SingleGaps),
+    (b"TeachersMaxSingleGapsInSelectedTimeSlots", Who::Teachers, Rule::SingleGaps),
+    (b"StudentsSetMaxSingleGapsInSelectedTimeSlots", Who::Set, Rule::SingleGaps),
+    (b"StudentsMaxSingleGapsInSelectedTimeSlots", Who::Students, Rule::SingleGaps),
+    (b"TeacherMaxSingleEarlyGaps", Who::Teacher, Rule::EarlyGaps),
+    (b"TeachersMaxSingleEarlyGaps", Who::Teachers, Rule::EarlyGaps),
+    (b"StudentsSetMaxSingleEarlyGaps", Who::Set, Rule::EarlyGaps),
+    (b"StudentsMaxSingleEarlyGaps", Who::Students, Rule::EarlyGaps),
+    (b"ActivitiesMaxSimultaneousInSelectedTimeSlots", Who::Activities, Rule::MaxTogether),
+    (b"ActivitiesOccupyMaxTimeSlotsFromSelection", Who::Activities, Rule::MaxSlots),
+    (b"ActivitiesMaxActivityTagsFromSetInSelectedTimeSlots", Who::Activities, Rule::MaxTags),
+    (b"ActivitiesMaxTotalNumberOfStudentsInSelectedTimeSlots", Who::Activities, Rule::MaxStudents),
+    (b"ActivitiesOccupyMinTimeSlotsFromSelection", Who::Activities, Rule::MinSlots),
+    (b"ActivitiesMinSimultaneousInSelectedTimeSlots", Who::Activities, Rule::MinTogether),
+];
+
+fn shape(c: &Constraint) -> Option<(Who, Rule)> {
+    let Some(k) = kind(c.kind) else { return None };
+    for (of, who, rule) in TYPES {
+        if same(k.name, of) {
+            return Some((who, rule));
+        }
+    }
+    None
+}
+
+pub fn is_about_slots(c: &Constraint) -> bool {
+    shape(c).is_some()
+}
+
+/// Whether the constraint is about activities, and none of them is active: `hasInactiveActivities`.
+pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
+    let Some((Who::Activities, _)) = shape(c) else { return Ok(false) };
+    for &id in ints(c, 0)? {
+        if !internal.inactive.has(id) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Gives the original's message with this name in `model_schema`, with the numbers or names and then the description of the constraint.
+fn complain(rules: &Rules, c: &Constraint, which: &[u8], first: &[u8], second: &[u8], log: &mut Log) -> Result<(), Stop> {
+    let Some(k) = kind(c.kind) else { return Err(Stop::Internal(60)) };
+    let description = model_describe::long(rules, c);
+    for failure in k.failures {
+        if same(failure.name, which) {
+            let message = if first.len() == 0 {
+                fill(failure.text, &[&description])
+            } else if second.len() == 0 {
+                fill(failure.text, &[first, &description])
+            } else {
+                fill(failure.text, &[first, second, &description])
+            };
+            log.inform(true, failure.title, message);
+            return Ok(());
+        }
+    }
+    Err(Stop::Internal(61))
+}
+
+/// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
+pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let Some((who, rule)) = shape(c) else { return Err(Stop::Internal(62)) };
+    let Some(whose) = whose(rules, teachers, internal, c, who, rule, log)? else { return Ok(None) };
+    let first: usize = match who {
+        Who::Teachers | Who::Students => 0,
+        _ => 1,
+    };
+    let next = first.saturating_add(1);
+    let mut choice = Choice { rule, whose, limit: 0, empty_allowed: false, sets: Vec::new(), tags: Vec::new() };
+    let ok = match rule {
+        Rule::EarlyGaps => {
+            choice.limit = int(c, first)?;
+            true
+        }
+        Rule::PairOfSlots => add_pair_of_slots(rules, internal, c, first, &mut choice, log)?,
+        Rule::PairOfSets => add_pair_of_sets(rules, internal, c, first, &mut choice, log)?,
+        Rule::MaxSets => {
+            choice.limit = int(c, first)?;
+            add_sets(rules, internal, c, next, &mut choice, log)?
+        }
+        Rule::SingleGaps => {
+            choice.limit = int(c, first)?;
+            add_slots(rules, internal, c, next, &mut choice, log)?
+        }
+        Rule::MaxTags => {
+            choice.limit = int(c, 2)?;
+            add_tags(rules, internal, c, &mut choice, log)? && add_slots(rules, internal, c, 3, &mut choice, log)?
+        }
+        Rule::MaxTogether | Rule::MaxSlots | Rule::MaxStudents | Rule::MinSlots | Rule::MinTogether => {
+            choice.limit = int(c, 2)?;
+            choice.empty_allowed = match rule {
+                Rule::MinTogether => flag(c, 3)?,
+                _ => false,
+            };
+            add_slots(rules, internal, c, 1, &mut choice, log)?
+        }
+    };
+    if !ok {
+        return Ok(None);
+    }
+    // For the kinds with one set the original looks last whether there are activities.
+    if let Whose::Activities(acts) = &choice.whose {
+        if acts.len() == 0 {
+            complain(rules, c, b"NoActivities", b"", b"", log)?;
+            return Ok(None);
+        }
+    }
+    Ok(Some(Kept::Chosen(choice)))
+}
+
+fn is_early(rule: Rule) -> bool {
+    match rule {
+        Rule::PairOfSlots | Rule::PairOfSets | Rule::MaxSets => true,
+        _ => false,
+    }
+}
+
+fn whose(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, who: Who, rule: Rule, log: &mut Log) -> Result<Option<Whose>, Stop> {
+    Ok(match who {
+        Who::Teachers => Some(Whose::Teachers(None)),
+        Who::Students => Some(Whose::Students(None)),
+        Who::Teacher => {
+            let of = name(c, 0)?;
+            // The original asserts that the teacher exists, or has a message. Reading the file finds it out before.
+            let Some(teacher) = teachers.find(of) else { return Err(Stop::Internal(63)) };
+            let mut one = Vec::new();
+            one.push(teacher);
+            Some(Whose::Teachers(Some((of.clone(), one))))
+        }
+        Who::Set => {
+            let of = name(c, 0)?;
+            let Some(subgroups) = internal.students.of(of) else {
+                complain(rules, c, b"NoStudents", b"", b"", log)?;
+                return Ok(None);
+            };
+            Some(Whose::Students(Some((of.clone(), subgroups.clone()))))
+        }
+        Who::Activities => {
+            let mut acts = Vec::new();
+            for &id in ints(c, 0)? {
+                let Some(a) = internal.active.find(id) else { continue };
+                let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(64)) };
+                let counts = match rule {
+                    Rule::MaxStudents => act.number >= 1,
+                    _ => true,
+                };
+                if counts {
+                    acts.push(a);
+                }
+            }
+            if acts.len() == 0 && is_early(rule) {
+                complain(rules, c, b"NoActivities", b"", b"", log)?;
+                return Ok(None);
+            }
+            Some(Whose::Activities(acts))
+        }
+    })
+}
+
+/// The number of a slot in the week, or `None` if it is outside.
+fn place(internal: &Internal, slot: &Slot) -> Option<usize> {
+    if slot.day < 0 || slot.hour < 0 {
+        return None;
+    }
+    let (day, hour) = (slot.day as usize, slot.hour as usize);
+    if day >= internal.days || hour >= internal.hours {
+        return None;
+    }
+    Some(hour.saturating_mul(internal.days).saturating_add(day))
+}
+
+fn pair_slot(c: &Constraint, field: usize) -> Result<&Slot, Stop> {
+    match c.values.get(field) {
+        Some(Value::Slot(slot)) => Ok(slot),
+        _ => Err(Stop::Internal(65)),
+    }
+}
+
+fn add_pair_of_slots(rules: &Rules, internal: &Internal, c: &Constraint, first: usize, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    let words: [(&[u8], &[u8]); 2] = [(b"FirstDay", b"FirstHour"), (b"SecondDay", b"SecondHour")];
+    for i in 0..2 {
+        let slot = pair_slot(c, first.saturating_add(i))?;
+        let (day, hour) = words[i];
+        if slot.day >= 0 && slot.day as usize >= internal.days {
+            complain(rules, c, day, b"", b"", log)?;
+            return Ok(false);
+        }
+        if slot.hour >= 0 && slot.hour as usize >= internal.hours {
+            complain(rules, c, hour, b"", b"", log)?;
+            return Ok(false);
+        }
+        let Some(place) = place(internal, slot) else { return Err(Stop::Internal(66)) };
+        let mut set = Vec::new();
+        set.push(place);
+        choice.sets.push(set);
+    }
+    if choice.sets.len() == 2 && meet(&choice.sets, 0, 1)? {
+        complain(rules, c, b"SameSlot", b"", b"", log)?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// The slots of a set. As in the original, those outside the week are left out.
+fn inside(internal: &Internal, slots: &Vec<Slot>) -> Result<Vec<usize>, Stop> {
+    let mut out = Vec::new();
+    for slot in slots {
+        if let Some(place) = place(internal, slot) {
+            add_once(&mut out, place)?;
+        }
+    }
+    Ok(out)
+}
+
+/// The original counts a slot twice that is twice in the list, or aborts.
+fn add_once(set: &mut Vec<usize>, place: usize) -> Result<(), Stop> {
+    if set.contains(&place) {
+        return Err(Stop::NotSupported(text(b"a constraint with the same selected time slot twice")));
+    }
+    set.push(place);
+    Ok(())
+}
+
+fn add_pair_of_sets(rules: &Rules, internal: &Internal, c: &Constraint, first: usize, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    let (one, other) = (slots(c, first)?, slots(c, first.saturating_add(1))?);
+    if one.len() == 0 {
+        complain(rules, c, b"FirstSlotsEmpty", b"", b"", log)?;
+        return Ok(false);
+    }
+    if other.len() == 0 {
+        complain(rules, c, b"SecondSlotsEmpty", b"", b"", log)?;
+        return Ok(false);
+    }
+    choice.sets.push(inside(internal, one)?);
+    choice.sets.push(inside(internal, other)?);
+    if meet(&choice.sets, 0, 1)? {
+        complain(rules, c, b"SlotsMeet", b"", b"", log)?;
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+/// Whether two sets have a slot in common.
+fn meet(sets: &Vec<Vec<usize>>, i: usize, j: usize) -> Result<bool, Stop> {
+    let (Some(one), Some(other)) = (sets.get(i), sets.get(j)) else { return Err(Stop::Internal(67)) };
+    for slot in one {
+        if other.contains(slot) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn nth(i: usize) -> Text {
+    digits((i as u64).saturating_add(1))
+}
+
+fn add_sets(rules: &Rules, internal: &Internal, c: &Constraint, field: usize, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    let Some(Value::SlotSets(sets)) = c.values.get(field) else { return Err(Stop::Internal(68)) };
+    if sets.len() < 2 {
+        complain(rules, c, b"FewSets", b"", b"", log)?;
+        return Ok(false);
+    }
+    for i in 0..sets.len() {
+        let set = inside(internal, &sets[i])?;
+        if set.len() == 0 {
+            complain(rules, c, b"EmptySet", &nth(i), b"", log)?;
+            return Ok(false);
+        }
+        choice.sets.push(set);
+    }
+    for i in 0..sets.len() {
+        for j in 0..sets.len() {
+            if j > i && meet(&choice.sets, i, j)? {
+                complain(rules, c, b"SetsShareSlot", &nth(i), &nth(j), log)?;
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn add_slots(rules: &Rules, internal: &Internal, c: &Constraint, field: usize, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    let mut set = Vec::new();
+    for slot in slots(c, field)? {
+        let Some(place) = place(internal, slot) else {
+            complain(rules, c, what_is_wrong(internal, slot), b"", b"", log)?;
+            return Ok(false);
+        };
+        add_once(&mut set, place)?;
+    }
+    choice.sets.push(set);
+    Ok(true)
+}
+
+fn what_is_wrong(internal: &Internal, slot: &Slot) -> &'static [u8] {
+    if slot.day >= 0 && slot.day as usize >= internal.days {
+        b"SlotDay"
+    } else if slot.hour >= 0 && slot.hour as usize == internal.hours {
+        b"SlotHourLate"
+    } else if slot.hour >= 0 && slot.hour as usize > internal.hours {
+        b"SlotHourRemoved"
+    } else {
+        b"SlotEmpty"
+    }
+}
+
+fn add_tags(rules: &Rules, internal: &Internal, c: &Constraint, choice: &mut Choice, log: &mut Log) -> Result<bool, Stop> {
+    for of in texts(c, 1)? {
+        let Some(tag) = internal.tags.find(of) else {
+            complain(rules, c, b"NoTag", of, b"", log)?;
+            return Ok(false);
+        };
+        add_in_order(&mut choice.tags, tag);
+    }
+    Ok(true)
+}

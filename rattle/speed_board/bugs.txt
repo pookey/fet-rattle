@@ -43,3 +43,8 @@ src/fixed.rt | usable.set(0, day, usable.get(0, day) | usable.set(1, day, usable
 # 5j
 src/days.rt | p.extra.weeks.teachers.no_two.get(who) == 1 | p.extra.weeks.subgroups.no_two.get(who) == 1
 src/limited.rt | let teacher_weeks = list_teachers(p, Kind::Weeks); | let teacher_weeks = list_groups(p, Kind::Weeks);
+# 5k and 5l
+src/slotted.rt | let mut one = Row::empty(p.sizes.acts); | let mut one = Row::empty(p.sizes.slots);
+src/slotted.rt | singles(p, &p.teachers_of, p.sizes.teachers, | singles(p, &p.teachers_of, p.sizes.subgroups,
+src/limited.rt | for place in people.start(act)..people.end(act) {\n        if marks | for place in people.start(act)..people.end(act) + 1 {\n        if marks
+src/days.rt | people.push(p.sizes.teachers + who); | people.push(p.sizes.teachers + p.sizes.subgroups + who);

@@ -1,0 +1,22 @@
+# Each makes an overflow or a bad index possible, so the build must refuse it.
+src/lib.rt | for place in c.of.start(t.act)..c.of.end(t.act) { | for place in c.of.start(t.act)..c.of.end(t.act) + 1 {
+src/lib.rt | if own >= if teachers { p.sizes.teachers } else { p.sizes.subgroups } {\n        return Err(Stop::Internal(61));\n    }\n | 
+src/lib.rt | at < p.sizes.slots && f.day_of | f.day_of
+src/pairs.rt | if act < p.sizes.acts && !clear_one | if !clear_one
+src/pairs.rt | for place in acts.start(k)..acts.end(k) { | for place in acts.start(k)..acts.end(k) + 1 {
+src/lists.rt | for i in 0..count { | for i in 0..count + 1 {
+src/lists.rt | if j >= list.len() {\n            return Err(Stop::Internal(62));\n        }\n | 
+src/lists.rt | while at > 0 && at | while at
+src/groups.rt | if i < self.of.len() { self.of.get(i) } else { NO_GROUP } | self.of.get(i)
+src/groups.rt | slot = slot.saturating_add(p.sizes.days); | slot += p.sizes.days;
+src/groups.rt | if place >= c.acts.total() {\n            return Err(Stop::Internal(64));\n        }\n | 
+src/groups.rt | } else if place < ANY && stays | } else if stays
+src/groups.rt | if act < p.sizes.acts && !week.found | if !week.found
+src/gaps.rt | if act < p.sizes.acts && b.moved | if b.moved
+src/gaps.rt | hour > 0 && hour + 1 < p.sizes.hours | hour - 1 < p.sizes.hours
+src/gaps.rt | p.extra.students.hours.get(who - p.sizes.teachers) | p.extra.students.hours.get(who)
+src/gaps.rt | count.busy = count.busy.saturating_add(busy.count_ones() as usize); | count.busy += busy.count_ones() as usize;
+src/most.rt | load.all = load.all.saturating_add(one); | load.all += one;
+src/most.rt | let mut ties = Row::empty(p.sizes.slots); | let mut ties = Row::empty(ANY);
+src/least.rt | if i >= filled.slots.len() || i >= filled.stuck.len() {\n                return true;\n            }\n | 
+src/least.rt | filled.slots.push(usize::min(count, ANY - 1)); | filled.slots.push(count);

@@ -6,6 +6,7 @@ ghost { use Rattle.table.specs as sized };
 use generate_input::extra::NONE;
 use generate_input::links::Links;
 use crate::related::{DRAWN, NEVER, Related, has_one, list_edge, mark};
+use crate::slotted::Slotted;
 use generate_input::problem::ALWAYS;
 use generate_input::{Problem, Sizes};
 use table::{Lists, Row};
@@ -30,6 +31,8 @@ pub struct Limited {
     pub some: Row,
     /// 1 for an activity whose limits draw no numbers, whatever has to go.
     pub quiet: Row,
+    /// 1 for an activity with a teacher or subgroup that has a limit on activity tags.
+    pub tagged: Row,
     /// Any limit of version 10, of teachers and of subgroups.
     pub teacher_weeks: Lists,
     pub group_weeks: Lists,
@@ -50,8 +53,10 @@ pub struct Limited {
     pub ends: Row,
     /// The same for the relations of version 9.
     pub related: Related,
-    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
-    ghost same: { related.sizes ≡ sizes },
+    /// The same for the constraints about chosen slots.
+    pub slotted: Slotted,
+    ghost for_acts: { sized.RowOf some sizes.acts 2 × sized.RowOf quiet sizes.acts 2 × sized.RowOf tagged sizes.acts 2 × sized.RowOf ends sizes.acts 3 },
+    ghost same: { (related.sizes ≡ sizes) × (slotted.sizes ≡ sizes) },
 }
 
 #[derive(Clone, Copy)]
@@ -83,22 +88,45 @@ impl Limited {
         let group_weeks = list_groups(p, Kind::Weeks);
         let ends = list_edge(p, &p.extra.ends.last, &p.subgroups_of, p.sizes.subgroups);
         let related = Related::new(p);
+        let (teacher_tags, group_tags) = (p.extra.tags.teachers.limited(), p.extra.tags.subgroups.limited());
+        let slotted = Slotted::new(p);
         let mut some = Row::empty(2);
         let mut quiet = Row::empty(2);
+        let mut tagged = Row::empty(2);
         for act in 0..p.sizes.acts {
-            let limits = has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
+            let tags = has_marked(&p.teachers_of, &teacher_tags, act) || has_marked(&p.subgroups_of, &group_tags, act);
+            tagged.push(flag(tags));
+            let limits = tags || slotted.used.get(act) == 1 || has_one(&early, act) || has_one(&gaps, act) || has_one(&max_hours, act) || has_one(&min_hours, act)
                 || has_one(&teacher_max, act) || has_one(&teacher_min, act) || has_one(&p.extra.days.of, act)
                 || has_one(&p.extra.student_days.of, act) || has_one(&teacher_day_gaps, act) || has_one(&teacher_runs, act)
                 || has_one(&group_runs, act) || has_one(&teacher_weeks, act) || has_one(&group_weeks, act);
             let (relation, draws) = related.is_about(act);
-            some.push(if limits || relation || is_tied(p, act) || ends.get(act) != NEVER { 1 } else { 0 });
-            quiet.push(if limits || draws || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN { 0 } else { 1 });
+            some.push(flag(limits || relation || is_tied(p, act) || ends.get(act) != NEVER));
+            quiet.push(flag(!(limits || draws || has_one(&teacher_gaps, act) || draws_for_ties(p, act) || ends.get(act) == DRAWN)));
         }
         Limited {
             sizes: p.sizes, early, gaps, max_hours, min_hours, teacher_gaps, teacher_max, teacher_min, teacher_day_gaps, teacher_runs, group_runs,
-            teacher_weeks, group_weeks, some, quiet, ends, related,
+            teacher_weeks, group_weeks, some, quiet, tagged, ends, related, slotted,
         }
     }
+}
+
+pub fn flag(yes: bool) -> usize
+    ensures { result < 2 }
+{
+    if yes { 1 } else { 0 }
+}
+
+/// Whether one of these people of the activity is marked.
+pub fn has_marked(people: &Lists, marks: &Row, act: usize) -> bool
+    requires { (act < length people.now.ends) × (people.now.items.bound ≡ length marks.now.items) }
+{
+    for place in people.start(act)..people.end(act) {
+        if marks.get(people.get(place)) == 1 {
+            return true;
+        }
+    }
+    false
 }
 
 fn is_tied(p: &Problem, act: usize) -> bool

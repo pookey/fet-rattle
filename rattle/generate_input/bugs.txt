@@ -67,3 +67,10 @@ src/weeks.rt | let start = from.row(all, ANY)?; | let start = from.row(count, AN
 src/weeks.rt | let extra = from.row(count, 2)?; | let extra = from.row(count, 3)?;
 src/weeks.rt | no_two: Row::new(count, 2, 0), | no_two: Row::new(count, 2, 2),
 src/weeks.rt | let subgroups = Weekly::read(from, sizes.subgroups)?; | let subgroups = Weekly::read(from, sizes.teachers)?;
+# 5k and 5l
+src/tags.rt | for i in 0..self.who.len() { | for i in 0..self.who.len() + 1 {
+src/tags.rt | let a = from.row(all, ANY)?; | let a = from.row(all + 1, ANY)?;
+src/tags.rt | for place in self.sets.start(set)..self.sets.end(set) { | for place in self.sets.start(set)..self.sets.end(set) + 1 {
+src/chosen.rt | && is_about_teacher(kind)) && who < self.sizes.teachers { | && is_about_teacher(kind)) {
+src/chosen.rt | let labels = from.row(acts.total(), ANY)?; | let labels = from.row(count, ANY)?;
+src/chosen.rt | let slots = from.lists(count, sizes.slots)?; | let slots = from.lists(count, sizes.slots + 1)?;

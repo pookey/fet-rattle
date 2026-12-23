@@ -1,0 +1,62 @@
+//! Which activities the constraints about chosen slots are about, and the short activities that could fill a single gap.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::limited::{flag, has_marked};
+use crate::related::has_one;
+use generate_input::{Problem, Sizes};
+use table::{Lists, Row, Stacks};
+
+#[derive(Drop)]
+pub struct Slotted {
+    pub sizes: Sizes,
+    /// 1 for an activity with such a constraint, of its own or of its teachers or subgroups.
+    pub used: Row,
+    /// The activities of one hour of each teacher and each subgroup with a limit on single gaps: `activitiesWithDuration1ForTeacher` and
+    /// `activitiesWithDuration1ForSubgroup`.
+    pub teacher_singles: Stacks,
+    pub group_singles: Stacks,
+    ghost for_acts: { sized.RowOf used sizes.acts 2 },
+    ghost for_singles: {
+        sized.StacksOf teacher_singles sizes.teachers sizes.acts × sized.StacksOf group_singles sizes.subgroups sizes.acts
+    },
+}
+
+impl Slotted {
+    pub fn new(p: &Problem) -> Slotted
+        ensures { result.sizes ≡ p.now.sizes }
+    {
+        let chosen = &p.extra.chosen;
+        let (teachers, groups) = (chosen.about_teachers(false), chosen.about_groups(false));
+        let mut used = Row::empty(2);
+        for act in 0..p.sizes.acts {
+            let own = has_one(&chosen.of, act) || has_marked(&p.teachers_of, &teachers, act) || has_marked(&p.subgroups_of, &groups, act);
+            used.push(flag(own));
+        }
+        let teacher_singles = singles(p, &p.teachers_of, p.sizes.teachers, &chosen.about_teachers(true));
+        let group_singles = singles(p, &p.subgroups_of, p.sizes.subgroups, &chosen.about_groups(true));
+        Slotted { sizes: p.sizes, used, teacher_singles, group_singles }
+    }
+}
+
+/// The activities of one hour of each marked person.
+fn singles(p: &Problem, people: &Lists, count: usize, marks: &Row) -> Stacks
+    requires { sized.ListsOf people.now p.now.sizes.acts count × sized.RowOf marks.now count 2 }
+    ensures { sized.StacksOf result count p.now.sizes.acts }
+{
+    let mut out = Stacks::new(count, p.sizes.acts);
+    let mut one = Row::empty(p.sizes.acts);
+    for act in 0..p.sizes.acts {
+        if p.duration.get(act) == 1 {
+            for place in people.start(act)..people.end(act) {
+                let who = people.get(place);
+                if marks.get(who) == 1 {
+                    out.swap_row(who, &mut one);
+                    one.push(act);
+                    out.swap_row(who, &mut one);
+                }
+            }
+        }
+    }
+    out
+}

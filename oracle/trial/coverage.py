@@ -16,7 +16,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def ported():
     source = ''.join((ROOT / 'rattle/precompute_internal/src' / name).read_text(encoding='utf-8')
-                     for name in ('constraints.rt', 'ends.rt', 'preferred.rt', 'relations.rt', 'rooms.rt', 'runs.rt', 'together.rt', 'weekly.rt'))
+                     for name in ('chosen.rt', 'constraints.rt', 'ends.rt', 'preferred.rt', 'relations.rt', 'rooms.rt', 'runs.rt', 'tagged.rt', 'together.rt', 'weekly.rt'))
     return set(re.findall(r'b"([A-Z][A-Za-z]+)"', source)) | {'BasicCompulsorySpace'}
 
 
@@ -26,8 +26,11 @@ def main():
     for path in sorted(pathlib.Path(sys.argv[1]).rglob('*.fet')):
         text = path.read_text(encoding='utf-8', errors='replace')
         mode = re.search(r'<Mode>(.*?)</Mode>', text)
-        modes[mode.group(1) if mode else 'Official'] += 1
-        if mode and mode.group(1) != 'Official':
+        # Older versions of FET for other modes have it in the version's name, such as 5.27.3-morocco8.
+        old = re.search(r'<fet version="[\d.]+-?([a-z]+)', text)
+        name = mode.group(1) if mode else old.group(1) if old else 'Official'
+        modes[name] += 1
+        if name != 'Official':
             continue
         used = {kind for kind, body in re.findall(r'<Constraint(\w+)>(.*?)</Constraint\1>', text, re.S) if '<Active>false</Active>' not in body}
         if '<Virtual>true</Virtual>' in text:

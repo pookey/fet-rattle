@@ -24,6 +24,9 @@ from Rattle.speed_board.crate.given use
     people-list_kept-given,
     limited-impl-Limited-new-given,
     limited-draws_for-given,
+    limited-has_marked-given,
+    slotted-impl-Slotted-new-given,
+    slotted-singles-given,
     limited-list_groups-given,
     related-impl-Related-new-given,
     related-list_edge-given,
@@ -126,7 +129,12 @@ people-list_kept = record {
 
 abbrev pub limited-impl-Limited-new {𝓁} : limited-impl-Limited-new-given {𝓁, _}
 limited-impl-Limited-new = record {
-  loop-act = λ now. RowOf now.some now.act 2 × RowOf now.quiet now.act 2;
+  loop-act = λ now. RowOf now.some now.act 2 × RowOf now.quiet now.act 2 × RowOf now.tagged now.act 2;
+}
+
+abbrev pub limited-has_marked {𝓁} : limited-has_marked-given {𝓁, _}
+limited-has_marked = record {
+  loop-place = λ now. ⊤;
 }
 
 abbrev pub limited-draws_for {𝓁} : limited-draws_for-given {𝓁, _}
@@ -200,4 +208,15 @@ abbrev pub fixed-list_usable {𝓁} : fixed-list_usable-given {𝓁, _}
 fixed-list_usable = record {
   loop-day = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
   loop-hour = λ now. MasksOf now.usable 1 now.p.now.sizes.days;
+}
+
+abbrev pub slotted-impl-Slotted-new {𝓁} : slotted-impl-Slotted-new-given {𝓁, _}
+slotted-impl-Slotted-new = record {
+  loop-act = λ now. RowOf now.used now.act 2;
+}
+
+abbrev pub slotted-singles {𝓁} : slotted-singles-given {𝓁, _}
+slotted-singles = record {
+  loop-act = λ now. StacksOf now.out now.args.count now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
+  loop-place = λ now. StacksOf now.out now.args.count now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
 }

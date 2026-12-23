@@ -1,0 +1,231 @@
+//! Limits on a person's activities that have an activity tag.
+//! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherActivityTagMaxHoursDaily` and of the other constraints of
+//! `TYPES`. Which people have activities with the tag (the original's canonical lists) is found in `precompute_tags`.
+
+use crate::constraints::{Kept, int, name, texts};
+use crate::log::Log;
+use crate::{Internal, Stop, with_description};
+use model::names::Names;
+use model::rules::{Constraint, Rules};
+use model::text::{Text, add, fill, same, text};
+use model_schema::kind;
+
+/// What is limited. `TagLimit::tag` is the tag, but for `PerDay` and `Changes`.
+#[derive(Drop, Clone)]
+pub enum Tagged {
+    MaxDaily(i32),
+    MaxRun(i32),
+    /// The least hours of a day that has the tag, and the least days that have it.
+    MinDaily(i32, i32),
+    /// The second tag, and the least gaps between an activity with the first one and a later one with the second one.
+    Ordered(usize, i32),
+    Between(i32),
+    /// The set of tags in order, and the most of them on a day.
+    PerDay(Vec<usize>, i32),
+    /// The most changes, and whether that is for a week.
+    Changes(i32, bool),
+}
+
+/// One such constraint.
+#[derive(Drop, Clone)]
+pub struct TagLimit {
+    pub what: Tagged,
+    /// Whether it is about teachers, or else students.
+    pub teachers: bool,
+    /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
+    pub who: Option<(Text, Vec<usize>)>,
+    pub tag: usize,
+}
+
+#[derive(Clone, Copy)]
+enum Type {
+    MaxDaily,
+    MaxRun,
+    MinDaily,
+    Ordered,
+    Between,
+    PerDay,
+    ChangesDay,
+    ChangesWeek,
+}
+
+/// The types of constraint, and whether they are about teachers. Those about one teacher or set are the first and third of each four.
+const TYPES: [(&[u8], bool, bool, Type); 32] = [
+    (b"TeacherActivityTagMaxHoursDaily", true, true, Type::MaxDaily),
+    (b"TeachersActivityTagMaxHoursDaily", true, false, Type::MaxDaily),
+    (b"StudentsSetActivityTagMaxHoursDaily", false, true, Type::MaxDaily),
+    (b"StudentsActivityTagMaxHoursDaily", false, false, Type::MaxDaily),
+    (b"TeacherActivityTagMaxHoursContinuously", true, true, Type::MaxRun),
+    (b"TeachersActivityTagMaxHoursContinuously", true, false, Type::MaxRun),
+    (b"StudentsSetActivityTagMaxHoursContinuously", false, true, Type::MaxRun),
+    (b"StudentsActivityTagMaxHoursContinuously", false, false, Type::MaxRun),
+    (b"TeacherActivityTagMinHoursDaily", true, true, Type::MinDaily),
+    (b"TeachersActivityTagMinHoursDaily", true, false, Type::MinDaily),
+    (b"StudentsSetActivityTagMinHoursDaily", false, true, Type::MinDaily),
+    (b"StudentsActivityTagMinHoursDaily", false, false, Type::MinDaily),
+    (b"TeacherMinGapsBetweenOrderedPairOfActivityTags", true, true, Type::Ordered),
+    (b"TeachersMinGapsBetweenOrderedPairOfActivityTags", true, false, Type::Ordered),
+    (b"StudentsSetMinGapsBetweenOrderedPairOfActivityTags", false, true, Type::Ordered),
+    (b"StudentsMinGapsBetweenOrderedPairOfActivityTags", false, false, Type::Ordered),
+    (b"TeacherMinGapsBetweenActivityTag", true, true, Type::Between),
+    (b"TeachersMinGapsBetweenActivityTag", true, false, Type::Between),
+    (b"StudentsSetMinGapsBetweenActivityTag", false, true, Type::Between),
+    (b"StudentsMinGapsBetweenActivityTag", false, false, Type::Between),
+    (b"TeacherMaxActivityTagsPerDayFromSet", true, true, Type::PerDay),
+    (b"TeachersMaxActivityTagsPerDayFromSet", true, false, Type::PerDay),
+    (b"StudentsSetMaxActivityTagsPerDayFromSet", false, true, Type::PerDay),
+    (b"StudentsMaxActivityTagsPerDayFromSet", false, false, Type::PerDay),
+    (b"TeacherMaxActivityTagChangesPerDay", true, true, Type::ChangesDay),
+    (b"TeachersMaxActivityTagChangesPerDay", true, false, Type::ChangesDay),
+    (b"StudentsSetMaxActivityTagChangesPerDay", false, true, Type::ChangesDay),
+    (b"StudentsMaxActivityTagChangesPerDay", false, false, Type::ChangesDay),
+    (b"TeacherMaxActivityTagChangesPerWeek", true, true, Type::ChangesWeek),
+    (b"TeachersMaxActivityTagChangesPerWeek", true, false, Type::ChangesWeek),
+    (b"StudentsSetMaxActivityTagChangesPerWeek", false, true, Type::ChangesWeek),
+    (b"StudentsMaxActivityTagChangesPerWeek", false, false, Type::ChangesWeek),
+];
+
+/// The type: whether it is about teachers, whether about one teacher or set, and what it limits.
+fn shape(c: &Constraint) -> Option<(bool, bool, Type)> {
+    let Some(k) = kind(c.kind) else { return None };
+    for (of, teachers, one, kind) in TYPES {
+        if same(k.name, of) {
+            return Some((teachers, one, kind));
+        }
+    }
+    None
+}
+
+pub fn is_about_tags(c: &Constraint) -> bool {
+    shape(c).is_some()
+}
+
+/// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
+pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let Some((about_teachers, one, kind)) = shape(c) else { return Err(Stop::Internal(27)) };
+    // The number comes first in the max hours of a students set, then the set. Else the teacher or set comes first, if there is one.
+    let turned = one && !about_teachers && match kind { Type::MaxDaily | Type::MaxRun => true, _ => false };
+    let mut who = None;
+    if one {
+        let of = name(c, if turned { 1 } else { 0 })?;
+        let Some(list) = people(rules, teachers, internal, c, about_teachers, kind, of, log)? else { return Ok(None) };
+        who = Some((of.clone(), list));
+    }
+    let first: usize = if turned { 2 } else if one { 1 } else { 0 };
+    let next = first.saturating_add(1);
+    let mut tag = 0;
+    let what = match kind {
+        Type::ChangesDay => Tagged::Changes(int(c, first)?, false),
+        Type::ChangesWeek => Tagged::Changes(int(c, first)?, true),
+        Type::PerDay => {
+            let Some(tags) = set(rules, internal, c, first, log)? else { return Ok(None) };
+            Tagged::PerDay(tags, int(c, next)?)
+        }
+        _ => {
+            tag = place(internal, name(c, first)?)?;
+            let number = if turned { 0 } else { next };
+            match kind {
+                Type::MaxDaily => Tagged::MaxDaily(int(c, number)?),
+                Type::MaxRun => Tagged::MaxRun(int(c, number)?),
+                Type::MinDaily => Tagged::MinDaily(int(c, next)?, int(c, next.saturating_add(1))?),
+                Type::Ordered => Tagged::Ordered(place(internal, name(c, next)?)?, int(c, next.saturating_add(1))?),
+                _ => Tagged::Between(int(c, next)?),
+            }
+        }
+    };
+    Ok(Some(Kept::Tagged(TagLimit { what, teachers: about_teachers, who, tag })))
+}
+
+fn people(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, about_teachers: bool, kind: Type, of: &Text, log: &mut Log)
+    -> Result<Option<Vec<usize>>, Stop>
+{
+    if about_teachers {
+        // The original asserts that the teacher exists, but for one type where it has a message. Reading the file finds it out before.
+        let Some(teacher) = teachers.find(of) else { return Err(Stop::Internal(28)) };
+        let mut one = Vec::new();
+        one.push(teacher);
+        return Ok(Some(one));
+    }
+    if let Some(subgroups) = internal.students.of(of) {
+        return Ok(Some(subgroups.clone()));
+    }
+    let mut start = text(b"");
+    match change(kind) {
+        Some(per) => {
+            add(&mut start, b"A constraint students set max activity tag changes per ");
+            add(&mut start, per);
+            add(&mut start, b" is wrong because it refers to a nonexistent students set. Please correct it! (Removing it might be a solution.) Please report potential bug! The constraint is:\n");
+        }
+        None => {
+            add(&mut start, b"Constraint students set ");
+            add(&mut start, set_type(kind));
+            add(&mut start, b" is wrong because it refers to nonexistent students set. Please correct it (removing it might be a solution). Please report potential bug. Constraint is:\n");
+        }
+    }
+    let description = model_describe::long(rules, c);
+    log.inform(true, b"FET warning", with_description(&start, &description));
+    Ok(None)
+}
+
+fn change(kind: Type) -> Option<&'static [u8]> {
+    match kind {
+        Type::ChangesDay => Some(b"day"),
+        Type::ChangesWeek => Some(b"week"),
+        _ => None,
+    }
+}
+
+/// How the original's messages name the types of a set of students.
+fn set_type(kind: Type) -> &'static [u8] {
+    match kind {
+        Type::MaxDaily => b"max hours daily",
+        Type::MaxRun => b"max hours continuously",
+        Type::MinDaily => b"min hours daily",
+        Type::Ordered => b"min gaps between ordered pair of activity tags",
+        Type::Between => b"min gaps between activity tag",
+        Type::PerDay => b"max activity tags per day from a set",
+        Type::ChangesDay | Type::ChangesWeek => b"",
+    }
+}
+
+/// The place of a tag. The original asserts that it exists.
+fn place(internal: &Internal, of: &Text) -> Result<usize, Stop> {
+    match internal.tags.find(of) {
+        Some(tag) => Ok(tag),
+        None => Err(Stop::Internal(29)),
+    }
+}
+
+/// The places of a set of tags, in order.
+fn set(rules: &Rules, internal: &Internal, c: &Constraint, field: usize, log: &mut Log) -> Result<Option<Vec<usize>>, Stop> {
+    let mut out = Vec::new();
+    for of in texts(c, field)? {
+        let Some(tag) = internal.tags.find(of) else {
+            let start = fill(b"Activity tag %1 is not existing in the following constraint. Please edit or remove the constraint. Constraint is:\n", &[of]);
+            let description = model_describe::long(rules, c);
+            log.inform(true, b"FET warning", with_description(&start, &description));
+            return Ok(None);
+        };
+        add_in_order(&mut out, tag);
+    }
+    Ok(Some(out))
+}
+
+/// Puts a place into a list that is in order, unless it is there.
+pub fn add_in_order(list: &mut Vec<usize>, new: usize) {
+    let mut out = Vec::new();
+    let mut is_in = false;
+    for &old in list.iter() {
+        if old >= new && !is_in {
+            out.push(new);
+            is_in = true;
+        }
+        if old != new {
+            out.push(old);
+        }
+    }
+    if !is_in {
+        out.push(new);
+    }
+    *list = out;
+}
