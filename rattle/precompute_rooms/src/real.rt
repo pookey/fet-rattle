@@ -1,0 +1,86 @@
+//! The real rooms of a virtual room that an activity can have, which constraints of one preferred room can say.
+//! Original: `generate_pre.cpp`, `computeActivitiesRoomsPreferences`, the parts with `preferredRealRooms` (lines 22403 and 22793).
+
+use crate::Rooms;
+use crate::wishes::{common, id, warn};
+use model::rules::Rules;
+use model::text::Text;
+use precompute_internal::log::Log;
+use precompute_internal::{Internal, Kept, Stop, Used};
+use precompute_limits::FULL;
+
+const NOT_VIRTUAL: &[u8] = b"Cannot generate the timetable, because you have a constraint activity preferred room for the activity with id=%1 which specifies a list of real rooms, but the preferred room is not virtual. Please correct.";
+const NOT_REAL: &[u8] = b"Cannot generate the timetable, because you have a constraint activity preferred room for the activity with id=%1 which specifies a list of real rooms, but the room %2 from this list is virtual. Please correct.";
+const OTHER_COUNT: &[u8] = b"Cannot generate the timetable, because you have a preferred room constraint for the activity with id=%1 which specifies a real rooms list which does not have the same number of elements as the number of sets of real rooms for the preferred virtual room (%2). Please correct this.";
+const OTHER_COUNT_IN_ALL: &[u8] = b"Cannot generate the timetable, because you have more preferred room constraints for the activity with id=%1 which specify one or more lists of real rooms whose resultant real rooms list does not have the same number of elements as the number of sets of real rooms for the preferred virtual room (%2). Please correct this.";
+const UNDER: &[u8] = b"Cannot generate the timetable, because you have a constraint activity preferred room for the activity with id=%1 which specifies a nonempty list of real rooms and has weight <100.0%. It is necessary that the weight is exactly 100.0% or the list of real rooms to be empty in this case. Please correct.";
+
+/// For each activity the real rooms that all its constraints of 100% with a list have in common, `tmpPreferredRealRooms`.
+pub fn common_real(internal: &Internal) -> Result<Vec<Vec<usize>>, Stop> {
+    let mut out: Vec<Vec<usize>> = Vec::new();
+    let mut has_list = Vec::new();
+    for _ in 0..internal.activities.len() {
+        out.push(Vec::new());
+        has_list.push(false);
+    }
+    for used in &internal.space {
+        let Kept::PreferredRooms(acts, _, real) = &used.kept else { continue };
+        if used.weight as i64 != FULL || real.len() == 0 {
+            continue;
+        }
+        for &a in acts {
+            let (Some(own), Some(seen)) = (out.get_mut(a), has_list.get_mut(a)) else { return Err(Stop::Internal(1351)) };
+            *own = if *seen { common(own, real) } else { real.clone() };
+            *seen = true;
+        }
+    }
+    Ok(out)
+}
+
+fn name_of(rules: &Rules, room: usize) -> Result<&Text, Stop> {
+    match rules.rooms.get(room) {
+        Some(found) => Ok(&found.entity.name),
+        None => Err(Stop::Internal(1352)),
+    }
+}
+
+/// Whether a constraint's list of real rooms is right. `told` has the activities with a message about all their lists.
+pub fn check_real(rules: &Rules, internal: &Internal, rooms: &Rooms, told: &mut Vec<usize>, used: &Used, log: &mut Log) -> Result<bool, Stop> {
+    let Kept::PreferredRooms(acts, own, real) = &used.kept else { return Err(Stop::Internal(1353)) };
+    if real.len() == 0 {
+        return Ok(true);
+    }
+    let (Some(&act), Some(&room)) = (acts.get(0), own.get(0)) else { return Err(Stop::Internal(1354)) };
+    let Some(sets) = internal.real.get(room) else { return Err(Stop::Internal(1355)) };
+    let id = id(internal, act)?;
+    let mut ok = true;
+    if sets.len() == 0 {
+        ok = false;
+        warn(log, NOT_VIRTUAL, &[&id]);
+    }
+    // The original goes through a set, whose order depends on Qt.
+    for &one in real {
+        let Some(own) = internal.real.get(one) else { return Err(Stop::Internal(1356)) };
+        if own.len() > 0 {
+            ok = false;
+            warn(log, NOT_REAL, &[&id, name_of(rules, one)?]);
+        }
+    }
+    if used.weight as i64 != FULL {
+        warn(log, UNDER, &[&id]);
+        return Ok(false);
+    }
+    if real.len() != sets.len() {
+        ok = false;
+        warn(log, OTHER_COUNT, &[&id, name_of(rules, room)?]);
+    }
+    let Some(all) = rooms.real.get(act) else { return Err(Stop::Internal(1357)) };
+    if all.len() != sets.len() {
+        ok = false;
+        if !told.contains(&act) {
+            told.push(act);
+            warn(log, OTHER_COUNT_IN_ALL, &[&id, name_of(rules, room)?]);
+        }
+    }
+    Ok(ok)
+}

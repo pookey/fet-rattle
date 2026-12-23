@@ -1,0 +1,60 @@
+//! The items of "group activities in the initial order".
+//! Original: `rules.cpp`, `computeInternalStructure`, its last part (line 7368).
+
+use crate::log::Log;
+use crate::{Internal, Stop};
+use model::number::{digits, write_int};
+use model::rules::Rules;
+use model::text::{Text, add, fill};
+
+const TOO_FEW: &[u8] = b"All 'group activities in the initial order for timetable generation' items should contain at least two activities ids. This is not true for item number %1. Please report potential bug.";
+const TWICE: &[u8] = b"All 'group activities in the initial order for timetable generation' items should have different activities ids. (Each activity id must appear at most once in all the items.) This is not true for item number %1 and activity id %2.";
+
+/// The items of a school, or nothing if it has none, active or not.
+#[derive(Drop, Clone)]
+pub struct Grouped {
+    /// The number of each active item, counted from 1, and its active activities.
+    pub items: Vec<(usize, Vec<usize>)>,
+}
+
+pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Option<Grouped>, Stop> {
+    if rules.initial_order.len() == 0 {
+        return Ok(None);
+    }
+    let mut items = Vec::new();
+    let mut seen: Vec<i32> = Vec::new();
+    for i in 0..rules.initial_order.len() {
+        let item = &rules.initial_order[i];
+        if !item.active {
+            continue;
+        }
+        let number = i.saturating_add(1);
+        let place = digits(number as u64);
+        let mut faults: Text = Vec::new();
+        if item.activities.len() < 2 {
+            add(&mut faults, &fill(TOO_FEW, &[&place]));
+        }
+        let mut own = Vec::new();
+        let mut twice = false;
+        for &id in &item.activities {
+            if seen.contains(&id) {
+                if twice {
+                    add(&mut faults, b"\n\n");
+                }
+                add(&mut faults, &fill(TWICE, &[&place, &write_int(id)]));
+                twice = true;
+                continue;
+            }
+            seen.push(id);
+            if let Some(act) = internal.active.find(id) {
+                own.push(act);
+            }
+        }
+        if faults.len() > 0 {
+            log.inform(true, b"FET information", faults);
+            return Err(Stop::Refused);
+        }
+        items.push((number, own));
+    }
+    Ok(Some(Grouped { items }))
+}

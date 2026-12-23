@@ -1,0 +1,136 @@
+//! Activities in groups of which there are too many: sets of slots, activity tags or rooms. Original: `getOptimumActivitiesToDisplace` (line 8684), and
+//! the same in each of the constraints.
+
+use crate::lists::{can_go, insert_sorted};
+use generate_input::chance::choose;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::Board;
+use speed_ties::{Rank, WORST};
+use table::{ANY, Row};
+
+/// No set or tag.
+pub const NO_GROUP: usize = ANY - 1;
+
+/// Activities with the group of each, and the groups in the order in which the original looks at them.
+#[derive(Drop)]
+pub struct Groups {
+    pub acts: usize,
+    members: Row,
+    of: Row,
+    order: Row,
+    /// The group of the activity that is being tried, which isn't in the lists.
+    own: usize,
+    ghost fits: { (members.bound ≡ acts) × (of.bound ≡ 2 ^ 32) × (order.bound ≡ 2 ^ 32) },
+}
+
+impl Groups {
+    pub fn new(acts: usize, own: usize) -> Groups
+        requires { acts ≤ 2 ^ 32 }
+        ensures { result.acts ≡ acts }
+    {
+        Groups { acts, members: Row::empty(acts), of: Row::empty(ANY), order: Row::empty(ANY), own }
+    }
+
+    /// Adds an activity, once for each group. With `sorted`, the groups are in ascending order, or else as they come.
+    pub fn add(&mut self, act: usize, group: usize, sorted: bool)
+        requires { (act < self.old.acts) × (group < 2 ^ 32) }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        if group == self.own || group == NO_GROUP || self.has(act, group) {
+            return;
+        }
+        self.members.push(act);
+        self.of.push(group);
+        if sorted { insert_sorted(&mut self.order, group) } else { self.order.insert(group) }
+    }
+
+    fn has(&self, act: usize, group: usize) -> bool {
+        for i in 0..self.members.len() {
+            if self.members.get(i) == act && self.group(i) == group {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The group of member `i`.
+    fn group(&self, i: usize) -> usize {
+        if i < self.of.len() { self.of.get(i) } else { NO_GROUP }
+    }
+
+    /// The activities of a group, or nothing if one of them can't go.
+    fn list(&self, p: &Problem, b: &Board, group: usize) -> Option<Row>
+        requires { (self.now.acts ≡ p.now.sizes.acts) × (b.now.sizes ≡ p.now.sizes) }
+        ensures { (list : _) → result ≡ Some list → list.bound ≡ p.now.sizes.acts }
+    {
+        let mut list = Row::empty(p.sizes.acts);
+        for i in 0..self.members.len() {
+            let act = self.members.get(i);
+            if self.group(i) == group {
+                if !can_go(p, b, act) {
+                    return None;
+                }
+                list.push(act);
+            }
+        }
+        Some(list)
+    }
+
+    /// If the activity brings one more group than allowed, the activities of another one, which go. The list is empty if none have to, and there is no
+    /// list if no group can go. Without `always`, a draw is only made between equals.
+    pub fn empty_one(&self, p: &Problem, b: &Board, rng: &mut Rng, level: usize, limit: usize, always: bool) -> Result<Option<Row>, Stop>
+        requires { (self.now.acts ≡ p.now.sizes.acts) × (b.now.sizes ≡ p.now.sizes) }
+        ensures { (list : _) → result ≡ Ok (Some list) → list.bound ≡ p.now.sizes.acts }
+    {
+        if self.order.len() < limit {
+            return Ok(Some(Row::empty(p.sizes.acts)));
+        }
+        if self.order.len() > limit {
+            return Err(Stop::Internal(73));
+        }
+        let mut best = WORST;
+        let mut ties = Row::empty(ANY);
+        for i in 0..self.order.len() {
+            let group = self.order.get(i);
+            if let Some(list) = self.list(p, b, group) {
+                let rank = rank(b, &list, level)?;
+                if rank.is_better(&best) {
+                    best = rank;
+                    ties.truncate(0);
+                }
+                if !best.is_better(&rank) {
+                    ties.push(group);
+                }
+            }
+        }
+        if ties.len() == 0 {
+            return Ok(None);
+        }
+        let pick = if always || ties.len() > 1 { choose(rng, ties.len())? } else { 0 };
+        Ok(self.list(p, b, ties.get(pick)))
+    }
+}
+
+/// How good it is to take these activities away. Below the first level only their number counts.
+fn rank(b: &Board, list: &Row, level: usize) -> Result<Rank, Stop>
+    requires { list.now.bound ≡ b.now.sizes.acts }
+{
+    let count = list.len();
+    if level > 0 {
+        return Ok(Rank { least: 0, sum: 0, count, first: 0 });
+    }
+    Rank::of(b, list, 0, count)
+}
+
+/// Adds a group's activities to those that go. False if there is none.
+pub fn add_group(group: Option<Row>, found: &mut Row) -> bool
+    requires { (list : _) → group ≡ Some list → list.bound ≡ found.old.bound }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let Some(list) = group else { return false };
+    for i in 0..list.len() {
+        found.insert(list.get(i));
+    }
+    true
+}

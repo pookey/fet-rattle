@@ -1,0 +1,265 @@
+//! The most changes of room or of building of students and teachers, in a day, in an interval of a day and in the week, and the least hours between
+//! two different rooms or buildings. Original: `checkRoomChanges` (line 5101) and `checkBuildingChanges` (line 4340).
+
+ghost { use Rattle.generate_input.specs as given };
+ghost { use Rattle.speed_board.specs as speed };
+
+use crate::lists::{can_go, is_left, pick_one, without};
+use generate_input::extra::NONE;
+use generate_input::places::Changes;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use table::{ANY, Row};
+
+/// First the rooms, then the buildings if the room is in one, each for the students and then for the teachers.
+pub fn keep_changes(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if !keep_kind(p, f, b, gone, found, rng, t, room, false)? {
+        return Ok(false);
+    }
+    if place_of(p, room, true) == NONE {
+        return Ok(true);
+    }
+    keep_kind(p, f, b, gone, found, rng, t, room, true)
+}
+
+fn keep_kind(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, buildings: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let places = &p.extra.places;
+    for place in p.subgroups_of.start(t.act)..p.subgroups_of.end(t.act) {
+        let who = p.subgroups_of.get(place);
+        let person = p.sizes.teachers + who;
+        let ok = if buildings {
+            keep_person(p, f, b, gone, found, rng, t, room, true, &places.group_buildings, who, person)?
+        } else {
+            keep_person(p, f, b, gone, found, rng, t, room, false, &places.group_rooms, who, person)?
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let who = p.teachers_of.get(place);
+        let ok = if buildings {
+            keep_person(p, f, b, gone, found, rng, t, room, true, &places.teacher_buildings, who, who)?
+        } else {
+            keep_person(p, f, b, gone, found, rng, t, room, false, &places.teacher_rooms, who, who)?
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The number of a room or of its building, `NONE` for no room or no building.
+fn place_of(p: &Problem, room: usize, buildings: bool) -> usize
+    ensures { result < given.any }
+{
+    let places = &p.extra.places;
+    if room >= places.rooms {
+        return NONE;
+    }
+    if !buildings {
+        return room;
+    }
+    if places.building.get(room) < places.buildings { places.building.get(room) } else { NONE }
+}
+
+/// Where somebody is, for each hour of a day or of the week, one day after the other.
+#[derive(Drop)]
+struct Walk {
+    hours: usize,
+    acts: Row,
+    places: Row,
+    ghost fits: { (places.bound ≡ given.any) × (length places.items ≡ length acts.items) },
+}
+
+impl Walk {
+    fn new(p: &Problem) -> Walk
+        ensures { (result.acts.bound ≡ p.now.sizes.acts + 1) }
+    {
+        Walk { hours: p.sizes.hours, acts: Row::empty(p.sizes.acts + 1), places: Row::empty(ANY) }
+    }
+
+    /// Adds a day of a person: `who` is a teacher, or a subgroup after all the teachers.
+    fn add_day(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &Row, t: Trial, room: usize, buildings: bool, who: usize, day: usize,
+    ) -> Result<(), Stop>
+        requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.now t }
+        requires { (who < speed.people p.now.sizes) × (day < p.now.sizes.days) × (self.old.acts.bound ≡ p.now.sizes.acts + 1) }
+        ensures { self.new.acts.bound ≡ self.old.acts.bound }
+    {
+        for hour in 0..p.sizes.hours {
+            let (mut act, mut place) = (p.sizes.acts, NONE);
+            if hour < 64 && day == t.day && has(t.bits, hour) {
+                act = t.act;
+                place = place_of(p, room, buildings);
+            } else if hour < 64 {
+                let other = b.at(f, who, day, hour)?;
+                if other < p.sizes.acts && is_left(other, gone, found) {
+                    act = other;
+                    place = place_of(p, b.rooms.get(other), buildings);
+                }
+            }
+            self.add(act, place);
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, act: usize, place: usize)
+        requires { (act < self.old.acts.bound) × (place < given.any) }
+        ensures { self.new.acts.bound ≡ self.old.acts.bound }
+    {
+        self.acts.push(act);
+        self.places.push(place);
+    }
+
+    /// The changes from one place to another within the days, from one hour to before another one.
+    fn count(&self, start: usize, end: usize) -> usize {
+        let mut count = 0usize;
+        let mut last = NONE;
+        for i in start..usize::min(end, self.places.len()) {
+            if self.hours > 0 && i % self.hours == 0 {
+                last = NONE;
+            }
+            let place = self.places.get(i);
+            if place != NONE {
+                if last != NONE && last != place {
+                    count = count.saturating_add(1);
+                }
+                last = place;
+            }
+        }
+        count
+    }
+
+    /// What is there in an hour, and its place.
+    fn at(&self, hour: usize) -> (usize, usize) {
+        if hour < self.places.len() { (self.acts.get(hour), self.places.get(hour)) } else { (0, NONE) }
+    }
+
+    /// Takes an activity out. `acts` still has it, but without a place it doesn't count.
+    fn remove(&mut self, act: usize)
+        ensures { self.new.acts.bound ≡ self.old.acts.bound }
+    {
+        for i in 0..self.acts.len() {
+            if self.acts.get(i) == act {
+                self.set_none(i);
+            }
+        }
+    }
+
+    fn set_none(&mut self, i: usize)
+        requires { i < length self.old.acts.items }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        self.places.set(i, NONE);
+    }
+
+    /// What has a place from one hour to before another one and can go.
+    fn list(&self, p: &Problem, b: &Board, t: Trial, start: usize, end: usize) -> Row
+        requires { (b.now.sizes ≡ p.now.sizes) × (self.now.acts.bound ≡ p.now.sizes.acts + 1) }
+        ensures { result.bound ≡ p.now.sizes.acts }
+    {
+        let mut list = Row::empty(p.sizes.acts);
+        for i in start..usize::min(end, self.places.len()) {
+            let act = self.acts.get(i);
+            if act < p.sizes.acts && act != t.act && self.places.get(i) != NONE && can_go(p, b, act) {
+                list.insert(act);
+            }
+        }
+        list
+    }
+}
+
+/// While there are too many changes in these hours, one of the activities there goes.
+fn limit(
+    p: &Problem, b: &Board, walk: &mut Walk, found: &mut Row, rng: &mut Rng, t: Trial, start: usize, end: usize, most: usize,
+) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (walk.old.acts.bound ≡ p.now.sizes.acts + 1) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (walk.new.acts.bound ≡ walk.old.acts.bound) × (found.new.bound ≡ found.old.bound) }
+{
+    if most == NONE || walk.count(start, end) <= most {
+        return Ok(true);
+    }
+    let mut list = walk.list(p, b, t, start, end);
+    for n in 0..list.len() {
+        if list.len() == 0 {
+            return Ok(false);
+        }
+        let act = pick_one(b, rng, t.level, &list)?;
+        found.insert(act);
+        list = without(&list, act);
+        walk.remove(act);
+        if walk.count(start, end) <= most {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// What is in another place less than `gap` hours before or after the activity goes.
+fn keep_gap(p: &Problem, b: &Board, walk: &mut Walk, found: &mut Row, t: Trial, place: usize, gap: usize) -> bool
+    requires { (b.now.sizes ≡ p.now.sizes) × (walk.old.acts.bound ≡ p.now.sizes.acts + 1) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { (walk.new.acts.bound ≡ walk.old.acts.bound) × (found.new.bound ≡ found.old.bound) }
+{
+    let first = t.bits.trailing_zeros() as usize;
+    let after = 64 - t.bits.leading_zeros() as usize;
+    for hour in first.saturating_sub(gap)..usize::min(after.saturating_add(gap), walk.places.len()) {
+        let (act, other) = walk.at(hour);
+        if act < p.sizes.acts && act != t.act && other != NONE && other != place {
+            if !can_go(p, b, act) {
+                return false;
+            }
+            found.insert(act);
+            walk.remove(act);
+        }
+    }
+    true
+}
+
+/// The limits of a person, if there are any: the gaps, the day, its intervals, and the week.
+fn keep_person(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, buildings: bool, limits: &Changes,
+    own: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (own < limits.now.count) × (who < speed.people p.now.sizes) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if !limits.limits(own) {
+        return Ok(true);
+    }
+    let mut walk = Walk::new(p);
+    walk.add_day(p, f, b, gone, found, t, room, buildings, who, t.day)?;
+    let gap = limits.gaps.get(own);
+    if gap != NONE && !keep_gap(p, b, &mut walk, found, t, place_of(p, room, buildings), gap) {
+        return Ok(false);
+    }
+    if !limit(p, b, &mut walk, found, rng, t, 0, p.sizes.hours, limits.day.get(own))? {
+        return Ok(false);
+    }
+    let within = &limits.within;
+    for place in within.of.start(own)..within.of.end(own) {
+        let k = within.of.get(place);
+        if !limit(p, b, &mut walk, found, rng, t, within.start.get(k), within.end.get(k), within.most.get(k))? {
+            return Ok(false);
+        }
+    }
+    if limits.week.get(own) == NONE {
+        return Ok(true);
+    }
+    let mut week = Walk::new(p);
+    for day in 0..p.sizes.days {
+        week.add_day(p, f, b, gone, found, t, room, buildings, who, day)?;
+    }
+    limit(p, b, &mut week, found, rng, t, 0, p.sizes.slots, limits.week.get(own))
+}

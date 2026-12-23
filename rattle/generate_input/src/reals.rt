@@ -1,0 +1,80 @@
+//! What version 14 of the input adds: virtual rooms, each with sets of real rooms, of which an activity takes one from each set.
+//! Original: `Room::rrsl`, and `preferredRealRooms` and `fixedSpaceActivity` of `generate_pre.cpp`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::empty_lists;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+#[derive(Drop)]
+pub struct Reals {
+    pub sizes: Sizes,
+    pub rooms: usize,
+    /// How many sets there are, and the real rooms of each, in the file's order.
+    pub count: usize,
+    pub sets: Lists,
+    /// The sets of each room. A real room has none.
+    pub of: Lists,
+    /// For each activity the only real rooms that it can have, or none if it can have any.
+    pub own: Lists,
+    /// The most sets of any room.
+    pub most: usize,
+    ghost fits: { specs.RealsFit sizes rooms count sets of own × (most < specs.any) },
+}
+
+impl Reals {
+    pub fn none(sizes: Sizes) -> Reals
+        ensures { result.sizes ≡ sizes }
+    {
+        Reals { sizes, rooms: 0, count: 0, sets: empty_lists(0, 0), of: empty_lists(0, 0), own: empty_lists(sizes.acts, 0), most: 0 }
+    }
+
+    /// The virtual rooms, and for each activity whether its room is fixed.
+    pub fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<(Reals, Row), ReadError>
+        ensures { (both : types.reals-Reals × _) → result ≡ Ok both → (both.0.sizes ≡ sizes) × sized.RowOf both.1 sizes.acts 2 }
+    {
+        if rooms >= ANY {
+            return Err(ReadError::OtherFormat);
+        }
+        let count = from.below(ANY)?;
+        let sets = from.lists(count, rooms)?;
+        let of = from.lists(rooms, count)?;
+        let own = from.lists(sizes.acts, rooms)?;
+        let fixed = from.row(sizes.acts, 2)?;
+        let most = longest(&of, rooms);
+        if most >= ANY {
+            return Err(ReadError::OtherFormat);
+        }
+        Ok((Reals { sizes, rooms, count, sets, of, own, most }, fixed))
+    }
+
+    pub fn is_virtual(&self, room: usize) -> bool
+        ensures { result ≡ true → room < self.now.rooms }
+    {
+        room < self.rooms && self.of.start(room) < self.of.end(room)
+    }
+
+    /// Whether the activity can have this real room in a virtual one.
+    pub fn can_have(&self, act: usize, room: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        let (start, end) = (self.own.start(act), self.own.end(act));
+        for place in start..end {
+            if self.own.get(place) == room {
+                return true;
+            }
+        }
+        start >= end
+    }
+}
+
+fn longest(lists: &Lists, count: usize) -> usize
+    requires { count ≤ length lists.now.ends }
+{
+    let mut most = 0;
+    for i in 0..count {
+        most = usize::max(most, lists.end(i).saturating_sub(lists.start(i)));
+    }
+    most
+}

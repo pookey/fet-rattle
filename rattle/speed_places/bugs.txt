@@ -1,0 +1,26 @@
+# Each makes an overflow or a bad index possible, so the build must refuse it.
+src/lib.rt | if room >= p.extra.places.rooms {\n        return Err(Stop::Internal(71));\n    }\n | 
+src/lists.rt | while at > 0 && at | while at
+src/lists.rt | for i in 0..list.len() {\n        if list.get(i) != gone | for i in 0..list.len() + 1 {\n        if list.get(i) != gone
+src/lists.rt | if j >= list.len() {\n            return Err(Stop::Internal(72));\n        }\n | 
+src/lists.rt | if act < p.sizes.acts && is_left | if is_left
+src/groups.rt | if i < self.of.len() { self.of.get(i) } else { NO_GROUP } | self.of.get(i)
+src/groups.rt | let mut ties = Row::empty(ANY); | let mut ties = Row::empty(p.sizes.acts);
+src/slots.rt | for place in slots.of.start(room)..slots.of.end(room) { | for place in slots.of.start(room)..slots.of.end(room) + 1 {
+src/slots.rt | if act < p.sizes.acts && !claim | if !claim
+src/tags.rt | for place in tags.of.start(room)..tags.of.end(room) { | for place in tags.of.start(t.act)..tags.of.end(t.act) {
+src/together.rt | for place in sets.of.start(t.act)..sets.of.end(t.act) { | for place in sets.of.start(room)..sets.of.end(room) {
+src/together.rt | if slot >= p.sizes.slots || b.rooms | if b.rooms
+src/teachers.rt | count = count.saturating_add(1);\n            if can_go | count += 1 + most;\n            if can_go
+src/teachers.rt | if building >= places.buildings {\n        return Ok(true);\n    }\n | 
+src/teachers.rt | let mut waiting = Row::empty(p.sizes.teachers); | let mut waiting = Row::empty(p.sizes.acts);
+src/least.rt | self.count = self.count.saturating_add(least - count); | self.count += least - count;
+src/least.rt | hours = hours.saturating_add(p.duration.get(other)); | hours += p.duration.get(other);
+src/least.rt | if need.count == 0 || building >= p.extra.places.buildings { | if need.count == 0 {
+src/least.rt | if room >= places.rooms || places.building | if places.building
+src/changes.rt | let person = p.sizes.teachers + who; | let person = p.sizes.subgroups + who + 1;
+src/changes.rt | if room >= places.rooms {\n        return NONE;\n    }\n | 
+src/changes.rt | if self.hours > 0 && i % self.hours | if i % self.hours
+src/changes.rt | for i in start..usize::min(end, self.places.len()) {\n            let act | for i in start..end {\n            let act
+src/changes.rt | if hour < self.places.len() { (self | if hour <= self.places.len() { (self
+src/changes.rt | acts: Row::empty(p.sizes.acts + 1) | acts: Row::empty(p.sizes.acts)

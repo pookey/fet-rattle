@@ -1,0 +1,282 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌^◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_places.crate.given use
+    changes-keep_kind-given,
+    changes-impl-Walk-add_day-given,
+    changes-impl-Walk-count-given,
+    changes-impl-Walk-remove-given,
+    changes-impl-Walk-list-given,
+    changes-limit-given,
+    changes-keep_gap-given,
+    changes-keep_person-given,
+    groups-impl-Groups-has-given,
+    groups-impl-Groups-list-given,
+    groups-impl-Groups-empty_one-given,
+    groups-add_group-given,
+    least-impl-Need-of-given,
+    least-impl-Need-look_at-given,
+    least-impl-Need-add_all-given,
+    least-count_left-given,
+    least-count_waiting-given,
+    least-count_help-given,
+    least-fill_buildings-given,
+    least-give_hours-given,
+    least-list_others-given,
+    least-keep_short-given,
+    lists-insert_sorted-given,
+    lists-shuffle-given,
+    lists-without-given,
+    lists-list_room-given,
+    slots-keep_slots-given,
+    slots-own_set-given,
+    slots-clear_other-given,
+    slots-limit_sets-given,
+    tags-limit_all-given,
+    tags-limit_one-given,
+    teachers-is_free_for-given,
+    teachers-has_teacher-given,
+    teachers-is_own-given,
+    teachers-clear_room-given,
+    teachers-look_at-given,
+    teachers-make_room_for_all-given,
+    teachers-without_teachers-given,
+    teachers-keep_own-given,
+    teachers-keep_one_room-given,
+    together-limit_rooms-given,
+    together-limit_set-given,
+    together-keep_same-given
+from native.List use length
+from std.Path use ◌≡◌
+
+abbrev pub changes-keep_kind {𝓁} : changes-keep_kind-given {𝓁, _}
+changes-keep_kind = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-place-2 = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub changes-impl-Walk-add_day {𝓁} : changes-impl-Walk-add_day-given {𝓁, _}
+changes-impl-Walk-add_day = record {
+  loop-hour = λ now. now.self.old.acts.bound ≡ now.args.self.old.acts.bound;
+}
+
+abbrev pub changes-impl-Walk-count {𝓁} : changes-impl-Walk-count-given {𝓁, _}
+changes-impl-Walk-count = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub changes-impl-Walk-remove {𝓁} : changes-impl-Walk-remove-given {𝓁, _}
+changes-impl-Walk-remove = record {
+  loop-i = λ now. (now.self.old.acts.bound ≡ now.args.self.old.acts.bound) × (length now.self.old.acts.items ≡ length now.args.self.old.acts.items);
+}
+
+abbrev pub changes-impl-Walk-list {𝓁} : changes-impl-Walk-list-given {𝓁, _}
+changes-impl-Walk-list = record {
+  loop-i = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub changes-limit {𝓁} : changes-limit-given {𝓁, _}
+changes-limit = record {
+  loop-n = λ now. (now.walk.old.acts.bound ≡ now.args.walk.old.acts.bound) × (now.found.old.bound ≡ now.args.found.old.bound) × (now.list.bound ≡ now.p.now.sizes.acts);
+}
+
+abbrev pub changes-keep_gap {𝓁} : changes-keep_gap-given {𝓁, _}
+changes-keep_gap = record {
+  loop-hour = λ now. (now.walk.old.acts.bound ≡ now.args.walk.old.acts.bound) × (now.found.old.bound ≡ now.args.found.old.bound);
+}
+
+abbrev pub changes-keep_person {𝓁} : changes-keep_person-given {𝓁, _}
+changes-keep_person = record {
+  loop-place = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.walk.acts.bound ≡ now.p.now.sizes.acts + 1);
+  loop-day = λ now. now.week.acts.bound ≡ now.p.now.sizes.acts + 1;
+}
+
+abbrev pub groups-impl-Groups-has {𝓁} : groups-impl-Groups-has-given {𝓁, _}
+groups-impl-Groups-has = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub groups-impl-Groups-list {𝓁} : groups-impl-Groups-list-given {𝓁, _}
+groups-impl-Groups-list = record {
+  loop-i = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub groups-impl-Groups-empty_one {𝓁} : groups-impl-Groups-empty_one-given {𝓁, _}
+groups-impl-Groups-empty_one = record {
+  loop-i = λ now. now.ties.bound ≡ 2 ^ 32;
+}
+
+abbrev pub groups-add_group {𝓁} : groups-add_group-given {𝓁, _}
+groups-add_group = record {
+  loop-i = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub least-impl-Need-of {𝓁} : least-impl-Need-of-given {𝓁, _}
+least-impl-Need-of = record {
+  loop-building = λ now. now.need.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub least-impl-Need-look_at {𝓁} : least-impl-Need-look_at-given {𝓁, _}
+least-impl-Need-look_at = record {
+  loop-day = λ now. now.self.old.acts ≡ now.args.self.old.acts;
+  loop-hour = λ now. now.self.old.acts ≡ now.args.self.old.acts;
+}
+
+abbrev pub least-impl-Need-add_all {𝓁} : least-impl-Need-add_all-given {𝓁, _}
+least-impl-Need-add_all = record {
+  loop-i = λ now. now.self.old.acts ≡ now.args.self.old.acts;
+}
+
+abbrev pub least-count_left {𝓁} : least-count_left-given {𝓁, _}
+least-count_left = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub least-count_waiting {𝓁} : least-count_waiting-given {𝓁, _}
+least-count_waiting = record {
+  loop-other = λ now. ⊤;
+}
+
+abbrev pub least-count_help {𝓁} : least-count_help-given {𝓁, _}
+least-count_help = record {
+  loop-k = λ now. ⊤;
+}
+
+abbrev pub least-fill_buildings {𝓁} : least-fill_buildings-given {𝓁, _}
+least-fill_buildings = record {
+  loop-n = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.left.bound ≡ now.p.now.sizes.acts) × (now.taken.bound ≡ now.p.now.sizes.acts);
+}
+
+abbrev pub least-give_hours {𝓁} : least-give_hours-given {𝓁, _}
+least-give_hours = record {
+  loop-k = λ now. now.left.old.bound ≡ now.args.left.old.bound;
+}
+
+abbrev pub least-list_others {𝓁} : least-list_others-given {𝓁, _}
+least-list_others = record {
+  loop-i = λ now. now.others.bound ≡ now.args.list.now.bound;
+}
+
+abbrev pub least-keep_short {𝓁} : least-keep_short-given {𝓁, _}
+least-keep_short = record {
+  loop-i = λ now. now.left.old.bound ≡ now.args.left.old.bound;
+}
+
+abbrev pub lists-insert_sorted {𝓁} : lists-insert_sorted-given {𝓁, _}
+lists-insert_sorted = record {
+  loop-at = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub lists-shuffle {𝓁} : lists-shuffle-given {𝓁, _}
+lists-shuffle = record {
+  loop-i = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub lists-without {𝓁} : lists-without-given {𝓁, _}
+lists-without = record {
+  loop-i = λ now. now.left.bound ≡ now.args.list.now.bound;
+}
+
+abbrev pub lists-list_room {𝓁} : lists-list_room-given {𝓁, _}
+lists-list_room = record {
+  loop-day = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+  loop-hour = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub slots-keep_slots {𝓁} : slots-keep_slots-given {𝓁, _}
+slots-keep_slots = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub slots-own_set {𝓁} : slots-own_set-given {𝓁, _}
+slots-own_set = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub slots-clear_other {𝓁} : slots-clear_other-given {𝓁, _}
+slots-clear_other = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub slots-limit_sets {𝓁} : slots-limit_sets-given {𝓁, _}
+slots-limit_sets = record {
+  loop-place = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub tags-limit_all {𝓁} : tags-limit_all-given {𝓁, _}
+tags-limit_all = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub tags-limit_one {𝓁} : tags-limit_one-given {𝓁, _}
+tags-limit_one = record {
+  loop-i = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub teachers-is_free_for {𝓁} : teachers-is_free_for-given {𝓁, _}
+teachers-is_free_for = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub teachers-has_teacher {𝓁} : teachers-has_teacher-given {𝓁, _}
+teachers-has_teacher = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub teachers-is_own {𝓁} : teachers-is_own-given {𝓁, _}
+teachers-is_own = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub teachers-clear_room {𝓁} : teachers-clear_room-given {𝓁, _}
+teachers-clear_room = record {
+  loop-i = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub teachers-look_at {𝓁} : teachers-look_at-given {𝓁, _}
+teachers-look_at = record {
+  loop-i = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub teachers-make_room_for_all {𝓁} : teachers-make_room_for_all-given {𝓁, _}
+teachers-make_room_for_all = record {
+  loop-place = λ now. now.teachers.bound ≡ now.p.now.sizes.teachers;
+  loop-i = λ now. (now.waiting.bound ≡ now.p.now.sizes.teachers) × (now.picked.bound ≡ now.p.now.sizes.acts);
+  loop-i-2 = λ now. (now.found.old.bound ≡ now.args.found.old.bound);
+}
+
+abbrev pub teachers-without_teachers {𝓁} : teachers-without_teachers-given {𝓁, _}
+teachers-without_teachers = record {
+  loop-i = λ now. now.left.bound ≡ now.args.teachers.now.bound;
+}
+
+abbrev pub teachers-keep_own {𝓁} : teachers-keep_own-given {𝓁, _}
+teachers-keep_own = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub teachers-keep_one_room {𝓁} : teachers-keep_one_room-given {𝓁, _}
+teachers-keep_one_room = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub together-limit_rooms {𝓁} : together-limit_rooms-given {𝓁, _}
+together-limit_rooms = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub together-limit_set {𝓁} : together-limit_set-given {𝓁, _}
+together-limit_set = record {
+  loop-place = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+  loop-i = λ now. now.sorted.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub together-keep_same {𝓁} : together-keep_same-given {𝓁, _}
+together-keep_same = record {
+  loop-own = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}

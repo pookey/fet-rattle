@@ -24,7 +24,7 @@ fn flags(out: &mut Out, items: &Vec<bool>) {
 }
 
 /// How many there are, which of them each person has, and then the most, the first hour and the hour after each.
-fn write_intervals(out: &mut Out, of: &Vec<Vec<Interval>>) {
+pub fn write_intervals(out: &mut Out, of: &Vec<Vec<Interval>>) {
     let (mut most, mut start, mut finish) = (Vec::new(), Vec::new(), Vec::new());
     let mut all: Vec<Vec<usize>> = Vec::new();
     let mut next: usize = 0;

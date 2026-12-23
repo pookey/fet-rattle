@@ -16,12 +16,10 @@ src/run.rt | if at >= self.tabu_acts.len() || at | if at
 src/run.rt | while next < p.sizes.acts { | while next <= p.sizes.acts {
 src/run.rt | b.list_days(f, &run.order)?; | b.list_days(f, &run.tabu_acts)?;
 # 5f: rooms with any weight, and activities whose time is fixed
-src/rooms.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots || room > rooms.count {
 src/rooms.rt | if i >= self.order.len() {\n            return Err(Stop::Internal(24)); | if i > self.order.len() {\n            return Err(Stop::Internal(24));
 src/rooms.rt | if i < self.order.len() && j < self.order.len() { | if i < self.order.len() && j <= self.order.len() {
 src/rooms.rt | 0 < i && i < self.order.len() && self.order.get(i) < | i < self.order.len() && self.order.get(i) <
 src/rooms.rt | if pick < self.best.len() { Ok | if pick <= self.best.len() { Ok
-src/rooms.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone
 src/rooms.rt | for place in lists.start(list)..lists.end(list) {\n            self.add_room | for place in lists.start(list)..lists.end(list) + 1 {\n            self.add_room
 src/rooms.rt | return Ok(Some(NO_ROOM));\n        }\n        self.start(); | return Ok(Some(ANY));\n        }\n        self.start();
 src/swap.rt | if fixed < p.sizes.slots { | if fixed <= p.sizes.slots {
@@ -34,3 +32,6 @@ src/swap.rt | related.begins_teachers.get(t.act) == NEVER | related.begins_teach
 src/swap.rt | &f.limited.group_weeks }, t.act) | &f.limited.group_weeks }, t.act + 1)
 # 5l
 src/swap.rt | for kind in first..last.saturating_add(1) { | for kind in first..last + 1 {
+# 5m
+src/rooms.rt | let need = Need::of(p, b, gone, act)?; | let need = Need::none(p.sizes.slots);
+src/rooms.rt | day: f.day_of.get(slot), bits: f.bits(p, act, slot) };\n        if p.extra | day: slot, bits: f.bits(p, act, slot) };\n        if p.extra

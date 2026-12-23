@@ -1,0 +1,101 @@
+//! The activities in each building at each time, in the order in which they were placed: `buildingsTimetable`. Only those that count for the least
+//! number of activities in a building, and none at all without such a constraint.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::days::copy_without;
+use generate_input::{Problem, Sizes, Stop};
+use table::{Row, Stacks};
+
+#[derive(Drop)]
+pub struct Houses {
+    pub sizes: Sizes,
+    count: usize,
+    lists: Stacks,
+    spare: Row,
+    other: Row,
+    ghost fits: { sized.StacksOf lists count sizes.acts × (spare.bound ≡ sizes.acts) × (other.bound ≡ sizes.acts) },
+}
+
+impl Houses {
+    pub fn new(p: &Problem) -> Option<Houses>
+        ensures { (houses : types.houses-Houses) → result ≡ Some houses → houses.sizes ≡ p.now.sizes }
+    {
+        let acts = p.sizes.acts;
+        let count = if p.extra.places.has_least() { p.extra.places.buildings.checked_mul(p.sizes.slots)? } else { 0 };
+        Some(Houses { sizes: p.sizes, count, lists: Stacks::new(count, acts), spare: Row::empty(acts), other: Row::empty(acts) })
+    }
+
+    pub fn are_used(&self) -> bool {
+        self.count > 0
+    }
+
+    /// Which list is that of a building and a slot.
+    fn place(&self, building: usize, slot: usize) -> Result<usize, Stop>
+        ensures { (i : ℕ) → result ≡ Ok i → i < self.now.count }
+    {
+        let i = building.saturating_mul(self.sizes.slots).saturating_add(slot);
+        if i < self.count { Ok(i) } else { Err(Stop::Internal(70)) }
+    }
+
+    /// The activities of a building in a slot.
+    pub fn row(&self, building: usize, slot: usize) -> Result<&Row, Stop>
+        ensures { (row : _) → result ≡ Ok row → row.now.bound ≡ self.now.sizes.acts }
+    {
+        let i = self.place(building, slot)?;
+        Ok(self.lists.row(i))
+    }
+
+    pub fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for i in 0..self.count {
+            self.clear_list(i);
+        }
+    }
+
+    fn clear_list(&mut self, i: usize)
+        requires { i < self.old.count }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (self.new.count ≡ self.old.count) }
+    {
+        self.spare.truncate(0);
+        self.lists.swap_row(i, &mut self.spare);
+    }
+
+    /// Puts an activity at the end of the lists of its building, or takes it out of them. The others stay in their order.
+    pub fn write(&mut self, p: &Problem, act: usize, slot: usize, room: usize, there: bool) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let places = &p.extra.places;
+        if room >= places.rooms || places.involved.get(act) == 0 || places.building.get(room) >= places.buildings {
+            return Ok(());
+        }
+        let building = places.building.get(room);
+        let mut at = slot;
+        for k in 0..p.duration.get(act) {
+            let i = self.place(building, at)?;
+            if there { self.add(i, act) } else { self.remove(i, act) }
+            at = at.saturating_add(p.sizes.days);
+        }
+        Ok(())
+    }
+
+    fn add(&mut self, i: usize, act: usize)
+        requires { (i < self.old.count) × (act < self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.lists.swap_row(i, &mut self.spare);
+        self.spare.push(act);
+        self.lists.swap_row(i, &mut self.spare);
+    }
+
+    fn remove(&mut self, i: usize, act: usize)
+        requires { i < self.old.count }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.lists.swap_row(i, &mut self.spare);
+        copy_without(&self.spare, act, &mut self.other);
+        self.lists.swap_row(i, &mut self.other);
+    }
+}

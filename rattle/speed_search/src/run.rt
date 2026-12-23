@@ -18,6 +18,8 @@ pub struct Finished {
     pub slots: Vec<usize>,
     /// The room of each activity. It isn't below the number of rooms if the activity needs none.
     pub rooms: Vec<usize>,
+    /// The real rooms of each activity, if its room is virtual: one for each set of that room.
+    pub reals: Vec<Vec<usize>>,
     /// How many times it tried to place an activity, and how many calls of `randomSwap` and `moveActivity` that took.
     pub rounds: usize,
     pub calls: usize,
@@ -62,12 +64,12 @@ fn search_all(
         Search::Learning => (true, most_calls(p.sizes.acts)),
     };
     let (Some(mut b), Some(mut work), Some(mut run)) =
-        (Board::new(p, limit, p.extra.rooms.count), Work::new(p.sizes, tries, learns), Run::new(p))
+        (Board::new(p, limit, p.extra.rooms.count), Work::new(p, tries, learns), Run::new(p))
     else {
         return Err(Stop::TooLarge);
     };
     run.start(p, &mut b);
-    let mut levels = new_levels(p.sizes);
+    let mut levels = new_levels(p.sizes, p.extra.reals.most);
     let mut next = 0;
     let mut round = 0;
     while next < p.sizes.acts {
@@ -87,10 +89,10 @@ fn most_calls(acts: usize) -> usize {
     if most == 0 { 1 } else { most }
 }
 
-fn new_levels(sizes: Sizes) -> Vec<Level> {
+fn new_levels(sizes: Sizes, most: usize) -> Vec<Level> {
     let mut levels = Vec::with_capacity(LEVELS);
     for n in 0..LEVELS {
-        levels.push(Level::new(sizes));
+        levels.push(Level::new(sizes, most));
     }
     levels
 }
@@ -100,11 +102,26 @@ fn finish(p: &Problem, b: &Board, rounds: usize) -> Finished
 {
     let mut slots = Vec::with_capacity(p.sizes.acts);
     let mut rooms = Vec::with_capacity(p.sizes.acts);
+    let mut reals = Vec::with_capacity(p.sizes.acts);
     for act in 0..p.sizes.acts {
         slots.push(b.times.get(act));
         rooms.push(b.rooms.get(act));
+        reals.push(real_rooms(p, b, act));
     }
-    Finished { slots, rooms, rounds, calls: b.all_calls, moves: b.all_moves }
+    Finished { slots, rooms, reals, rounds, calls: b.all_calls, moves: b.all_moves }
+}
+
+fn real_rooms(p: &Problem, b: &Board, act: usize) -> Vec<usize>
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+{
+    let mut own = Vec::new();
+    let room = b.rooms.get(act);
+    if p.extra.reals.is_virtual(room) {
+        for place in p.extra.reals.of.start(room)..p.extra.reals.of.end(room) {
+            own.push(b.real_of(act, own.len()));
+        }
+    }
+    own
 }
 
 /// One turn of the original's main loop. It returns how many activities are placed after it.
@@ -118,6 +135,7 @@ fn place_next(
     run.release(p, f, b, next);
     b.start_round();
     b.list_days(f, &run.order)?;
+    b.list_houses(p, &run.order)?;
     let act = run.order.get(next);
     b.set_moved(p, f, act, 1);
     if random_swap(p, f, b, work, rng, levels, act)? {
@@ -134,7 +152,7 @@ fn place_next(
     run.split(b, top, slot, next)?;
     let place = run.join(b, act)?;
     run.unplace_lost(p, f, b)?;
-    b.shift(p, f, act, slot, top.rooms.get(slot))?;
+    b.shift(p, f, act, slot, top.rooms.get(slot), &top.reals, top.reals_at(slot))?;
     Ok(place + 1)
 }
 

@@ -7,9 +7,10 @@
 //! Preferred times are in `preferred.rt`, and activities that start together or don't overlap in `together.rt`. Rooms are in `rooms.rt`,
 //! what comes after what in `runs.rt`, the ends of a day and gaps between activities in `ends.rt`, other relations between activities
 //! in `relations.rt`, limits on a person's days and hours in `weekly.rt`, those on activity tags in `tagged.rt`, and chosen slots in
-//! `chosen.rt`.
+//! `chosen.rt`. Changes of building and what else is about rooms and buildings is in `places.rt`.
 
 use crate::chosen::Choice;
+use crate::places::{Known, Place};
 use crate::ends::{About, Edge};
 use crate::log::{Log, skip_or_next};
 use crate::together::Relation;
@@ -92,8 +93,10 @@ pub enum Kept {
     RoomOff(usize, Vec<(usize, usize)>),
     /// Home rooms: whether they are of students or of a teacher, the name, the activities that have only this set or teacher, and the rooms.
     HomeRooms(bool, Text, Vec<usize>, Vec<usize>),
-    /// Activities and the rooms that they should be in.
-    PreferredRooms(Vec<usize>, Vec<usize>),
+    /// Activities, the rooms that they should be in, and which real rooms of a virtual one, in order; none for any.
+    PreferredRooms(Vec<usize>, Vec<usize>, Vec<usize>),
+    /// What else is asked of rooms and buildings.
+    Place(Place),
 }
 
 #[derive(Drop, Clone)]
@@ -164,7 +167,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
         }
     }
     for c in &rules.space_constraints {
-        if c.active && !is(c, b"BasicCompulsorySpace") && !crate::rooms::is_about_rooms(c) {
+        if c.active && !is(c, b"BasicCompulsorySpace") && !crate::rooms::is_about_rooms(c) && !crate::places::is_about_places(c) && !crate::chosen::is_about_a_room(c) {
             return Err(not_supported(c));
         }
     }
@@ -172,7 +175,7 @@ fn check_ported(rules: &Rules) -> Result<(), Stop> {
 }
 
 /// Returns false if a constraint is wrong, as the original's `ok`. The messages say which.
-pub fn compute(rules: &Rules, teachers: &Names, rooms: &Names, internal: &mut Internal, log: &mut Log) -> Result<bool, Stop> {
+pub fn compute(rules: &Rules, known: &Known, internal: &mut Internal, log: &mut Log) -> Result<bool, Stop> {
     check_ported(rules)?;
     let mut ok = true;
     // The original first leaves out the inactive constraints and those that refer to inactive activities, then computes the rest.
@@ -192,26 +195,46 @@ pub fn compute(rules: &Rules, teachers: &Names, rooms: &Names, internal: &mut In
     }
     for &place in &kept_places {
         let Some(c) = rules.time_constraints.get(place) else { return Err(Stop::Internal(10)) };
-        match time_constraint(rules, teachers, internal, c, log)? {
+        match time_constraint(rules, known, internal, c, log)? {
             Some(kept) => internal.time.push(Used { source: place, weight: c.weight, kept }),
             None => ok = false,
         }
     }
+    let mut kept_places = Vec::new();
     for place in 0..rules.space_constraints.len() {
         let c = &rules.space_constraints[place];
         if !c.active {
             continue;
         }
-        if crate::rooms::has_inactive(internal, c)? {
+        if crate::rooms::has_inactive(internal, c)? || crate::places::has_inactive(internal, c)? {
             let description = model_describe::long(rules, c);
             let message = with_description(b"The following space constraint is ignored, because it refers to inactive activities:\n", &description);
             log.confirm(false, b"FET information", message, skip_or_next());
             continue;
         }
-        let kept = if crate::rooms::is_about_rooms(c) { crate::rooms::kept(rules, rooms, internal, c)? } else { Kept::BasicSpace };
-        internal.space.push(Used { source: place, weight: c.weight, kept });
+        kept_places.push(place);
+    }
+    for &place in &kept_places {
+        let Some(c) = rules.space_constraints.get(place) else { return Err(Stop::Internal(23)) };
+        match space_constraint(rules, known, internal, c, log)? {
+            Some(kept) => internal.space.push(Used { source: place, weight: c.weight, kept }),
+            None => ok = false,
+        }
     }
     Ok(ok)
+}
+
+fn space_constraint(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    if crate::rooms::is_about_rooms(c) {
+        return Ok(Some(crate::rooms::kept(rules, known.rooms, internal, c)?));
+    }
+    if crate::places::is_about_places(c) {
+        return crate::places::kept(rules, known, internal, c, log);
+    }
+    if crate::chosen::is_about_a_room(c) {
+        return crate::chosen::kept(rules, known, internal, c, log);
+    }
+    Ok(Some(Kept::BasicSpace))
 }
 
 /// Minimum days, and a constraint of `together.rt`, is left out when at most one of its activities is active.
@@ -307,7 +330,7 @@ pub fn slots(c: &Constraint, field: usize) -> Result<&Vec<Slot>, Stop> {
 
 /// The times of a constraint, or `None` after the message that the original gives for a day or an hour outside the week.
 /// `what` is how the message names the type.
-fn times(rules: &Rules, c: &Constraint, field: usize, days: usize, hours: usize, what: &[u8], log: &mut Log)
+pub fn times(rules: &Rules, c: &Constraint, field: usize, days: usize, hours: usize, what: &[u8], log: &mut Log)
     -> Result<Option<Vec<(usize, usize)>>, Stop>
 {
     let mut out = Vec::new();
@@ -380,7 +403,8 @@ pub fn two_or_more(rules: &Rules, internal: &Internal, c: &Constraint, ids: &Vec
 }
 
 /// A constraint's internal structure, or `None` if it is wrong.
-fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+fn time_constraint(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    let teachers = known.teachers;
     let (days, hours) = (internal.days, internal.hours);
     if is(c, b"BasicCompulsoryTime") {
         return Ok(Some(Kept::BasicTime));
@@ -524,7 +548,7 @@ fn time_constraint(rules: &Rules, teachers: &Names, internal: &Internal, c: &Con
         return crate::tagged::kept(rules, teachers, internal, c, log);
     }
     if crate::chosen::is_about_slots(c) {
-        return crate::chosen::kept(rules, teachers, internal, c, log);
+        return crate::chosen::kept(rules, known, internal, c, log);
     }
     Err(not_supported(c))
 }

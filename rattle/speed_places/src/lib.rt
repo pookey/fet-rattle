@@ -1,0 +1,50 @@
+//! Constraints about rooms and buildings: how teachers use rooms, the least activities in a building, chosen slots of rooms, changes of room and of
+//! building, the most different rooms, the same room for activities in a row, and the most activity tags in a room. Each function says whether
+//! an activity can be in a room where it is tried, and adds what else has to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod changes;
+mod groups;
+mod least;
+mod lists;
+mod slots;
+mod tags;
+mod teachers;
+mod together;
+
+pub use least::Need;
+pub use lists::{can_go, claim};
+pub use teachers::is_free_for;
+
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use table::Row;
+
+/// Finds what else has to go so that the activity can be in this room: all the constraints in the order of `chooseRoom` (line 7525 on). `gone`
+/// goes anyway, and `found` has what is in the room at that time. False if that isn't possible.
+pub fn keep_places(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, need: &Need,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (need.now.acts ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if room >= p.extra.places.rooms {
+        return Err(Stop::Internal(71));
+    }
+    Ok(teachers::keep_most(p, b, gone, found, rng, t, room)?
+        && least::fill_buildings(p, f, b, gone, found, rng, t, room, need)?
+        && teachers::keep_own(p, b, gone, found, rng, t, room)?
+        && slots::keep_slots(p, f, b, gone, found, rng, t, room)?
+        && changes::keep_changes(p, f, b, gone, found, rng, t, room)?
+        && together::limit_rooms(p, b, gone, found, rng, t, room)?
+        && together::keep_same(p, f, b, gone, found, t, room)
+        && tags::limit_tags(p, b, gone, found, rng, t, room)?)
+}

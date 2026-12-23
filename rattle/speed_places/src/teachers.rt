@@ -1,0 +1,244 @@
+//! How teachers use rooms: the most activities of a teacher in a room, one room for each building, and when a teacher can't use a room. Original:
+//! `chooseRoom`, "haveRoomsMaxActivitiesPerTeacher" (line 7525), "haveTeacherMaxActivitiesInRoom" (line 8055) and
+//! "haveTeacherRoomNotAllowedTimesConstraints" (line 7226).
+
+use crate::lists::{can_go, claim, insert_sorted, is_left, list_room, pick_one, shuffle};
+use generate_input::chance::skip;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Trial};
+use table::Row;
+
+/// Whether the activity's teachers can use the room in this slot. It draws a number for each one where that isn't certain.
+pub fn is_free_for(p: &Problem, rng: &mut Rng, act: usize, slot: usize, room: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if !skip(p.extra.places.teachers.weight(p.teachers_of.get(place), room, slot), rng) {
+            return false;
+        }
+    }
+    true
+}
+
+/// Whether the activity has this teacher, or one of those of `t.act` if none is given.
+fn has_teacher(p: &Problem, act: usize, t: Trial, who: Option<usize>) -> bool
+    requires { (act < p.now.sizes.acts) × (t.act < p.now.sizes.acts) }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let teacher = p.teachers_of.get(place);
+        let ok = match who {
+            Some(one) => one == teacher,
+            None => is_own(p, t.act, teacher),
+        };
+        if ok {
+            return true;
+        }
+    }
+    false
+}
+
+fn is_own(p: &Problem, act: usize, teacher: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        if p.teachers_of.get(place) == teacher {
+            return true;
+        }
+    }
+    false
+}
+
+/// Everything of the teacher, or of any teacher of the activity, leaves this room. False if some of it can't.
+fn clear_room(p: &Problem, b: &Board, gone: &Row, found: &mut Row, t: Trial, room: usize, who: Option<usize>) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let list = list_room(p, b, gone, found, room, 0, p.sizes.days)?;
+    for i in 0..list.len() {
+        let act = list.get(i);
+        if has_teacher(p, act, t, who) && !claim(p, b, act, gone, found) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// What a teacher has in a room.
+#[derive(Drop)]
+struct Full {
+    /// Whether that is as much as allowed.
+    is_full: bool,
+    /// What of it can go, in ascending order.
+    list: Row,
+}
+
+fn look_at(p: &Problem, b: &Board, gone: &Row, found: &Row, t: Trial, room: usize, teacher: usize, most: usize) -> Result<Full, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.now t }
+    ensures { (full : _) → result ≡ Ok full → full.list.bound ≡ p.now.sizes.acts }
+{
+    let all = list_room(p, b, gone, found, room, 0, p.sizes.days)?;
+    let mut list = Row::empty(p.sizes.acts);
+    let mut count = 0usize;
+    for i in 0..all.len() {
+        let act = all.get(i);
+        if has_teacher(p, act, t, Some(teacher)) {
+            count = count.saturating_add(1);
+            if can_go(p, b, act) {
+                insert_sorted(&mut list, act);
+            }
+        }
+    }
+    Ok(Full { is_full: count >= most, list })
+}
+
+/// If a teacher has as many activities in the room as allowed, one of them goes. With a limit of one there is nothing to draw.
+fn make_room(
+    p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, teacher: usize, most: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if most == NONE {
+        return Ok(true);
+    }
+    if most == 1 {
+        return clear_room(p, b, gone, found, t, room, Some(teacher));
+    }
+    let full = look_at(p, b, gone, found, t, room, teacher, most)?;
+    if !full.is_full {
+        return Ok(true);
+    }
+    if full.list.len() == 0 {
+        return Ok(false);
+    }
+    found.insert(pick_one(b, rng, t.level, &full.list)?);
+    Ok(true)
+}
+
+/// The limits of a room for each teacher.
+pub fn keep_most(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let (start, end) = (p.teachers_of.start(t.act), p.teachers_of.end(t.act));
+    if start >= end {
+        return Ok(true);
+    }
+    let most = p.extra.places.teachers.most.get(room);
+    let ok = if start + 1 == end {
+        make_room(p, b, gone, found, rng, t, room, p.teachers_of.get(start), most)?
+    } else if most == 1 {
+        clear_room(p, b, gone, found, t, room, None)?
+    } else {
+        most == NONE || make_room_for_all(p, b, gone, found, rng, t, room, most)?
+    };
+    Ok(ok && keep_one_room(p, b, gone, found, t, room, None)?)
+}
+
+/// The same for several teachers: one activity is drawn for each that has too many. In a random order, these go until all those teachers have room.
+fn make_room_for_all(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, most: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let mut teachers = Row::empty(p.sizes.teachers);
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        insert_sorted(&mut teachers, p.teachers_of.get(place));
+    }
+    let mut waiting = Row::empty(p.sizes.teachers);
+    let mut picked = Row::empty(p.sizes.acts);
+    for i in 0..teachers.len() {
+        let teacher = teachers.get(i);
+        let full = look_at(p, b, gone, found, t, room, teacher, most)?;
+        if full.is_full {
+            if full.list.len() == 0 {
+                return Ok(false);
+            }
+            waiting.push(teacher);
+            insert_sorted(&mut picked, pick_one(b, rng, t.level, &full.list)?);
+        }
+    }
+    shuffle(rng, &mut picked)?;
+    for i in 0..picked.len() {
+        let act = picked.get(i);
+        found.insert(act);
+        waiting = without_teachers(p, act, &waiting);
+        if waiting.len() == 0 {
+            return Ok(true);
+        }
+    }
+    Ok(true)
+}
+
+/// The teachers of the list that don't have the activity.
+fn without_teachers(p: &Problem, act: usize, teachers: &Row) -> Row
+    requires { act < p.now.sizes.acts }
+    ensures { result.bound ≡ teachers.now.bound }
+{
+    let mut left = teachers.copy();
+    left.truncate(0);
+    for i in 0..teachers.len() {
+        if !is_own(p, act, teachers.get(i)) {
+            left.push(teachers.get(i));
+        }
+    }
+    left
+}
+
+/// The limits of each teacher for this room.
+pub fn keep_own(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let limits = &p.extra.places.teachers;
+    if limits.count == 0 {
+        return Ok(true);
+    }
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let teacher = p.teachers_of.get(place);
+        let most = match limits.find(teacher, room) {
+            Some(own) => limits.own_most.get(own),
+            None => NONE,
+        };
+        if !make_room(p, b, gone, found, rng, t, room, teacher, most)? || !keep_one_room(p, b, gone, found, t, room, Some(teacher))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Whether this teacher, or each if none is given, has to keep the room if it is used at all.
+fn is_kept(p: &Problem, room: usize, who: Option<usize>) -> bool
+    requires { (room < p.now.extra.places.rooms) × ((teacher : ℕ) → who ≡ Some teacher → teacher < p.now.sizes.teachers) }
+{
+    let limits = &p.extra.places.teachers;
+    match who {
+        None => limits.most.get(room) != NONE && limits.keep.get(room) == 1,
+        Some(teacher) => match limits.find(teacher, room) {
+            Some(own) => limits.own_most.get(own) != NONE && limits.own_keep.get(own) == 1,
+            None => false,
+        },
+    }
+}
+
+/// What the teacher has in other rooms of the building goes, if one of the two rooms has to be the only one.
+fn keep_one_room(p: &Problem, b: &Board, gone: &Row, found: &mut Row, t: Trial, room: usize, who: Option<usize>) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t }
+    requires { (room < p.now.extra.places.rooms) × ((teacher : ℕ) → who ≡ Some teacher → teacher < p.now.sizes.teachers) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let places = &p.extra.places;
+    let building = places.building.get(room);
+    if building >= places.buildings {
+        return Ok(true);
+    }
+    let own = is_kept(p, room, who);
+    for place in places.rooms_in.start(building)..places.rooms_in.end(building) {
+        let other = places.rooms_in.get(place);
+        if other != room && (own || is_kept(p, other, who)) && !clear_room(p, b, gone, found, t, other, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

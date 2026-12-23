@@ -9,6 +9,8 @@ rattle_library(
         "//speed_board",
         "//speed_limits",
         "//speed_ties",
+        "//speed_places",
+        "//speed_rooms",
         "//speed_slots",
         "//speed_tags",
         "//speed_weeks",

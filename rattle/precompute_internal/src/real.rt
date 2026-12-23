@@ -1,0 +1,133 @@
+//! Virtual rooms: each has sets of real rooms, of which an activity in it takes one from each set.
+//! Original: `Rules::computeInternalStructure` (`rules.cpp`, line 6965) and `Room::computeInternalStructureRealRoomsSetsList`.
+
+use crate::{Internal, Stop};
+use crate::log::{Log, skip_or_next};
+use model::names::Names;
+use model::number::digits;
+use model::rules::{Room, Rules};
+use model::text::{Text, add, contains, fill};
+
+const NO_SETS: &[u8] = b"Virtual room %1 has 0 sets of real rooms to choose from. The number of sets of real rooms must be at least 2. Please correct this.";
+const ONE_SET: &[u8] = b"Virtual room %1 has only 1 set of real rooms to choose from. The number of sets of real rooms must be at least 2. Please correct this.";
+const EMPTY_SET: &[u8] = b"Virtual room %1, in set number %2, has 0 real rooms to choose from. The number of real rooms from each set must be at least 1. Please correct this.";
+const TWICE: &[u8] = b"Virtual room %1, in set number %2, has these duplicate real rooms names: %3. Please correct this.";
+const UNKNOWN: &[u8] = b"The virtual room %1 contains the unrecognized real room %2 in the sets of real rooms - please correct this.";
+const NOT_REAL: &[u8] = b"Virtual room %1, in set number %2, contains the virtual room %3 - please correct this (a virtual room can only contain sets with real rooms).";
+
+/// The original's message about something that keeps it from generating.
+fn refuse(log: &mut Log, message: &[u8], values: &[&[u8]]) -> Stop {
+    log.inform(true, b"FET information", fill(message, values));
+    Stop::Refused
+}
+
+/// For each room its sets of real rooms, `rrsl`. Only virtual rooms have any.
+pub fn real_rooms(rules: &Rules, rooms: &Names, log: &mut Log) -> Result<Vec<Vec<Vec<usize>>>, Stop> {
+    let mut out = Vec::new();
+    for room in &rules.rooms {
+        let mut own = Vec::new();
+        if room.is_virtual {
+            let name = &room.entity.name;
+            if room.sets.len() < 2 {
+                return Err(refuse(log, if room.sets.len() == 0 { NO_SETS } else { ONE_SET }, &[name]));
+            }
+            for i in 0..room.sets.len() {
+                own.push(one_set(rules, rooms, room, i, log)?);
+            }
+        }
+        out.push(own);
+    }
+    Ok(out)
+}
+
+fn one_set(rules: &Rules, rooms: &Names, room: &Room, i: usize, log: &mut Log) -> Result<Vec<usize>, Stop> {
+    let name = &room.entity.name;
+    let number = digits((i as u64).saturating_add(1));
+    let Some(set) = room.sets.get(i) else { return Err(Stop::Internal(831)) };
+    if set.len() == 0 {
+        return Err(refuse(log, EMPTY_SET, &[name, &number]));
+    }
+    let twice = repeated(set);
+    if twice.len() > 0 {
+        return Err(refuse(log, TWICE, &[name, &number, &twice]));
+    }
+    let mut out = Vec::new();
+    for real in set {
+        let Some(r) = rooms.find(real) else { return Err(refuse(log, UNKNOWN, &[name, real])) };
+        let Some(found) = rules.rooms.get(r) else { return Err(Stop::Internal(832)) };
+        if found.is_virtual {
+            return Err(refuse(log, NOT_REAL, &[name, &number, real]));
+        }
+        out.push(r);
+    }
+    Ok(out)
+}
+
+/// The names that are there already, with commas between them.
+fn repeated(set: &Vec<Text>) -> Text {
+    let mut seen: Vec<Text> = Vec::new();
+    let mut out: Text = Vec::new();
+    for name in set {
+        if contains(&seen, name) {
+            if out.len() > 0 {
+                add(&mut out, b", ");
+            }
+            add(&mut out, name);
+        } else {
+            seen.push(name.clone());
+        }
+    }
+    out
+}
+
+/// Whether there is any virtual room.
+pub fn has_virtual(internal: &Internal) -> bool {
+    for sets in &internal.real {
+        if sets.len() > 0 {
+            return true;
+        }
+    }
+    false
+}
+
+const VIRTUAL: &[u8] = b"Room %1 is virtual, but it has attached to it a number of %2 constraints of type room(s) %3. It is impossible for FET to start the generation of a timetable in this case. Each constraint of this type must be attached only to a real room, room which should also not appear in any set of real rooms of any virtual room. Please correct this.";
+const IN_VIRTUAL: &[u8] = b"Room %1 is real, it has attached to it a number of %2 constraints of type room(s) %3, and it appears in a set of real rooms of these virtual rooms: %4. It is impossible for FET to start the generation of a timetable in this case. Each constraint of this type must be attached only to a real room, room which should also not appear in any set of real rooms of any virtual room. Please correct this.";
+
+/// Whether a room has constraints of a kind that virtual rooms and their real rooms can't have. Then there is a message.
+/// Original: `unusableRealRooms` in `generate_pre.cpp` (lines 4452, 4602, 4729 and 25725).
+pub fn is_misused(rules: &Rules, internal: &Internal, room: usize, count: usize, what: &[u8], log: &mut Log) -> bool {
+    let (Some(own), Some(sets)) = (rules.rooms.get(room), internal.real.get(room)) else { return false };
+    if count == 0 {
+        return false;
+    }
+    let (name, count) = (&own.entity.name, digits(count as u64));
+    if sets.len() > 0 {
+        log.confirm(true, b"FET warning", fill(VIRTUAL, &[name, &count, what]), skip_or_next());
+        return true;
+    }
+    let users = users(rules, internal, room);
+    if users.len() == 0 {
+        return false;
+    }
+    log.confirm(true, b"FET warning", fill(IN_VIRTUAL, &[name, &count, what, &users]), skip_or_next());
+    true
+}
+
+/// The virtual rooms with this real room, each as often as it is in its sets.
+fn users(rules: &Rules, internal: &Internal, room: usize) -> Text {
+    let mut out: Text = Vec::new();
+    for i in 0..internal.real.len() {
+        for set in &internal.real[i] {
+            if !set.contains(&room) {
+                continue;
+            }
+            if let Some(own) = rules.rooms.get(i) {
+                if out.len() > 0 {
+                    add(&mut out, b", ");
+                }
+                add(&mut out, &own.entity.name);
+            }
+        }
+    }
+    out
+}

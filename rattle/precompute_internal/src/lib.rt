@@ -8,6 +8,7 @@
 #![total]
 
 pub mod log;
+pub mod places;
 pub mod students;
 pub mod chosen;
 mod constraints;
@@ -16,6 +17,8 @@ mod ids;
 mod preferred;
 mod relations;
 mod rooms;
+pub mod grouped;
+pub mod real;
 pub mod runs;
 pub mod together;
 pub mod tagged;
@@ -81,6 +84,10 @@ pub struct Internal {
     /// The constraints that generating uses, in the file's order.
     pub time: Vec<Used>,
     pub space: Vec<Used>,
+    /// For each room its sets of real rooms. Only virtual rooms have any.
+    pub real: Vec<Vec<Vec<usize>>>,
+    /// The activities that are grouped in the initial order, if the school has such items.
+    pub grouped: Option<grouped::Grouped>,
 }
 
 const MAX_TOTAL_SUBGROUPS: usize = 30000;
@@ -99,14 +106,6 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
     match rules.mode {
         Mode::Official => {}
         _ => return Err(Stop::NotSupported(text(b"a mode other than Official"))),
-    }
-    if rules.initial_order.len() > 0 {
-        return Err(Stop::NotSupported(text(b"grouping activities in the initial order")));
-    }
-    for room in &rules.rooms {
-        if room.is_virtual {
-            return Err(Stop::NotSupported(text(b"virtual rooms")));
-        }
     }
     let students = students::compute(rules)?;
     if students.subgroups.len() > MAX_TOTAL_SUBGROUPS {
@@ -168,6 +167,8 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         inactive: Ids::new(&inactive),
         time: Vec::new(),
         space: Vec::new(),
+        real: Vec::new(),
+        grouped: None,
     };
     let mut rooms = Names::new();
     for room in &rules.rooms {
@@ -176,10 +177,20 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         }
         rooms.add(&room.entity.name);
     }
-    let ok = constraints::compute(rules, &teachers, &rooms, &mut internal, log)?;
+    internal.real = real::real_rooms(rules, &rooms, log)?;
+    let mut buildings = Names::new();
+    for building in &rules.buildings {
+        if buildings.has(&building.name) {
+            return Err(Stop::Internal(8));
+        }
+        buildings.add(&building.name);
+    }
+    let known = places::Known { teachers: &teachers, rooms: &rooms, buildings: &buildings };
+    let ok = constraints::compute(rules, &known, &mut internal, log)?;
     if !ok {
         return Err(Stop::Refused);
     }
+    internal.grouped = grouped::compute(rules, &internal, log)?;
     Ok(internal)
 }
 

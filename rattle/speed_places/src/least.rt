@@ -1,0 +1,232 @@
+//! The least activities in each building at any time. Original: `chooseRoom`, "haveBuildingsMinActivitiesInEachAvailableTimeSlot" (lines 7106 and
+//! 7940).
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::lists::{can_go, pick_one, without};
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::board::NO_ROOM;
+use speed_board::{Board, Fixed, Trial};
+use table::Row;
+
+/// How many hours of activities the buildings need so far, more than those without a place could give, and what could leave a building.
+#[derive(Drop)]
+pub struct Need {
+    pub acts: usize,
+    count: usize,
+    candidates: Row,
+    ghost fits: { candidates.bound ≡ acts },
+}
+
+impl Need {
+    pub fn none(acts: usize) -> Need
+        requires { acts ≤ 2 ^ 32 }
+        ensures { result.acts ≡ acts }
+    {
+        Need { acts, count: 0, candidates: Row::empty(acts) }
+    }
+
+    /// What is needed when `act` gets a place. `gone` loses its place.
+    pub fn of(p: &Problem, b: &Board, gone: &Row, act: usize) -> Result<Need, Stop>
+        requires { b.now.sizes ≡ p.now.sizes }
+        ensures { (need : _) → result ≡ Ok need → need.acts ≡ p.now.sizes.acts }
+    {
+        let mut need = Need::none(p.sizes.acts);
+        if !b.houses.are_used() {
+            return Ok(need);
+        }
+        for building in 0..p.extra.places.buildings {
+            if p.extra.places.least.get(building) != NONE {
+                need.look_at(p, b, gone, building)?;
+            }
+        }
+        need.count = need.count.saturating_sub(count_waiting(p, b, gone, act));
+        Ok(need)
+    }
+
+    fn look_at(&mut self, p: &Problem, b: &Board, gone: &Row, building: usize) -> Result<(), Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.acts ≡ p.now.sizes.acts) × (building < p.now.extra.places.buildings) }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        let least = p.extra.places.least.get(building);
+        for day in 0..p.sizes.days {
+            for hour in 0..p.sizes.hours {
+                let slot = day.saturating_add(hour.saturating_mul(p.sizes.days));
+                if slot >= p.sizes.slots {
+                    return Err(Stop::Internal(74));
+                }
+                if p.extra.places.closed.get(building, slot) == 0 {
+                    self.look_in(p, b, b.houses.row(building, slot)?, gone, least);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// One slot of a building.
+    fn look_in(&mut self, p: &Problem, b: &Board, list: &Row, gone: &Row, least: usize)
+        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.acts ≡ p.now.sizes.acts) × (list.now.bound ≡ p.now.sizes.acts) }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        let count = count_left(list, gone);
+        if count < least {
+            self.count = self.count.saturating_add(least - count);
+        } else if count > least {
+            self.add_all(p, b, list, gone);
+        }
+    }
+
+    fn add_all(&mut self, p: &Problem, b: &Board, list: &Row, gone: &Row)
+        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.acts ≡ p.now.sizes.acts) × (list.now.bound ≡ p.now.sizes.acts) }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        for i in 0..list.len() {
+            let act = list.get(i);
+            if !gone.contains(act) && can_go(p, b, act) {
+                self.add(act);
+            }
+        }
+    }
+
+    fn add(&mut self, act: usize)
+        requires { act < self.old.acts }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        self.candidates.insert(act);
+    }
+}
+
+/// How many of the list aren't in the other one.
+fn count_left(list: &Row, gone: &Row) -> usize {
+    let mut count = 0usize;
+    for i in 0..list.len() {
+        if !gone.contains(list.get(i)) {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+/// The hours of the other activities without a place that count for a building.
+fn count_waiting(p: &Problem, b: &Board, gone: &Row, act: usize) -> usize
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let mut hours = 0usize;
+    for other in 0..p.sizes.acts {
+        let waits = b.times.get(other) >= p.sizes.slots || b.rooms.get(other) == NO_ROOM || gone.contains(other);
+        if other != act && waits && p.extra.places.involved.get(other) == 1 {
+            hours = hours.saturating_add(p.duration.get(other));
+        }
+    }
+    hours
+}
+
+/// How many hours of the activity in this room help its building.
+fn count_help(p: &Problem, b: &Board, gone: &Row, t: Trial, slot: usize, building: usize) -> Result<usize, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (t.act < p.now.sizes.acts) × (building < p.now.extra.places.buildings) }
+{
+    let least = p.extra.places.least.get(building);
+    let mut help = 0usize;
+    if least == NONE {
+        return Ok(help);
+    }
+    let mut at = slot;
+    for k in 0..p.duration.get(t.act) {
+        if count_left(b.houses.row(building, at)?, gone) < least {
+            help = help.saturating_add(1);
+        }
+        at = at.saturating_add(p.sizes.days);
+    }
+    Ok(help)
+}
+
+/// Takes activities out of buildings with more than they need, until those that then have no place are enough for what the buildings need.
+pub fn fill_buildings(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, need: &Need,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t }
+    requires { (room < p.now.extra.places.rooms) × (need.now.acts ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let building = p.extra.places.building.get(room);
+    if need.count == 0 || building >= p.extra.places.buildings {
+        return Ok(true);
+    }
+    let first = t.bits.trailing_zeros() as usize;
+    let slot = t.day.saturating_add(first.saturating_mul(p.sizes.days));
+    let mut count = need.count.saturating_sub(count_help(p, b, gone, t, slot, building)?);
+    let mut left = need.candidates.copy();
+    let mut taken = Row::empty(p.sizes.acts);
+    for n in 0..need.candidates.len() {
+        if count == 0 {
+            return Ok(true);
+        }
+        if left.len() == 0 {
+            return Ok(false);
+        }
+        let act = pick_one(b, rng, t.level, &left)?;
+        found.insert(act);
+        taken.push(act);
+        left = without(&left, act);
+        count = count.saturating_sub(give_hours(p, b, gone, &taken, act, &mut left)?);
+    }
+    Ok(count == 0)
+}
+
+/// How many hours the activity can give to the buildings once it has left its own. What its building then can't spare any more isn't a candidate.
+fn give_hours(p: &Problem, b: &Board, gone: &Row, taken: &Row, act: usize, left: &mut Row) -> Result<usize, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (left.old.bound ≡ p.now.sizes.acts) }
+    ensures { left.new.bound ≡ left.old.bound }
+{
+    let places = &p.extra.places;
+    let room = b.rooms.get(act);
+    if room >= places.rooms || places.building.get(room) >= places.buildings {
+        return Err(Stop::Internal(75));
+    }
+    let building = places.building.get(room);
+    let least = places.least.get(building);
+    if least == NONE {
+        return Ok(p.duration.get(act));
+    }
+    let mut hours = 0usize;
+    let mut at = b.slot_of(act)?;
+    for k in 0..p.duration.get(act) {
+        let others = list_others(b.houses.row(building, at)?, gone, taken);
+        if others.len() >= least {
+            hours = hours.saturating_add(1);
+        }
+        if others.len() == least {
+            keep_short(p, b, &others, left);
+        }
+        at = at.saturating_add(p.sizes.days);
+    }
+    Ok(hours)
+}
+
+fn list_others(list: &Row, gone: &Row, taken: &Row) -> Row
+    ensures { result.bound ≡ list.now.bound }
+{
+    let mut others = list.copy();
+    others.truncate(0);
+    for i in 0..list.len() {
+        if !gone.contains(list.get(i)) && !taken.contains(list.get(i)) {
+            others.push(list.get(i));
+        }
+    }
+    others
+}
+
+/// Activities of one hour in a slot where the building has just enough can't leave it.
+fn keep_short(p: &Problem, b: &Board, others: &Row, left: &mut Row)
+    requires { (b.now.sizes ≡ p.now.sizes) × (others.now.bound ≡ p.now.sizes.acts) × (left.old.bound ≡ p.now.sizes.acts) }
+    ensures { left.new.bound ≡ left.old.bound }
+{
+    for i in 0..others.len() {
+        let act = others.get(i);
+        if p.duration.get(act) == 1 && can_go(p, b, act) {
+            *left = without(left, act);
+        }
+    }
+}

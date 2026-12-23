@@ -8,20 +8,23 @@ use model::rules::Rules;
 use model::text::{Text, add, fill};
 use precompute_internal::chosen::{Choice, Rule, Whose};
 use precompute_internal::log::{Log, skip_or_next};
-use precompute_internal::{Internal, Kept, Stop};
+use precompute_internal::real::is_misused;
+use precompute_internal::{Internal, Kept, Stop, Used};
 use precompute_limits::FULL;
 use precompute_weeks::name_in;
 
-/// Whether constraints are about activities, teachers or students.
+/// Whether constraints are about activities, teachers, students or rooms.
 #[derive(Clone, Copy)]
 pub enum Side {
     Activities,
     Teachers,
     Students,
+    Rooms,
 }
 
 /// The message for a weight under 100%, with the name of the type.
 const THERE_IS: &[u8] = b"Cannot optimize, because there is a time constraint %1 with weight under 100%. Please correct and try again";
+const THERE_IS_SPACE: &[u8] = b"Cannot optimize, because there is a space constraint %1 with weight under 100%. Please correct and try again";
 const YOU_HAVE: &[u8] = b"Cannot optimize, because you have constraint(s) of type '%1' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
 const EARLY: &[u8] = b"Cannot optimize, because you have a time constraint %1 with weight under 100%. Please correct and try again!";
 const GAPS: &[u8] = b"Cannot optimize for %1, because the constraint of type max single gaps in selected time slots relating to %2 has no 100% weight. Please modify your data accordingly and try again";
@@ -35,7 +38,7 @@ const NO_TAG: &[u8] = b"Activity with id=%1 has no activity tags contained in th
 /// One kind of rule for one side, after the messages of all its constraints that are wrong. `Stop::Refused` if there are any.
 pub fn check(rules: &Rules, internal: &Internal, rule: Rule, side: Side, log: &mut Log) -> Result<(), Stop> {
     let mut ok = true;
-    for used in &internal.time {
+    for used in kept_for(internal, side) {
         let Kept::Chosen(choice) = &used.kept else { continue };
         if !is_rule(choice.rule, rule) || !is_side(&choice.whose, side) {
             continue;
@@ -43,6 +46,9 @@ pub fn check(rules: &Rules, internal: &Internal, rule: Rule, side: Side, log: &m
         if used.weight as i64 != FULL {
             ok = false;
             warn(log, under(choice));
+        }
+        if is_side(&Whose::Rooms(None), side) {
+            continue;
         }
         let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(1700)) };
         ok = match rule {
@@ -52,7 +58,62 @@ pub fn check(rules: &Rules, internal: &Internal, rule: Rule, side: Side, log: &m
             _ => ok,
         };
     }
+    if is_side(&Whose::Rooms(None), side) {
+        ok = none_misused(rules, internal, rule, log) && ok;
+    }
     if ok { Ok(()) } else { Err(Stop::Refused) }
+}
+
+/// Whether no virtual room and none of its real rooms has these constraints.
+fn none_misused(rules: &Rules, internal: &Internal, rule: Rule, log: &mut Log) -> bool {
+    let what: &[u8] = match rule {
+        Rule::PairOfSlots => b"pair of mutually exclusive time slots",
+        Rule::PairOfSets => b"pair of mutually exclusive sets of time slots",
+        _ => b"occupy(ies) max sets of time slots from selection",
+    };
+    let mut ok = true;
+    for room in 0..internal.real.len() {
+        ok = !is_misused(rules, internal, room, count_for(internal, rule, room), what, log) && ok;
+    }
+    ok
+}
+
+/// How many of these constraints a room has. The same pair of slots with the same weight counts once.
+fn count_for(internal: &Internal, rule: Rule, room: usize) -> usize {
+    let mut seen: Vec<(u32, Option<usize>, Option<usize>)> = Vec::new();
+    let mut count: usize = 0;
+    for used in &internal.space {
+        let Kept::Chosen(choice) = &used.kept else { continue };
+        let Whose::Rooms(only) = &choice.whose else { continue };
+        if !is_rule(choice.rule, rule) || only.is_some() && *only != Some(room) {
+            continue;
+        }
+        if is_rule(rule, Rule::PairOfSlots) {
+            let pair = (used.weight, first_of(&choice.sets, 0), first_of(&choice.sets, 1));
+            if seen.contains(&pair) {
+                continue;
+            }
+            seen.push(pair);
+        }
+        count = count.saturating_add(1);
+    }
+    count
+}
+
+fn first_of(sets: &Vec<Vec<usize>>, i: usize) -> Option<usize> {
+    let set = sets.get(i)?;
+    match set.get(0) {
+        Some(&slot) => Some(slot),
+        None => None,
+    }
+}
+
+/// Those about rooms are among the space constraints.
+fn kept_for(internal: &Internal, side: Side) -> &Vec<Used> {
+    match side {
+        Side::Rooms => &internal.space,
+        _ => &internal.time,
+    }
 }
 
 fn warn(log: &mut Log, message: Text) {
@@ -81,7 +142,8 @@ pub fn is_rule(one: Rule, other: Rule) -> bool {
 
 pub fn is_side(whose: &Whose, side: Side) -> bool {
     match (whose, side) {
-        (Whose::Activities(_), Side::Activities) | (Whose::Teachers(_), Side::Teachers) | (Whose::Students(_), Side::Students) => true,
+        (Whose::Activities(_), Side::Activities) | (Whose::Teachers(_), Side::Teachers) | (Whose::Students(_), Side::Students)
+        | (Whose::Rooms(_), Side::Rooms) => true,
         _ => false,
     }
 }
@@ -92,6 +154,7 @@ fn subject(whose: &Whose) -> (&'static [u8], bool, Text) {
         Whose::Activities(_) => (b"activities", true, Vec::new()),
         Whose::Teachers(who) => (if who.is_some() { b"teacher" } else { b"teachers" }, who.is_none(), name_in(who)),
         Whose::Students(who) => (if who.is_some() { b"students set" } else { b"students" }, who.is_none(), name_in(who)),
+        Whose::Rooms(room) => (if room.is_some() { b"room" } else { b"rooms" }, room.is_none(), Vec::new()),
     }
 }
 
@@ -121,6 +184,7 @@ fn under(choice: &Choice) -> Text {
     add(&mut of, what);
     let message = match (&choice.whose, choice.rule) {
         (Whose::Activities(_), Rule::PairOfSlots | Rule::PairOfSets) => YOU_HAVE,
+        (Whose::Rooms(_), _) => THERE_IS_SPACE,
         _ => message,
     };
     fill(message, &[&of])

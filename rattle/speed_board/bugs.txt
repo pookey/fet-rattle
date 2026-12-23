@@ -5,16 +5,16 @@ src/people.rt | for i in 0..acts.len() { | for i in 0..acts.len() + 1 {
 src/fixed.rt | if sizes.hours > MOST || sizes.days > MOST { | if sizes.days > MOST {
 src/fixed.rt | let row = p.sizes.teachers + who; | let row = p.sizes.teachers + who + 1;
 src/limited.rt | for place in p.teachers_of.start(act)..p.teachers_of.end(act) { | for place in p.teachers_of.start(act)..p.teachers_of.end(act) + 1 {
-src/limited.rt | is_tied(p, act) || ends.get(act) != NEVER { 1 } else { 0 }); | is_tied(p, act) || ends.get(act) != NEVER { 2 } else { 0 });
+src/limited.rt | some.push(flag(limits || relation || is_tied(p, act) || ends.get(act) != NEVER)); | some.push(2);
 src/masks.rt | let before = low.wrapping_sub(1);\n    let up_to_last | let before = low - 2;\n    let up_to_last
 # The days with a limit
 src/days.rt | if i < self.count { Ok(i) } | if i <= self.count { Ok(i) }
 src/days.rt | if place >= self.people.total() { | if place > self.people.total() {
-src/days.rt | people.push(p.sizes.teachers + groups.get(place)); | people.push(p.sizes.teachers + groups.get(place) + 1);
+src/days.rt | people.push(p.sizes.teachers + who); | people.push(p.sizes.teachers + who + 1);
 # The board
 src/board.rt | if at >= p.sizes.slots {\n                return Err(Stop::Internal(2)); | if at > p.sizes.slots {\n                return Err(Stop::Internal(2));
 src/board.rt | if who < p.sizes.teachers {\n                self.recount | if who <= p.sizes.teachers {\n                self.recount
-src/board.rt | if room < self.room_count { | if room <= self.room_count {
+src/board.rt | if room < self.room_count {\n                self.set_room_cell(slot | if room <= self.room_count {\n                self.set_room_cell(slot
 src/board.rt | if week >= ANY { | if week > ANY {
 src/board.rt | let value = if there { act } else { p.sizes.acts }; | let value = if there { act } else { p.sizes.acts + 1 };
 src/board.rt | if more && count + 1 < ANY { | if more && count + 1 <= ANY {
@@ -48,3 +48,15 @@ src/slotted.rt | let mut one = Row::empty(p.sizes.acts); | let mut one = Row::em
 src/slotted.rt | singles(p, &p.teachers_of, p.sizes.teachers, | singles(p, &p.teachers_of, p.sizes.subgroups,
 src/limited.rt | for place in people.start(act)..people.end(act) {\n        if marks | for place in people.start(act)..people.end(act) + 1 {\n        if marks
 src/days.rt | people.push(p.sizes.teachers + who); | people.push(p.sizes.teachers + p.sizes.subgroups + who);
+# 5m
+src/houses.rt | if i < self.count { Ok(i) } | if i <= self.count { Ok(i) }
+src/houses.rt | if room >= places.rooms || places.involved | if places.involved
+src/houses.rt | spare: Row::empty(acts), other | spare: Row::empty(count), other
+src/board.rt | if slot < self.sizes.slots {\n            return self.houses.write(p, act, slot | if slot <= self.sizes.slots {\n            return self.houses.write(p, act, self.times.get(slot)
+# 5m, virtual rooms
+src/board.rt | next: Row::new(p.extra.reals.most, ANY, NO_ROOM) | next: Row::new(p.extra.reals.count, ANY, NO_ROOM)
+src/board.rt | if set < self.most { self.reals.get(act, set) } else { NO_ROOM } | self.reals.get(act, set)
+src/board.rt | if place < reals.len() { reals.get(place) } else { NO_ROOM } | reals.get(place)
+src/board.rt |         if set < self.most {\n            self.next.set(set, room);\n        } |         self.next.set(set, room);
+src/board.rt | self.undo_reals.len().saturating_sub(self.most) | self.undo_reals.len() - self.most
+src/board.rt | if place < self.undo_reals.len() { self.undo_reals.get(place) } else { NO_ROOM } | self.undo_reals.get(place)

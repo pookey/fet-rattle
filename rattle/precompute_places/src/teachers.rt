@@ -1,0 +1,151 @@
+//! What teachers can do in rooms.
+//! Original: `generate_pre.cpp`, `computeNotAllowedTeacherRoomTimePercentages` (line 22331), `computeRoomsMaxActivitiesPerTeacher` (25954) and
+//! `computeTeacherMaxActivitiesInRoomPercentages` (26458). Their other messages are for limits below 1, which files can't have.
+
+use crate::warn;
+use model::text::text;
+use precompute_internal::log::Log;
+use precompute_internal::places::Place;
+use precompute_internal::real::has_virtual;
+use precompute_internal::{Internal, Kept as Rule, Stop};
+use precompute_limits::FULL;
+
+/// A teacher can't use a room in a slot, with a weight. A slot is `day + hour * days`.
+#[derive(Clone, Copy)]
+pub struct Off {
+    pub teacher: usize,
+    pub room: usize,
+    pub slot: usize,
+    pub weight: i64,
+}
+
+/// `notAllowedTeacherRoomTimePercentages`, in the order of teachers, rooms and slots, each once with its greatest weight.
+pub fn off(internal: &Internal) -> Vec<Off> {
+    let mut out: Vec<Off> = Vec::new();
+    for used in &internal.space {
+        let Rule::Place(Place::TeacherOff(teacher, room, times)) = &used.kept else { continue };
+        for &(day, hour) in times {
+            let slot = day.saturating_add(hour.saturating_mul(internal.days));
+            out = with(out, Off { teacher: *teacher, room: *room, slot, weight: used.weight as i64 });
+        }
+    }
+    out
+}
+
+/// Whether the one comes before the other.
+fn is_before(one: Off, other: Off) -> bool {
+    one.teacher < other.teacher
+        || one.teacher == other.teacher && (one.room < other.room || one.room == other.room && one.slot < other.slot)
+}
+
+/// The list with one more, in order. If its place is there already, only the weight can change.
+fn with(list: Vec<Off>, new: Off) -> Vec<Off> {
+    let mut out = Vec::new();
+    let mut done = false;
+    for old in list {
+        if !done && !is_before(old, new) {
+            done = true;
+            if !is_before(new, old) {
+                out.push(Off { weight: old.weight.max(new.weight), ..old });
+                continue;
+            }
+            out.push(new);
+        }
+        out.push(old);
+    }
+    if !done {
+        out.push(new);
+    }
+    out
+}
+
+/// For each room the most activities of one teacher, or -1, and whether the teacher then keeps the room in its building.
+#[derive(Drop)]
+pub struct Kept {
+    pub most: Vec<i32>,
+    pub keep: Vec<bool>,
+}
+
+const ROOM: &[u8] = b"Cannot optimize, because there is a space constraint room max activities per teacher with weight under 100%. Please correct and try again";
+const ROOMS: &[u8] = b"Cannot optimize, because there is a space constraint rooms max activities per teacher with weight under 100%. Please correct and try again";
+const VIRTUAL_PER_TEACHER: &[u8] = b"Cannot optimize, because you have at least a space constraint room(s) max activities per teacher and you have at least a virtual room. To use these constraints all rooms must be real (not virtual). Please correct and try again";
+const VIRTUAL_IN_ROOM: &[u8] = b"Cannot optimize, because you have at least a space constraint teacher max activities in room and you have at least a virtual room. To use this constraint all rooms must be real (not virtual). Please correct and try again";
+const IN_ROOM: &[u8] = b"Cannot optimize, because there is a space constraint teacher max activities in room with weight under 100%. Please correct and try again";
+
+pub fn per_teacher(internal: &Internal, count: usize, log: &mut Log) -> Result<Kept, Stop> {
+    let mut out = Kept { most: precompute_weeks::none(count), keep: precompute_weeks::no(count) };
+    let (mut ok, mut any) = (true, false);
+    for used in &internal.space {
+        let Rule::Place(Place::PerTeacher(only, most, keep)) = &used.kept else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, text(if only.is_some() { ROOM } else { ROOMS }));
+        }
+        for room in 0..count {
+            if let Some(one) = only && *one != room {
+                continue;
+            }
+            let (Some(old), Some(kept)) = (out.most.get_mut(room), out.keep.get_mut(room)) else { return Err(Stop::Internal(1811)) };
+            if *old < 0 || *old > *most {
+                *old = *most;
+            }
+            *kept = *kept || *keep;
+        }
+        any = true;
+    }
+    if any && has_virtual(internal) {
+        ok = false;
+        warn(log, text(VIRTUAL_PER_TEACHER));
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// The most activities of a teacher in a room, and the same flag.
+#[derive(Clone, Copy)]
+pub struct TeacherRoom {
+    pub teacher: usize,
+    pub room: usize,
+    pub most: i32,
+    pub keep: bool,
+}
+
+/// `teacherMaxActivitiesInRoomHashMaxActivities` and `...HashSameBuilding`: each teacher and room once, in this order.
+pub fn in_room(internal: &Internal, log: &mut Log) -> Result<Vec<TeacherRoom>, Stop> {
+    let mut out: Vec<TeacherRoom> = Vec::new();
+    let mut ok = true;
+    for used in &internal.space {
+        let Rule::Place(Place::TeacherInRoom(teacher, room, most, keep)) = &used.kept else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, text(IN_ROOM));
+        }
+        out = with_room(out, TeacherRoom { teacher: *teacher, room: *room, most: *most, keep: *keep });
+    }
+    if out.len() > 0 && has_virtual(internal) {
+        ok = false;
+        warn(log, text(VIRTUAL_IN_ROOM));
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// The list with one more, in the order of teachers and rooms.
+fn with_room(list: Vec<TeacherRoom>, new: TeacherRoom) -> Vec<TeacherRoom> {
+    let mut out = Vec::new();
+    let mut done = false;
+    for old in list {
+        let comes = old.teacher > new.teacher || old.teacher == new.teacher && old.room >= new.room;
+        if !done && comes {
+            done = true;
+            if old.teacher == new.teacher && old.room == new.room {
+                out.push(TeacherRoom { most: old.most.min(new.most), keep: old.keep || new.keep, ..old });
+                continue;
+            }
+            out.push(new);
+        }
+        out.push(old);
+    }
+    if !done {
+        out.push(new);
+    }
+    out
+}

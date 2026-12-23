@@ -10,6 +10,8 @@ from Rattle.generate_input.crate.given use
     ends-impl-Ends-are_used-given,
     tags-impl-Limits-mark-given, tags-impl-Side-limited-given, tags-impl-Tags-has-given, tags-impl-Tags-share-given,
     tags-impl-Tags-in_set-given,
+    places-rooms_in-given, places-impl-TeacherRooms-find-given, places-impl-TeacherRooms-weight-given, places-impl-Places-has_least-given,
+    reals-impl-Reals-can_have-given, reals-longest-given,
     chosen-impl-Chosen-about_teachers-given, chosen-impl-Chosen-about_groups-given
 from Rattle.table.specs use ListsOf, RowOf
 from RattleGenerated.Prelude use ⊤
@@ -72,3 +74,24 @@ chosen-impl-Chosen-about_groups = record {
   loop-i = λ now. RowOf now.marks now.args.self.now.sizes.subgroups 2;
   loop-who = λ now. RowOf now.marks now.args.self.now.sizes.subgroups 2;
 }
+
+abbrev pub places-rooms_in {𝓁} : places-rooms_in-given {𝓁, _}
+places-rooms_in = record {
+  loop-one = λ now. ListsOf now.lists now.one (length now.args.building.now.items);
+  loop-room = λ now. ListsOf now.lists now.one (length now.args.building.now.items);
+}
+
+abbrev pub places-impl-TeacherRooms-find {𝓁} : places-impl-TeacherRooms-find-given {𝓁, _}
+places-impl-TeacherRooms-find = record { loop-i = λ now. ⊤; }
+
+abbrev pub places-impl-TeacherRooms-weight {𝓁} : places-impl-TeacherRooms-weight-given {𝓁, _}
+places-impl-TeacherRooms-weight = record { loop-i = λ now. ⊤; }
+
+abbrev pub places-impl-Places-has_least {𝓁} : places-impl-Places-has_least-given {𝓁, _}
+places-impl-Places-has_least = record { loop-building = λ now. ⊤; }
+
+abbrev pub reals-impl-Reals-can_have {𝓁} : reals-impl-Reals-can_have-given {𝓁, _}
+reals-impl-Reals-can_have = record { loop-place = λ now. ⊤; }
+
+abbrev pub reals-longest {𝓁} : reals-longest-given {𝓁, _}
+reals-longest = record { loop-i = λ now. ⊤; }

@@ -1,0 +1,70 @@
+//! Whether an activity can be in a room at a time, and what is in the way there. For a virtual room, that means a real room from each of its
+//! sets, all different, which `matching` chooses.
+//!
+//! It makes the same choices and draws as the original's `chooseRoom`. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod matching;
+
+pub use matching::Matcher;
+
+use generate_input::chance::{draw_small, skip};
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::Board;
+use speed_places::{can_go, is_free_for};
+use table::Row;
+
+/// Puts a list in a random order, with a draw for each number.
+pub fn shuffle(list: &mut Row, rng: &mut Rng)
+    requires { length list.old.items < 2 ^ 32 }
+    ensures { (length list.new.items ≡ length list.old.items) × (list.new.bound ≡ list.old.bound) }
+{
+    let count = list.len();
+    for i in 0..count {
+        let more = draw_small(rng, count - i);
+        list.swap(i, i + more);
+    }
+}
+
+/// Finds what is in a real room and doesn't have to go anyway, and adds it to `found`. False if some of it can't move.
+pub fn find_occupants(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot: usize, span: usize, room: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let mut at = slot;
+    for k in 0..span {
+        let other = b.in_room(at, room)?;
+        if other < p.sizes.acts && !gone.contains(other) {
+            if !can_go(p, b, other) {
+                return Ok(false);
+            }
+            found.insert(other);
+        }
+        at = at.saturating_add(p.sizes.days);
+    }
+    Ok(true)
+}
+
+/// Whether the activity and its teachers can use the room in its hours. It draws a number for each time that this isn't certain.
+pub fn is_free(p: &Problem, rng: &mut Rng, act: usize, slot: usize, room: usize) -> Result<bool, Stop>
+    requires { act < p.now.sizes.acts }
+{
+    let rooms = &p.extra.rooms;
+    let mut at = slot;
+    for k in 0..p.duration.get(act) {
+        if at >= rooms.sizes.slots || room >= rooms.count {
+            return Err(Stop::Internal(23));
+        }
+        if !skip(rooms.off.get(room, at), rng) || !is_free_for(p, rng, act, at, room) {
+            return Ok(false);
+        }
+        at = at.saturating_add(rooms.sizes.days);
+    }
+    Ok(true)
+}

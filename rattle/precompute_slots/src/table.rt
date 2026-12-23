@@ -105,7 +105,7 @@ pub fn chosen(internal: &Internal) -> Result<Chosen, Stop> {
 /// The people that a constraint is about, if it is about teachers or students.
 fn who(choice: &Choice) -> Option<(&Option<(Text, Vec<usize>)>, bool)> {
     match &choice.whose {
-        Whose::Activities(_) => None,
+        Whose::Activities(_) | Whose::Rooms(_) => None,
         Whose::Teachers(who) => Some((who, true)),
         Whose::Students(who) => Some((who, false)),
     }
@@ -242,9 +242,9 @@ fn add_for_people(internal: &Internal, kind: usize, rule: Rule, side: Side, out:
     Ok(())
 }
 
-/// Only for pairs of single slots the original leaves out what a person has already.
+/// Only for pairs of single slots the original leaves out what a person or room has already.
 fn repeats(new: &Item, own: &Vec<Item>) -> bool {
-    if new.kind != 3 && new.kind != 4 {
+    if new.kind != 0 && new.kind != 3 && new.kind != 4 {
         return false;
     }
     for old in own {
@@ -253,4 +253,32 @@ fn repeats(new: &Item, own: &Vec<Item>) -> bool {
         }
     }
     false
+}
+
+/// For each room its constraints: the pairs of slots, the pairs of sets, and then the most sets, as `chooseRoom` looks at them.
+pub fn for_rooms(internal: &Internal, count: usize) -> Result<Vec<Vec<Item>>, Stop> {
+    let mut lists: Vec<Vec<Item>> = Vec::new();
+    for _ in 0..count {
+        lists.push(Vec::new());
+    }
+    for (kind, rule) in [(0, Rule::PairOfSlots), (1, Rule::PairOfSets), (2, Rule::MaxSets)] {
+        for used in &internal.space {
+            let Kept::Chosen(choice) = &used.kept else { continue };
+            let Whose::Rooms(room) = &choice.whose else { continue };
+            if !is_rule(choice.rule, rule) {
+                continue;
+            }
+            for i in 0..count {
+                if let Some(only) = room && *only != i {
+                    continue;
+                }
+                let new = item(choice, kind, i);
+                let Some(own) = lists.get_mut(i) else { return Err(Stop::Internal(1718)) };
+                if !repeats(&new, own) {
+                    own.push(new);
+                }
+            }
+        }
+    }
+    Ok(lists)
 }

@@ -18,9 +18,17 @@ from Rattle.speed_board.crate.given use
     learn-impl-Rates-sort-given,
     learn-impl-Bar-is_useless-given,
     board-impl-Board-write-given,
+    board-impl-Board-write_reals-given,
+    board-impl-Board-load-given,
+    board-impl-Board-wear-given,
+    board-impl-Board-remember_reals-given,
+    board-impl-Board-load_last-given,
     board-impl-Board-set_moved-given,
     board-impl-Board-undo_to-given,
     board-impl-Board-list_days-given,
+    board-impl-Board-list_houses-given,
+    houses-impl-Houses-clear-given,
+    houses-impl-Houses-write-given,
     people-list_kept-given,
     limited-impl-Limited-new-given,
     limited-draws_for-given,
@@ -220,3 +228,33 @@ slotted-singles = record {
   loop-act = λ now. StacksOf now.out now.args.count now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
   loop-place = λ now. StacksOf now.out now.args.count now.p.now.sizes.acts × (now.one.bound ≡ now.p.now.sizes.acts);
 }
+
+abbrev pub board-impl-Board-list_houses {𝓁} : board-impl-Board-list_houses-given {𝓁, _}
+board-impl-Board-list_houses = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub houses-impl-Houses-clear {𝓁} : houses-impl-Houses-clear-given {𝓁, _}
+houses-impl-Houses-clear = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.self.old.count ≡ now.args.self.old.count);
+}
+
+abbrev pub houses-impl-Houses-write {𝓁} : houses-impl-Houses-write-given {𝓁, _}
+houses-impl-Houses-write = record {
+  loop-k = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub board-impl-Board-write_reals {𝓁} : board-impl-Board-write_reals-given {𝓁, _}
+board-impl-Board-write_reals = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-load {𝓁} : board-impl-Board-load-given {𝓁, _}
+board-impl-Board-load = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-wear {𝓁} : board-impl-Board-wear-given {𝓁, _}
+board-impl-Board-wear = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-remember_reals {𝓁} : board-impl-Board-remember_reals-given {𝓁, _}
+board-impl-Board-remember_reals = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub board-impl-Board-load_last {𝓁} : board-impl-Board-load_last-given {𝓁, _}
+board-impl-Board-load_last = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }

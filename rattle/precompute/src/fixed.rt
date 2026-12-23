@@ -3,19 +3,42 @@
 //! and `nMinDaysConstraintsBroken` (27125 to 27185).
 
 use crate::FULL;
-use crate::weight::{ONE, one_minus, rank, share, times};
-use model::text::text;
+use crate::weight::{ONE, Share, ZERO, one_minus, rank, share, times};
+use model::number::{digits, write_int};
+use model::rules::Rules;
+use model::text::{Text, add, fill, text};
+use precompute_internal::log::{Buttons, Log, skip_or_next};
 use precompute_internal::{Internal, Stop};
 use precompute_limits::Pair;
 use precompute_rooms::Rooms;
 
 /// The original's `INF`: every weight of an activity that isn't fixed is below it.
-const FIRST: u64 = 1500000000;
+pub const FIRST: u64 = 1500000000;
 /// `INF2`, for those whose room is fixed too.
-const BEFORE: u64 = 2000000000;
+pub const BEFORE: u64 = 2000000000;
 
-/// For each activity, its slot if it has only one. An activity with no allowed time gets a message that describes it, which isn't
-/// ported.
+const NO_SLOT: &[u8] = b"Activity with id=%1 (%2) has no allowed slot - please correct that.";
+
+/// Each activity with no allowed time gets a message.
+pub fn check(rules: &Rules, internal: &Internal, not_allowed: &Vec<Vec<i64>>, log: &mut Log) -> Result<(), Stop> {
+    let mut ok = true;
+    for act in 0..not_allowed.len() {
+        let mut free = false;
+        for &weight in &not_allowed[act] {
+            free = free || weight != FULL;
+        }
+        if free {
+            continue;
+        }
+        let Some(own) = internal.activities.get(act) else { return Err(Stop::Internal(633)) };
+        let message = fill(NO_SLOT, &[&write_int(own.id), &model_describe::activity(rules, own.id)]);
+        log.confirm(true, b"FET warning", message, skip_or_next());
+        ok = false;
+    }
+    if ok { Ok(()) } else { Err(Stop::Refused) }
+}
+
+/// For each activity, its slot if it has only one. `check` refused those with none.
 pub fn fixed_slots(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<Vec<Option<usize>>, Stop> {
     let mut out = Vec::new();
     for row in not_allowed {
@@ -28,7 +51,7 @@ pub fn fixed_slots(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<V
             }
         }
         if count == 0 {
-            return Err(Stop::NotSupported(text(b"an activity with no allowed time")));
+            return Err(Stop::Internal(634));
         }
         out.push(if count == 1 { Some(allowed) } else { None });
     }
@@ -36,6 +59,32 @@ pub fn fixed_slots(internal: &Internal, not_allowed: &Vec<Vec<i64>>) -> Result<V
         return Err(Stop::Internal(620));
     }
     Ok(out)
+}
+
+const ONLY_IN_SPACE: &[u8] = b"You have a number of %1 activities (listed below) which are not locked in time, but are locked in space into a virtual room (having specified also a nonempty list of selected real rooms). This might lead to impossible, cycling timetables (FET might not be able to find a timetable, even if one exists). It is recommended either to lock these activities also in time, or to remove the specified real rooms and leave only the preferred virtual room. This problematic situation was discovered when generating on a crafted file derived from a German example (the exact file name is fet-v.v.v/examples/FET-5-official/Germany/secondary-school-1/test-virtual-rooms-1/German-test-virtual-rooms-1.fet). If after an initial successful generation you only lock the activities in space (but not also in time), FET seems to cycle indefinitely when trying to generate again on the newly obtained file.\n\nAre you sure you want to continue?\n\nNote: If an activity is fixed in a virtual room with a constraint activity preferred room with a 100% weight, it is considered locked in space only if the constraint also specifies a nonempty list of real rooms assigned for this activity (chosen from the list of sets of real rooms of the virtual room).\n\nNote: You can deactivate this warning from the Settings menu.\n\nThe ids of the activities are: %2.";
+
+/// The warning about activities with a fixed list of real rooms whose time isn't fixed (line 3370). Like `under_full_warning`, it is always on,
+/// and the default button goes on.
+pub fn warn_of_real(internal: &Internal, not_allowed: &Vec<Vec<i64>>, rooms: &Rooms, log: &mut Log) -> Result<(), Stop> {
+    let slots = fixed_slots(internal, not_allowed)?;
+    let mut ids: Text = Vec::new();
+    let mut count: u64 = 0;
+    for act in 0..slots.len() {
+        if slots[act].is_some() || !rooms.has_real(act) {
+            continue;
+        }
+        let Some(own) = internal.activities.get(act) else { return Err(Stop::Internal(631)) };
+        if count > 0 {
+            add(&mut ids, b", ");
+        }
+        add(&mut ids, &write_int(own.id));
+        count = count.saturating_add(1);
+    }
+    if count > 0 {
+        let buttons = Buttons { texts: [text(b"Continue"), text(b"Cancel"), Vec::new()], default: 0, escape: 1 };
+        log.confirm(false, b"FET warning", fill(ONLY_IN_SPACE, &[&digits(count), &ids]), buttons);
+    }
+    Ok(())
 }
 
 /// Fixed activities come before all others, those with more teachers and subgroups first.
@@ -49,34 +98,54 @@ pub fn later_key(key: u64) -> Result<u64, Stop> {
     if key < FIRST { Ok(key) } else { Err(Stop::Internal(622)) }
 }
 
+/// The weights with those of a fixed room raised, as they are before `settle` in the original.
+pub fn with_rooms(internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, keys: &Vec<u64>) -> Result<Vec<u64>, Stop> {
+    let mut out = Vec::new();
+    for i in 0..slots.len() {
+        let Some(&key) = keys.get(i) else { return Err(Stop::Internal(632)) };
+        out.push(if slots[i].is_some() && rooms.is_fixed(internal, i)? { key.saturating_add(BEFORE - FIRST) } else { key });
+    }
+    Ok(out)
+}
+
 /// Activities that start together have the same weight by now, so one that isn't fixed can have that of one that is: it gets
 /// `FIRST`, just after the fixed ones, and those get their own weight again. Those with a fixed room come before the others.
 pub fn settle(internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, keys: &mut Vec<u64>) -> Result<(), Stop> {
     for i in 0..slots.len() {
         let Some(key) = keys.get_mut(i) else { return Err(Stop::Internal(623)) };
         if *key >= FIRST {
-            let more = if slots[i].is_some() && rooms.is_fixed(i)? { BEFORE - FIRST } else { 0 };
+            let more = if slots[i].is_some() && rooms.is_fixed(internal, i)? { BEFORE - FIRST } else { 0 };
             *key = if slots[i].is_some() { first_key(internal, i)?.saturating_add(more) } else { FIRST };
         }
     }
     Ok(())
 }
 
-/// For each activity, `rank` of `nMinDaysConstraintsBroken`: how likely it is that the constraints of minimum days that the fixed
+/// For each activity `nMinDaysConstraintsBroken`: how likely it is that the constraints of minimum days that the fixed
 /// slots break can't be ignored. The original computes it with doubles, whose rounding can decide which of two activities is first.
-pub fn broken(internal: &Internal, slots: &Vec<Option<usize>>, pairs: &Vec<Vec<Pair>>) -> Result<Vec<u64>, Stop> {
+pub fn broken(internal: &Internal, slots: &Vec<Option<usize>>, pairs: &Vec<Vec<Pair>>) -> Result<Vec<Share>, Stop> {
     let mut out = Vec::new();
     for i in 0..slots.len() {
         let Some(list) = pairs.get(i) else { return Err(Stop::Internal(624)) };
         out.push(match slots[i] {
             Some(slot) => broken_by(internal.days, slot, slots, list)?,
-            None => 0,
+            None => ZERO,
         });
     }
     Ok(out)
 }
 
-fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<Pair>) -> Result<u64, Stop> {
+/// The same as numbers to sort by: `rank` of each.
+pub fn ranks(broken: &Vec<Share>) -> Result<Vec<u64>, Stop> {
+    let mut out = Vec::new();
+    for &one in broken {
+        let Some(rank) = rank(one) else { return Err(Stop::Internal(630)) };
+        out.push(rank);
+    }
+    Ok(out)
+}
+
+fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<Pair>) -> Result<Share, Stop> {
     let mut kept = ONE;
     for pair in pairs {
         let Some(&other) = slots.get(pair.other) else { return Err(Stop::Internal(625)) };
@@ -93,11 +162,10 @@ fn broken_by(days: usize, slot: usize, slots: &Vec<Option<usize>>, pairs: &Vec<P
         }
     }
     let Some(broken) = one_minus(kept) else { return Err(Stop::Internal(629)) };
-    let Some(rank) = rank(broken) else { return Err(Stop::Internal(630)) };
-    Ok(rank)
+    Ok(broken)
 }
 
 /// `kept * (1.0 - weight / 100.0)`.
-fn and_not(kept: crate::weight::Share, weight: u32) -> Option<crate::weight::Share> {
+fn and_not(kept: Share, weight: u32) -> Option<Share> {
     times(kept, one_minus(share(weight)?)?)
 }

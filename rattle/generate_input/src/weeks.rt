@@ -52,13 +52,13 @@ pub struct Weeks {
 }
 
 impl Intervals {
-    fn none(count: usize) -> Intervals
+    pub fn none(count: usize) -> Intervals
         ensures { result.count ≡ count }
     {
         Intervals { count, of: empty_lists(count, 0), most: Row::new(0, ANY, 0), start: Row::new(0, ANY, 0), end: Row::new(0, ANY, 0) }
     }
 
-    fn read(from: &mut Numbers, count: usize) -> Result<Intervals, ReadError>
+    pub fn read(from: &mut Numbers, count: usize) -> Result<Intervals, ReadError>
         ensures { (intervals : types.weeks-Intervals) → result ≡ Ok intervals → intervals.count ≡ count }
     {
         let all = from.below(ANY)?;

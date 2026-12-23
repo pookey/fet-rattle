@@ -17,11 +17,11 @@ pub fn check_gaps(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(
 }
 
 pub fn check_sets(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
-    for side in [Side::Activities, Side::Teachers, Side::Students] {
+    for side in [Side::Activities, Side::Teachers, Side::Students, Side::Rooms] {
         check(rules, internal, Rule::MaxSets, side, log)?;
     }
     for rule in [Rule::PairOfSlots, Rule::PairOfSets] {
-        for side in [Side::Teachers, Side::Students] {
+        for side in [Side::Teachers, Side::Students, Side::Rooms] {
             check(rules, internal, rule, side, log)?;
         }
     }

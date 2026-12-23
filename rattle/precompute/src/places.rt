@@ -1,0 +1,258 @@
+//! The constraints about rooms and buildings other than preferred rooms: the checks in their order, and how they are written.
+
+use model::rules::Rules;
+use precompute_internal::log::Log;
+use precompute_internal::{Internal, Kept as Rule, Stop};
+use precompute_pairs::relations::places as sets_of;
+use precompute_places::{Buildings, Kept, Least, Limits, Off, TagLimit, TeacherRoom, buildings_of, changes, different_rooms, in_room, least, off, per_teacher, same_room, tags};
+use precompute_rooms::Rooms;
+use precompute_slots::{Item, for_rooms};
+use precompute_weeks::Interval;
+
+use crate::dump::{Out, end, flag, int, ints, item, list, num, weight, write_sets};
+use crate::weeks::write_intervals;
+
+/// Those that the original looks at before it knows which rooms are available.
+#[derive(Drop)]
+pub struct Shared {
+    different: Vec<(Vec<usize>, i32)>,
+    same: Vec<Vec<usize>>,
+    tags: Vec<TagLimit>,
+}
+
+#[derive(Drop)]
+pub struct Places {
+    shared: Shared,
+    buildings: Buildings,
+    /// Changes of building of students and teachers, then changes of room.
+    changes: Vec<Limits>,
+    /// The constraints about chosen slots of each room.
+    slots: Vec<Vec<Item>>,
+    kept: Kept,
+    in_room: Vec<TeacherRoom>,
+    off: Vec<Off>,
+    least: Least,
+}
+
+pub fn shared(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Shared, Stop> {
+    let different = different_rooms(internal, log)?;
+    let same = same_room(internal, log)?;
+    Ok(Shared { different, same, tags: tags(rules, internal, log)? })
+}
+
+pub fn places(rules: &Rules, internal: &Internal, shared: Shared, rooms: &Rooms, breaks: &Vec<Vec<bool>>, log: &mut Log) -> Result<Places, Stop> {
+    let mut all = Vec::new();
+    for of_rooms in [false, true] {
+        for teachers in [false, true] {
+            all.push(changes(internal, of_rooms, teachers, log)?);
+        }
+    }
+    let kept = per_teacher(internal, rooms.count, log)?;
+    let buildings = buildings_of(rules)?;
+    let least = least(rules, internal, &buildings, rooms, breaks, log)?;
+    let in_room = in_room(internal, log)?;
+    Ok(Places { shared, buildings, changes: all, slots: for_rooms(internal, rooms.count)?, kept, in_room, off: off(internal), least })
+}
+
+/// Whether there is any of these constraints, which needs version 13.
+pub fn are_used(internal: &Internal) -> bool {
+    for used in &internal.space {
+        if let Rule::Place(_) | Rule::Chosen(_) = &used.kept {
+            return true;
+        }
+    }
+    false
+}
+
+impl Places {
+    /// For each teacher or subgroup 0 if there is a limit on its changes of building or room, else -1.
+    pub fn needed(&self, teachers: bool) -> Vec<i32> {
+        let mut out: Vec<i32> = Vec::new();
+        for i in 0..self.changes.len() {
+            if (i % 2 == 1) != teachers {
+                continue;
+            }
+            let needed = self.changes[i].needed();
+            if out.len() == 0 {
+                out = needed;
+            } else {
+                for k in 0..needed.len() {
+                    if needed[k] >= 0 && let Some(old) = out.get_mut(k) {
+                        *old = 0;
+                    }
+                }
+            }
+        }
+        out
+    }
+}
+
+pub fn write_places(out: &mut Out, internal: &Internal, p: &Places) -> Result<(), Stop> {
+    num(out, p.buildings.count as u64);
+    end(out);
+    for building in &p.buildings.of {
+        int(out, match building {
+            Some(b) => i32::try_from(*b).unwrap_or(i32::MAX),
+            None => -1,
+        });
+    }
+    end(out);
+    for limits in &p.changes {
+        ints(out, &limits.week);
+        ints(out, &limits.day);
+        ints(out, &limits.gaps);
+        write_intervals(out, &limits.within);
+    }
+    let mut sets = Vec::new();
+    for (acts, _) in &p.shared.different {
+        sets.push(acts);
+    }
+    write_sets(out, &sets, internal.activities.len())?;
+    for (_, most) in &p.shared.different {
+        int(out, *most);
+    }
+    end(out);
+    let mut sets = Vec::new();
+    for acts in &p.shared.same {
+        sets.push(acts);
+    }
+    write_sets(out, &sets, internal.activities.len())?;
+    write_slots(out, &p.slots);
+    write_tags(out, internal, &p.shared.tags, p.buildings.of.len());
+    ints(out, &p.kept.most);
+    flags(out, &p.kept.keep);
+    write_teachers(out, internal.teachers, p)?;
+    ints(out, &p.least.least);
+    for b in 0..p.buildings.count {
+        match p.least.closed.get(b) {
+            Some(closed) => flags(out, closed),
+            None => flags(out, &precompute_weeks::no(internal.days.saturating_mul(internal.hours))),
+        }
+    }
+    flags(out, &p.least.involved);
+    Ok(())
+}
+
+fn flags(out: &mut Out, items: &Vec<bool>) {
+    for &b in items {
+        item(out, flag(b));
+    }
+    end(out);
+}
+
+fn numbers(out: &mut Out, items: &Vec<usize>) {
+    for &n in items {
+        item(out, n as u64);
+    }
+    end(out);
+}
+
+/// How many there are; their kinds and limits; their slots with the set of each; and which of them each room has.
+fn write_slots(out: &mut Out, slots: &Vec<Vec<Item>>) {
+    let (mut kinds, mut limits, mut parts) = (Vec::new(), Vec::new(), Vec::new());
+    let mut own = Vec::new();
+    for of in slots {
+        let mut places = Vec::new();
+        for one in of {
+            places.push(kinds.len());
+            kinds.push(one.kind);
+            limits.push(one.limit.max(0) as usize);
+            for &part in &one.parts {
+                parts.push(part);
+            }
+        }
+        own.push(places);
+    }
+    num(out, kinds.len() as u64);
+    end(out);
+    numbers(out, &kinds);
+    numbers(out, &limits);
+    for of in slots {
+        for one in of {
+            list(out, &one.slots);
+        }
+    }
+    numbers(out, &parts);
+    for places in &own {
+        list(out, places);
+    }
+}
+
+/// How many there are; whether each is for the week; the most tags; for each activity its tag in the set and 1 more, or 0; and which of them each
+/// room has.
+fn write_tags(out: &mut Out, internal: &Internal, limits: &Vec<TagLimit>, rooms: usize) {
+    num(out, limits.len() as u64);
+    end(out);
+    for limit in limits {
+        item(out, flag(limit.week));
+    }
+    end(out);
+    for limit in limits {
+        int(out, limit.most);
+    }
+    end(out);
+    for limit in limits {
+        for act in &internal.activities {
+            let mut own: usize = 0;
+            for &tag in &act.tags {
+                if limit.tags.contains(&tag) {
+                    own = tag.saturating_add(1);
+                }
+            }
+            item(out, own as u64);
+        }
+        end(out);
+    }
+    for room in 0..rooms {
+        let mut own = Vec::new();
+        for i in 0..limits.len() {
+            if limits[i].room.is_none() || limits[i].room == Some(room) {
+                own.push(i);
+            }
+        }
+        list(out, &own);
+    }
+}
+
+/// Where the entries of each teacher are: the lists of places.
+fn of_teachers(out: &mut Out, owners: &Vec<usize>, teachers: usize) {
+    num(out, owners.len() as u64);
+    end(out);
+    for teacher in 0..teachers {
+        let mut own = Vec::new();
+        for i in 0..owners.len() {
+            if owners[i] == teacher {
+                own.push(i);
+            }
+        }
+        list(out, &own);
+    }
+}
+
+fn write_teachers(out: &mut Out, teachers: usize, p: &Places) -> Result<(), Stop> {
+    let (mut who, mut rooms, mut most, mut keep) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
+    for one in &p.in_room {
+        who.push(one.teacher);
+        rooms.push(one.room);
+        most.push(one.most);
+        keep.push(one.keep);
+    }
+    of_teachers(out, &who, teachers);
+    numbers(out, &rooms);
+    ints(out, &most);
+    flags(out, &keep);
+    let (mut who, mut rooms, mut slots) = (Vec::new(), Vec::new(), Vec::new());
+    for one in &p.off {
+        who.push(one.teacher);
+        rooms.push(one.room);
+        slots.push(one.slot);
+    }
+    of_teachers(out, &who, teachers);
+    numbers(out, &rooms);
+    numbers(out, &slots);
+    for one in &p.off {
+        item(out, weight(one.weight)?);
+    }
+    end(out);
+    Ok(())
+}

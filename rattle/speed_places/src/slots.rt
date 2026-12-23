@@ -1,0 +1,91 @@
+//! Chosen slots of a room: pairs of slots or of sets of them of which only one can be used, and the most sets that can be used. Original:
+//! `checkRoomPairOfMutuallyExclusiveTimeSlots` (line 4704), `checkRoomPairOfMutuallyExclusiveSetsOfTimeSlots` and
+//! `checkRoomOccupiesMaxSetsOfTimeSlotsFromSelection`.
+
+use crate::groups::{Groups, NO_GROUP, add_group};
+use crate::lists::{claim, is_left};
+use generate_input::chosen::MAX_SETS;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use table::Row;
+
+pub fn keep_slots(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let slots = &p.extra.places.slots;
+    for place in slots.of.start(room)..slots.of.end(room) {
+        let k = slots.of.get(place);
+        let ok = if slots.kind.get(k) == MAX_SETS {
+            limit_sets(p, f, b, gone, found, rng, t, room, k)?
+        } else {
+            clear_other(p, f, b, gone, found, t, room, k)?
+        };
+        if !ok {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The set of slots that the activity would be in, `NO_GROUP` for none. Nothing if it would be in two.
+fn own_set(p: &Problem, f: &Fixed, t: Trial, k: usize) -> Option<usize>
+    requires { (f.now.sizes ≡ p.now.sizes) × (k < p.now.extra.places.slots.count) }
+{
+    let slots = &p.extra.places.slots;
+    let mut own = NO_GROUP;
+    for place in slots.slots.start(k)..slots.slots.end(k) {
+        let slot = slots.slots.get(place);
+        if f.day_of.get(slot) == t.day && has(t.bits, f.hour_of.get(slot)) {
+            let part = slots.parts.get(place);
+            if own != NO_GROUP && own != part {
+                return None;
+            }
+            own = part;
+        }
+    }
+    Some(own)
+}
+
+/// What is in the other set of slots of the pair goes.
+fn clear_other(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, t: Trial, room: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (k < p.now.extra.places.slots.count) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let slots = &p.extra.places.slots;
+    let Some(own) = own_set(p, f, t, k) else { return Ok(false) };
+    if own == NO_GROUP {
+        return Ok(true);
+    }
+    for place in slots.slots.start(k)..slots.slots.end(k) {
+        if slots.parts.get(place) != own {
+            let act = b.in_room(slots.slots.get(place), room)?;
+            if act < p.sizes.acts && !claim(p, b, act, gone, found) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+fn limit_sets(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (k < p.now.extra.places.slots.count) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let slots = &p.extra.places.slots;
+    let Some(own) = own_set(p, f, t, k) else { return Ok(false) };
+    if own == NO_GROUP {
+        return Ok(true);
+    }
+    let mut groups = Groups::new(p.sizes.acts, own);
+    for place in slots.slots.start(k)..slots.slots.end(k) {
+        let act = b.in_room(slots.slots.get(place), room)?;
+        if act < p.sizes.acts && is_left(act, gone, found) {
+            groups.add(act, slots.parts.get(place), true);
+        }
+    }
+    let limit = slots.limit.get(k);
+    Ok(add_group(groups.empty_one(p, b, rng, t.level, limit, limit > 2)?, found))
+}

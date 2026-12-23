@@ -1,0 +1,122 @@
+//! Grouping activities in the initial order: each item gives its activities the place of the hardest of them to place.
+//! Original: `generate_pre.cpp`, `sortActivities` (lines 27019 to 27092, 27222 to 27283 and 27385 to 27398) and
+//! `compareFunctionGeneratePreWithGroupedActivities` (1621).
+
+use crate::fixed::{FIRST, BEFORE, first_key};
+use crate::sort::stable_descending;
+use crate::weight::Share;
+use model::number::{digits, write_int};
+use model::text::{Text, add, fill, text};
+use precompute_internal::grouped::Grouped;
+use precompute_internal::log::{Buttons, Log, skip_or_next};
+use precompute_internal::{Internal, Stop};
+use precompute_rooms::Rooms;
+
+const IGNORED: &[u8] = b"Group activities in the initial order item number %1 is ignored, because it contains less than two active activities";
+
+/// `fatherActivityInInitialOrder`: for each activity of an item, the one of it with the greatest weight, unless that is itself.
+pub fn fathers(grouped: &Grouped, keys: &Vec<u64>, log: &mut Log) -> Result<Vec<Option<usize>>, Stop> {
+    let mut out: Vec<Option<usize>> = Vec::new();
+    for _ in 0..keys.len() {
+        out.push(None);
+    }
+    for (number, acts) in &grouped.items {
+        if acts.len() < 2 {
+            log.confirm(false, b"FET warning", fill(IGNORED, &[&digits(*number as u64)]), skip_or_next());
+            continue;
+        }
+        let mut father = acts[0];
+        let mut most: u64 = 0;
+        for &a in acts {
+            let Some(&key) = keys.get(a) else { return Err(Stop::Internal(640)) };
+            if key > most {
+                most = key;
+                father = a;
+            }
+        }
+        for &a in acts {
+            if a != father {
+                let Some(own) = out.get_mut(a) else { return Err(Stop::Internal(641)) };
+                *own = Some(father);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// `nIncompatibleFromFather`: the weight of the father, or its own without one.
+fn from_father(internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, keys: &Vec<u64>, fathers: &Vec<Option<usize>>) -> Result<Vec<u64>, Stop> {
+    let mut out = Vec::new();
+    for i in 0..keys.len() {
+        let (Some(&father), Some(&slot)) = (fathers.get(i), slots.get(i)) else { return Err(Stop::Internal(642)) };
+        let from = match father {
+            Some(father) => father,
+            None => i,
+        };
+        let Some(&key) = keys.get(from) else { return Err(Stop::Internal(643)) };
+        out.push(if key < FIRST {
+            key
+        } else if slot.is_none() {
+            FIRST
+        } else if key >= BEFORE && rooms.is_fixed(internal, i)? {
+            first_key(internal, i)?.saturating_add(BEFORE - FIRST)
+        } else {
+            first_key(internal, i)?
+        });
+    }
+    Ok(out)
+}
+
+/// The order by the father's weight, then by `ranks`, then by the own weight.
+pub fn order(
+    internal: &Internal, slots: &Vec<Option<usize>>, rooms: &Rooms, keys: &Vec<u64>, ranks: &Vec<u64>, fathers: &Vec<Option<usize>>,
+) -> Result<Vec<usize>, Stop> {
+    let mut none = Vec::new();
+    for _ in 0..keys.len() {
+        none.push(0);
+    }
+    // Both sorts are stable, so the first one decides between those that are equal in the second.
+    let by_own = stable_descending(keys, &none)?;
+    let from = from_father(internal, slots, rooms, keys, fathers)?;
+    let mut sorted_keys = Vec::new();
+    let mut sorted_ranks = Vec::new();
+    for &a in &by_own {
+        let (Some(&key), Some(&rank)) = (from.get(a), ranks.get(a)) else { return Err(Stop::Internal(644)) };
+        sorted_keys.push(key);
+        sorted_ranks.push(rank);
+    }
+    let mut out = Vec::new();
+    for place in stable_descending(&sorted_keys, &sorted_ranks)? {
+        let Some(&a) = by_own.get(place) else { return Err(Stop::Internal(645)) };
+        out.push(a);
+    }
+    Ok(out)
+}
+
+/// What the text of the initial order says more about an activity.
+pub fn describe(s: &mut Text, internal: &Internal, key: u64, broken: Share, father: Option<usize>) -> Result<(), Stop> {
+    add(s, b", nIncompatible: ");
+    add(s, &digits(key));
+    if !broken.is_zero() {
+        let Some(number) = broken.write() else { return Err(Stop::Internal(646)) };
+        add(s, b", nMinDaysConstraintsBroken: ");
+        add(s, &number);
+    }
+    if let Some(father) = father {
+        let Some(own) = internal.activities.get(father) else { return Err(Stop::Internal(647)) };
+        add(s, b" (grouped with id ");
+        add(s, &write_int(own.id));
+        add(s, b")");
+    }
+    Ok(())
+}
+
+/// `generate_pre.cpp` line 3336. It is on by default, and the default button goes on.
+pub fn warn(grouped: &Grouped, log: &mut Log) {
+    if grouped.items.len() == 0 {
+        return;
+    }
+    let message = text(b"Your data contains the option to group activities in the initial order.\n\nThis option is nonstandard. It is recommended only if you know what you are doing, otherwise the solution might be impossible for FET to find. Use with caution.\n\nAre you sure you want to continue?");
+    let buttons = Buttons { texts: [text(b"Yes"), text(b"No"), Vec::new()], default: 0, escape: 1 };
+    log.confirm(false, b"FET warning", message, buttons);
+}

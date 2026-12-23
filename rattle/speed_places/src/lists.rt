@@ -1,0 +1,109 @@
+//! Which activities can lose their rooms, and lists of them.
+
+ghost { use Rattle.generate_input.specs as given };
+
+use generate_input::Stop;
+use generate_input::Problem;
+use generate_input::chance::choose;
+use rng::Rng;
+use speed_board::Board;
+use speed_ties::pick;
+use table::{ANY, Row};
+
+/// Whether an activity that was placed can lose its slot or, if its time is fixed, its room.
+pub fn can_go(p: &Problem, b: &Board, act: usize) -> bool
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+{
+    b.swapped.get(act) == 0 && (p.fixed.get(act) == 0 || p.extra.rooms.fixed.get(act) == 0)
+}
+
+/// Whether the activity would stay so far.
+pub fn is_left(act: usize, gone: &Row, found: &Row) -> bool {
+    !gone.contains(act) && !found.contains(act)
+}
+
+/// Adds an activity to those that go, unless it goes already. False if it can't.
+pub fn claim(p: &Problem, b: &Board, act: usize, gone: &Row, found: &mut Row) -> bool
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (found.old.bound ≡ p.now.sizes.acts) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if !is_left(act, gone, found) {
+        return true;
+    }
+    if !can_go(p, b, act) {
+        return false;
+    }
+    found.push(act);
+    true
+}
+
+/// One of a list of activities, as `speed_ties::pick`.
+pub fn pick_one(b: &Board, rng: &mut Rng, level: usize, list: &Row) -> Result<usize, Stop>
+    requires { list.now.bound ≡ b.now.sizes.acts }
+    ensures { (act : ℕ) → result ≡ Ok act → act < b.now.sizes.acts }
+{
+    let mut ties = Row::empty(ANY);
+    pick(b, rng, level, list, &mut ties)
+}
+
+/// Adds a number to a list in ascending order, unless it is there.
+pub fn insert_sorted(list: &mut Row, value: usize)
+    requires { value < list.old.bound }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    if list.contains(value) {
+        return;
+    }
+    list.push(value);
+    let mut at = list.len() - 1;
+    while at > 0 && at < list.len() && list.get(at) < list.get(at - 1) {
+        list.swap(at, at - 1);
+        at -= 1;
+    }
+}
+
+/// A random order, with one draw for each: `intMRG32k3a(n-i)`.
+pub fn shuffle(rng: &mut Rng, list: &mut Row) -> Result<(), Stop>
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let count = list.len();
+    for i in 0..count {
+        let j = i + choose(rng, count - i)?;
+        if j >= list.len() {
+            return Err(Stop::Internal(72));
+        }
+        list.swap(i, j);
+    }
+    Ok(())
+}
+
+/// The list without one of its numbers.
+pub fn without(list: &Row, gone: usize) -> Row
+    ensures { result.bound ≡ list.now.bound }
+{
+    let mut left = list.copy();
+    left.truncate(0);
+    for i in 0..list.len() {
+        if list.get(i) != gone {
+            left.push(list.get(i));
+        }
+    }
+    left
+}
+
+/// The activities of a room on these days that stay so far, in the order of the slots.
+pub fn list_room(p: &Problem, b: &Board, gone: &Row, found: &Row, room: usize, first: usize, last: usize) -> Result<Row, Stop>
+    requires { b.now.sizes ≡ p.now.sizes }
+    ensures { (list : _) → result ≡ Ok list → list.bound ≡ p.now.sizes.acts }
+{
+    let mut list = Row::empty(p.sizes.acts);
+    for day in first..last {
+        for hour in 0..p.sizes.hours {
+            let act = b.in_room(day.saturating_add(hour.saturating_mul(p.sizes.days)), room)?;
+            if act < p.sizes.acts && is_left(act, gone, found) {
+                list.insert(act);
+            }
+        }
+    }
+    Ok(list)
+}

@@ -1,0 +1,24 @@
+//! The constraints about rooms and buildings other than preferred rooms, checked and laid out for the search. These are steps of
+//! `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod buildings;
+mod changes;
+mod shared;
+mod teachers;
+
+pub use buildings::{Buildings, Least, buildings_of, least};
+pub use changes::{Limits, changes};
+pub use shared::{TagLimit, different_rooms, same_room, tags};
+pub use teachers::{Kept, Off, TeacherRoom, in_room, off, per_teacher};
+
+use model::text::Text;
+use precompute_internal::log::{Log, skip_or_next};
+
+fn warn(log: &mut Log, message: Text) {
+    log.confirm(true, b"FET warning", message, skip_or_next());
+}

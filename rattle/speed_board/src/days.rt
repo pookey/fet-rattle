@@ -124,7 +124,8 @@ impl DayLists {
     }
 }
 
-fn copy_without(from: &Row, act: usize, to: &mut Row)
+/// The list without one activity.
+pub fn copy_without(from: &Row, act: usize, to: &mut Row)
     requires { from.now.bound ≡ to.old.bound }
     ensures { to.new.bound ≡ to.old.bound }
 {

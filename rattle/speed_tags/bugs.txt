@@ -2,6 +2,7 @@
 src/lib.rt | for place in limits.of.start(t.act)..limits.of.end(t.act) { | for place in limits.of.start(t.act)..limits.of.end(t.act) + 1 {
 src/lib.rt | if own >= if teachers { p.sizes.teachers } else { p.sizes.subgroups } { | if own >= p.sizes.teachers {
 src/lib.rt | if act < p.sizes.acts && p.extra.tags.has(act, tag) {\n                out | if p.extra.tags.has(act, tag) {\n                out
+src/lib.rt | if has(hours, hour) && !found | if hour <= hour && !found
 src/changes.rt | p.sizes.teachers + group | p.sizes.teachers + p.sizes.subgroups + group
 src/changes.rt | changes = changes.saturating_add(count_day(p, f, b, t, who, day, hours)?); | changes += count_day(p, f, b, t, who, day, hours)?;
 src/changes.rt | if act < p.sizes.acts && p.extra.tags.of.start(act) | if p.extra.tags.of.start(act)

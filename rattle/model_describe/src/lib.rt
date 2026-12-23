@@ -310,6 +310,13 @@ fn add_list(list: &[Text], out: &mut Text) {
     }
 }
 
+/// `getActivityDetailedDescription` in `timeconstraint.cpp`.
+pub fn activity(rules: &Rules, id: i32) -> Text {
+    let mut out: Text = Vec::new();
+    add_activity_in_full(rules, id, &mut out);
+    out
+}
+
 /// `Activity::getDescription`.
 fn add_activity_in_full(rules: &Rules, id: i32, out: &mut Text) {
     let Some(activity) = find(rules, id) else {

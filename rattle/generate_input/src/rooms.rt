@@ -61,6 +61,14 @@ impl Rooms {
         Ok(Rooms { sizes, count, wishes, wish_weight, wish_rooms, home, home_weight, fixed, off })
     }
 
+    /// Since version 14 the input says which rooms are fixed, because a virtual room only is if its real rooms are.
+    pub fn fix(&mut self, fixed: Row)
+        requires { sized.RowOf fixed self.old.sizes.acts 2 }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.fixed = fixed;
+    }
+
     /// Whether the activity needs a room.
     pub fn has_some(&self, act: usize) -> bool
         requires { act < self.now.sizes.acts }
