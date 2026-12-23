@@ -3,6 +3,9 @@
 //! by bit with integers: a double is a mantissa from 2^52 to 2^53 and a power of 2.
 //! The weight's double is the one nearest to the millionths, as the original reads them (`model::number`).
 
+use model::number::digits;
+use model::text::{Text, add};
+
 /// `MRG32k3a::m1`.
 const M1: u64 = 4294967087;
 const MULTIPLICANT: u64 = 100000000;
@@ -105,6 +108,76 @@ pub fn share(weight: u32) -> Option<Share> {
     let (w, w_exponent) = divide(weight as u128, MILLION, 0)?;
     let (mantissa, exponent) = divide(w, 100, w_exponent)?;
     Some(Share { mantissa, exponent })
+}
+
+impl Share {
+    pub fn is_zero(&self) -> bool {
+        self.mantissa == 0
+    }
+
+    /// As `QString::arg` writes a double: up to 6 digits without zeros at the end, and with an exponent below 0.0001. For shares above 0.
+    pub fn write(&self) -> Option<Text> {
+        let down = 0i32.checked_sub(self.exponent)?;
+        if down <= 0 || down > 120 {
+            return None;
+        }
+        // The first power of 10 that brings it to 1 or more.
+        let one = 1u128.checked_shl(down as u32)?;
+        let mut places: u32 = 0;
+        let mut large = self.mantissa;
+        for _ in 0..12 {
+            if large < one {
+                large = large.checked_mul(10)?;
+                places = places.saturating_add(1);
+            }
+        }
+        // 6 digits, to the nearest and ties to even.
+        let large = large.checked_mul(100000)?;
+        let mut six = large.checked_div(one)?;
+        let rest = large.checked_rem(one)?;
+        let half = one / 2;
+        if rest > half || rest == half && six % 2 == 1 {
+            six = six.saturating_add(1);
+        }
+        if six >= 1000000 {
+            six = 100000;
+            places = places.saturating_sub(1);
+        }
+        for _ in 0..5 {
+            if six % 10 == 0 {
+                six = six / 10;
+            }
+        }
+        if six > 1000000 {
+            return None;
+        }
+        let digits = digits(six as u64);
+        let mut out: Text = Vec::new();
+        if places == 0 || places > 4 {
+            add_point(&mut out, &digits);
+            if places > 0 {
+                add(&mut out, if places < 10 { b"e-0" } else { b"e-" });
+                add(&mut out, &model::number::digits(places as u64));
+            }
+            return Some(out);
+        }
+        add(&mut out, b"0.");
+        for _ in 1..places {
+            add(&mut out, b"0");
+        }
+        add(&mut out, &digits);
+        Some(out)
+    }
+}
+
+/// Digits with a point after the first, if there are more.
+fn add_point(out: &mut Text, digits: &Text) {
+    for i in 0..digits.len() {
+        if i == 1 {
+            add(out, b".");
+        }
+        out.push(digits[i]);
+    }
 }
 
 /// The double `1.0 - x`. `None` can't happen for a share.

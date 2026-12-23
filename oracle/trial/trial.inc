@@ -365,6 +365,277 @@ static void trialChosen(FILE* f){
 	std::fprintf(f, "\n");
 }
 
+// Whether there is a constraint about rooms or buildings other than those that say which rooms are available and which an activity can have.
+static bool trialHasPlaces(){
+	Rules& r=gt.rules;
+	for(int i=0; i<r.nInternalSpaceConstraints; i++){
+		int type=r.internalSpaceConstraintsList[i]->type;
+		bool other=type==CONSTRAINT_BASIC_COMPULSORY_SPACE || type==CONSTRAINT_ROOM_NOT_AVAILABLE_TIMES
+		 || (type>=CONSTRAINT_ACTIVITY_PREFERRED_ROOM && type<=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOMS)
+		 || type==CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOM || type==CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOMS;
+		if(!other)
+			return true;
+	}
+	return false;
+}
+
+static void trialChanges(FILE* f, int count, Matrix1D<int>& week, Matrix1D<int>& day, Matrix1D<int>& gaps, Matrix1D<QList<int>>& most, Matrix1D<QList<int>>& start,
+ Matrix1D<QList<int>>& end){
+	for(Matrix1D<int>* limits : {&week, &day, &gaps}){
+		for(int p=0; p<count; p++)
+			std::fprintf(f, "%d ", (*limits)[p]);
+		std::fprintf(f, "\n");
+	}
+	int next=0;
+	QList<QList<int>> of;
+	for(int p=0; p<count; p++){
+		QList<int> own;
+		for(int k=0; k<most[p].count(); k++)
+			own.append(next++);
+		of.append(own);
+	}
+	std::fprintf(f, "%d\n", next);
+	for(const QList<int>& own : std::as_const(of))
+		trialList(f, own, true);
+	for(Matrix1D<QList<int>>* numbers : {&most, &start, &end}){
+		for(int p=0; p<count; p++)
+			for(int x : std::as_const((*numbers)[p]))
+				std::fprintf(f, "%d ", x);
+		std::fprintf(f, "\n");
+	}
+}
+
+// How many sets of activities there are, the sets, and for each activity those that it is in.
+template<typename L> static void trialSets(FILE* f, const L& items){
+	QList<QList<int>> of;
+	for(int i=0; i<gt.rules.nInternalActivities; i++)
+		of.append(QList<int>());
+	int k=0;
+	std::fprintf(f, "%d\n", int(items.size()));
+	for(const auto& item : items){
+		trialList(f, item.activitiesList, true);
+		for(int a : std::as_const(item.activitiesList))
+			of[a].append(k);
+		k++;
+	}
+	for(const QList<int>& own : std::as_const(of))
+		trialList(f, own, true);
+}
+
+// The constraints about chosen slots of rooms, each with its kind, limit, slots and the set of each slot, and the most tags in a room.
+static void trialRoomRules(FILE* f){
+	Rules& r=gt.rules;
+	int days=r.nDaysPerWeek;
+	TrialChosen x;
+	for(int m=0; m<r.nInternalRooms; m++){
+		for(int k=0; k<roomsPairOfMutuallyExclusiveTimeSlotsDay1[m].count(); k++){
+			x.start(0, m, 0);
+			x.set({roomsPairOfMutuallyExclusiveTimeSlotsDay1[m].at(k)+roomsPairOfMutuallyExclusiveTimeSlotsHour1[m].at(k)*days}, 0);
+			x.set({roomsPairOfMutuallyExclusiveTimeSlotsDay2[m].at(k)+roomsPairOfMutuallyExclusiveTimeSlotsHour2[m].at(k)*days}, 1);
+		}
+		for(const auto* item : std::as_const(rpomesotsListForRoom[m])){
+			x.start(1, m, 0);
+			x.set(item->list1, 0);
+			x.set(item->list2, 1);
+		}
+		for(const auto* item : std::as_const(romsotsfsListForRoom[m])){
+			x.start(2, m, item->maxOccupiedSets);
+			for(int k=0; k<item->listOfLists.count(); k++)
+				x.set(item->listOfLists.at(k), k);
+		}
+	}
+	std::fprintf(f, "%d\n", int(x.kind.count()));
+	trialList(f, x.kind, false);
+	trialList(f, x.limit, false);
+	for(const QList<int>& slots : std::as_const(x.slots))
+		trialList(f, slots, true);
+	trialList(f, x.parts, false);
+	for(int m=0; m<r.nInternalRooms; m++){
+		QList<int> own;
+		for(int k=0; k<x.who.count(); k++)
+			if(x.who.at(k)==m)
+				own.append(k);
+		trialList(f, own, true);
+	}
+	QList<int> week, most;
+	QList<QSet<int>> sets;
+	QList<QList<int>> of;
+	for(int m=0; m<r.nInternalRooms; m++)
+		of.append(QList<int>());
+	auto add=[&](int room, bool inWeek, int limit, const QSet<int>& set){
+		for(int m=0; m<r.nInternalRooms; m++)
+			if(room<0 || room==m)
+				of[m].append(int(week.count()));
+		week.append(inWeek ? 1 : 0);
+		most.append(limit);
+		sets.append(set);
+	};
+	for(int i=0; i<r.nInternalSpaceConstraints; i++){
+		SpaceConstraint* c=r.internalSpaceConstraintsList[i];
+		if(c->type==CONSTRAINT_ROOM_MAX_ACTIVITY_TAGS_PER_DAY_FROM_SET){
+			auto* one=(ConstraintRoomMaxActivityTagsPerDayFromSet*)c;
+			add(one->room_ID, false, one->maxTags, one->internalTagsSet);
+		}
+		else if(c->type==CONSTRAINT_ROOMS_MAX_ACTIVITY_TAGS_PER_DAY_FROM_SET){
+			auto* one=(ConstraintRoomsMaxActivityTagsPerDayFromSet*)c;
+			add(-1, false, one->maxTags, one->internalTagsSet);
+		}
+		else if(c->type==CONSTRAINT_ROOM_MAX_ACTIVITY_TAGS_PER_WEEK_FROM_SET){
+			auto* one=(ConstraintRoomMaxActivityTagsPerWeekFromSet*)c;
+			add(one->room_ID, true, one->maxTags, one->internalTagsSet);
+		}
+		else if(c->type==CONSTRAINT_ROOMS_MAX_ACTIVITY_TAGS_PER_WEEK_FROM_SET){
+			auto* one=(ConstraintRoomsMaxActivityTagsPerWeekFromSet*)c;
+			add(-1, true, one->maxTags, one->internalTagsSet);
+		}
+	}
+	std::fprintf(f, "%d\n", int(week.count()));
+	trialList(f, week, false);
+	trialList(f, most, false);
+	// For each activity its tag in the set and 1 more, or 0.
+	for(const QSet<int>& set : std::as_const(sets)){
+		for(int i=0; i<r.nInternalActivities; i++){
+			int own=0;
+			for(int tag : std::as_const(r.internalActivitiesList[i].iActivityTagsSet))
+				if(set.contains(tag))
+					own=tag+1;
+			std::fprintf(f, "%d ", own);
+		}
+		std::fprintf(f, "\n");
+	}
+	for(const QList<int>& own : std::as_const(of))
+		trialList(f, own, true);
+}
+
+static void trialTeacherRooms(FILE* f){
+	Rules& r=gt.rules;
+	for(int m=0; m<r.nInternalRooms; m++)
+		std::fprintf(f, "%d ", roomsMaxActivitiesPerTeacher[m]);
+	std::fprintf(f, "\n");
+	for(int m=0; m<r.nInternalRooms; m++)
+		std::fprintf(f, "%d ", keepSameRoomInABuilding[m] ? 1 : 0);
+	std::fprintf(f, "\n");
+	QList<int> room, most, keep, offRoom, offSlot;
+	QList<long long> offWeight;
+	QList<QList<int>> of, offOf;
+	for(int t=0; t<r.nInternalTeachers; t++){
+		QList<int> own, offOwn;
+		for(int m=0; m<r.nInternalRooms; m++){
+			int limit=teacherMaxActivitiesInRoomHashMaxActivities.value(QPair<int, int>(t, m), -1);
+			if(limit>=0){
+				own.append(int(room.count()));
+				room.append(m);
+				most.append(limit);
+				keep.append(teacherMaxActivitiesInRoomHashSameBuilding.value(QPair<int, int>(t, m), false) ? 1 : 0);
+			}
+			if(!notAllowedTeacherRoomTimePercentages.isEmpty())
+				for(int slot=0; slot<r.nHoursPerWeek; slot++){
+					double w=notAllowedTeacherRoomTimePercentages.value(QPair<qint64, qint64>(teacherRoomQInt64Combination(t, m),
+					 dayHourQInt64Combination(slot%r.nDaysPerWeek, slot/r.nDaysPerWeek)), -1);
+					if(w>=0){
+						offOwn.append(int(offRoom.count()));
+						offRoom.append(m);
+						offSlot.append(slot);
+						offWeight.append(trialWeight(w));
+					}
+				}
+		}
+		of.append(own);
+		offOf.append(offOwn);
+	}
+	std::fprintf(f, "%d\n", int(room.count()));
+	for(const QList<int>& own : std::as_const(of))
+		trialList(f, own, true);
+	for(const QList<int>* column : {&room, &most, &keep})
+		trialList(f, *column, false);
+	std::fprintf(f, "%d\n", int(offRoom.count()));
+	for(const QList<int>& own : std::as_const(offOf))
+		trialList(f, own, true);
+	trialList(f, offRoom, false);
+	trialList(f, offSlot, false);
+	trialList(f, offWeight, false);
+}
+
+// The other constraints about rooms and buildings.
+static void trialPlaces(FILE* f){
+	Rules& r=gt.rules;
+	std::fprintf(f, "%d\n", r.nInternalBuildings);
+	for(int m=0; m<r.nInternalRooms; m++)
+		std::fprintf(f, "%d ", r.internalRoomsList[m]->buildingIndex);
+	std::fprintf(f, "\n");
+	trialChanges(f, r.nInternalSubgroups, maxBuildingChangesPerWeekForStudentsMaxChanges, maxBuildingChangesPerDayForStudentsMaxChanges,
+	 minGapsBetweenBuildingChangesForStudentsMinGaps, maxBuildingChangesPerDayInIntervalForStudentsMaxChanges,
+	 maxBuildingChangesPerDayInIntervalForStudentsIntervalStart, maxBuildingChangesPerDayInIntervalForStudentsIntervalEnd);
+	trialChanges(f, r.nInternalTeachers, maxBuildingChangesPerWeekForTeachersMaxChanges, maxBuildingChangesPerDayForTeachersMaxChanges,
+	 minGapsBetweenBuildingChangesForTeachersMinGaps, maxBuildingChangesPerDayInIntervalForTeachersMaxChanges,
+	 maxBuildingChangesPerDayInIntervalForTeachersIntervalStart, maxBuildingChangesPerDayInIntervalForTeachersIntervalEnd);
+	trialChanges(f, r.nInternalSubgroups, maxRoomChangesPerWeekForStudentsMaxChanges, maxRoomChangesPerDayForStudentsMaxChanges,
+	 minGapsBetweenRoomChangesForStudentsMinGaps, maxRoomChangesPerDayInIntervalForStudentsMaxChanges,
+	 maxRoomChangesPerDayInIntervalForStudentsIntervalStart, maxRoomChangesPerDayInIntervalForStudentsIntervalEnd);
+	trialChanges(f, r.nInternalTeachers, maxRoomChangesPerWeekForTeachersMaxChanges, maxRoomChangesPerDayForTeachersMaxChanges,
+	 minGapsBetweenRoomChangesForTeachersMinGaps, maxRoomChangesPerDayInIntervalForTeachersMaxChanges,
+	 maxRoomChangesPerDayInIntervalForTeachersIntervalStart, maxRoomChangesPerDayInIntervalForTeachersIntervalEnd);
+	trialSets(f, aomdrList);
+	for(const auto& item : aomdrList)
+		std::fprintf(f, "%d ", item.maxDifferentRooms);
+	std::fprintf(f, "\n");
+	trialSets(f, asricList);
+	trialRoomRules(f);
+	trialTeacherRooms(f);
+	// The least activities in each building, and when each is closed or has a break.
+	for(int b=0; b<r.nInternalBuildings; b++)
+		std::fprintf(f, "%d ", buildingsMinActivitiesInEachAvailableTimeSlotMinActivities[b]);
+	std::fprintf(f, "\n");
+	bool least=haveBuildingsMinActivitiesInEachAvailableTimeSlot;
+	for(int b=0; b<r.nInternalBuildings; b++){
+		for(int slot=0; slot<r.nHoursPerWeek; slot++){
+			int d=slot%r.nDaysPerWeek, h=slot/r.nDaysPerWeek;
+			std::fprintf(f, "%d ", least && (breakDayHour[d][h] || buildingNotAvailableDayHour[b][d][h]) ? 1 : 0);
+		}
+		std::fprintf(f, "\n");
+	}
+	for(int i=0; i<r.nInternalActivities; i++)
+		std::fprintf(f, "%d ", least && activityHasInvolvementInBuildingConstraintMinActivities[i] ? 1 : 0);
+	std::fprintf(f, "\n");
+}
+
+// Whether an activity can have a virtual room.
+static bool trialHasReal(){
+	if(trialHasRooms())
+		for(int i=0; i<gt.rules.nInternalRooms; i++)
+			if(gt.rules.internalRoomsList[i]->isVirtual)
+				return true;
+	return false;
+}
+
+// The sets of real rooms, those of each virtual room, for each activity the real rooms that it can have, none for any, and which activities are
+// fixed in space.
+static void trialReal(FILE* f){
+	Rules& r=gt.rules;
+	int count=0;
+	for(int m=0; m<r.nInternalRooms; m++)
+		count+=int(r.internalRoomsList[m]->rrsl.count());
+	std::fprintf(f, "%d\n", count);
+	for(int m=0; m<r.nInternalRooms; m++)
+		for(const QList<int>& set : std::as_const(r.internalRoomsList[m]->rrsl))
+			trialList(f, set, true);
+	int next=0;
+	for(int m=0; m<r.nInternalRooms; m++){
+		QList<int> own;
+		for(int k=0; k<r.internalRoomsList[m]->rrsl.count(); k++)
+			own.append(next++);
+		trialList(f, own, true);
+	}
+	for(int i=0; i<r.nInternalActivities; i++){
+		QList<int> own(preferredRealRooms[i].constBegin(), preferredRealRooms[i].constEnd());
+		std::stable_sort(own.begin(), own.end());
+		trialList(f, own, true);
+	}
+	for(int i=0; i<r.nInternalActivities; i++)
+		std::fprintf(f, "%d ", fixedSpaceActivity[i] ? 1 : 0);
+	std::fprintf(f, "\n");
+}
+
 static void trialDump(Generate& gen){
 	const char* path=std::getenv("FET_TRIAL_DUMP");
 	if(path==nullptr)
@@ -479,23 +750,9 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_ACTIVITIES_OCCUPY_MIN_TIME_SLOTS_FROM_SELECTION
 		 && c->type!=CONSTRAINT_ACTIVITIES_MIN_SIMULTANEOUS_IN_SELECTED_TIME_SLOTS)
 			trialRefuse("a time constraint");
-	for(SpaceConstraint* c : std::as_const(r.spaceConstraintsList))
-		if(c->type!=CONSTRAINT_BASIC_COMPULSORY_SPACE
-		 // Since 5f: preferred and home rooms, and rooms that aren't available, only in version 6.
-		 && c->type!=CONSTRAINT_ROOM_NOT_AVAILABLE_TIMES
-		 && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_PREFERRED_ROOMS
-		 && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_PREFERRED_ROOMS
-		 && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_SUBJECT_ACTIVITY_TAG_PREFERRED_ROOMS
-		 && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOM && c->type!=CONSTRAINT_ACTIVITY_TAG_PREFERRED_ROOMS
-		 && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOM && c->type!=CONSTRAINT_STUDENTS_SET_HOME_ROOMS
-		 && c->type!=CONSTRAINT_TEACHER_HOME_ROOM && c->type!=CONSTRAINT_TEACHER_HOME_ROOMS)
-			trialRefuse("a space constraint");
+	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
 	bool roomy=trialHasRooms();
-	if(roomy)
-		for(int i=0; i<r.nInternalRooms; i++)
-			if(r.internalRoomsList[i]->isVirtual)
-				trialRefuse("a virtual room");
 	bool counted=false;
 	for(int i=0; i<n; i++)
 		if(mustComputeTimetableSubgroups[i].count()>0)
@@ -571,6 +828,12 @@ static void trialDump(Generate& gen){
 			tags=true;
 	// Version 12 is version 11 and then the constraints about chosen time slots.
 	bool chosen=trialHasChosen();
+	// Version 13 is version 12 and then the other constraints about rooms and buildings.
+	// Version 14 is version 13 and then the virtual rooms.
+	bool real=trialHasReal();
+	bool places=real || trialHasPlaces();
+	if(places)
+		chosen=true;
 	if(chosen)
 		tags=true;
 	if(tags)
@@ -592,7 +855,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -965,6 +1228,10 @@ static void trialDump(Generate& gen){
 		trialTags(f);
 	if(chosen)
 		trialChosen(f);
+	if(places)
+		trialPlaces(f);
+	if(real)
+		trialReal(f);
 	std::fclose(f);
 }
 
@@ -989,6 +1256,18 @@ static void trialResult(Generate& gen, bool impossible, bool timeExceeded){
 	if(trialHasRooms()){
 		for(int i=0; i<gt.rules.nInternalActivities; i++)
 			std::fprintf(f, "%d ", gen.c.rooms[i]==UNALLOCATED_SPACE || gen.c.rooms[i]==UNSPECIFIED_ROOM ? -1 : gen.c.rooms[i]);
+		std::fprintf(f, "\n");
+	}
+	if(trialHasReal()){
+		for(int i=0; i<gt.rules.nInternalActivities; i++){
+			// The list can still have rooms from a virtual room that the activity didn't get.
+			int own=gen.c.rooms[i];
+			bool inVirtual=own!=UNALLOCATED_SPACE && own!=UNSPECIFIED_ROOM && gt.rules.internalRoomsList[own]->isVirtual;
+			std::fprintf(f, "%d ", inVirtual ? int(gen.c.realRoomsList[i].count()) : 0);
+			if(inVirtual)
+				for(int room : std::as_const(gen.c.realRoomsList[i]))
+					std::fprintf(f, "%d ", room);
+		}
 		std::fprintf(f, "\n");
 	}
 	std::fclose(f);

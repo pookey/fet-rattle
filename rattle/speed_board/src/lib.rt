@@ -11,6 +11,7 @@
 pub mod board;
 pub mod days;
 pub mod fixed;
+pub mod houses;
 pub mod learn;
 pub mod limited;
 pub mod masks;

@@ -16,8 +16,12 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 def ported():
     source = ''.join((ROOT / 'rattle/precompute_internal/src' / name).read_text(encoding='utf-8')
-                     for name in ('chosen.rt', 'constraints.rt', 'ends.rt', 'preferred.rt', 'relations.rt', 'rooms.rt', 'runs.rt', 'tagged.rt', 'together.rt', 'weekly.rt'))
-    return set(re.findall(r'b"([A-Z][A-Za-z]+)"', source)) | {'BasicCompulsorySpace'}
+                     for name in ('chosen.rt', 'constraints.rt', 'ends.rt', 'places.rt', 'preferred.rt', 'relations.rt', 'rooms.rt', 'runs.rt', 'tagged.rt', 'together.rt', 'weekly.rt'))
+    names = set(re.findall(r'b"([A-Z][A-Za-z]+)"', source))
+    # Those on changes of room or building are put together from two parts, see `WHOSE` and `CHANGES` in places.rt.
+    whose = ('Teacher', 'Teachers', 'StudentsSet', 'Students')
+    changes = {w + n for w in whose for n in names if n.endswith(('Changes', 'ChangesPerDay', 'ChangesPerWeek', 'ChangesPerDayInInterval'))}
+    return names | changes | {'BasicCompulsorySpace', '(virtual rooms)'}
 
 
 def main():

@@ -1,0 +1,14 @@
+-- That the parts are for the same school, and that the lists have activities of it. As in `speed_board`, only this much is promised: indexes
+-- are in their tables and nothing overflows. That the chosen real rooms are the original's isn't said here. Comparing with the original's
+-- results tests it.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+from Rattle.speed_board.types use board-Board as Board
+from Rattle.table.types use row-Row as Row
+from std.Path use ◌≡◌
+
+-- An activity and a slot of the school, what goes anyway, and what goes for this room.
+abbrev pub Ready : Sizes → Board → (gone found : Row) → (act slot : ℕ) → Type 0
+Ready problem board gone found act slot =
+    (board.sizes ≡ problem) × (gone.bound ≡ problem.acts) × (found.bound ≡ problem.acts) × (act < problem.acts) × (slot < problem.slots)

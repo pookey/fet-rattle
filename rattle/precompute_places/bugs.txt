@@ -1,0 +1,10 @@
+# Each makes an overflow or a bad index possible, so the build must refuse it.
+src/buildings.rt | day.saturating_add(hour.saturating_mul(self.internal.days)) | day + hour * self.internal.days
+src/buildings.rt | let Some(own) = least.get_mut(building) else { return Err(Stop::Internal(1823)) }; | let own = &mut least[building];
+src/buildings.rt | let Some(own) = out.involved.get_mut(a) else { return Err(Stop::Internal(1824)) }; | let own = &mut out.involved[a];
+src/buildings.rt | let hours = open.saturating_mul(limit); | let hours = open * limit;
+src/buildings.rt | needed = needed.saturating_add(hours); | needed += hours;
+src/buildings.rt | if let Some(None) = plan.buildings.of.get(room) { | if plan.buildings.of[room].is_none() {
+src/shared.rt | count = count.saturating_add(1);\n        }\n    }\n    count\n | count += 1;\n        }\n    }\n    count\n
+src/teachers.rt | day.saturating_add(hour.saturating_mul(internal.days)) | day + hour * internal.days
+src/teachers.rt | let (Some(old), Some(kept)) = (out.most.get_mut(room), out.keep.get_mut(room)) else { return Err(Stop::Internal(1811)) }; | let (old, kept) = (&mut out.most[room], &mut out.keep[room]);

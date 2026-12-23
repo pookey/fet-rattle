@@ -7,9 +7,10 @@
 #![total]
 
 pub mod difficulty;
+mod real;
 pub mod wishes;
 
-use precompute_internal::Stop;
+use precompute_internal::{Internal, Stop};
 
 /// Constraints of preferred rooms for one activity. Those below 100% are apart, and all those of 100% are together.
 #[derive(Drop, Clone)]
@@ -30,6 +31,8 @@ pub struct Rooms {
     /// For each activity: `activitiesHomeRoomsHomeRooms`, and `activitiesHomeRoomsPercentage`, which is -1 without a constraint.
     pub home: Vec<Vec<usize>>,
     pub home_weight: Vec<i64>,
+    /// For each activity, the real rooms of a virtual one that it can have, `preferredRealRooms`; none for any.
+    pub real: Vec<Vec<usize>>,
 }
 
 impl Rooms {
@@ -48,14 +51,36 @@ impl Rooms {
         false
     }
 
-    /// `fixedSpaceActivity` (`computeFixedActivities`, line 25859): a constraint of 100% leaves only one room.
-    pub fn is_fixed(&self, act: usize) -> Result<bool, Stop> {
-        let Some(list) = self.wishes.get(act) else { return Err(Stop::Internal(1301)) };
+    /// `fixedSpaceActivity` (`computeFixedActivities`, line 25859): a constraint of 100% leaves only one room, and of a virtual room only one
+    /// real room for each set.
+    pub fn is_fixed(&self, internal: &Internal, act: usize) -> Result<bool, Stop> {
+        let (Some(list), Some(own)) = (self.wishes.get(act), self.real.get(act)) else { return Err(Stop::Internal(1301)) };
         for wish in list {
             if wish.weight == precompute_limits::FULL && wish.rooms.len() == 1 {
-                return Ok(true);
+                let Some(sets) = internal.real.get(wish.rooms[0]) else { return Err(Stop::Internal(1302)) };
+                if own.len() > 0 || all_single(sets) {
+                    return Ok(true);
+                }
             }
         }
         Ok(false)
     }
+
+    /// Whether the activity has a fixed list of real rooms: the original warns if its time isn't fixed too.
+    pub fn has_real(&self, act: usize) -> bool {
+        match self.real.get(act) {
+            Some(own) => own.len() > 0,
+            None => false,
+        }
+    }
+}
+
+/// Whether each set has one room. A real room has no sets.
+fn all_single(sets: &Vec<Vec<usize>>) -> bool {
+    for set in sets {
+        if set.len() != 1 {
+            return false;
+        }
+    }
+    true
 }

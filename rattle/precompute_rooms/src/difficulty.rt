@@ -33,18 +33,43 @@ fn strongest(wishes: &Vec<Wish>) -> Option<&Wish> {
 }
 
 /// For each room, `nRoomsIncompat`: the slots in which it mostly isn't available.
-fn lost_slots(rooms: &Rooms) -> Vec<usize> {
+fn lost_slots(internal: &Internal, rooms: &Rooms) -> Vec<usize> {
     let mut out = Vec::new();
-    for row in &rooms.off {
+    for room in 0..rooms.off.len() {
         let mut count: usize = 0;
-        for &w in row {
-            if w >= THRESHOLD {
+        for slot in 0..rooms.off[room].len() {
+            if is_lost(rooms, room, slot) || has_lost_set(internal, rooms, room, slot) {
                 count = count.saturating_add(1);
             }
         }
         out.push(count);
     }
     out
+}
+
+fn is_lost(rooms: &Rooms, room: usize, slot: usize) -> bool {
+    match rooms.off.get(room) {
+        Some(row) => match row.get(slot) {
+            Some(&weight) => weight >= THRESHOLD,
+            None => false,
+        },
+        None => false,
+    }
+}
+
+/// Whether a virtual room has a set of which no room is available.
+fn has_lost_set(internal: &Internal, rooms: &Rooms, room: usize, slot: usize) -> bool {
+    let Some(sets) = internal.real.get(room) else { return false };
+    for set in sets {
+        let mut lost = true;
+        for &real in set {
+            lost = lost && is_lost(rooms, real, slot);
+        }
+        if lost {
+            return true;
+        }
+    }
+    false
 }
 
 /// For each room, `nHoursForRoom`: the hours that it needs, if the activities are spread evenly over their rooms.
@@ -68,7 +93,7 @@ fn needed_hours(internal: &Internal, rooms: &Rooms) -> Result<Vec<MaybeNan<f64>>
 
 /// For each activity, what is added to `nIncompatible`: how full its rooms are on average, in whole hours.
 pub fn difficulty(internal: &Internal, rooms: &Rooms) -> Result<Vec<u64>, Stop> {
-    let lost = lost_slots(rooms);
+    let lost = lost_slots(internal, rooms);
     let hours = needed_hours(internal, rooms)?;
     let mut out = Vec::new();
     for a in 0..internal.activities.len() {

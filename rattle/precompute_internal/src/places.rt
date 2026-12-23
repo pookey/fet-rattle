@@ -1,0 +1,275 @@
+//! Constraints about rooms and buildings that aren't about which rooms an activity prefers: changes of building and of room, rooms shared by
+//! several activities, activity tags in a room, rooms and teachers, and the least number of activities in a building.
+//! Original: `spaceconstraint.cpp`, `computeInternalStructure` and `hasInactiveActivities` of the constraints of `CHANGES` and `TYPES`.
+//! `model_check` accepts only teachers, rooms, buildings and tags that exist, so the original's messages about others can't happen. The
+//! constraints about chosen slots of a room are in `chosen.rt`.
+
+use crate::chosen::complain;
+use crate::constraints::{Kept, flag, int, ints, name, texts, times};
+use crate::log::Log;
+use crate::rooms::find;
+use crate::tagged::add_in_order;
+use crate::{Internal, Stop};
+use model::names::Names;
+use model::rules::{Constraint, Rules};
+use model::text::{Text, same};
+use model_schema::kind;
+
+/// How changes of building or room are limited.
+#[derive(Clone, Copy)]
+pub enum Per {
+    Week,
+    Day,
+    /// Per day, but only those in the hours from one up to, but not with, another.
+    Interval(usize, usize),
+    /// Not how many, but the free hours that each needs.
+    Gaps,
+}
+
+/// One such limit.
+#[derive(Drop, Clone)]
+pub struct Changes {
+    pub per: Per,
+    /// Whether it is about rooms, or else buildings.
+    pub rooms: bool,
+    /// Whether it is about teachers, or else students.
+    pub teachers: bool,
+    /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
+    pub who: Option<(Text, Vec<usize>)>,
+    pub limit: i32,
+}
+
+#[derive(Drop, Clone)]
+pub enum Place {
+    Changes(Changes),
+    /// Activities that use at most so many rooms.
+    DifferentRooms(Vec<usize>, i32),
+    /// Activities that have the same room if one follows the other.
+    SameRoom(Vec<usize>),
+    /// When a teacher can't use a room: teacher, room, days and hours.
+    TeacherOff(usize, usize, Vec<(usize, usize)>),
+    /// The most of some activity tags in a room, per week or else per day: the room and its name, or `None` for each room.
+    Tags(Option<(Text, usize)>, bool, Vec<usize>, i32),
+    /// The most activities of each teacher in a room, or `None` for each room, and whether the teacher keeps the room in its building.
+    PerTeacher(Option<usize>, i32, bool),
+    /// The most activities of a teacher in a room, and the same flag.
+    TeacherInRoom(usize, usize, i32, bool),
+    /// The least number of activities in a building at any time when it is open: the building and its name, or `None` for each.
+    BuildingMin(Option<(Text, usize)>, i32),
+}
+
+#[derive(Clone, Copy)]
+enum Type {
+    DifferentRooms,
+    SameRoom,
+    TeacherOff,
+    /// With whether it is about one room, and about weeks.
+    Tags(bool, bool),
+    /// With whether it is about one room, or one building.
+    PerTeacher(bool),
+    TeacherInRoom,
+    BuildingMin(bool),
+}
+
+const TYPES: [(&[u8], Type); 12] = [
+    (b"ActivitiesOccupyMaxDifferentRooms", Type::DifferentRooms),
+    (b"ActivitiesSameRoomIfConsecutive", Type::SameRoom),
+    (b"TeacherRoomNotAvailableTimes", Type::TeacherOff),
+    (b"RoomMaxActivityTagsPerDayFromSet", Type::Tags(true, false)),
+    (b"RoomsMaxActivityTagsPerDayFromSet", Type::Tags(false, false)),
+    (b"RoomMaxActivityTagsPerWeekFromSet", Type::Tags(true, true)),
+    (b"RoomsMaxActivityTagsPerWeekFromSet", Type::Tags(false, true)),
+    (b"RoomMaxActivitiesPerTeacher", Type::PerTeacher(true)),
+    (b"RoomsMaxActivitiesPerTeacher", Type::PerTeacher(false)),
+    (b"TeacherMaxActivitiesInRoom", Type::TeacherInRoom),
+    (b"BuildingMinActivitiesInEachAvailableTimeSlot", Type::BuildingMin(true)),
+    (b"BuildingsMinActivitiesInEachAvailableTimeSlot", Type::BuildingMin(false)),
+];
+
+#[derive(Clone, Copy)]
+enum What {
+    Week,
+    Day,
+    Interval,
+    Gaps,
+}
+
+/// The names of the types are one of `WHOSE` and one of these.
+const CHANGES: [(&[u8], What, bool); 8] = [
+    (b"MaxBuildingChangesPerWeek", What::Week, false),
+    (b"MaxBuildingChangesPerDay", What::Day, false),
+    (b"MaxBuildingChangesPerDayInInterval", What::Interval, false),
+    (b"MinGapsBetweenBuildingChanges", What::Gaps, false),
+    (b"MaxRoomChangesPerWeek", What::Week, true),
+    (b"MaxRoomChangesPerDay", What::Day, true),
+    (b"MaxRoomChangesPerDayInInterval", What::Interval, true),
+    (b"MinGapsBetweenRoomChanges", What::Gaps, true),
+];
+
+/// With whether it is about teachers, and about one teacher or set.
+const WHOSE: [(&[u8], bool, bool); 4] =
+    [(b"Teacher", true, true), (b"Teachers", true, false), (b"StudentsSet", false, true), (b"Students", false, false)];
+
+/// Whether a text is the one and then the other.
+fn is_both(all: &[u8], one: &[u8], other: &[u8]) -> bool {
+    match all.strip_prefix(one) {
+        Some(rest) => same(rest, other),
+        None => false,
+    }
+}
+
+/// What a limit on changes is about: what, whether rooms, whether teachers, and whether one teacher or set.
+fn changes(c: &Constraint) -> Option<(What, bool, bool, bool)> {
+    let k = kind(c.kind)?;
+    for (whose, teachers, one) in WHOSE {
+        for (of, what, rooms) in CHANGES {
+            if is_both(k.name, whose, of) {
+                return Some((what, rooms, teachers, one));
+            }
+        }
+    }
+    None
+}
+
+fn shape(c: &Constraint) -> Option<Type> {
+    let k = kind(c.kind)?;
+    for (of, shape) in TYPES {
+        if same(k.name, of) {
+            return Some(shape);
+        }
+    }
+    None
+}
+
+pub fn is_about_places(c: &Constraint) -> bool {
+    changes(c).is_some() || shape(c).is_some()
+}
+
+/// Of several activities, all or all but one are inactive.
+pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
+    match shape(c) {
+        Some(Type::DifferentRooms | Type::SameRoom) => {
+            let ids = ints(c, 0)?;
+            Ok(ids.len() >= 2 && crate::constraints::one_left(internal, ids)?)
+        }
+        _ => Ok(false),
+    }
+}
+
+/// The places of names in `Rules`.
+#[derive(Drop)]
+pub struct Known<'a> {
+    pub teachers: &'a Names,
+    pub rooms: &'a Names,
+    pub buildings: &'a Names,
+}
+
+fn teacher(known: &Known, c: &Constraint) -> Result<usize, Stop> {
+    match known.teachers.find(name(c, 0)?) {
+        Some(teacher) => Ok(teacher),
+        None => Err(Stop::Internal(71)),
+    }
+}
+
+/// What a constraint says, or `None` after the original's message if it is wrong.
+pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+    if let Some((what, rooms, teachers, one)) = changes(c) {
+        return kept_changes(rules, known, internal, c, (what, rooms, teachers, one), log);
+    }
+    let Some(shape) = shape(c) else { return Err(Stop::Internal(72)) };
+    let place = match shape {
+        Type::DifferentRooms | Type::SameRoom => {
+            let mut acts = Vec::new();
+            for &id in ints(c, 0)? {
+                if let Some(a) = internal.active.find(id) {
+                    acts.push(a);
+                }
+            }
+            if acts.len() < 2 {
+                complain(rules, c, b"FewActivities", b"", b"", log)?;
+                return Ok(None);
+            }
+            match shape {
+                Type::SameRoom => Place::SameRoom(acts),
+                _ => Place::DifferentRooms(acts, int(c, 1)?),
+            }
+        }
+        Type::TeacherOff => {
+            let (teacher, room) = (teacher(known, c)?, find(known.rooms, name(c, 1)?)?);
+            let Some(times) = times(rules, c, 2, internal.days, internal.hours, b"teacher room not available times", log)? else {
+                return Ok(None);
+            };
+            Place::TeacherOff(teacher, room, times)
+        }
+        Type::Tags(one, week) => {
+            let first: usize = if one { 1 } else { 0 };
+            let room = one_of(known.rooms, c, one)?;
+            let mut tags = Vec::new();
+            for of in texts(c, first)? {
+                let Some(tag) = internal.tags.find(of) else {
+                    complain(rules, c, b"NoTag", of, b"", log)?;
+                    return Ok(None);
+                };
+                add_in_order(&mut tags, tag);
+            }
+            Place::Tags(room, week, tags, int(c, first.saturating_add(1))?)
+        }
+        Type::PerTeacher(one) => {
+            let first: usize = if one { 1 } else { 0 };
+            let room = match one_of(known.rooms, c, one)? {
+                Some((_, room)) => Some(room),
+                None => None,
+            };
+            Place::PerTeacher(room, int(c, first)?, flag(c, first.saturating_add(1))?)
+        }
+        Type::TeacherInRoom => Place::TeacherInRoom(teacher(known, c)?, find(known.rooms, name(c, 1)?)?, int(c, 2)?, flag(c, 3)?),
+        Type::BuildingMin(one) => Place::BuildingMin(one_of(known.buildings, c, one)?, int(c, if one { 1 } else { 0 })?),
+    };
+    Ok(Some(Kept::Place(place)))
+}
+
+/// The room or building that a constraint starts with, if it is about one.
+fn one_of(names: &Names, c: &Constraint, one: bool) -> Result<Option<(Text, usize)>, Stop> {
+    if !one {
+        return Ok(None);
+    }
+    let of = name(c, 0)?;
+    Ok(Some((of.clone(), find(names, of)?)))
+}
+
+fn hour(c: &Constraint, field: usize) -> Result<usize, Stop> {
+    match usize::try_from(int(c, field)?) {
+        Ok(hour) => Ok(hour),
+        Err(_) => Err(Stop::Internal(73)),
+    }
+}
+
+fn kept_changes(
+    rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, of: (What, bool, bool, bool), log: &mut Log,
+) -> Result<Option<Kept>, Stop> {
+    let (what, rooms, teachers, one) = of;
+    let first: usize = if one { 1 } else { 0 };
+    let (per, last) = match what {
+        What::Week => (Per::Week, first),
+        What::Day => (Per::Day, first),
+        What::Gaps => (Per::Gaps, first),
+        What::Interval => (Per::Interval(hour(c, first)?, hour(c, first.saturating_add(1))?), first.saturating_add(2)),
+    };
+    let mut who = None;
+    if one {
+        let of = name(c, 0)?;
+        let list = if teachers {
+            let mut own = Vec::new();
+            own.push(teacher(known, c)?);
+            own
+        } else {
+            let Some(subgroups) = internal.students.of(of) else {
+                complain(rules, c, b"NoStudents", b"", b"", log)?;
+                return Ok(None);
+            };
+            subgroups.clone()
+        };
+        who = Some((of.clone(), list));
+    }
+    Ok(Some(Kept::Place(Place::Changes(Changes { per, rooms, teachers, who, limit: int(c, last)? }))))
+}

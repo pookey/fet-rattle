@@ -1,7 +1,8 @@
 //! What version 3 of the input adds: the limits of the constraints that task 5b ported, one struct for each kind; and what
 //! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`, and
 //! version 6 the rooms of `rooms.rt`, version 7 the runs of `runs.rt`, and version 8 the ends of `ends.rt`, version 9 the relations of `relations.rt`, version 10 the weeks of `weeks.rt`, version 11 the
-//! tags of `tags.rt`, and version 12 the chosen slots of `chosen.rt`.
+//! tags of `tags.rt`, version 12 the chosen slots of `chosen.rt`, version 13 the rooms and buildings of `places.rt`, and version 14
+//! the virtual rooms of `reals.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
@@ -9,6 +10,8 @@ ghost { use Rattle.table.specs as sized };
 
 use crate::ends::Ends;
 use crate::links::Ties;
+use crate::places::Places;
+use crate::reals::Reals;
 use crate::relations::Relations;
 use crate::rooms::Rooms;
 use crate::runs::Runs;
@@ -37,10 +40,12 @@ pub struct Extra {
     pub weeks: Weeks,
     pub tags: Tags,
     pub chosen: Chosen,
+    pub places: Places,
+    pub reals: Reals,
     /// The version of the input, which says what there can be in it.
     pub version: usize,
     ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) × (rooms.sizes ≡ sizes) × (runs.sizes ≡ sizes) },
-    ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) × (weeks.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (chosen.sizes ≡ sizes) },
+    ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) × (weeks.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (chosen.sizes ≡ sizes) × (places.sizes ≡ sizes) × (reals.sizes ≡ sizes) },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -138,12 +143,15 @@ impl Extra {
             weeks: Weeks::none(sizes),
             tags: Tags::none(sizes),
             chosen: Chosen::none(sizes),
+            places: no_places(sizes)?,
+            reals: Reals::none(sizes),
             version: 2,
         })
     }
 
     /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the
-    /// runs since 7, the ends since 8, the relations since 9, the weeks since 10, the tags since 11, the chosen slots since 12.
+    /// runs since 7, the ends since 8, the relations since 9, the weeks since 10, the tags since 11, the chosen slots since 12, the places since 13,
+    /// the virtual rooms since 14.
     pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
@@ -156,14 +164,30 @@ impl Extra {
         let days = MaxDays::read(from, sizes)?;
         let student_days = if version >= 4 { StudentDays::read(from, sizes)? } else { StudentDays::none(sizes) };
         let ties = if version >= 5 { Ties::read(from, sizes)? } else { Ties::none(sizes) };
-        let rooms = if version >= 6 { Rooms::read(from, sizes)? } else { no_rooms(sizes)? };
+        let mut rooms = if version >= 6 { Rooms::read(from, sizes)? } else { no_rooms(sizes)? };
         let runs = if version >= 7 { Runs::read(from, sizes)? } else { Runs::none(sizes) };
         let ends = if version >= 8 { Ends::read(from, sizes)? } else { Ends::none(sizes) };
         let relations = if version >= 9 { Relations::read(from, sizes)? } else { Relations::none(sizes) };
         let weeks = if version >= 10 { Weeks::read(from, sizes)? } else { Weeks::none(sizes) };
         let tags = if version >= 11 { Tags::read(from, sizes)? } else { Tags::none(sizes) };
         let chosen = if version >= 12 { Chosen::read(from, sizes)? } else { Chosen::none(sizes) };
-        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, version })
+        let places = if version >= 13 { Places::read(from, sizes, rooms.count)? } else { no_places(sizes)? };
+        let mut reals = Reals::none(sizes);
+        if version >= 14 {
+            let (read, fixed) = Reals::read(from, sizes, rooms.count)?;
+            reals = read;
+            rooms.fix(fixed);
+        }
+        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, places, reals, version })
+    }
+}
+
+fn no_places(sizes: Sizes) -> Result<Places, ReadError>
+    ensures { (places : types.places-Places) → result ≡ Ok places → places.sizes ≡ sizes }
+{
+    match Places::none(sizes) {
+        Some(places) => Ok(places),
+        None => Err(ReadError::OtherFormat),
     }
 }
 

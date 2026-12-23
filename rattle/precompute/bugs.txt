@@ -31,7 +31,7 @@ src/order.rt | total = total.saturating_add(act.duration as u64); | total = tota
 src/order.rt | let Some(key) = keys.get_mut(a) else { return Err(Stop::Internal(613)) }; | let key = &mut keys[a];
 
 # 5e: activities with a fixed time
-src/fixed.rt | count = count.saturating_add(1); | count += 1;
+src/fixed.rt | count = count.saturating_add(1);\n                allowed | count += 1;\n                allowed
 src/fixed.rt | if pair.days > 0 && apart < pair.days as usize { | if apart < pair.days as usize {
 src/fixed.rt | if pair.weight < 0 || pair.weight > FULL { | if pair.weight > FULL {
 src/fixed.rt | let Some(&other) = slots.get(pair.other) else { return Err(Stop::Internal(625)) }; | let other = slots[pair.other];
@@ -39,3 +39,11 @@ src/fixed.rt | let apart = if a < b { b - a } else { a - b }; | let apart = a - 
 src/sort.rt | if key >= limit || rank >= rank_limit { | if key >= limit {
 src/weight.rt | if up <= 0 || up >= 200 | if up >= 200
 src/weight.rt | if rest < BIT_53 * 2 { | if rest < BIT_53 * 4096 {
+# 5m
+src/places.rt | if needed[k] >= 0 && let Some(old) = out.get_mut(k) {\n                        *old = 0; | if needed[k] >= 0 {\n                        out[k] = 0;
+src/places.rt | own = tag.saturating_add(1); | own = tag + 1;
+# 5m, the grouping of the initial order and activities with no allowed time
+src/fixed.rt | let Some(own) = internal.activities.get(act) else { return Err(Stop::Internal(633)) }; | let own = &internal.activities[act];
+src/grouped.rt | let Some(&key) = keys.get(a) else { return Err(Stop::Internal(640)) }; | let key = keys[a];
+src/grouped.rt | first_key(internal, i)?.saturating_add(BEFORE - FIRST) | first_key(internal, i)? + (BEFORE - FIRST)
+src/grouped.rt | let Some(own) = internal.activities.get(father) else { return Err(Stop::Internal(647)) }; | let own = &internal.activities[father];

@@ -3,6 +3,7 @@
 //! Version 3, which the generator trial doesn't read, adds the limits on subgroups and min hours daily when a subgroup is
 //! counted, or a teacher has min or max hours daily, or a subgroup has max hours daily; else it is 2. Of each min hours array it has index 1 then index 0, which are the same.
 
+use crate::places;
 use crate::slots;
 use crate::tags;
 use crate::weeks::write_weeks;
@@ -11,6 +12,7 @@ use crate::{Dense, FULL};
 use model::number::{digits, write_int};
 use model::text::{Text, add};
 use precompute_daily::max_hours::Two;
+use precompute_internal::real::has_virtual;
 use precompute_internal::{Internal, Stop};
 use precompute_pairs::Link;
 use precompute_pairs::ends::Gap;
@@ -58,7 +60,7 @@ pub fn num(out: &mut Out, n: u64) {
 }
 
 /// A number that can be -1, with a space after it.
-fn int(out: &mut Out, n: i32) {
+pub fn int(out: &mut Out, n: i32) {
     add(&mut out.text, &write_int(n));
     add(&mut out.text, b" ");
     out.values.push(i64::from(n));
@@ -107,6 +109,8 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 14 is version 13 and then the virtual rooms.
+    // Version 13 is version 12 and then the other constraints about rooms and buildings.
     // Version 12 is version 11 and then the constraints about chosen slots.
     // Version 11 is version 10 and then the limits on activity tags.
     // Version 10 is version 9 and then more limits on the days and hours of a week.
@@ -114,7 +118,9 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let slotted = d.chosen.are_used();
+    let real = d.rooms.are_used() && has_virtual(internal);
+    let housed = real || places::are_used(internal);
+    let slotted = housed || d.chosen.are_used();
     let tagged = slotted || tags::are_used(&d.teacher_tags) || tags::are_used(&d.subgroup_tags);
     let weeks = tagged || d.teacher_weeks.are_used() || d.subgroup_weeks.are_used();
     let relations = weeks || has_relations(d);
@@ -127,7 +133,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -280,6 +286,12 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if slotted {
         slots::write_chosen(&mut out, &d.chosen);
     }
+    if housed {
+        places::write_places(&mut out, internal, &d.places)?;
+    }
+    if real {
+        write_real(&mut out, internal, &d.rooms)?;
+    }
     if out.too_large {
         return Err(Stop::Internal(703));
     }
@@ -399,7 +411,7 @@ fn write_relations(out: &mut Out, d: &Dense) -> Result<(), Stop> {
 }
 
 /// How many sets of activities there are, the sets, and for each activity those that it is in.
-fn write_sets(out: &mut Out, sets: &Vec<&Vec<usize>>, count: usize) -> Result<(), Stop> {
+pub fn write_sets(out: &mut Out, sets: &Vec<&Vec<usize>>, count: usize) -> Result<(), Stop> {
     num(out, sets.len() as u64);
     end(out);
     for &set in sets {
@@ -494,6 +506,38 @@ fn write_rooms(out: &mut Out, rooms: &Rooms) -> Result<(), Stop> {
     for row in &rooms.off {
         weights(out, row)?;
     }
+    Ok(())
+}
+
+/// The sets of real rooms, those of each virtual room, for each activity the real rooms that it can have, and which activities are fixed in space.
+fn write_real(out: &mut Out, internal: &Internal, rooms: &Rooms) -> Result<(), Stop> {
+    let mut count: usize = 0;
+    for sets in &internal.real {
+        count = count.saturating_add(sets.len());
+    }
+    num(out, count as u64);
+    end(out);
+    for sets in &internal.real {
+        for set in sets {
+            list(out, set);
+        }
+    }
+    let mut next: usize = 0;
+    for sets in &internal.real {
+        let mut own = Vec::new();
+        for _ in 0..sets.len() {
+            own.push(next);
+            next = next.saturating_add(1);
+        }
+        list(out, &own);
+    }
+    for own in &rooms.real {
+        list(out, own);
+    }
+    for act in 0..internal.activities.len() {
+        item(out, flag(rooms.is_fixed(internal, act)?));
+    }
+    end(out);
     Ok(())
 }
 

@@ -1,0 +1,75 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_rooms.crate.given use
+    shuffle-given,
+    find_occupants-given,
+    is_free-given,
+    matching-impl-Matcher-new-given,
+    matching-impl-Matcher-choose-given,
+    matching-impl-Matcher-look_at_set-given,
+    matching-impl-Matcher-sort-given,
+    matching-impl-Matcher-sort_by_rank-given,
+    matching-impl-Matcher-link-given,
+    matching-impl-Matcher-is_in-given,
+    matching-impl-Matcher-match_all-given,
+    matching-impl-Matcher-give_set-given
+from native.List use length
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌≤◌
+
+abbrev pub shuffle {𝓁} : shuffle-given {𝓁, _}
+shuffle = record {
+  loop-i = λ now. (length now.list.old.items ≡ length now.args.list.old.items) × (now.list.old.bound ≡ now.args.list.old.bound);
+}
+
+abbrev pub find_occupants {𝓁} : find_occupants-given {𝓁, _}
+find_occupants = record { loop-k = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
+
+abbrev pub is_free {𝓁} : is_free-given {𝓁, _}
+is_free = record { loop-k = λ now. ⊤; }
+
+abbrev pub matching-impl-Matcher-new {𝓁} : matching-impl-Matcher-new-given {𝓁, _}
+matching-impl-Matcher-new = record { loop-room = λ now. length now.ranks ≡ now.room; }
+
+abbrev pub matching-impl-Matcher-choose {𝓁} : matching-impl-Matcher-choose-given {𝓁, _}
+matching-impl-Matcher-choose = record {
+  loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-set = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.found.old.bound ≡ now.args.found.old.bound);
+}
+
+abbrev pub matching-impl-Matcher-look_at_set {𝓁} : matching-impl-Matcher-look_at_set-given {𝓁, _}
+matching-impl-Matcher-look_at_set = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub matching-impl-Matcher-sort {𝓁} : matching-impl-Matcher-sort-given {𝓁, _}
+matching-impl-Matcher-sort = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-self = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub matching-impl-Matcher-sort_by_rank {𝓁} : matching-impl-Matcher-sort_by_rank-given {𝓁, _}
+matching-impl-Matcher-sort_by_rank = record {
+  loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+  loop-self = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub matching-impl-Matcher-link {𝓁} : matching-impl-Matcher-link-given {𝓁, _}
+matching-impl-Matcher-link = record {
+  loop-set = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.count ≤ now.set);
+  loop-j = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}
+
+abbrev pub matching-impl-Matcher-is_in {𝓁} : matching-impl-Matcher-is_in-given {𝓁, _}
+matching-impl-Matcher-is_in = record { loop-place = λ now. ⊤; }
+
+abbrev pub matching-impl-Matcher-match_all {𝓁} : matching-impl-Matcher-match_all-given {𝓁, _}
+matching-impl-Matcher-match_all = record {
+  loop-i = λ now. (now.self.old.sizes ≡ now.args.self.old.sizes) × (now.matched ≤ now.i);
+}
+
+abbrev pub matching-impl-Matcher-give_set {𝓁} : matching-impl-Matcher-give_set-given {𝓁, _}
+matching-impl-Matcher-give_set = record { loop-j = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }

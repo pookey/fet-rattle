@@ -1,0 +1,299 @@
+//! The least number of activities in each building whenever it is open.
+//! Original: `generate_pre.cpp`, `computeBuildingsMinActivitiesInEachAvailableTimeSlot` (line 26068), and the part of
+//! `computeNotAllowedRoomTimePercentages` about `buildingNotAvailableDayHour` (22285).
+
+use crate::warn;
+use model::names::Names;
+use model::number::{digits, write_int};
+use model::rules::Rules;
+use model::text::{Text, add, fill, text};
+use precompute_internal::log::Log;
+use precompute_internal::places::Place;
+use precompute_internal::real::has_virtual;
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_rooms::Rooms;
+
+const ONE_UNDER: &[u8] = b"Cannot optimize, because there is a space constraint building %1 min activities in each available time slot with weight under 100%. Please correct and try again!";
+const ALL_UNDER: &[u8] = b"Cannot optimize, because there is a space constraint buildings min activities in each available time slot with weight under 100%. Please correct and try again!";
+const VIRTUAL: &[u8] = b"Cannot optimize, because you have at least a space constraint building(s) min activities in each available time slot and you have at least a virtual room. To use these constraints all rooms must be real (not virtual). Please correct and try again!";
+const NO_BUILDING: &[u8] = b"Cannot optimize, because you have at least a space constraint building(s) min activities in each available time slot and room %1 is not in a building. To use these constraints each room must be in a certain building. Please correct and try again!";
+const NO_ROOM: &[u8] = b"Cannot optimize, because you have at least a space constraint building(s) min activities in each available time slot and you have activity id %1 which has no related preferred room(s) constraint(s) with weight 100%. To use these constraints each activity must have at least an associated preferred room(s) constraint (not home room(s)) with weight 100%. Please correct and try again!";
+const FEW_HOURS: &[u8] = b"Cannot optimize, because you have a space constraint building(s) min activities in each available time slot affecting building %1 and it is impossible to respect this constraint for this building, because the total duration of activities possibly being scheduled in this building by preferred room(s) constraints is %2, which is less than the total number of available hours per week for this building (%3) multiplied with the minimum number of activities which should be present in each such hour (%4) (this product equals %5). Please correct and try again!";
+const FEW_IN_ALL: &[u8] = b"Cannot optimize, because you have at least a space constraint building(s) min activities in each available time slot and it is impossible to respect this(these) constraint(s), because the total duration of activities which will possibly be scheduled in an affected building is %1, which is less than the total number of requested hours per week for each affected building (%2). Please correct and try again!";
+const FEW_ROOMS: &[u8] = b"Cannot optimize, because you have a space constraint building(s) min %1 activities in each available time slot affecting building %2 and it is impossible to respect this constraint for this building, because the building has only %3 rooms. Please correct and try again!";
+const FEW_OPEN: &[u8] = b"Cannot optimize, because you have a space constraint building(s) min %1 activities in each available time slot affecting building %2 and it is impossible to respect this constraint for this building on the day %3, hour %4, because the building has only %5 rooms available in this time slot (meaning that the other rooms in this building are not available with a 100% weight in this time slot). Please correct and try again!";
+const REMEMBER: &[u8] = b"\n\n(Remember that a certain room can host at most one activity in a certain time slot!)";
+
+/// The buildings and the rooms in them.
+#[derive(Drop)]
+pub struct Buildings {
+    pub count: usize,
+    /// For each room its building.
+    pub of: Vec<Option<usize>>,
+}
+
+pub fn buildings_of(rules: &Rules) -> Result<Buildings, Stop> {
+    let mut names = Names::new();
+    for building in &rules.buildings {
+        if names.has(&building.name) {
+            return Err(Stop::Internal(1821));
+        }
+        names.add(&building.name);
+    }
+    let mut of = Vec::new();
+    for room in &rules.rooms {
+        of.push(names.find(&room.building));
+    }
+    Ok(Buildings { count: rules.buildings.len(), of })
+}
+
+/// The least number of each building, -1 for none; when each isn't open or there is a break, slots being `day + hour * days`; and which activities count.
+#[derive(Drop)]
+pub struct Least {
+    pub least: Vec<i32>,
+    pub closed: Vec<Vec<bool>>,
+    /// `activityHasInvolvementInBuildingConstraintMinActivities`.
+    pub involved: Vec<bool>,
+}
+
+/// What the checks look at: the rooms, their buildings, and for each day and hour whether there is a break.
+#[derive(Clone, Copy)]
+struct Plan<'a> {
+    rules: &'a Rules,
+    internal: &'a Internal,
+    buildings: &'a Buildings,
+    rooms: &'a Rooms,
+    breaks: &'a Vec<Vec<bool>>,
+}
+
+impl Plan<'_> {
+    /// How many rooms of a building are available in a slot, not counting breaks.
+    fn open_rooms(&self, building: usize, slot: usize) -> usize {
+        let mut open: usize = 0;
+        for room in 0..self.buildings.of.len() {
+            if self.buildings.of[room] == Some(building) && let Some(row) = self.rooms.off.get(room) && let Some(&weight) = row.get(slot) && weight < FULL {
+                open = open.saturating_add(1);
+            }
+        }
+        open
+    }
+
+    fn is_break(&self, day: usize, hour: usize) -> bool {
+        match self.breaks.get(day) {
+            Some(row) => row.get(hour) == Some(&true),
+            None => false,
+        }
+    }
+
+    fn slot(&self, day: usize, hour: usize) -> usize {
+        day.saturating_add(hour.saturating_mul(self.internal.days))
+    }
+
+    /// The hours of a week in which a building is open.
+    fn open_hours(&self, building: usize) -> usize {
+        let mut open: usize = 0;
+        for day in 0..self.internal.days {
+            for hour in 0..self.internal.hours {
+                if !self.is_break(day, hour) && self.open_rooms(building, self.slot(day, hour)) > 0 {
+                    open = open.saturating_add(1);
+                }
+            }
+        }
+        open
+    }
+
+    fn name(&self, building: usize) -> Result<&Text, Stop> {
+        match self.rules.buildings.get(building) {
+            Some(found) => Ok(&found.name),
+            None => Err(Stop::Internal(1822)),
+        }
+    }
+
+    /// The buildings of the rooms that an activity must have one of, or nothing if there is no constraint of 100%.
+    fn buildings_for(&self, act: usize) -> Option<Vec<usize>> {
+        let wishes = self.rooms.wishes.get(act)?;
+        for wish in wishes {
+            if wish.weight == FULL {
+                let mut out = Vec::new();
+                for &room in &wish.rooms {
+                    if let Some(Some(building)) = self.buildings.of.get(room) && !out.contains(building) {
+                        out.push(*building);
+                    }
+                }
+                return Some(out);
+            }
+        }
+        None
+    }
+}
+
+fn number(n: usize) -> Text {
+    digits(n as u64)
+}
+
+/// The greatest limit of each building, after the messages about weights. The flag says whether there is any constraint.
+fn limits(internal: &Internal, count: usize, log: &mut Log) -> Result<(Vec<i32>, bool, bool), Stop> {
+    let mut least = precompute_weeks::none(count);
+    let (mut ok, mut any) = (true, false);
+    for used in &internal.space {
+        let Kept::Place(Place::BuildingMin(only, limit)) = &used.kept else { continue };
+        any = true;
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, match only {
+                Some((name, _)) => fill(ONE_UNDER, &[name]),
+                None => text(ALL_UNDER),
+            });
+        }
+        for building in 0..count {
+            if let Some((_, one)) = only && *one != building {
+                continue;
+            }
+            let Some(own) = least.get_mut(building) else { return Err(Stop::Internal(1823)) };
+            *own = (*own).max(*limit);
+        }
+    }
+    Ok((least, any, ok))
+}
+
+pub fn least(rules: &Rules, internal: &Internal, buildings: &Buildings, rooms: &Rooms, breaks: &Vec<Vec<bool>>, log: &mut Log) -> Result<Least, Stop> {
+    let (least, any, mut ok) = limits(internal, buildings.count, log)?;
+    let mut out = Least { least, closed: Vec::new(), involved: precompute_weeks::no(internal.activities.len()) };
+    if !any {
+        return if ok { Ok(out) } else { Err(Stop::Refused) };
+    }
+    if has_virtual(internal) {
+        ok = false;
+        warn(log, text(VIRTUAL));
+    }
+    let plan = Plan { rules, internal, buildings, rooms, breaks };
+    ok = all_have_places(plan, log) && ok;
+    ok = enough_hours(plan, &mut out, log)? && ok;
+    ok = enough_rooms(plan, &out.least, log)? && ok;
+    if !ok {
+        return Err(Stop::Refused);
+    }
+    for building in 0..buildings.count {
+        let mut closed = Vec::new();
+        for hour in 0..internal.hours {
+            for day in 0..internal.days {
+                closed.push(plan.is_break(day, hour) || plan.open_rooms(building, plan.slot(day, hour)) == 0);
+            }
+        }
+        out.closed.push(closed);
+    }
+    Ok(out)
+}
+
+/// Whether each room is in a building and each activity has preferred rooms of 100%.
+fn all_have_places(plan: Plan, log: &mut Log) -> bool {
+    let mut ok = true;
+    for room in 0..plan.rules.rooms.len() {
+        if let Some(None) = plan.buildings.of.get(room) {
+            ok = false;
+            warn(log, fill(NO_BUILDING, &[&plan.rules.rooms[room].entity.name]));
+        }
+    }
+    for a in 0..plan.internal.activities.len() {
+        if plan.buildings_for(a).is_none() {
+            ok = false;
+            warn(log, fill(NO_ROOM, &[&write_int(plan.internal.activities[a].id)]));
+        }
+    }
+    ok
+}
+
+fn limit_of(least: &Vec<i32>, building: usize) -> usize {
+    match least.get(building) {
+        Some(&limit) => limit.max(0) as usize,
+        None => 0,
+    }
+}
+
+/// Whether there are enough activities, by their hours. Also finds the activities that count.
+fn enough_hours(plan: Plan, out: &mut Least, log: &mut Log) -> Result<bool, Stop> {
+    let mut there: Vec<usize> = Vec::new();
+    for _ in 0..plan.buildings.count {
+        there.push(0);
+    }
+    let mut all: usize = 0;
+    for a in 0..plan.internal.activities.len() {
+        let duration = plan.internal.activities[a].duration;
+        let mut counts = false;
+        for &building in &plan.buildings_for(a).unwrap_or_else(Vec::new) {
+            counts = counts || limit_of(&out.least, building) > 0;
+            if let Some(hours) = there.get_mut(building) {
+                *hours = hours.saturating_add(duration);
+            }
+        }
+        if counts {
+            all = all.saturating_add(duration);
+        }
+        let Some(own) = out.involved.get_mut(a) else { return Err(Stop::Internal(1824)) };
+        *own = counts;
+    }
+    let mut needed: usize = 0;
+    let mut ok = true;
+    for building in 0..there.len() {
+        let limit = limit_of(&out.least, building);
+        if limit == 0 {
+            continue;
+        }
+        let open = plan.open_hours(building);
+        let hours = open.saturating_mul(limit);
+        needed = needed.saturating_add(hours);
+        if there[building] < hours {
+            ok = false;
+            warn(log, fill(FEW_HOURS, &[plan.name(building)?, &number(there[building]), &number(open), &number(limit), &number(hours)]));
+        }
+    }
+    if all < needed {
+        ok = false;
+        warn(log, fill(FEW_IN_ALL, &[&number(all), &number(needed)]));
+    }
+    Ok(ok)
+}
+
+fn remember(mut message: Text) -> Text {
+    add(&mut message, REMEMBER);
+    message
+}
+
+/// Whether each building has as many rooms as activities it needs, in all and at each time when it is open.
+fn enough_rooms(plan: Plan, least: &Vec<i32>, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for building in 0..plan.buildings.count {
+        let limit = limit_of(least, building);
+        if limit == 0 {
+            continue;
+        }
+        let mut rooms: usize = 0;
+        for of in &plan.buildings.of {
+            if *of == Some(building) {
+                rooms = rooms.saturating_add(1);
+            }
+        }
+        if plan.open_hours(building) > 0 && rooms < limit {
+            ok = false;
+            warn(log, remember(fill(FEW_ROOMS, &[&number(limit), plan.name(building)?, &number(rooms)])));
+        }
+        ok = enough_open(plan, building, limit, log)? && ok;
+    }
+    Ok(ok)
+}
+
+fn enough_open(plan: Plan, building: usize, limit: usize, log: &mut Log) -> Result<bool, Stop> {
+    let mut ok = true;
+    for day in 0..plan.rules.days.len() {
+        for hour in 0..plan.rules.hours.len() {
+            let open = if plan.is_break(day, hour) { 0 } else { plan.open_rooms(building, plan.slot(day, hour)) };
+            if open > 0 && open < limit {
+                ok = false;
+                let (day, hour) = (&plan.rules.days[day].name, &plan.rules.hours[hour].name);
+                warn(log, remember(fill(FEW_OPEN, &[&number(limit), plan.name(building)?, day, hour, &number(open)])));
+            }
+        }
+    }
+    Ok(ok)
+}

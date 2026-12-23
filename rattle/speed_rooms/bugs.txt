@@ -1,0 +1,28 @@
+# Each makes an overflow, a bad index, a wrong size or a loop without end possible, so the build must refuse it.
+src/lib.rt | list.swap(i, i + more); | list.swap(i, i + more + 1);
+src/lib.rt | at = at.saturating_add(p.sizes.days); | at = at + p.sizes.days;
+src/lib.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone
+src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if room >= rooms.count {
+src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots {
+src/matching.rt |         if rooms >= ANY {\n            return None;\n        }\n | 
+src/matching.rt | sets_of: Table2::new(rooms, most, most + 1, most)? | sets_of: Table2::new(most, rooms, most + 1, most)?
+src/matching.rt | owner: Row::new(most, rooms + 1, rooms) | owner: Row::new(most, rooms, 0)
+src/matching.rt | here: Row::empty(p.sizes.acts) | here: Row::empty(rooms)
+src/matching.rt |         if room >= reals.rooms {\n            return Err(Stop::Internal(81));\n        }\n | 
+src/matching.rt | if set >= reals.count { | if set > reals.count {
+src/matching.rt |         if room >= self.rooms {\n            return Err(Stop::Internal(84));\n        }\n | 
+src/matching.rt | if self.order.len() < ANY { | if self.order.len() <= ANY + ANY {
+src/matching.rt | 0 < i && i < self.usable.len() && self.usable | i < self.usable.len() && self.usable
+src/matching.rt | 0 < i && i < self.order.len() && self.ranks | 0 < i && self.ranks
+src/matching.rt |         if i >= self.usable.len() {\n            return;\n        }\n | 
+src/matching.rt | self.swap_links(room, j, j + draw_small(rng, count - j)); | self.swap_links(room, j, j + draw_small(rng, count - j - 1));
+src/matching.rt |         if set >= self.of_sets.count() {\n            return false;\n        }\n | 
+src/matching.rt | if room < self.rooms && at < self.most && set < self.most { | if room < self.rooms && set < self.most {
+src/matching.rt | if room < self.rooms && count <= self.most { | if room < self.rooms {
+src/matching.rt | if room < self.rooms && i < self.most && j < self.most { | if room < self.rooms && i < self.most {
+src/matching.rt | if set < self.most { Some((set, self.owner.get(set))) } else { None } | Some((set, self.owner.get(set)))
+src/matching.rt | if set < self.most && room < self.rooms { | if set < self.most {
+src/matching.rt |         if set >= self.most {\n            return None;\n        }\n | 
+# From speed_search, where these were until 5m
+src/lib.rt | if at >= rooms.sizes.slots || room >= rooms.count { | if at >= rooms.sizes.slots || room > rooms.count {
+src/lib.rt | if other < p.sizes.acts && !gone | if other <= p.sizes.acts && !gone

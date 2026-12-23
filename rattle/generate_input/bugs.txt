@@ -13,7 +13,7 @@ src/numbers.rt | lists.close(); |
 src/numbers.rt | if self.at < self.bytes.len() | if self.at <= self.bytes.len()
 src/problem.rt | from.row(sizes.acts, sizes.hours + 1)? | from.row(sizes.acts, sizes.hours + 2)?
 src/problem.rt | from.lists(sizes.acts, sizes.teachers)?;\n        let subgroups_of | from.lists(sizes.teachers, sizes.teachers)?;\n        let subgroups_of
-src/problem.rt | from.row(pairs.total(), group_count)? | from.row(pairs.total(), ANY)?
+src/problem.rt | let group = from.row(pairs.total(), count)?; | let group = from.row(pairs.total(), ANY)?;
 src/problem.rt | from.table3(1, &sizes, 2)? | from.table3(2, &sizes, 2)?
 # 5c: version 3's limits, and numbers from precompute
 src/extra.rt | MaxDays { sizes, max: Row::new(t, ANY, NONE), weight: Row::new(t, ANY, 0), of: empty_lists(sizes.acts, t) } | MaxDays { sizes, max: Row::new(sizes.subgroups, ANY, NONE), weight: Row::new(t, ANY, 0), of: empty_lists(sizes.acts, t) }
@@ -74,3 +74,18 @@ src/tags.rt | for place in self.sets.start(set)..self.sets.end(set) { | for plac
 src/chosen.rt | && is_about_teacher(kind)) && who < self.sizes.teachers { | && is_about_teacher(kind)) {
 src/chosen.rt | let labels = from.row(acts.total(), ANY)?; | let labels = from.row(count, ANY)?;
 src/chosen.rt | let slots = from.lists(count, sizes.slots)?; | let slots = from.lists(count, sizes.slots + 1)?;
+# 5m
+src/places.rt | let of = from.lists(sizes.acts, count)?;\n        Ok(Sets | let of = from.lists(count, count)?;\n        Ok(Sets
+src/places.rt | let parts = from.row(slots.total(), ANY)?; | let parts = from.row(count, ANY)?;
+src/places.rt | let label = from.table2(count, sizes.acts, ANY)?; | let label = from.table2(count, sizes.slots, ANY)?;
+src/places.rt | let own_keep = from.row(count, 2)?; | let own_keep = from.row(count, 3)?;
+src/places.rt | let off_slot = from.row(off_count, ANY)?; | let off_slot = from.row(count, ANY)?;
+src/places.rt | let teacher_rooms = Changes::read(from, sizes.teachers)?; | let teacher_rooms = Changes::read(from, sizes.subgroups)?;
+src/places.rt | let mut lists = Lists::new(building.len()); | let mut lists = Lists::new(buildings);
+src/places.rt | let closed = from.table2(buildings, sizes.slots, 2)?; | let closed = from.table2(rooms, sizes.slots, 2)?;
+# 5m, virtual rooms
+src/reals.rt | let sets = from.lists(count, rooms)?; | let sets = from.lists(count, count)?;
+src/reals.rt | let own = from.lists(sizes.acts, rooms)?; | let own = from.lists(rooms, rooms)?;
+src/reals.rt | if most >= ANY { | if most > ANY {
+src/reals.rt | room < self.rooms && self.of | self.of
+src/reals.rt | lists.end(i).saturating_sub(lists.start(i)) | lists.end(i) - lists.start(i + 1)

@@ -1,0 +1,439 @@
+//! The choice of the real rooms of a virtual room, one from each set: the part of `chooseRoom` for virtual rooms (line 7280), with
+//! `maximumBipartiteMatching`, `depthFirstSearch`, `compareConflictsIncreasing` and `compareConflictsIncreasingAtLevel0` (lines 312 to 480).
+
+ghost { use Rattle.table.specs as sized };
+ghost { use Rattle.generate_input.specs as given };
+
+use crate::{find_occupants, is_free, shuffle};
+use generate_input::chance::draw_small;
+use generate_input::{Problem, Sizes, Stop};
+use rng::Rng;
+use speed_board::Board;
+use speed_ties::{Rank, WORST};
+use table::{ANY, Lists, Row, Table2};
+
+#[derive(Drop)]
+pub struct Matcher {
+    pub sizes: Sizes,
+    /// How many rooms there are, and the most sets of any of them.
+    rooms: usize,
+    most: usize,
+    /// The rooms that the activity can have, and the same in the order in which they get a set, `semiRandomPermutation`; 1 for each of these;
+    /// and how much is in the way.
+    usable: Row,
+    order: Row,
+    known: Row,
+    ranks: Vec<Rank>,
+    /// Those of each set of the virtual room.
+    of_sets: Lists,
+    /// The sets of each of these rooms in a random order, and how many they are: `adj`.
+    sets_of: Table2,
+    set_count: Row,
+    /// The room that each set has so far, or the number of rooms: `pairNode`.
+    owner: Row,
+    /// 1 for a room that was looked at since the last one was added: `visited`.
+    seen: Row,
+    /// What is in the room that is being looked at.
+    here: Row,
+    ghost for_rooms: {
+        (rooms < given.any) × (most < given.any) × (usable.bound ≡ rooms) × (order.bound ≡ rooms) × sized.RowOf known rooms 2 × (length ranks ≡ rooms)
+        × sized.RowOf seen rooms 2 × (here.bound ≡ sizes.acts)
+    },
+    ghost for_sets: {
+        (of_sets.items.bound ≡ rooms) × sized.Table2Of sets_of rooms most (most + 1) × sized.RowOf set_count rooms (most + 1)
+        × sized.RowOf owner most (rooms + 1)
+    },
+}
+
+impl Matcher {
+    pub fn new(p: &Problem) -> Option<Matcher>
+        ensures { (new : types.matching-Matcher) → result ≡ Some new → new.sizes ≡ p.now.sizes }
+    {
+        let most = p.extra.reals.most;
+        let rooms = if most == 0 { 0 } else { p.extra.reals.rooms };
+        if rooms >= ANY {
+            return None;
+        }
+        let mut ranks = Vec::with_capacity(rooms);
+        for room in 0..rooms {
+            ranks.push(WORST);
+        }
+        Some(Matcher {
+            sizes: p.sizes,
+            rooms,
+            most,
+            usable: Row::empty(rooms),
+            order: Row::empty(rooms),
+            known: Row::new(rooms, 2, 0),
+            ranks,
+            of_sets: Lists::new(rooms),
+            sets_of: Table2::new(rooms, most, most + 1, most)?,
+            set_count: Row::new(rooms, most + 1, 0),
+            owner: Row::new(most, rooms + 1, rooms),
+            seen: Row::new(rooms, 2, 0),
+            here: Row::empty(p.sizes.acts),
+        })
+    }
+
+    /// Chooses the real rooms of the virtual room `room`, and adds what is in them to `found`. False if it isn't possible.
+    pub fn choose(
+        &mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &Row, found: &mut Row, level: usize, act: usize, slot: usize, room: usize,
+    ) -> Result<bool, Stop>
+        requires { specs.Ready p.now.sizes b.now gone.now found.old act slot × (self.old.sizes ≡ p.now.sizes) }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (found.new.bound ≡ found.old.bound) }
+    {
+        let reals = &p.extra.reals;
+        if room >= reals.rooms {
+            return Err(Stop::Internal(81));
+        }
+        self.clear();
+        let mut count: usize = 0;
+        for place in reals.of.start(room)..reals.of.end(room) {
+            if !self.look_at_set(p, b, rng, gone, level, act, slot, reals.of.get(place))? {
+                return Ok(false);
+            }
+            count = count.saturating_add(1);
+        }
+        if self.usable.len() < count {
+            return Ok(false);
+        }
+        self.sort();
+        self.list_order(rng);
+        self.sort_by_rank();
+        for i in 0..self.usable.len() {
+            self.link(rng, i);
+        }
+        if !self.match_all(count) {
+            return Ok(false);
+        }
+        for set in 0..count {
+            if !self.clear_room(p, b, gone, found, act, slot, set)? {
+                return Err(Stop::Internal(82));
+            }
+        }
+        Ok(true)
+    }
+    fn clear(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.usable.truncate(0);
+        self.known.fill(0);
+        self.of_sets = Lists::new(self.rooms);
+        self.owner.fill(self.rooms);
+    }
+
+    /// Lists the rooms of a set that the activity can have. False if there are none. A room of another set that it can have needs no new draws,
+    /// but one that it couldn't have is drawn again.
+    fn look_at_set(
+        &mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize, set: usize,
+    ) -> Result<bool, Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (gone.now.bound ≡ p.now.sizes.acts) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        requires { self.old.sizes ≡ p.now.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let reals = &p.extra.reals;
+        if set >= reals.count {
+            return Err(Stop::Internal(83));
+        }
+        let mut some = false;
+        for place in reals.sets.start(set)..reals.sets.end(set) {
+            if self.look_at_room(p, b, rng, gone, level, act, slot, reals.sets.get(place))? {
+                some = true;
+            }
+        }
+        self.end_set();
+        Ok(some)
+    }
+
+    fn end_set(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.of_sets.close();
+    }
+
+    /// Whether the activity can have this real room, which then is one of the set.
+    fn look_at_room(
+        &mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize, room: usize,
+    ) -> Result<bool, Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (gone.now.bound ≡ p.now.sizes.acts) × (act < p.now.sizes.acts) × (slot < p.now.sizes.slots) }
+        requires { self.old.sizes ≡ p.now.sizes }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if room >= self.rooms {
+            return Err(Stop::Internal(84));
+        }
+        if self.known.get(room) == 0 {
+            if !p.extra.reals.can_have(act, room) || !is_free(p, rng, act, slot, room)? || !self.look_inside(p, b, gone, act, slot, room)? {
+                return Ok(false);
+            }
+            let rank = self.rank(b, level)?;
+            self.add_room(room, rank);
+        }
+        self.add_to_set(room);
+        Ok(true)
+    }
+
+    fn look_inside(&mut self, p: &Problem, b: &Board, gone: &Row, act: usize, slot: usize, room: usize) -> Result<bool, Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (self.old.sizes ≡ p.now.sizes) }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (self.new.rooms ≡ self.old.rooms) }
+    {
+        self.here.truncate(0);
+        find_occupants(p, b, gone, &mut self.here, slot, p.duration.get(act), room)
+    }
+
+    /// How much is in the way in the room that was looked at last. Below the top level only the number of activities counts.
+    fn rank(&self, b: &Board, level: usize) -> Result<Rank, Stop>
+        requires { b.now.sizes ≡ self.now.sizes }
+    {
+        let count = self.here.len();
+        if level > 0 || count == 0 {
+            return Ok(Rank { least: 0, sum: 0, count, first: 0 });
+        }
+        Rank::of(b, &self.here, 0, count)
+    }
+
+    fn add_room(&mut self, room: usize, rank: Rank)
+        requires { room < self.old.rooms }
+        ensures { (self.new.sizes ≡ self.old.sizes) × (self.new.rooms ≡ self.old.rooms) }
+    {
+        self.usable.push(room);
+        self.known.set(room, 1);
+        self.ranks[room] = rank;
+    }
+
+    fn add_to_set(&mut self, room: usize)
+        requires { room < self.old.rooms }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.of_sets.push(room);
+    }
+
+    /// Puts the rooms in ascending order.
+    fn sort(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for i in 1..self.usable.len() {
+            let mut at = i;
+            while self.is_wrong(at) {
+                self.swap_usable(at);
+                at -= 1;
+            }
+        }
+    }
+
+    fn is_wrong(&self, i: usize) -> bool
+        ensures { result ≡ true → (0 < i) × (i < length self.now.usable.items) }
+    {
+        0 < i && i < self.usable.len() && self.usable.get(i) < self.usable.get(i - 1)
+    }
+
+    /// Swaps the room at `i` with the one before it.
+    fn swap_usable(&mut self, i: usize)
+        requires { (0 < i) × (i < length self.old.usable.items) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.usable.swap(i - 1, i);
+    }
+
+    fn list_order(&mut self, rng: &mut Rng)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.order = self.usable.copy();
+        if self.order.len() < ANY {
+            shuffle(&mut self.order, rng);
+        }
+    }
+
+    /// Puts the rooms with the least in the way first, and leaves equal ones in their order.
+    fn sort_by_rank(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for i in 1..self.order.len() {
+            let mut at = i;
+            while self.is_worse_before(at) {
+                self.swap_order(at);
+                at -= 1;
+            }
+        }
+    }
+
+    /// Whether the room at `i` has less in the way than the one before it.
+    fn is_worse_before(&self, i: usize) -> bool
+        ensures { result ≡ true → (0 < i) × (i < length self.now.order.items) }
+    {
+        0 < i && i < self.order.len() && self.ranks[self.order.get(i)].is_better(&self.ranks[self.order.get(i - 1)])
+    }
+
+    /// Swaps the room at `i` in the order with the one before it.
+    fn swap_order(&mut self, i: usize)
+        requires { (0 < i) × (i < length self.old.order.items) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.order.swap(i - 1, i);
+    }
+
+    /// Lists the sets of the usable room at `i` in a random order, with a draw for each.
+    fn link(&mut self, rng: &mut Rng, i: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if i >= self.usable.len() {
+            return;
+        }
+        let room = self.usable.get(i);
+        let mut count = 0;
+        for set in 0..self.of_sets.count() {
+            if self.is_in(set, room) {
+                self.add_link(room, count, set);
+                count += 1;
+            }
+        }
+        if count > self.most {
+            return;
+        }
+        self.set_links(room, count);
+        for j in 0..count {
+            self.swap_links(room, j, j + draw_small(rng, count - j));
+        }
+    }
+
+    fn is_in(&self, set: usize, room: usize) -> bool {
+        if set >= self.of_sets.count() {
+            return false;
+        }
+        for place in self.of_sets.start(set)..self.of_sets.end(set) {
+            if self.of_sets.get(place) == room {
+                return true;
+            }
+        }
+        false
+    }
+
+    fn add_link(&mut self, room: usize, at: usize, set: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if room < self.rooms && at < self.most && set < self.most {
+            self.sets_of.set(room, at, set);
+        }
+    }
+
+    fn set_links(&mut self, room: usize, count: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if room < self.rooms && count <= self.most {
+            self.set_count.set(room, count);
+        }
+    }
+
+    fn swap_links(&mut self, room: usize, i: usize, j: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if room < self.rooms && i < self.most && j < self.most {
+            let (one, other) = (self.sets_of.get(room, i), self.sets_of.get(room, j));
+            self.sets_of.set(room, i, other);
+            self.sets_of.set(room, j, one);
+        }
+    }
+
+    /// Gives rooms to the sets until all have one, `maximumBipartiteMatching`. False if that isn't possible.
+    fn match_all(&mut self, count: usize) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut matched = 0;
+        for i in 0..self.order.len() {
+            if matched >= count {
+                return true;
+            }
+            if self.start(i) {
+                matched += 1;
+            }
+        }
+        matched >= count
+    }
+
+    /// Whether the room at `i` in the order can have a set.
+    fn start(&mut self, i: usize) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.forget_seen();
+        if i >= self.order.len() {
+            return false;
+        }
+        self.give_set(self.order.get(i))
+    }
+
+    fn forget_seen(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.seen.fill(0);
+    }
+
+    /// Gives the room one of its sets, if need be one whose room can have another: `depthFirstSearch`. Each room is looked at once, so this goes
+    /// no deeper than there are rooms.
+    fn give_set(&mut self, room: usize) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !self.see(room) {
+            return false;
+        }
+        for j in 0..self.most {
+            let Some((set, owner)) = self.link_at(room, j) else {
+                return false;
+            };
+            if owner >= self.rooms || self.give_set(owner) {
+                self.set_owner(set, room);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// False if the room was looked at already.
+    fn see(&mut self, room: usize) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if room >= self.rooms || self.seen.get(room) == 1 {
+            return false;
+        }
+        self.seen.set(room, 1);
+        true
+    }
+
+    /// A set of the room, and the room that it has so far.
+    fn link_at(&self, room: usize, j: usize) -> Option<(usize, usize)> {
+        if room >= self.rooms || j >= self.most || j >= self.set_count.get(room) {
+            return None;
+        }
+        let set = self.sets_of.get(room, j);
+        if set < self.most { Some((set, self.owner.get(set))) } else { None }
+    }
+
+    fn set_owner(&mut self, set: usize, room: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if set < self.most && room < self.rooms {
+            self.owner.set(set, room);
+        }
+    }
+
+    /// The real room of the set that `choose` found.
+    pub fn room_of(&self, set: usize) -> Option<usize>
+        ensures { (room : ℕ) → result ≡ Some room → room < given.any }
+    {
+        if set >= self.most {
+            return None;
+        }
+        let room = self.owner.get(set);
+        if room < self.rooms { Some(room) } else { None }
+    }
+
+    /// Adds what is in the room of the set to `found`.
+    fn clear_room(&self, p: &Problem, b: &Board, gone: &Row, found: &mut Row, act: usize, slot: usize, set: usize) -> Result<bool, Stop>
+        requires { (b.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) × (act < p.now.sizes.acts) }
+        ensures { found.new.bound ≡ found.old.bound }
+    {
+        let Some(room) = self.room_of(set) else {
+            return Err(Stop::Internal(85));
+        };
+        find_occupants(p, b, gone, found, slot, p.duration.get(act), room)
+    }
+}

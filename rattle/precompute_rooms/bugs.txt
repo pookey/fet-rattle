@@ -1,8 +1,11 @@
 # Each makes an overflow, a bad index or a loop without end possible, so the build must refuse it.
 src/wishes.rt | let Some(room) = rules.rooms.get(r) else { return Err(Stop::Internal(1321)) }; | let room = &rules.rooms[r];
-src/wishes.rt | let Some(&number) = numbers.get(place) else { return Err(Stop::Internal(1320)) }; | let number = numbers[place];
 src/wishes.rt | *hours = (*hours).saturating_add(act.duration); | *hours += act.duration;
 src/wishes.rt | if wishes.len() == 0 && home.len() == 1 && weight == FULL { | if wishes.len() == 0 && weight == FULL {
 src/wishes.rt | let Some(wishes) = rooms.wishes.get_mut(a) else { return Err(Stop::Internal(1315)) }; | let wishes = &mut rooms.wishes[a];
 src/wishes.rt | let slot = day.saturating_add(hour.saturating_mul(internal.days)); | let slot = day + hour * internal.days;
 src/wishes.rt | (slot.checked_rem(internal.days), slot.checked_div(internal.days)) | (Some(slot % internal.days), Some(slot / internal.days))
+# 5m, virtual rooms
+src/real.rt | let (Some(own), Some(seen)) = (out.get_mut(a), has_list.get_mut(a)) else { return Err(Stop::Internal(1351)) }; | let (own, seen) = (&mut out[a], &mut has_list[a]);
+src/real.rt | let Some(sets) = internal.real.get(room) else { return Err(Stop::Internal(1355)) }; | let sets = &internal.real[room];
+src/real.rt | let Some(all) = rooms.real.get(act) else { return Err(Stop::Internal(1357)) }; | let all = &rooms.real[act];

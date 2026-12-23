@@ -1,0 +1,366 @@
+//! What version 13 of the input adds: the constraints about rooms and buildings other than preferred rooms, all at 100% but for the hours when a
+//! teacher can't use a room.
+//! Original, in `generate_pre.cpp`: `max...ChangesPer...MaxChanges`, `minGapsBetween...ChangesFor...MinGaps`, `aomdrList`, `asricList`,
+//! `rooms...TimeSlots...`, `roomsMaxActivityTagsPer...FromSet...`, `roomsMaxActivitiesPerTeacher`, `teacherMaxActivitiesInRoomHash...`,
+//! `notAllowedTeacherRoomTimePercentages` and `buildingsMinActivitiesInEachAvailableTimeSlot...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::{NONE, empty_lists};
+use crate::weeks::Intervals;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row, Table2};
+
+/// The most changes of building or of room of `count` teachers or subgroups, and the least hours between two different ones; `NONE` for no limit.
+#[derive(Drop)]
+pub struct Changes {
+    pub count: usize,
+    pub week: Row,
+    pub day: Row,
+    pub gaps: Row,
+    pub within: Intervals,
+    ghost fits: { sized.RowOf week count specs.any × sized.RowOf day count specs.any × sized.RowOf gaps count specs.any × (within.count ≡ count) },
+}
+
+/// Sets of activities, and for each activity the sets that it is in.
+#[derive(Drop)]
+pub struct Sets {
+    pub sizes: Sizes,
+    pub count: usize,
+    pub acts: Lists,
+    pub of: Lists,
+    ghost fits: { sized.ListsOf acts count sizes.acts × sized.ListsOf of sizes.acts count },
+}
+
+/// Constraints about chosen slots of rooms. Their kinds are `PAIR`, `PAIR_OF_SETS` and `MAX_SETS` of `chosen.rt`.
+#[derive(Drop)]
+pub struct RoomSlots {
+    pub sizes: Sizes,
+    pub rooms: usize,
+    pub count: usize,
+    pub kind: Row,
+    pub limit: Row,
+    /// The slots of each, and for each of these which set it is in.
+    pub slots: Lists,
+    pub parts: Row,
+    /// Those of each room, in the order in which the search looks at them.
+    pub of: Lists,
+    ghost fits: { specs.RoomSlotsFit sizes rooms count kind limit slots parts of },
+}
+
+/// The most activity tags of a set in a room, in a day or else in the week.
+#[derive(Drop)]
+pub struct RoomTags {
+    pub sizes: Sizes,
+    pub rooms: usize,
+    pub count: usize,
+    pub week: Row,
+    pub limit: Row,
+    /// For each limit and activity, the tag that it has in the set and 1 more, or 0.
+    pub label: Table2,
+    pub of: Lists,
+    ghost fits: { specs.RoomTagsFit sizes rooms count week limit label of },
+}
+
+/// How teachers use rooms.
+#[derive(Drop)]
+pub struct TeacherRooms {
+    pub sizes: Sizes,
+    pub rooms: usize,
+    /// For each room the most activities of a teacher, or `NONE`, and whether the teacher keeps this room in its building.
+    pub most: Row,
+    pub keep: Row,
+    /// The same for one teacher: for each teacher places in the rows after it, in the order of the rooms.
+    pub count: usize,
+    pub of: Lists,
+    pub own_room: Row,
+    pub own_most: Row,
+    pub own_keep: Row,
+    /// When a teacher can't use a room, with the weight of that.
+    pub off_count: usize,
+    pub off_of: Lists,
+    pub off_room: Row,
+    pub off_slot: Row,
+    pub off_weight: Row,
+    ghost fits: { specs.TeacherRoomsFit sizes rooms most keep count of own_room own_most own_keep },
+    ghost off_fits: { specs.TeacherOffFit sizes off_count off_of off_room off_slot off_weight },
+}
+
+#[derive(Drop)]
+pub struct Places {
+    pub sizes: Sizes,
+    /// Whether there is any of these constraints.
+    pub used: bool,
+    pub rooms: usize,
+    pub buildings: usize,
+    /// The building of each room, or `buildings` if it isn't in one, and the rooms of each building.
+    pub building: Row,
+    pub rooms_in: Lists,
+    pub group_buildings: Changes,
+    pub teacher_buildings: Changes,
+    pub group_rooms: Changes,
+    pub teacher_rooms: Changes,
+    /// Activities that use at most so many different rooms.
+    pub different: Sets,
+    pub different_most: Row,
+    /// Activities that have the same room if one follows the other.
+    pub same: Sets,
+    pub slots: RoomSlots,
+    pub tags: RoomTags,
+    pub teachers: TeacherRooms,
+    /// The least activities in each building at any time, or `NONE`; when it is closed or has a break; and which activities count for some building.
+    pub least: Row,
+    pub closed: Table2,
+    pub involved: Row,
+    ghost fits: { specs.PlacesFit sizes rooms buildings building rooms_in different_most different.count least closed involved },
+    ghost counts: {
+        (group_buildings.count ≡ sizes.subgroups) × (teacher_buildings.count ≡ sizes.teachers)
+        × (group_rooms.count ≡ sizes.subgroups) × (teacher_rooms.count ≡ sizes.teachers)
+    },
+    ghost same_sizes: {
+        (different.sizes ≡ sizes) × (same.sizes ≡ sizes) × (slots.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (teachers.sizes ≡ sizes)
+        × (slots.rooms ≡ rooms) × (tags.rooms ≡ rooms) × (teachers.rooms ≡ rooms)
+    },
+}
+
+impl Changes {
+    fn none(count: usize) -> Changes
+        ensures { result.count ≡ count }
+    {
+        Changes { count, week: Row::new(count, ANY, NONE), day: Row::new(count, ANY, NONE), gaps: Row::new(count, ANY, NONE), within: Intervals::none(count) }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<Changes, ReadError>
+        ensures { (changes : types.places-Changes) → result ≡ Ok changes → changes.count ≡ count }
+    {
+        let week = from.limits(count, ANY)?;
+        let day = from.limits(count, ANY)?;
+        let gaps = from.limits(count, ANY)?;
+        let within = Intervals::read(from, count)?;
+        Ok(Changes { count, week, day, gaps, within })
+    }
+
+    /// Whether the person has any limit.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.week.get(who) != NONE || self.day.get(who) != NONE || self.gaps.get(who) != NONE || self.within.of.start(who) < self.within.of.end(who)
+    }
+}
+
+impl Sets {
+    fn none(sizes: Sizes) -> Sets
+        ensures { (result.sizes ≡ sizes) × (result.count ≡ 0) }
+    {
+        Sets { sizes, count: 0, acts: empty_lists(0, sizes.acts), of: empty_lists(sizes.acts, 0) }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Sets, ReadError>
+        ensures { (sets : types.places-Sets) → result ≡ Ok sets → sets.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let acts = from.lists(count, sizes.acts)?;
+        let of = from.lists(sizes.acts, count)?;
+        Ok(Sets { sizes, count, acts, of })
+    }
+
+    /// Whether the activity is in any.
+    pub fn has(&self, act: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        self.of.start(act) < self.of.end(act)
+    }
+}
+
+impl RoomSlots {
+    fn none(sizes: Sizes) -> RoomSlots
+        ensures { (result.sizes ≡ sizes) × (result.rooms ≡ 0) }
+    {
+        let slots = empty_lists(0, sizes.slots);
+        let parts = Row::new(slots.total(), ANY, 0);
+        RoomSlots { sizes, rooms: 0, count: 0, kind: Row::empty(ANY), limit: Row::empty(ANY), slots, parts, of: empty_lists(0, 0) }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<RoomSlots, ReadError>
+        ensures { (all : types.places-RoomSlots) → result ≡ Ok all → (all.sizes ≡ sizes) × (all.rooms ≡ rooms) }
+    {
+        let count = from.below(ANY)?;
+        let kind = from.row(count, ANY)?;
+        let limit = from.row(count, ANY)?;
+        let slots = from.lists(count, sizes.slots)?;
+        let parts = from.row(slots.total(), ANY)?;
+        let of = from.lists(rooms, count)?;
+        Ok(RoomSlots { sizes, rooms, count, kind, limit, slots, parts, of })
+    }
+}
+
+impl RoomTags {
+    fn none(sizes: Sizes) -> Option<RoomTags>
+        ensures { (all : types.places-RoomTags) → result ≡ Some all → (all.sizes ≡ sizes) × (all.rooms ≡ 0) }
+    {
+        let label = Table2::new(0, sizes.acts, ANY, 0)?;
+        Some(RoomTags { sizes, rooms: 0, count: 0, week: Row::empty(2), limit: Row::empty(ANY), label, of: empty_lists(0, 0) })
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<RoomTags, ReadError>
+        ensures { (all : types.places-RoomTags) → result ≡ Ok all → (all.sizes ≡ sizes) × (all.rooms ≡ rooms) }
+    {
+        let count = from.below(ANY)?;
+        let week = from.row(count, 2)?;
+        let limit = from.row(count, ANY)?;
+        let label = from.table2(count, sizes.acts, ANY)?;
+        let of = from.lists(rooms, count)?;
+        Ok(RoomTags { sizes, rooms, count, week, limit, label, of })
+    }
+}
+
+impl TeacherRooms {
+    fn none(sizes: Sizes) -> TeacherRooms
+        ensures { (result.sizes ≡ sizes) × (result.rooms ≡ 0) }
+    {
+        TeacherRooms {
+            sizes,
+            rooms: 0,
+            most: Row::empty(ANY),
+            keep: Row::empty(2),
+            count: 0,
+            of: empty_lists(sizes.teachers, 0),
+            own_room: Row::empty(ANY),
+            own_most: Row::empty(ANY),
+            own_keep: Row::empty(2),
+            off_count: 0,
+            off_of: empty_lists(sizes.teachers, 0),
+            off_room: Row::empty(ANY),
+            off_slot: Row::empty(ANY),
+            off_weight: Row::empty(ANY),
+        }
+    }
+
+    fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<TeacherRooms, ReadError>
+        ensures { (all : types.places-TeacherRooms) → result ≡ Ok all → (all.sizes ≡ sizes) × (all.rooms ≡ rooms) }
+    {
+        let most = from.limits(rooms, ANY)?;
+        let keep = from.row(rooms, 2)?;
+        let count = from.below(ANY)?;
+        let of = from.lists(sizes.teachers, count)?;
+        let own_room = from.row(count, ANY)?;
+        let own_most = from.row(count, ANY)?;
+        let own_keep = from.row(count, 2)?;
+        let off_count = from.below(ANY)?;
+        let off_of = from.lists(sizes.teachers, off_count)?;
+        let off_room = from.row(off_count, ANY)?;
+        let off_slot = from.row(off_count, ANY)?;
+        let off_weight = from.row(off_count, ANY)?;
+        Ok(TeacherRooms { sizes, rooms, most, keep, count, of, own_room, own_most, own_keep, off_count, off_of, off_room, off_slot, off_weight })
+    }
+
+    /// The place of a teacher and a room, if the two have a limit.
+    pub fn find(&self, teacher: usize, room: usize) -> Option<usize>
+        requires { teacher < self.now.sizes.teachers }
+        ensures { (place : ℕ) → result ≡ Some place → place < self.now.count }
+    {
+        for i in self.of.start(teacher)..self.of.end(teacher) {
+            let place = self.of.get(i);
+            if self.own_room.get(place) == room {
+                return Some(place);
+            }
+        }
+        None
+    }
+
+    /// The weight of the teacher not being able to use the room in this slot, 0 for no constraint.
+    pub fn weight(&self, teacher: usize, room: usize, slot: usize) -> usize
+        requires { teacher < self.now.sizes.teachers }
+    {
+        for i in self.off_of.start(teacher)..self.off_of.end(teacher) {
+            let place = self.off_of.get(i);
+            if self.off_room.get(place) == room && self.off_slot.get(place) == slot {
+                return self.off_weight.get(place);
+            }
+        }
+        0
+    }
+}
+
+impl Places {
+    pub fn none(sizes: Sizes) -> Option<Places>
+        ensures { (places : types.places-Places) → result ≡ Some places → places.sizes ≡ sizes }
+    {
+        let different = Sets::none(sizes);
+        let different_most = Row::new(different.count, ANY, 0);
+        Some(Places {
+            sizes,
+            used: false,
+            rooms: 0,
+            buildings: 0,
+            building: Row::empty(1),
+            rooms_in: empty_lists(0, 0),
+            group_buildings: Changes::none(sizes.subgroups),
+            teacher_buildings: Changes::none(sizes.teachers),
+            group_rooms: Changes::none(sizes.subgroups),
+            teacher_rooms: Changes::none(sizes.teachers),
+            different,
+            different_most,
+            same: Sets::none(sizes),
+            slots: RoomSlots::none(sizes),
+            tags: RoomTags::none(sizes)?,
+            teachers: TeacherRooms::none(sizes),
+            least: Row::empty(ANY),
+            closed: Table2::new(0, sizes.slots, 2, 0)?,
+            involved: Row::new(sizes.acts, 2, 0),
+        })
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<Places, ReadError>
+        requires { rooms < specs.any }
+        ensures { (places : types.places-Places) → result ≡ Ok places → places.sizes ≡ sizes }
+    {
+        let buildings = from.below(ANY)?;
+        let building = from.limits(rooms, buildings + 1)?;
+        let rooms_in = rooms_in(&building, buildings);
+        let group_buildings = Changes::read(from, sizes.subgroups)?;
+        let teacher_buildings = Changes::read(from, sizes.teachers)?;
+        let group_rooms = Changes::read(from, sizes.subgroups)?;
+        let teacher_rooms = Changes::read(from, sizes.teachers)?;
+        let different = Sets::read(from, sizes)?;
+        let different_most = from.row(different.count, ANY)?;
+        let same = Sets::read(from, sizes)?;
+        let slots = RoomSlots::read(from, sizes, rooms)?;
+        let tags = RoomTags::read(from, sizes, rooms)?;
+        let teachers = TeacherRooms::read(from, sizes, rooms)?;
+        let least = from.limits(buildings, ANY)?;
+        let closed = from.table2(buildings, sizes.slots, 2)?;
+        let involved = from.row(sizes.acts, 2)?;
+        Ok(Places {
+            sizes, used: true, rooms, buildings, building, rooms_in, group_buildings, teacher_buildings, group_rooms, teacher_rooms, different,
+            different_most, same, slots, tags, teachers, least, closed, involved,
+        })
+    }
+
+    /// Whether the least number of activities of some building is limited.
+    pub fn has_least(&self) -> bool {
+        for building in 0..self.buildings {
+            if self.least.get(building) != NONE {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The rooms of each building, in ascending order.
+fn rooms_in(building: &Row, buildings: usize) -> Lists
+    requires { length building.now.items < specs.any }
+    ensures { sized.ListsOf result buildings (length building.now.items) }
+{
+    let mut lists = Lists::new(building.len());
+    for one in 0..buildings {
+        for room in 0..building.len() {
+            if building.get(room) == one {
+                lists.push(room);
+            }
+        }
+        lists.close();
+    }
+    lists
+}

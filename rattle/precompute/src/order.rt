@@ -1,13 +1,16 @@
 //! The order in which generating places the activities, and its text in `logs/initial_order.txt`.
-//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). Without grouping in the initial order, which isn't
-//! ported, an activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
+//! Original: `generate_pre.cpp`, `sortActivities` (26567 to 27401). `grouped.rt` has the grouping in
+//! the initial order. An activity's weight is its conflicts, forbidden times and how full its rooms are, made equal for activities that
 //! start together or follow each other. Those with a fixed time come first (`fixed.rt`).
 
 use crate::fixed;
+use crate::grouped;
 use crate::sort::stable_descending;
+use crate::weight::Share;
 use model::number::write_int;
 use model::rules::Rules;
 use model::text::{Text, add, text};
+use precompute_internal::log::Log;
 use precompute_internal::{Internal, Kept, Relation, Stop};
 use precompute_limits::Pair;
 use precompute_limits::days::MaxDays;
@@ -124,11 +127,20 @@ fn level(keys: &mut Vec<u64>, acts: &Vec<usize>) -> Result<(), Stop> {
     Ok(())
 }
 
-/// `copyOfInitialPermutation`.
+/// The order, `copyOfInitialPermutation`, and what it follows from: for each activity `nIncompatible`, `nMinDaysConstraintsBroken` and
+/// `fatherActivityInInitialOrder`.
+#[derive(Drop)]
+pub struct Order {
+    pub acts: Vec<usize>,
+    keys: Vec<u64>,
+    broken: Vec<Share>,
+    fathers: Vec<Option<usize>>,
+}
+
 pub fn initial_order(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, rooms: &Rooms,
-) -> Result<Vec<usize>, Stop> {
+    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, rooms: &Rooms, log: &mut Log,
+) -> Result<Order, Stop> {
     let slots = fixed::fixed_slots(internal, not_allowed)?;
     let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots, rooms)?;
     for members in &with_followers(internal, classes)?.members {
@@ -153,8 +165,18 @@ pub fn initial_order(
             level(&mut keys, &both)?;
         }
     }
+    let fathers = match &internal.grouped {
+        Some(grouped) => grouped::fathers(grouped, &fixed::with_rooms(internal, &slots, rooms, &keys)?, log)?,
+        None => Vec::new(),
+    };
     fixed::settle(internal, &slots, rooms, &mut keys)?;
-    stable_descending(&keys, &fixed::broken(internal, &slots, pairs)?)
+    let broken = fixed::broken(internal, &slots, pairs)?;
+    let ranks = fixed::ranks(&broken)?;
+    let acts = match &internal.grouped {
+        Some(_) => grouped::order(internal, &slots, rooms, &keys, &ranks, &fathers)?,
+        None => stable_descending(&keys, &ranks)?,
+    };
+    Ok(Order { acts, keys, broken, fathers })
 }
 
 fn join(to: &mut Text, items: &Vec<Text>) {
@@ -167,10 +189,10 @@ fn join(to: &mut Text, items: &Vec<Text>) {
 }
 
 /// `initialOrderOfActivities`.
-pub fn describe(rules: &Rules, internal: &Internal, order: &Vec<usize>) -> Result<Text, Stop> {
+pub fn describe(rules: &Rules, internal: &Internal, order: &Order) -> Result<Text, Stop> {
     let mut s = text(b"This is the initial evaluation order of activities computed by FET. If the generation gets stuck after a certain number of activities, please check the activity corresponding to this number+1. You might find errors in your input.\n\nThe initial order of activities (id-s):\n\n");
-    for i in 0..order.len() {
-        let Some(&a) = order.get(i) else { return Err(Stop::Internal(610)) };
+    for i in 0..order.acts.len() {
+        let Some(&a) = order.acts.get(i) else { return Err(Stop::Internal(610)) };
         let Some(internal_act) = internal.activities.get(a) else { return Err(Stop::Internal(611)) };
         let Some(act) = rules.activities.get(internal_act.source) else { return Err(Stop::Internal(612)) };
         add(&mut s, b"No: ");
@@ -201,6 +223,12 @@ pub fn describe(rules: &Rules, internal: &Internal, order: &Vec<usize>) -> Resul
         join(&mut s, &act.tags);
         add(&mut s, b", Students: ");
         join(&mut s, &act.students);
+        if internal.grouped.is_some() {
+            let (Some(&key), Some(&broken), Some(&father)) = (order.keys.get(a), order.broken.get(a), order.fathers.get(a)) else {
+                return Err(Stop::Internal(616));
+            };
+            grouped::describe(&mut s, internal, key, broken, father)?;
+        }
         add(&mut s, b"\n");
     }
     add(&mut s, b"End - the order of activities (id-s)\n");

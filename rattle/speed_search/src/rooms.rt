@@ -1,15 +1,17 @@
-//! The choice of a room: `getRoom`, `getPreferredRoom`, `getHomeRoom` and `chooseRoom` (`generate.cpp`, lines 7100 and 8520 to 8680), without
-//! virtual rooms.
+//! The choice of a room: `getRoom`, `getPreferredRoom`, `getHomeRoom` and `chooseRoom` (`generate.cpp`, lines 7100 and 8520 to 8680).
+//! `speed_rooms` looks into one room, and chooses the real rooms of a virtual one.
 
 ghost { use Rattle.table.specs as sized };
 ghost { use Rattle.generate_input.specs as given };
 
-use generate_input::chance::{choose, draw_small, skip};
+use generate_input::chance::{choose, skip};
 use generate_input::rooms::Rooms;
 use generate_input::{Problem, Sizes, Stop};
 use rng::Rng;
-use speed_board::Board;
+use speed_board::{Board, Fixed, Trial};
 use speed_board::board::NO_ROOM;
+use speed_places::{Need, keep_places};
+use speed_rooms::{Matcher, find_occupants, is_free, shuffle};
 use speed_ties::{Rank, WORST};
 use table::{ANY, Lists, Row};
 
@@ -22,30 +24,43 @@ pub struct Choice {
     best: Row,
     conflicts: Row,
     rank: Rank,
+    /// The real rooms for each of the best rooms, `most` for each, and those of the room that was taken: `realRoomsHash` and `realRoomsList`.
+    /// They only mean something for a virtual room.
+    reals: Row,
+    pub picked: Row,
+    most: usize,
+    matcher: Matcher,
     ghost fits: {
         (order.bound ≡ given.any) × (found.bound ≡ sizes.acts) × (best.bound ≡ given.any) × (conflicts.bound ≡ sizes.acts)
     },
+    ghost for_reals: { (reals.bound ≡ given.any) × (picked.bound ≡ given.any) × (matcher.sizes ≡ sizes) },
 }
 
 impl Choice {
-    pub fn new(sizes: Sizes) -> Choice
-        ensures { result.sizes ≡ sizes }
+    pub fn new(p: &Problem) -> Option<Choice>
+        ensures { (choice : types.rooms-Choice) → result ≡ Some choice → choice.sizes ≡ p.now.sizes }
     {
-        Choice {
+        let sizes = p.sizes;
+        Some(Choice {
             sizes,
             order: Row::empty(ANY),
             found: Row::empty(sizes.acts),
             best: Row::empty(ANY),
             conflicts: Row::empty(sizes.acts),
             rank: WORST,
-        }
+            reals: Row::empty(ANY),
+            picked: Row::empty(ANY),
+            most: p.extra.reals.most,
+            matcher: Matcher::new(p)?,
+        })
     }
 
     /// The room for `act` in this slot, or `NO_ROOM` if it can do without, or nothing if no room is possible. What has to go is added to `gone`.
     pub fn choose_room(
-        &mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &mut Row, level: usize, act: usize, slot: usize,
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, gone: &mut Row, level: usize, act: usize, slot: usize,
     ) -> Result<Option<usize>, Stop>
-        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (gone.old.bound ≡ p.now.sizes.acts) }
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        requires { (slot < p.now.sizes.slots) × (gone.old.bound ≡ p.now.sizes.acts) }
         ensures sizes { (self.new.sizes ≡ self.old.sizes) × (gone.new.bound ≡ gone.old.bound) }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
@@ -53,7 +68,7 @@ impl Choice {
         if rooms.wishes.start(act) < rooms.wishes.end(act) {
             let needed = self.list_preferred(rooms, rng, act);
             self.shuffle(rng);
-            let room = self.find_best(p, b, rng, gone, level, act, slot)?;
+            let room = self.find_best(p, f, b, rng, gone, level, act, slot)?;
             if needed || room.is_some() && self.rank.count == 0 {
                 return self.take(gone, room);
             }
@@ -63,7 +78,7 @@ impl Choice {
         }
         self.start();
         self.add_all(&rooms.home, act);
-        let room = self.find_best(p, b, rng, gone, level, act, slot)?;
+        let room = self.find_best(p, f, b, rng, gone, level, act, slot)?;
         if room.is_none() && skip(rooms.home_weight.get(act), rng) {
             return Ok(Some(NO_ROOM));
         }
@@ -71,16 +86,30 @@ impl Choice {
     }
 
     /// Adds what has to go for the best room at this place, and returns the room.
-    fn take(&self, gone: &mut Row, pick: Option<usize>) -> Result<Option<usize>, Stop>
-        requires { gone.old.bound ≡ self.now.sizes.acts }
-        ensures bound { gone.new.bound ≡ gone.old.bound }
+    fn take(&mut self, gone: &mut Row, pick: Option<usize>) -> Result<Option<usize>, Stop>
+        requires { gone.old.bound ≡ self.old.sizes.acts }
+        ensures bound { (gone.new.bound ≡ gone.old.bound) × (self.new.sizes ≡ self.old.sizes) }
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
         let Some(pick) = pick else {
             return Ok(None);
         };
         self.add_conflicts(gone, pick)?;
+        if self.most > 0 {
+            self.take_reals(pick);
+        }
         if pick < self.best.len() { Ok(Some(self.best.get(pick))) } else { Err(Stop::Internal(24)) }
+    }
+
+    fn take_reals(&mut self, pick: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.picked.truncate(0);
+        let start = pick.saturating_mul(self.most);
+        let end = start.saturating_add(self.most);
+        if end <= self.reals.len() {
+            append(&mut self.picked, &self.reals, start, end);
+        }
     }
 
     /// Lists the preferred rooms that the activity can have, in ascending order. A constraint below 100% doesn't always count. False if
@@ -179,13 +208,17 @@ impl Choice {
     }
 
     /// Goes through the rooms of the order, and draws one of the best ones: its place in `best`.
-    fn find_best(&mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize) -> Result<Option<usize>, Stop>
-        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+    fn find_best(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize,
+    ) -> Result<Option<usize>, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        requires { (slot < p.now.sizes.slots) × (gone.now.bound ≡ p.now.sizes.acts) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.clear();
+        let need = Need::of(p, b, gone, act)?;
         for i in 0..self.order.len() {
-            self.try_room(p, b, rng, gone, level, act, slot, i)?;
+            self.try_room(p, f, b, rng, gone, level, act, slot, &need, i)?;
         }
         if self.best.len() == 0 {
             return Ok(None);
@@ -220,14 +253,16 @@ impl Choice {
     {
         self.best.truncate(0);
         self.conflicts.truncate(0);
+        self.reals.truncate(0);
         self.rank = WORST;
     }
 
     /// Tries the room at place `i` in the order, and keeps it if it is as good as the best ones. If it is better, it drops those.
     fn try_room(
-        &mut self, p: &Problem, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize, i: usize,
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, gone: &Row, level: usize, act: usize, slot: usize, need: &Need, i: usize,
     ) -> Result<(), Stop>
-        requires { (b.now.sizes ≡ p.now.sizes) × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        requires { (slot < p.now.sizes.slots) × (gone.now.bound ≡ p.now.sizes.acts) × (need.now.acts ≡ p.now.sizes.acts) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         if i >= self.order.len() {
@@ -235,7 +270,21 @@ impl Choice {
         }
         let room = self.order.get(i);
         let span = p.duration.get(act);
-        if !is_free(&p.extra.rooms, rng, slot, span, room)? || !find_occupants(p, b, gone, &mut self.found, slot, span, room)? {
+        self.found.truncate(0);
+        if !is_free(p, rng, act, slot, room)? {
+            return Ok(());
+        }
+        let is_virtual = p.extra.reals.is_virtual(room);
+        let fits = if is_virtual {
+            self.matcher.choose(p, b, rng, gone, &mut self.found, level, act, slot, room)?
+        } else {
+            find_occupants(p, b, gone, &mut self.found, slot, span, room)?
+        };
+        if !fits {
+            return Ok(());
+        }
+        let t = Trial { level, act, day: f.day_of.get(slot), bits: f.bits(p, act, slot) };
+        if p.extra.places.used && !keep_places(p, f, b, gone, &mut self.found, rng, t, room, need)? {
             return Ok(());
         }
         let count = self.found.len();
@@ -253,6 +302,9 @@ impl Choice {
             self.clear();
         }
         self.keep(room, rank);
+        if self.most > 0 {
+            self.keep_reals();
+        }
         Ok(())
     }
 
@@ -263,6 +315,24 @@ impl Choice {
         self.rank = rank;
         self.best.push(room);
         append(&mut self.conflicts, &self.found, 0, self.found.len());
+    }
+
+    /// Keeps the real rooms that were chosen last. For a real room, or a set that the room doesn't have, they mean nothing.
+    fn keep_reals(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for set in 0..self.most {
+            self.keep_real(set);
+        }
+    }
+
+    fn keep_real(&mut self, set: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.reals.push(match self.matcher.room_of(set) {
+            Some(room) => room,
+            None => NO_ROOM,
+        });
     }
 
     /// Adds what has to go for the best room at this place.
@@ -290,51 +360,4 @@ pub fn append(to: &mut Row, from: &Row, start: usize, end: usize)
     for i in start..end {
         to.push(from.get(i));
     }
-}
-
-/// Puts a list in a random order, with a draw for each number.
-pub fn shuffle(list: &mut Row, rng: &mut Rng)
-    requires { length list.old.items < 2 ^ 32 }
-    ensures { (length list.new.items ≡ length list.old.items) × (list.new.bound ≡ list.old.bound) }
-{
-    let count = list.len();
-    for i in 0..count {
-        let more = draw_small(rng, count - i);
-        list.swap(i, i + more);
-    }
-}
-
-/// Finds what is in the room and doesn't have to go anyway. False if some of it can't move.
-fn find_occupants(p: &Problem, b: &Board, gone: &Row, found: &mut Row, slot: usize, span: usize, room: usize) -> Result<bool, Stop>
-    requires { (b.now.sizes ≡ p.now.sizes) × (found.old.bound ≡ p.now.sizes.acts) }
-    ensures { found.new.bound ≡ found.old.bound }
-{
-    found.truncate(0);
-    let mut at = slot;
-    for k in 0..span {
-        let other = b.in_room(at, room)?;
-        if other < p.sizes.acts && !gone.contains(other) {
-            if b.swapped.get(other) == 1 || p.fixed.get(other) == 1 && p.extra.rooms.fixed.get(other) == 1 {
-                return Ok(false);
-            }
-            found.insert(other);
-        }
-        at = at.saturating_add(p.sizes.days);
-    }
-    Ok(true)
-}
-
-/// Whether the room can be used in these hours. It draws a number for each hour where that isn't certain.
-fn is_free(rooms: &Rooms, rng: &mut Rng, slot: usize, span: usize, room: usize) -> Result<bool, Stop> {
-    let mut at = slot;
-    for k in 0..span {
-        if at >= rooms.sizes.slots || room >= rooms.count {
-            return Err(Stop::Internal(23));
-        }
-        if !skip(rooms.off.get(room, at), rng) {
-            return Ok(false);
-        }
-        at += rooms.sizes.days;
-    }
-    Ok(true)
 }

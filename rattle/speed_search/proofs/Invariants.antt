@@ -7,7 +7,6 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌
 from RattleGenerated.Prelude use ⊤
 from Rattle.speed_search.crate.given use
     view-impl-View-look-given,
-    rooms-is_free-given,
     rooms-impl-Choice-list_preferred-given,
     rooms-impl-Choice-add_all-given,
     rooms-impl-Choice-keep_common-given,
@@ -15,10 +14,11 @@ from Rattle.speed_search.crate.given use
     rooms-impl-Choice-sort-given,
     rooms-impl-Choice-find_best-given,
     rooms-append-given,
-    rooms-shuffle-given,
-    rooms-find_occupants-given,
     work-impl-Work-shuffle-given,
     work-impl-Level-new-given,
+    work-impl-Level-keep_reals-given,
+    rooms-impl-Choice-keep_reals-given,
+    run-real_rooms-given,
     work-impl-Level-sort-given,
     work-impl-Level-take_with-given,
     work-impl-Level-sink-given,
@@ -52,9 +52,6 @@ view-impl-View-look = record {
   loop-place-2 = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
 
-abbrev pub rooms-is_free {𝓁} : rooms-is_free-given {𝓁, _}
-rooms-is_free = record { loop-k = λ now. ⊤; }
-
 abbrev pub rooms-impl-Choice-list_preferred {𝓁} : rooms-impl-Choice-list_preferred-given {𝓁, _}
 rooms-impl-Choice-list_preferred = record { loop-place = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
@@ -78,12 +75,6 @@ rooms-impl-Choice-find_best = record { loop-i = λ now. now.self.old.sizes ≡ n
 
 abbrev pub rooms-append {𝓁} : rooms-append-given {𝓁, _}
 rooms-append = record { loop-i = λ now. now.to.old.bound ≡ now.args.to.old.bound; }
-
-abbrev pub rooms-shuffle {𝓁} : rooms-shuffle-given {𝓁, _}
-rooms-shuffle = record { loop-i = λ now. RowOf now.list.old (length now.args.list.old.items) now.args.list.old.bound; }
-
-abbrev pub rooms-find_occupants {𝓁} : rooms-find_occupants-given {𝓁, _}
-rooms-find_occupants = record { loop-k = λ now. now.found.old.bound ≡ now.args.found.old.bound; }
 
 abbrev pub work-impl-Work-shuffle {𝓁} : work-impl-Work-shuffle-given {𝓁, _}
 work-impl-Work-shuffle = record {
@@ -206,3 +197,12 @@ abbrev pub swap-impl-Work-keep_slot_kinds {𝓁} : swap-impl-Work-keep_slot_kind
 swap-impl-Work-keep_slot_kinds = record {
   loop-kind = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
 }
+
+abbrev pub work-impl-Level-keep_reals {𝓁} : work-impl-Level-keep_reals-given {𝓁, _}
+work-impl-Level-keep_reals = record { loop-i = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub rooms-impl-Choice-keep_reals {𝓁} : rooms-impl-Choice-keep_reals-given {𝓁, _}
+rooms-impl-Choice-keep_reals = record { loop-set = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub run-real_rooms {𝓁} : run-real_rooms-given {𝓁, _}
+run-real_rooms = record { loop-place = λ now. ⊤; }

@@ -1,0 +1,135 @@
+//! How often teachers and students can change building or room.
+//! Original: `generate_pre.cpp`, `computeMaxBuildingChangesPerWeekForStudents` and the fifteen others with such names (lines 23478 to 24745).
+
+use crate::warn;
+use model::text::{Text, add, fill, text};
+use precompute_internal::log::Log;
+use precompute_internal::places::{Changes, Per, Place};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_weeks::{Interval, count, none, places};
+
+/// The limits of each teacher or subgroup, -1 for none.
+#[derive(Drop)]
+pub struct Limits {
+    pub week: Vec<i32>,
+    pub day: Vec<i32>,
+    /// The most in some hours of a day, without repeats.
+    pub within: Vec<Vec<Interval>>,
+    /// The least hours without a building or room between two different ones.
+    pub gaps: Vec<i32>,
+}
+
+const UNDER: &[u8] = b"Cannot optimize, because there is a space constraint %1 with weight under 100%. Please correct and try again";
+
+fn message(c: &Changes) -> Text {
+    let who: &[u8] = match (c.teachers, c.who.is_some()) {
+        (true, true) => b"teacher ",
+        (true, false) => b"teachers ",
+        (false, true) => b"students set ",
+        (false, false) => b"students ",
+    };
+    let what: &[u8] = if c.rooms { b"room changes" } else { b"building changes" };
+    let (before, after): (&[u8], &[u8]) = match c.per {
+        Per::Week => (b"max ", b" per week"),
+        Per::Day => (b"max ", b" per day"),
+        Per::Interval(_, _) => (b"max ", b" per day in hourly interval"),
+        Per::Gaps => (b"min gaps between ", b""),
+    };
+    let mut of = text(who);
+    for part in [before, what, after] {
+        add(&mut of, part);
+    }
+    fill(UNDER, &[&of])
+}
+
+impl Limits {
+    fn none(n: usize) -> Limits {
+        let mut within = Vec::new();
+        for _ in 0..n {
+            within.push(Vec::new());
+        }
+        Limits { week: none(n), day: none(n), within, gaps: none(n) }
+    }
+
+    /// For each one 0 if there is a limit, else -1.
+    pub fn needed(&self) -> Vec<i32> {
+        let mut out = Vec::new();
+        for i in 0..self.within.len() {
+            let mut any = self.within[i].len() > 0;
+            for limits in [&self.week, &self.day, &self.gaps] {
+                if let Some(&limit) = limits.get(i) {
+                    any = any || limit >= 0;
+                }
+            }
+            out.push(if any { 0 } else { -1 });
+        }
+        out
+    }
+
+    fn add(&mut self, i: usize, c: &Changes) -> Result<(), Stop> {
+        let limits = match c.per {
+            Per::Interval(start, end) => {
+                let Some(list) = self.within.get_mut(i) else { return Err(Stop::Internal(1801)) };
+                add_new(list, Interval { most: c.limit, start, end });
+                return Ok(());
+            }
+            Per::Week => &mut self.week,
+            Per::Day => &mut self.day,
+            Per::Gaps => &mut self.gaps,
+        };
+        let Some(limit) = limits.get_mut(i) else { return Err(Stop::Internal(1802)) };
+        let stricter = match c.per {
+            Per::Gaps => c.limit > *limit,
+            _ => c.limit < *limit,
+        };
+        if *limit < 0 || stricter {
+            *limit = c.limit;
+        }
+        Ok(())
+    }
+}
+
+fn add_new(list: &mut Vec<Interval>, new: Interval) {
+    for old in list.iter() {
+        if old.most == new.most && old.start == new.start && old.end == new.end {
+            return;
+        }
+    }
+    list.push(new);
+}
+
+fn step(per: Per) -> usize {
+    match per {
+        Per::Week => 0,
+        Per::Day => 1,
+        Per::Interval(_, _) => 2,
+        Per::Gaps => 3,
+    }
+}
+
+/// Those of buildings or of rooms, for teachers or for students. The original has a step for each kind, and stops after the first with messages.
+pub fn changes(internal: &Internal, rooms: bool, teachers: bool, log: &mut Log) -> Result<Limits, Stop> {
+    let n = count(internal, teachers);
+    let mut out = Limits::none(n);
+    for kind in 0..4 {
+        let mut ok = true;
+        for used in &internal.space {
+            let Kept::Place(Place::Changes(c)) = &used.kept else { continue };
+            if c.rooms != rooms || c.teachers != teachers || step(c.per) != kind {
+                continue;
+            }
+            if used.weight as i64 != FULL {
+                ok = false;
+                warn(log, message(c));
+            }
+            for &i in &places(&c.who, n) {
+                out.add(i, c)?;
+            }
+        }
+        if !ok {
+            return Err(Stop::Refused);
+        }
+    }
+    Ok(out)
+}

@@ -10,7 +10,9 @@
 pub mod dump;
 mod fixed;
 mod front;
+mod grouped;
 mod order;
+pub mod places;
 mod slots;
 mod sort;
 pub mod weight;
@@ -94,6 +96,8 @@ pub struct Dense {
     /// The constraints about chosen slots.
     pub chosen: Chosen,
     pub rooms: Rooms,
+    /// The other constraints about rooms and buildings.
+    pub places: places::Places,
     /// For each day, for each hour; then also for each teacher or subgroup first.
     pub breaks: Vec<Vec<bool>>,
     pub teacher_off: Vec<Vec<Vec<bool>>>,
@@ -190,8 +194,10 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let teacher_ordered = ordered(internal, true, log)?;
     let subgroup_between = between(internal, false, log)?;
     let teacher_between = between(internal, true, log)?;
+    let shared = places::shared(rules, internal, log)?;
     front::basic_space(internal, log)?;
     let rooms = wishes::rooms(rules, internal, log)?;
+    let places = places::places(rules, internal, shared, &rooms, &off.breaks, log)?;
     wishes::check_hours(rules, internal, &off.breaks, &rooms, log)?;
     contradictions::check(internal, &min_hours, &teacher_max, &subgroup_max, &teacher_hours, &subgroup_hours, log)?;
     tags::check_min_and_max(internal, &teacher_tag_min, &teacher_tag_max.0, &subgroup_tag_min, &subgroup_tag_max.0, log)?;
@@ -204,10 +210,11 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     let chosen = chosen(internal)?;
     // Two limits compress to the first if there is one, so the first says whether there is any.
     let (subgroup_counted, subgroups_of) =
-        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1, &subgroup_weeks.needed(), &subgroup_tags.needed, &chosen.needed(false)?], &min_hours.subgroup_weight)?;
+        students::counted(internal, &students, &[&subgroup_max.max1, &subgroup_run.max1, &subgroup_weeks.needed(), &subgroup_tags.needed, &chosen.needed(false)?, &places.needed(false)], &min_hours.subgroup_weight)?;
     let (teacher_counted, counted_of) =
-        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed(), &teacher_tags.needed, &chosen.needed(true)?])?;
-    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms)?;
+        hours::counted_teachers(internal, &gaps_weight, &[&gaps_daily, &min_hours.teacher_min, &teacher_max.max1, &teacher_run.max1, &teacher_weeks.needed(), &teacher_tags.needed, &chosen.needed(true)?, &places.needed(true)])?;
+    fixed::check(rules, internal, &off.not_allowed, log)?;
+    let order = order::initial_order(internal, &off.not_allowed, &max_days, &students_days, &classes, &conflicts, &min_pairs, &rooms, log)?;
     let mut edges = Vec::new();
     for edge in [Edge::BeginsStudents, Edge::BeginsTeachers, Edge::EndsTeachers, Edge::EitherStudents, Edge::EitherTeachers] {
         edges.push(ends::edge(internal, edge)?);
@@ -215,13 +222,17 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
     if teacher_max.under_full || subgroup_max.under_full {
         under_full_warning(log);
     }
+    if let Some(grouped) = &internal.grouped {
+        grouped::warn(grouped, log);
+    }
+    fixed::warn_of_real(internal, &off.not_allowed, &rooms, log)?;
     let initial_order = order::describe(rules, internal, &order)?;
     Ok(Dense {
         days: internal.days,
         hours: internal.hours,
         teachers: internal.teachers,
         subgroups: internal.students.subgroups.len(),
-        order,
+        order: order.acts,
         not_allowed: off.not_allowed,
         min_groups,
         min_pairs,
@@ -256,6 +267,7 @@ pub fn compute(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Dens
         tag_sets,
         chosen,
         rooms,
+        places,
         breaks: off.breaks,
         teacher_off: off.teacher_off,
         subgroup_off: off.subgroup_off,

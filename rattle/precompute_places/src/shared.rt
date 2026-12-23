@@ -1,0 +1,112 @@
+//! Activities that share rooms, and activity tags in rooms.
+//! Original: `generate_pre.cpp`, `computeActivitiesOccupyMaxDifferentRooms` (line 22141), `computeActivitiesSameRoomIfConsecutive` (22184) and
+//! `computeRoomsMaxActivityTagsFromSet` (25539), which takes any weight for 100%.
+
+use crate::warn;
+use model::number::write_int;
+use model::rules::Rules;
+use model::text::{Text, add, fill, text};
+use precompute_internal::log::Log;
+use precompute_internal::places::Place;
+use precompute_internal::real::is_misused;
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+
+const DIFFERENT: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'activities occupy max different rooms' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const SAME: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'activities same room if consecutive' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const TWO_TAGS: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type %2 - please correct this.";
+
+/// Sets of activities that use at most so many rooms, each with that number.
+pub fn different_rooms(internal: &Internal, log: &mut Log) -> Result<Vec<(Vec<usize>, i32)>, Stop> {
+    let mut out = Vec::new();
+    let mut ok = true;
+    for used in &internal.space {
+        let Kept::Place(Place::DifferentRooms(acts, most)) = &used.kept else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, text(DIFFERENT));
+        }
+        out.push((acts.clone(), *most));
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// Sets of activities that have the same room if one follows the other.
+pub fn same_room(internal: &Internal, log: &mut Log) -> Result<Vec<Vec<usize>>, Stop> {
+    let mut out = Vec::new();
+    let mut ok = true;
+    for used in &internal.space {
+        let Kept::Place(Place::SameRoom(acts)) = &used.kept else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            warn(log, text(SAME));
+        }
+        out.push(acts.clone());
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// The most tags of a set in one room or, with `None`, in each, on a day or else in the week.
+#[derive(Drop)]
+pub struct TagLimit {
+    pub room: Option<usize>,
+    pub week: bool,
+    pub tags: Vec<usize>,
+    pub most: i32,
+}
+
+pub fn tags(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Vec<TagLimit>, Stop> {
+    let mut out = Vec::new();
+    let mut ok = true;
+    for used in &internal.space {
+        let Kept::Place(Place::Tags(room, week, tags, most)) = &used.kept else { continue };
+        for act in &internal.activities {
+            if has_two(&act.tags, tags) {
+                ok = false;
+                warn(log, fill(TWO_TAGS, &[&write_int(act.id), &name_of(room, *week)]));
+            }
+        }
+        let only = match room {
+            Some((_, room)) => Some(*room),
+            None => None,
+        };
+        out.push(TagLimit { room: only, week: *week, tags: tags.clone(), most: *most });
+    }
+    for room in 0..internal.real.len() {
+        for week in [false, true] {
+            let what: &[u8] = if week { b"max activity tags per week from set" } else { b"max activity tags per day from set" };
+            ok = !is_misused(rules, internal, room, count_for(&out, room, week), what, log) && ok;
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+fn count_for(limits: &Vec<TagLimit>, room: usize, week: bool) -> usize {
+    let mut count: usize = 0;
+    for limit in limits {
+        if limit.week == week && (limit.room.is_none() || limit.room == Some(room)) {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+fn name_of(room: &Option<(Text, usize)>, week: bool) -> Text {
+    let mut out = text(b"rooms");
+    if let Some((name, _)) = room {
+        out = text(b"room ");
+        add(&mut out, name);
+    }
+    add(&mut out, if week { b" max activity tags per week from set" } else { b" max activity tags per day from set" });
+    out
+}
+
+fn has_two(own: &Vec<usize>, tags: &Vec<usize>) -> bool {
+    let mut count: usize = 0;
+    for tag in own {
+        if tags.contains(tag) {
+            count = count.saturating_add(1);
+        }
+    }
+    count >= 2
+}

@@ -3,9 +3,11 @@
 //! `ConstraintActivityPreferredRoom` and `...Rooms`, `ConstraintSubjectPreferredRoom` and `...Rooms`,
 //! `ConstraintSubjectActivityTagPreferredRoom` and `...Rooms`, `ConstraintActivityTagPreferredRoom` and `...Rooms`,
 //! `ConstraintStudentsSetHomeRoom` and `...Rooms`, and `ConstraintTeacherHomeRoom` and `...Rooms`.
+//! The other constraints about rooms are in `places.rt`.
 //! `model_check` accepts only rooms that exist, and only days and hours inside the week, so the original's messages about others can't happen.
 
 use crate::constraints::{Kept, int, name, slots, texts};
+use crate::tagged::add_in_order;
 use crate::{Internal, Stop};
 use model::names::Names;
 use model::rules::{Activity, Constraint, Rules};
@@ -60,7 +62,7 @@ pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
     }
 }
 
-fn find(rooms: &Names, room: &Text) -> Result<usize, Stop> {
+pub fn find(rooms: &Names, room: &Text) -> Result<usize, Stop> {
     match rooms.find(room) {
         Some(r) => Ok(r),
         None => Err(Stop::Internal(821)),
@@ -110,10 +112,12 @@ pub fn kept(rules: &Rules, rooms: &Names, internal: &Internal, c: &Constraint) -
         return Ok(Kept::RoomOff(find(rooms, name(c, 0)?)?, times));
     }
     let mut acts = Vec::new();
+    let mut real = Vec::new();
     if let About::Activity = about {
-        // The original's checks of real rooms need a virtual room.
-        if !several && texts(c, 2)?.len() > 0 {
-            return Err(Stop::NotSupported(text(b"a preferred room with real rooms")));
+        if !several {
+            for of in texts(c, 2)? {
+                add_in_order(&mut real, find(rooms, of)?);
+            }
         }
         let Some(a) = internal.active.find(int(c, 0)?) else { return Err(Stop::Internal(824)) };
         acts.push(a);
@@ -130,6 +134,6 @@ pub fn kept(rules: &Rules, rooms: &Names, internal: &Internal, c: &Constraint) -
     Ok(match about {
         About::Students => Kept::HomeRooms(true, text(name(c, 0)?), acts, own),
         About::Teacher => Kept::HomeRooms(false, text(name(c, 0)?), acts, own),
-        _ => Kept::PreferredRooms(acts, own),
+        _ => Kept::PreferredRooms(acts, own, real),
     })
 }

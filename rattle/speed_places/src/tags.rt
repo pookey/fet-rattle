@@ -1,0 +1,54 @@
+//! The most activity tags of a set in a room, in a day or in the week. Original: `checkRoomMaxActivityTagsPerDayFromSet` (line 6064) and
+//! `checkRoomMaxActivityTagsPerWeekFromSet` (line 6753).
+
+use crate::groups::{Groups, add_group};
+use crate::lists::list_room;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Trial};
+use table::Row;
+
+/// First the limits for a day, then those for the week.
+pub fn limit_tags(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    Ok(limit_all(p, b, gone, found, rng, t, room, 0)? && limit_all(p, b, gone, found, rng, t, room, 1)?)
+}
+
+fn limit_all(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, week: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let tags = &p.extra.places.tags;
+    for place in tags.of.start(room)..tags.of.end(room) {
+        let k = tags.of.get(place);
+        if tags.week.get(k) == week && tags.label.get(k, t.act) != 0 && !limit_one(p, b, gone, found, rng, t, room, k)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn limit_one(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (k < p.now.extra.places.tags.count) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let tags = &p.extra.places.tags;
+    let (first, last) = if tags.week.get(k) == 1 { (0, p.sizes.days) } else { (t.day, t.day + 1) };
+    let list = list_room(p, b, gone, found, room, first, last)?;
+    let own = tags.label.get(k, t.act);
+    let mut groups = Groups::new(p.sizes.acts, own);
+    for i in 0..list.len() {
+        let act = list.get(i);
+        let tag = tags.label.get(k, act);
+        if tag == own {
+            return Ok(true);
+        }
+        if tag != 0 {
+            groups.add(act, tag, true);
+        }
+    }
+    let limit = tags.limit.get(k);
+    Ok(add_group(groups.empty_one(p, b, rng, t.level, limit, limit > 2)?, found))
+}

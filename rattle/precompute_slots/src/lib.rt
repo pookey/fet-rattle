@@ -10,4 +10,4 @@ mod check;
 mod table;
 
 pub use check::{Side, check};
-pub use table::{Chosen, Item, chosen};
+pub use table::{Chosen, Item, chosen, for_rooms};

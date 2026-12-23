@@ -1,7 +1,7 @@
 //! What has to be timetabled, as `generate` gets it from `generate_pre.cpp`. Everything has a number in place of its name.
 //!
 //! A weight is 0 if there is no constraint, `ALWAYS` if it always holds, and else 1 more than the number that a random number
-//! is compared with. `oracle/trial/trial.inc` writes this file, in versions 2 to 12; `extra.rt` reads what the later ones add.
+//! is compared with. `oracle/trial/trial.inc` writes this file, in versions 2 to 13; `extra.rt` reads what the later ones add.
 
 ghost { use Rattle.table.specs as sized };
 
@@ -61,6 +61,34 @@ pub struct Problem {
     ghost for_extra: { extra.sizes ≡ sizes },
 }
 
+/// The constraints of minimum days of a problem, read on their own for the same reason as `Last`.
+#[derive(Drop)]
+struct Pairs {
+    sizes: Sizes,
+    groups: Lists,
+    pairs: Lists,
+    days: Row,
+    weight: Row,
+    joined: Row,
+    group: Row,
+    ghost fits: { specs.PairsFit sizes groups pairs days weight joined group },
+}
+
+impl Pairs {
+    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Pairs, ReadError>
+        ensures { (all : types.problem-Pairs) → result ≡ Ok all → all.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let groups = from.lists(count, sizes.acts)?;
+        let pairs = from.lists(sizes.acts, sizes.acts)?;
+        let days = from.row(pairs.total(), ANY)?;
+        let weight = from.row(pairs.total(), ANY)?;
+        let joined = from.row(pairs.total(), 2)?;
+        let group = from.row(pairs.total(), count)?;
+        Ok(Pairs { sizes, groups, pairs, days, weight, joined, group })
+    }
+}
+
 /// The last tables of a problem, which are read on their own to keep the proofs small.
 #[derive(Drop)]
 struct Last {
@@ -97,7 +125,7 @@ impl Last {
 impl Problem {
     pub fn read(from: &mut Numbers) -> Result<Problem, ReadError> {
         let version = from.next()?;
-        if version < 2 || version > 12 {
+        if version < 2 || version > 14 {
             return Err(ReadError::OtherFormat);
         }
         let days = from.next()?;
@@ -114,13 +142,7 @@ impl Problem {
         let teachers_of = from.lists(sizes.acts, sizes.teachers)?;
         let subgroups_of = from.lists(sizes.acts, sizes.subgroups)?;
         let counted_of = from.lists(sizes.acts, sizes.teachers)?;
-        let group_count = from.below(ANY)?;
-        let groups = from.lists(group_count, sizes.acts)?;
-        let pairs = from.lists(sizes.acts, sizes.acts)?;
-        let pair_days = from.row(pairs.total(), ANY)?;
-        let pair_weight = from.row(pairs.total(), ANY)?;
-        let pair_joined = from.row(pairs.total(), 2)?;
-        let pair_group = from.row(pairs.total(), group_count)?;
+        let two = Pairs::read(from, sizes)?;
         let not_allowed = from.table2(sizes.acts, sizes.slots, ANY)?;
         let fixed = fixed(&sizes, &not_allowed);
         let last = Last::read(from, sizes, version)?;
@@ -128,8 +150,8 @@ impl Problem {
             return Err(ReadError::OtherFormat);
         }
         Ok(Problem {
-            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, fixed, groups, pairs, pair_days, pair_weight,
-            pair_joined, pair_group, gap_weight: last.gap_weight, gap_limit: last.gap_limit, teacher_hours: last.teacher_hours,
+            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, fixed, groups: two.groups, pairs: two.pairs,
+            pair_days: two.days, pair_weight: two.weight, pair_joined: two.joined, pair_group: two.group, gap_weight: last.gap_weight, gap_limit: last.gap_limit, teacher_hours: last.teacher_hours,
             is_counted: last.is_counted, breaks: last.breaks, teacher_off: last.teacher_off, subgroup_off: last.subgroup_off, extra: last.extra,
         })
     }

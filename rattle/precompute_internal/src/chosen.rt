@@ -1,5 +1,6 @@
 //! Constraints about chosen slots of the week: pairs of slots or sets of them of which only one can be used, the most sets that can be used, single
 //! gaps, and how many activities, activity tags or students are in the slots.
+//! Those about pairs or the most sets also exist for rooms, as space constraints: `spaceconstraint.cpp`.
 //! Original: `timeconstraint.cpp`, `computeInternalStructure` of `ConstraintTeacherPairOfMutuallyExclusiveTimeSlots` and of the other constraints of
 //! `TYPES`. The messages are those of `model_schema`.
 
@@ -7,7 +8,7 @@ use crate::constraints::{Kept, flag, int, ints, name, slots, texts};
 use crate::log::Log;
 use crate::tagged::add_in_order;
 use crate::{Internal, Stop};
-use model::names::Names;
+use crate::places::Known;
 use model::number::digits;
 use model::rules::{Constraint, Rules, Slot, Value};
 use model::text::{Text, fill, same, text};
@@ -40,6 +41,8 @@ pub enum Whose {
     /// The name of the teacher or set, and the teachers or subgroups. `None` for all.
     Teachers(Option<(Text, Vec<usize>)>),
     Students(Option<(Text, Vec<usize>)>),
+    /// The room, or `None` for all.
+    Rooms(Option<usize>),
 }
 
 /// One such constraint.
@@ -64,9 +67,11 @@ enum Who {
     Teachers,
     Set,
     Students,
+    Room,
+    Rooms,
 }
 
-const TYPES: [(&[u8], Who, Rule); 29] = [
+const TYPES: [(&[u8], Who, Rule); 35] = [
     (b"TeacherPairOfMutuallyExclusiveTimeSlots", Who::Teacher, Rule::PairOfSlots),
     (b"TeachersPairOfMutuallyExclusiveTimeSlots", Who::Teachers, Rule::PairOfSlots),
     (b"StudentsSetPairOfMutuallyExclusiveTimeSlots", Who::Set, Rule::PairOfSlots),
@@ -96,6 +101,12 @@ const TYPES: [(&[u8], Who, Rule); 29] = [
     (b"ActivitiesMaxTotalNumberOfStudentsInSelectedTimeSlots", Who::Activities, Rule::MaxStudents),
     (b"ActivitiesOccupyMinTimeSlotsFromSelection", Who::Activities, Rule::MinSlots),
     (b"ActivitiesMinSimultaneousInSelectedTimeSlots", Who::Activities, Rule::MinTogether),
+    (b"RoomPairOfMutuallyExclusiveTimeSlots", Who::Room, Rule::PairOfSlots),
+    (b"RoomsPairOfMutuallyExclusiveTimeSlots", Who::Rooms, Rule::PairOfSlots),
+    (b"RoomPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Room, Rule::PairOfSets),
+    (b"RoomsPairOfMutuallyExclusiveSetsOfTimeSlots", Who::Rooms, Rule::PairOfSets),
+    (b"RoomOccupiesMaxSetsOfTimeSlotsFromSelection", Who::Room, Rule::MaxSets),
+    (b"RoomsOccupyMaxSetsOfTimeSlotsFromSelection", Who::Rooms, Rule::MaxSets),
 ];
 
 fn shape(c: &Constraint) -> Option<(Who, Rule)> {
@@ -108,8 +119,17 @@ fn shape(c: &Constraint) -> Option<(Who, Rule)> {
     None
 }
 
+/// Whether it is one of the time constraints of `TYPES`.
 pub fn is_about_slots(c: &Constraint) -> bool {
-    shape(c).is_some()
+    shape(c).is_some() && !is_about_a_room(c)
+}
+
+/// Whether it is one of the space constraints of `TYPES`.
+pub fn is_about_a_room(c: &Constraint) -> bool {
+    match shape(c) {
+        Some((Who::Room | Who::Rooms, _)) => true,
+        _ => false,
+    }
 }
 
 /// Whether the constraint is about activities, and none of them is active: `hasInactiveActivities`.
@@ -124,7 +144,7 @@ pub fn has_inactive(internal: &Internal, c: &Constraint) -> Result<bool, Stop> {
 }
 
 /// Gives the original's message with this name in `model_schema`, with the numbers or names and then the description of the constraint.
-fn complain(rules: &Rules, c: &Constraint, which: &[u8], first: &[u8], second: &[u8], log: &mut Log) -> Result<(), Stop> {
+pub fn complain(rules: &Rules, c: &Constraint, which: &[u8], first: &[u8], second: &[u8], log: &mut Log) -> Result<(), Stop> {
     let Some(k) = kind(c.kind) else { return Err(Stop::Internal(60)) };
     let description = model_describe::long(rules, c);
     for failure in k.failures {
@@ -144,11 +164,11 @@ fn complain(rules: &Rules, c: &Constraint, which: &[u8], first: &[u8], second: &
 }
 
 /// What a constraint of `TYPES` says, or `None` after the original's message if it is wrong.
-pub fn kept(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
+pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, log: &mut Log) -> Result<Option<Kept>, Stop> {
     let Some((who, rule)) = shape(c) else { return Err(Stop::Internal(62)) };
-    let Some(whose) = whose(rules, teachers, internal, c, who, rule, log)? else { return Ok(None) };
+    let Some(whose) = whose(rules, known, internal, c, who, rule, log)? else { return Ok(None) };
     let first: usize = match who {
-        Who::Teachers | Who::Students => 0,
+        Who::Teachers | Who::Students | Who::Rooms => 0,
         _ => 1,
     };
     let next = first.saturating_add(1);
@@ -201,14 +221,16 @@ fn is_early(rule: Rule) -> bool {
     }
 }
 
-fn whose(rules: &Rules, teachers: &Names, internal: &Internal, c: &Constraint, who: Who, rule: Rule, log: &mut Log) -> Result<Option<Whose>, Stop> {
+fn whose(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, who: Who, rule: Rule, log: &mut Log) -> Result<Option<Whose>, Stop> {
     Ok(match who {
         Who::Teachers => Some(Whose::Teachers(None)),
         Who::Students => Some(Whose::Students(None)),
+        Who::Rooms => Some(Whose::Rooms(None)),
+        Who::Room => Some(Whose::Rooms(Some(crate::rooms::find(known.rooms, name(c, 0)?)?))),
         Who::Teacher => {
             let of = name(c, 0)?;
             // The original asserts that the teacher exists, or has a message. Reading the file finds it out before.
-            let Some(teacher) = teachers.find(of) else { return Err(Stop::Internal(63)) };
+            let Some(teacher) = known.teachers.find(of) else { return Err(Stop::Internal(63)) };
             let mut one = Vec::new();
             one.push(teacher);
             Some(Whose::Teachers(Some((of.clone(), one))))

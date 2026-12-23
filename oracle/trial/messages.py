@@ -527,6 +527,192 @@ def slot_cases(c):
     case('tags-empty', [tags(['A0', 'A1', 'A2'], 1, [])])
 
 
+def place_cases(c):
+    """Constraints about rooms and buildings: the weights, who and what they name, and more than fits in the rooms."""
+    acts = [tagged(a, *names) for a, names in zip(base_acts(), (['A2'], ['A2'], ['A2'], ['A0'], ['A1'], ['A0', 'A3'], ['A0']))]
+    ids = [int(re.search('<Id>(.*?)</Id>', a).group(1)) for a in acts]
+    houses = '<Buildings_List>%s</Buildings_List>' % ''.join('<Building><Name>H%d</Name><Comments></Comments></Building>' % b for b in range(3))
+    number = lambda field, n: '<%s>%d</%s>' % (field, n, field)
+    in_room = lambda r: '<Room>%s</Room>' % r
+    keep = lambda flag: '<Keep_Same_Room_In_A_Building>%s</Keep_Same_Room_In_A_Building>' % str(flag).lower()
+
+    def case(name, space, time=(), of=acts, own='001122'):
+        """`own` gives the building of each room, `-` for none."""
+        rooms = ROOMS
+        for r, house in enumerate(own):
+            if house != '-':
+                rooms = rooms.replace('<Name>R%d</Name><Building></Building>' % r, '<Name>R%d</Name><Building>H%s</Building>' % (r, house))
+        c['place-' + name] = school(of + [activity(99, 'T1', 'C1', active=False)], [basic_time()] + list(time), [basic_space()] + space,
+                                    rooms=rooms).replace('<Buildings_List></Buildings_List>', houses)
+
+    for what in ('Building', 'Room'):
+        fields = {'Max%sChangesPerWeek': number('Max_%s_Changes_Per_Week' % what, 3), 'Max%sChangesPerDay': number('Max_%s_Changes_Per_Day' % what, 2),
+                  'Max%sChangesPerDayInInterval': between(1, 4, 'Max_%s_Changes_Per_Day' % what, 1),
+                  'MinGapsBetween%sChanges': number('Min_Gaps_Between_%s_Changes' % what, 1)}
+        for i, (name, inner) in enumerate(fields.items()):
+            for w in (100, 95):
+                case('%s-%d-%d' % (what.lower(), i, w), [
+                    relation(whose + name % what, ('<%s>%s</%s>' % (tag, who, tag) if who else '') + inner, w)
+                    for whose, tag, who in (('Teacher', 'Teacher', 'T1'), ('Teachers', '', ''), ('StudentsSet', 'Students', 'C1b'), ('Students', '', ''))])
+    different = lambda n, own=ids, w=100: relation('ActivitiesOccupyMaxDifferentRooms', id_list(own) + number('Max_Number_of_Different_Rooms', n), w)
+    follow_on = lambda own=ids, w=100: relation('ActivitiesSameRoomIfConsecutive', id_list(own), w)
+    for w in (100, 60):
+        case('different-%d' % w, [different(2, w=w), different(1, ids[2:5], w)])
+        case('same-%d' % w, [follow_on(w=w), follow_on(ids[1:3], w)])
+        off = lambda t, r, at: relation('TeacherRoomNotAvailableTimes', '<Teacher>%s</Teacher>' % t + in_room(r) + number(
+            'Number_of_Not_Available_Times', len(at)) + times('Not_Available_Time', at), w)
+        case('off-%d' % w, [off('T0', 'R1', [(0, 0), (1, 1)]), off('T0', 'R1', [(0, 0)]), off('T1', 'R0', [])])
+        most = lambda n, r=None, same=False: relation('RoomMaxActivitiesPerTeacher' if r else 'RoomsMaxActivitiesPerTeacher', (
+            in_room(r) if r else '') + number('Max_Activities_Per_Teacher', n) + keep(same), w)
+        case('most-%d' % w, [most(3), most(2, 'R1', True), most(4, 'R1'), most(2, 'R2')])
+        case('most-all-%d' % w, [most(2)])
+        own = lambda t, r, n, same=False: relation('TeacherMaxActivitiesInRoom', '<Teacher>%s</Teacher>' % t + in_room(r) + number(
+            'Max_Activities_In_Room', n) + keep(same), w)
+        case('own-%d' % w, [own('T0', 'R0', 2), own('T0', 'R0', 1, True), own('T1', 'R3', 3, True)])
+        for per in ('Day', 'Week'):
+            tags = lambda names, n, r=None: relation(('Room' if r else 'Rooms') + 'MaxActivityTagsPer%sFromSet' % per, (in_room(r) if r else '') + number(
+                'Number_of_Activity_Tags', len(names)) + ''.join(tag(a) for a in names) + number('Maximum_Allowed_Activity_Tags', n), w)
+            case('tags-%s-%d' % (per, w), [tags(['A0', 'A1', 'A2'], 2), tags(['A2', 'A0'], 1, 'R1')])
+            case('tags-many-%s-%d' % (per, w), [tags(['A0', 'A3', 'A1'], 1), tags(['A3', 'A0'], 1, 'R1')])
+    case('inactive', [different(1, [99, ids[0]]), different(1, [99, ids[0], ids[1]]), follow_on([99, ids[0]]), follow_on([99, ids[0], ids[1]])])
+
+    least = lambda n, b=None, w=100: relation('BuildingMinActivitiesInEachAvailableTimeSlot' if b else 'BuildingsMinActivitiesInEachAvailableTimeSlot', (
+        '<Building>%s</Building>' % b if b else '') + number('Min_Activities', n), w)
+    roomy = [activity_room(i, ['R%d' % r for r in range(4)]) for i in ids]
+    slots = [(d, h) for d in range(len(DAYS)) for h in range(len(HOURS))]
+    shut = lambda some, open_, w=100: [room_off('R%d' % r, [at for at in slots if at not in open_], w) for r in some]
+    three = [(0, 0), (1, 1), (2, 2)]
+    case('least', roomy + shut([0, 1], three) + [least(1, 'H0')])
+    case('least-weights', roomy + shut([0, 1], three) + [least(1, 'H0', 90), least(1, 'H0', 80), least(1, w=70)])
+    case('least-hours', roomy + [least(1, 'H0'), least(2, 'H1')])
+    case('least-hours-all', roomy + [least(1)])
+    case('least-in-all', [activity_room(i, ['R1', 'R2']) for i in ids] + shut([0, 1], three + [(3, 3), (4, 4)]) + shut([2, 3], three + [(3, 3), (4, 4)])
+         + [least(1, 'H0'), least(1, 'H1')])
+    case('least-no-house', roomy + shut([0, 1], three) + [least(1, 'H0')], own='0-11-2')
+    case('least-no-rooms', roomy[1:] + [activity_room(ids[0], ['R0', 'R1'], 99)] + shut([0, 1], three) + [least(1, 'H0')])
+    case('least-no-wish', shut([0, 1], three) + [least(1, 'H0')])
+    case('least-few-rooms', roomy + shut([0, 1], three[:2]) + [least(3, 'H0')])
+    case('least-few-open', roomy + shut([0], three[:2]) + shut([1], three[1:]) + [least(2, 'H0')])
+    case('least-weak-shut', roomy + shut([0, 1], three, 99) + [least(1, 'H0')])
+    case('least-breaks', roomy + [least(1, 'H0')], [breaks([at for at in slots if at not in three])])
+    case('least-order', roomy + shut([0, 1], three) + [least(1, 'H0'), activity_room(ids[1], ['R2']), activity_room(ids[2], 'R4')])
+
+
+def virtual_cases(c):
+    """Virtual rooms: their sets, constraints that they can't have, and the real rooms that an activity should have."""
+    acts = [tagged(a, 'A%d' % (i % 3)) for i, a in enumerate(base_acts())]
+    number = lambda field, n: '<%s>%d</%s>' % (field, n, field)
+    in_room = lambda r: '<Room>%s</Room>' % r
+    keep = '<Keep_Same_Room_In_A_Building>true</Keep_Same_Room_In_A_Building>'
+    houses = '<Buildings_List><Building><Name>H0</Name><Comments></Comments></Building></Buildings_List>'
+    good = {'R0': ['R2 R3', 'R3 R4'], 'R1': ['R4', 'R2', 'R3 R4 R2']}
+
+    def case(name, sets, space=(), time=(), house=None):
+        """`sets` gives the virtual rooms their sets, each as names with spaces."""
+        rooms = ROOMS
+        for room, own in sets.items():
+            old = rooms[rooms.index('<Room><Name>%s<' % room):]
+            old = old[:old.index('</Room>')]
+            rooms = rooms.replace(old, old.replace('<Virtual>false</Virtual>', '<Virtual>true</Virtual>' + number('Number_of_Sets_of_Real_Rooms', len(own)) + ''.join(
+                '<Set_of_Real_Rooms>%s%s</Set_of_Real_Rooms>' % (number('Number_of_Real_Rooms', len(one.split())), ''.join(
+                    '<Real_Room>%s</Real_Room>' % r for r in one.split())) for one in own)))
+        if house:
+            rooms = rooms.replace('<Name>%s</Name><Building></Building>' % house, '<Name>%s</Name><Building>H0</Building>' % house)
+        c['virtual-' + name] = school(acts, [basic_time()] + list(time), [basic_space()] + list(space), rooms=rooms).replace(
+            '<Buildings_List></Buildings_List>', houses)
+
+    some = [activity_room(1, 'R0'), activity_room(4, ['R1', 'R2']), activity_room(5, ['R0', 'R1'], 90)]
+    case('good', good, some)
+    case('unused', good)
+    case('no-sets', {'R0': []}, some)
+    case('one-set', {'R0': good['R0'], 'R1': ['R2 R3']}, some)
+    case('empty-set', {'R1': ['R2', '', 'R3']}, some)
+    case('double', {'R1': ['R2', 'R3 R2 R3 R2 R4 R2']}, some)
+    case('unknown', {'R1': ['R2', 'R3 R9']}, some)
+    case('in-virtual', {'R0': ['R2', 'R1 R3'], 'R1': ['R2', 'R0']}, some)
+
+    day = '<Selected_Time_Slot_in_%s_Set><Day>Mon</Day><Hour>P%d</Hour></Selected_Time_Slot_in_%s_Set>'
+    pick = lambda which, h: number('Number_of_Selected_Time_Slots_in_%s_Set' % which, 1) + day % (which, h, which)
+    at = lambda which, h: '<%s_Time_Slot><Day>Mon</Day><Hour>P%d</Hour></%s_Time_Slot>' % (which, h, which)
+    one = lambda h: '<Selected_Set_of_Time_Slots>%s%s</Selected_Set_of_Time_Slots>' % (number('Number_of_Selected_Time_Slots', 1), times('Selected_Time_Slot', [(0, h)]))
+    tags = number('Number_of_Activity_Tags', 2) + tag('A0') + tag('A1') + number('Maximum_Allowed_Activity_Tags', 1)
+    kinds = {
+        'pair': ('PairOfMutuallyExclusiveTimeSlots', at('First', 1) + at('Second', 2)),
+        'two': ('PairOfMutuallyExclusiveSetsOfTimeSlots', pick('First', 1) + pick('Second', 2)),
+        'sets': ('MaxSetsOfTimeSlotsFromSelection', number('Maximum_Number_of_Occupied_Sets', 1) + number('Number_of_Selected_Sets_of_Time_Slots', 2) + one(0) + one(1)),
+        'tags-day': ('MaxActivityTagsPerDayFromSet', tags),
+        'tags-week': ('MaxActivityTagsPerWeekFromSet', tags),
+        'most': ('MaxActivitiesPerTeacher', number('Max_Activities_Per_Teacher', 2) + keep),
+    }
+    for name, (kind, inner) in kinds.items():
+        verb = {'sets': ('Occupies', 'Occupy')}.get(name, ('', ''))
+        in_one = lambda r: relation('Room' + verb[0] + kind, in_room(r) + inner)
+        case(name + '-virtual', good, some + [in_one('R0'), in_one('R0'), in_one('R1')])
+        case(name + '-real', good, some + [in_one('R3'), in_one('R3'), in_one('R4')])
+        case(name + '-other', good, some + [in_one('R5')])
+        case(name + '-all', good, some + [relation('Rooms' + verb[1] + kind, inner)])
+        case(name + '-unused', good, [in_one('R0'), in_one('R3')])
+    teacher = '<Teacher>T0</Teacher>'
+    for r in ('R0', 'R3', 'R5'):
+        case('own-' + r, good, some + [relation('TeacherMaxActivitiesInRoom', teacher + in_room(r) + number('Max_Activities_In_Room', 2) + keep)])
+        case('off-' + r, good, some + [relation('TeacherRoomNotAvailableTimes', teacher + in_room(r) + number(
+            'Number_of_Not_Available_Times', 1) + times('Not_Available_Time', [(0, 0)]))])
+        case('least-' + r, good, some + [relation('BuildingMinActivitiesInEachAvailableTimeSlot', '<Building>H0</Building>' + number('Min_Activities', 1))], house=r)
+
+    def real(act, room, own, w=100):
+        return activity_room(act, room, w).replace('</Room>', '</Room>' + number('Number_of_Real_Rooms', len(own.split())) + ''.join(
+            '<Real_Room>%s</Real_Room>' % r for r in own.split()))
+    case('real', good, [real(1, 'R0', 'R4 R2'), real(4, 'R1', 'R3 R2 R4')])
+    case('real-in-time', good, [real(1, 'R0', 'R4 R2'), real(4, 'R1', 'R3 R2 R4')], [preferred_start(1, 1, 1, 100)])
+    case('real-all-in-time', good, [real(1, 'R0', 'R4 R2'), real(4, 'R1', 'R3 R2 R4')], [preferred_start(1, 1, 1, 100), preferred_start(4, 1, 2, 100)])
+    case('real-not-virtual', good, [real(1, 'R5', 'R4 R2')])
+    case('real-not-virtual-weak', good, [real(1, 'R5', 'R4 R2', 50)])
+    # That a virtual room is in the list, or that a constraint is there twice, the reader says already.
+    case('real-few', good, [real(1, 'R1', 'R4 R2'), real(4, 'R0', 'R3')])
+    case('real-weak', good, [real(1, 'R0', 'R4 R2', 95), real(4, 'R1', 'R4 R2', 95)])
+    case('real-twice', good, [real(1, 'R0', 'R4 R2'), real(1, 'R0', 'R2 R3')])
+    case('real-two-virtual', good, [real(1, 'R0', 'R4 R2'), real(1, 'R1', 'R2 R4 R3')])
+    case('real-off', good, [real(1, 'R0', 'R4 R2'), room_off('R4', [(d, h) for d in range(5) for h in range(6)])])
+
+    week = [(d, h) for d in range(5) for h in range(6)]
+    case('off', good, some + [room_off('R2', week[:9]), room_off('R3', week[6:12]), room_off('R4', week[3:20], 80), room_off('R0', week[25:]), room_off('R1', week[25:], 79)])
+    case('off-whole-set', good, some + [room_off('R2', week), room_off('R3', week)])
+    case('small', {'R5': ['R2', 'R3']}, [activity_room(4, 'R5'), activity_room(5, ['R5', 'R4'])])
+    case('home', good, [students_home('C0', 'R0'), teacher_home('T1', ['R1', 'R3'], 80)])
+
+
+def order_cases(c):
+    """Grouping in the initial order, and activities with no allowed time."""
+    acts = base_acts() + [activity(8, 'T0', 'C2', 1, 2, 8), activity(9, 'T0', 'C2', 1, 2, 8), activity(99, 'T1', 'C1', active=False)]
+
+    def case(name, items, time=(), space=()):
+        options = '<Timetable_Generation_Options_List>%s</Timetable_Generation_Options_List>' % ''.join(
+            '<GroupActivitiesInInitialOrder>%s<Active>%s</Active><Comments></Comments></GroupActivitiesInInitialOrder>'
+            % (id_list(own), 'true' if active else 'false') for own, active in items)
+        c['order-' + name] = school(acts, [basic_time()] + list(time), [basic_space()] + list(space), rooms=ROOMS).replace(
+            '\n</fet>', '\n' + options + '\n</fet>')
+
+    case('one', [([1, 4, 7], True)])
+    case('two', [([5, 9], True), ([4, 2, 8], True)])
+    case('inactive', [([5, 9], False), ([4, 2], True)])
+    case('all-inactive', [([5, 9], False)])
+    case('few', [([5, 99], True), ([4, 2], True), ([99, 9], True)])
+    case('twice', [([5, 9], True), ([4, 9, 5], True)])
+    case('twice-inactive', [([5, 9], False), ([4, 9, 5], True)])
+    fixed = [preferred_start(1, 0, 0, 100), preferred_start(2, 0, 1, 100), preferred_start(8, 1, 1, 100), preferred_start(9, 1, 2, 100)]
+    for w in (95, 60, 0.005, 33.333333):
+        case('broken-%s' % w, [([1, 4], True), ([2, 9], True)], fixed + [min_days([1, 2, 3], 1, w), min_days([1, 2], 2, 50), min_days([8, 9], 1, w)])
+    case('fixed', [([5, 9], True), ([8, 4, 2], True), ([1, 6], True)], fixed, [activity_room(8, 'R0'), activity_room(1, 'R1'), activity_room(5, ['R1', 'R2'])])
+    case('fixed-together', [([5, 1], True), ([8, 4], True)], fixed + [together('SameStartingTime', [1, 6]), together('SameStartingTime', [8, 4], 85)],
+         [activity_room(8, 'R0')])
+    at = lambda i, slots: relation('ActivityPreferredTimeSlots', '<Activity_Id>%d</Activity_Id>' % i + '<Number_of_Preferred_Time_Slots>%d</Number_of_Preferred_Time_Slots>' % len(slots)
+                                   + times('Preferred_Time_Slot', slots))
+    on_day = lambda i, day, w=100, active=True: relation('ActivityPreferredDay', '<Activity_Id>%d</Activity_Id><Day>%s</Day>' % (i, DAYS[day]), w).replace('<Active>true', '<Active>true' if active else '<Active>false')
+    case('day', [], [on_day(1, 2), on_day(2, 0, 33.3), on_day(5, 1, 100, False), on_day(99, 1), on_day(8, 1), on_day(9, 1, 50)])
+    case('no-slot', [([5, 1], True)], [at(4, [(0, 0)]), preferred_start(4, 1, 1, 100), at(2, [(0, 0)]), at(2, [(2, 2), (3, 3)]), at(9, [(1, 1)])])
+    c['no-slot'] = school(acts, [basic_time(), at(4, [(0, 0)]), preferred_start(4, 1, 1, 100)])
+
+
 def cases():
     acts = base_acts()
     c = {}
@@ -638,6 +824,9 @@ def cases():
     weekly_cases(c, acts)
     tag_cases(c)
     slot_cases(c)
+    place_cases(c)
+    virtual_cases(c)
+    order_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

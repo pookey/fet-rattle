@@ -51,9 +51,11 @@ fn list_kept(p: &Problem) -> Row
     let either = mark_either(p);
     let tags = p.extra.tags.subgroups.limited();
     let slots = p.extra.chosen.about_groups(false);
+    let places = &p.extra.places;
     let mut kept = Row::empty(2);
     for who in 0..p.sizes.subgroups {
-        kept.push(flag(is_kept(p, who) || either.get(who) == 1 || tags.get(who) == 1 || slots.get(who) == 1));
+        let moves = places.group_buildings.limits(who) || places.group_rooms.limits(who);
+        kept.push(flag(is_kept(p, who) || either.get(who) == 1 || tags.get(who) == 1 || slots.get(who) == 1 || moves));
     }
     kept
 }

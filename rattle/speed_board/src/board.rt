@@ -5,6 +5,7 @@ ghost { use Rattle.generate_input.specs as given };
 
 use crate::days::DayLists;
 use crate::fixed::Fixed;
+use crate::houses::Houses;
 use crate::learn::Rates;
 use crate::masks::{Masks, Tally, cost};
 use generate_input::{Problem, Sizes, Stop};
@@ -29,6 +30,11 @@ pub struct Board {
     /// The activity in each room, for each slot.
     room_cells: Table2,
     room_count: usize,
+    /// The real rooms of each activity in a virtual room, one for each set, and those that the next move gives it. `most` is the most sets of any
+    /// room.
+    reals: Table2,
+    next: Row,
+    most: usize,
     /// For each person and day, the hours with an activity, and with one that can't be moved.
     pub busy: Masks,
     pub stuck: Masks,
@@ -40,9 +46,11 @@ pub struct Board {
     week_tallies: Masks,
     pub rates: Rates,
     pub days: DayLists,
+    pub houses: Houses,
     undo_acts: Row,
     undo_times: Row,
     undo_rooms: Row,
+    undo_reals: Row,
     /// The most calls of `random_swap` in a round: `limitcallsrandomswap`.
     pub limit: usize,
     pub calls: usize,
@@ -59,8 +67,9 @@ pub struct Board {
         × specs.MasksOf busy (specs.people sizes) sizes.days × specs.MasksOf stuck (specs.people sizes) sizes.days
         × specs.MasksOf day_tallies (specs.people sizes) sizes.days × specs.MasksOf week_tallies (specs.people sizes) 1
     },
+    ghost for_reals: { sized.Table2Of reals sizes.acts most given.any × sized.RowOf next most given.any × (undo_reals.bound ≡ given.any) },
     ghost for_teachers: { sized.Table2Of costs sizes.teachers sizes.days given.any × sized.RowOf week sizes.teachers given.any },
-    ghost for_days: { days.sizes ≡ sizes },
+    ghost for_days: { (days.sizes ≡ sizes) × (houses.sizes ≡ sizes) },
     ghost for_undo: { (undo_acts.bound ≡ sizes.acts) × (undo_times.bound ≡ sizes.slots + 1) × (undo_rooms.bound ≡ given.any) },
 }
 
@@ -84,6 +93,9 @@ impl Board {
             cells: Table2::new(sizes.slots, people, sizes.acts + 1, sizes.acts)?,
             room_cells: Table2::new(sizes.slots, rooms, sizes.acts + 1, sizes.acts)?,
             room_count: rooms,
+            reals: Table2::new(sizes.acts, p.extra.reals.most, ANY, NO_ROOM)?,
+            next: Row::new(p.extra.reals.most, ANY, NO_ROOM),
+            most: p.extra.reals.most,
             busy: Masks::new(people, sizes.days)?,
             stuck: Masks::new(people, sizes.days)?,
             costs: Table2::new(sizes.teachers, sizes.days, ANY, 0)?,
@@ -92,9 +104,11 @@ impl Board {
             week_tallies: Masks::new(people, 1)?,
             rates: Rates::new(sizes.acts),
             days: DayLists::new(p)?,
+            houses: Houses::new(p)?,
             undo_acts: Row::empty(sizes.acts),
             undo_times: Row::empty(sizes.slots + 1),
             undo_rooms: Row::empty(ANY),
+            undo_reals: Row::empty(ANY),
             limit,
             calls: 0,
             all_calls: 0,
@@ -144,7 +158,9 @@ impl Board {
             for place in f.people.all.start(act)..f.people.all.end(act) {
                 self.set_cell(at, f.people.all.get(place), value);
             }
-            if room < self.room_count {
+            if self.is_virtual(p, room) {
+                self.write_reals(act, at, value);
+            } else if room < self.room_count {
                 self.set_room_cell(at, room, value);
             }
             at += p.sizes.days;
@@ -178,6 +194,71 @@ impl Board {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.room_cells.set(slot, room, value);
+    }
+
+    #[inline(always)]
+    fn is_virtual(&self, p: &Problem, room: usize) -> bool {
+        self.most > 0 && p.extra.reals.is_virtual(room)
+    }
+
+    /// Writes an activity in a virtual room into the timetables of its real rooms, or takes it out. That of the virtual room stays empty.
+    fn write_reals(&mut self, act: usize, slot: usize, value: usize)
+        requires { (act < self.old.sizes.acts) × (slot < self.old.sizes.slots) × (value ≤ self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for set in 0..self.most {
+            let room = self.real_of(act, set);
+            if room < self.room_count {
+                self.set_room_cell(slot, room, value);
+            }
+        }
+    }
+
+    /// The real room of an activity for a set of its virtual room, or `NO_ROOM` or higher.
+    pub fn real_of(&self, act: usize, set: usize) -> usize
+        requires { act < self.now.sizes.acts }
+        ensures { result < given.any }
+    {
+        if set < self.most { self.reals.get(act, set) } else { NO_ROOM }
+    }
+
+    /// Says which real rooms the next move gives an activity: those from `at` on in the list.
+    fn load(&mut self, reals: &Row, at: usize)
+        requires { reals.now.bound ≡ given.any }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for set in 0..self.most {
+            let place = at.saturating_add(set);
+            self.set_next(set, if place < reals.len() { reals.get(place) } else { NO_ROOM });
+        }
+    }
+
+    fn set_next(&mut self, set: usize, room: usize)
+        requires { room < given.any }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if set < self.most {
+            self.next.set(set, room);
+        }
+    }
+
+    /// Gives an activity the real rooms that `load` said.
+    fn wear(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for set in 0..self.most {
+            self.set_real(act, set);
+        }
+    }
+
+    fn set_real(&mut self, act: usize, set: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if set < self.most {
+            self.reals.set(act, set, self.next.get(set));
+        }
     }
 
     /// Changes the hours `bits` of a person's day.
@@ -270,25 +351,87 @@ impl Board {
         self.stuck.set(who, day, self.stuck.get(who, day) & !bits | stuck);
     }
 
-    /// Moves an activity to another slot and room, or to none.
-    pub fn shift(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize) -> Result<(), Stop>
+    /// Moves an activity to another slot and room. If the room is virtual, its real rooms are those from `at` on in the list.
+    pub fn shift(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize, reals: &Row, at: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
+        requires { (room < given.any) × (reals.now.bound ≡ given.any) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.load(reals, at);
+        self.go(p, f, act, to, room)
+    }
+
+    /// Moves an activity to another slot and room, or to none. `load` said which real rooms it gets if the room is virtual.
+    fn go(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize) -> Result<(), Stop>
         requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
         requires { room < given.any }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        let from = self.times.get(act);
-        if from == to && self.rooms.get(act) == room {
+        let (from, old) = (self.times.get(act), self.rooms.get(act));
+        if from == to && old == room && !self.is_virtual(p, room) {
             return Ok(());
+        }
+        if self.houses.are_used() {
+            self.move_house(p, act, (from, old), (to, room))?;
         }
         if from < p.sizes.slots {
             self.write(p, f, act, from, false)?;
         }
         self.set_place(act, to, room);
+        if self.is_virtual(p, room) {
+            self.wear(act);
+        }
         if to < p.sizes.slots {
             self.write(p, f, act, to, true)?;
         }
         if from != to && self.days.are_used() {
             return self.move_day(p, f, act, from, to);
+        }
+        Ok(())
+    }
+
+    /// Moves an activity from the lists of its old building to those of its new one. Each place is a slot and a room.
+    fn move_house(&mut self, p: &Problem, act: usize, from: (usize, usize), to: (usize, usize)) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if from.0 < p.sizes.slots {
+            self.houses.write(p, act, from.0, from.1, false)?;
+        }
+        if to.0 < p.sizes.slots {
+            self.houses.write(p, act, to.0, to.1, true)?;
+        }
+        Ok(())
+    }
+
+    /// Makes the lists of the buildings again, in the order of the activities, as each round of the original does.
+    pub fn list_houses(&mut self, p: &Problem, order: &Row) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (order.now.bound ≡ p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !self.houses.are_used() {
+            return Ok(());
+        }
+        self.clear_houses();
+        for i in 0..order.len() {
+            self.add_house(p, order.get(i))?;
+        }
+        Ok(())
+    }
+
+    fn clear_houses(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.houses.clear();
+    }
+
+    fn add_house(&mut self, p: &Problem, act: usize) -> Result<(), Stop>
+        requires { (self.old.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let slot = self.times.get(act);
+        if slot < self.sizes.slots {
+            return self.houses.write(p, act, slot, self.rooms.get(act), true);
         }
         Ok(())
     }
@@ -353,6 +496,7 @@ impl Board {
         self.undo_acts.truncate(0);
         self.undo_times.truncate(0);
         self.undo_rooms.truncate(0);
+        self.undo_reals.truncate(0);
         self.calls = 0;
     }
 
@@ -361,13 +505,13 @@ impl Board {
     }
 
     /// The same as `shift`, and it can be undone.
-    pub fn place(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize) -> Result<(), Stop>
+    pub fn place(&mut self, p: &Problem, f: &Fixed, act: usize, to: usize, room: usize, reals: &Row, at: usize) -> Result<(), Stop>
         requires { (self.old.sizes ≡ p.now.sizes) × (f.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (to ≤ p.now.sizes.slots) }
-        requires { room < given.any }
+        requires { (room < given.any) × (reals.now.bound ≡ given.any) }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.remember(act);
-        self.shift(p, f, act, to, room)
+        self.shift(p, f, act, to, room, reals, at)
     }
 
     fn remember(&mut self, act: usize)
@@ -378,6 +522,43 @@ impl Board {
         self.undo_times.push(self.times.get(act));
         self.undo_rooms.push(self.rooms.get(act));
         self.all_moves = self.all_moves.saturating_add(1);
+        if self.most > 0 {
+            self.remember_reals(act);
+        }
+    }
+
+    fn remember_reals(&mut self, act: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        for set in 0..self.most {
+            self.remember_real(act, set);
+        }
+    }
+
+    fn remember_real(&mut self, act: usize, set: usize)
+        requires { act < self.old.sizes.acts }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.undo_reals.push(self.real_of(act, set));
+    }
+
+    /// Takes the real rooms of the last move that can be undone from the list, for `go`.
+    fn load_last(&mut self)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let start = self.undo_reals.len().saturating_sub(self.most);
+        for set in 0..self.most {
+            let place = start.saturating_add(set);
+            self.set_next(set, if place < self.undo_reals.len() { self.undo_reals.get(place) } else { NO_ROOM });
+        }
+        self.drop_reals(start);
+    }
+
+    fn drop_reals(&mut self, left: usize)
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.undo_reals.truncate(left);
     }
 
     /// Undoes the moves until this many are left. All but `act` can be moved again.
@@ -390,7 +571,8 @@ impl Board {
             if last != act {
                 self.set_moved(p, f, last, 0);
             }
-            self.shift(p, f, last, slot, room)?;
+            self.load_last();
+            self.go(p, f, last, slot, room)?;
         }
         Ok(())
     }
@@ -422,7 +604,7 @@ impl Board {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         let to = self.slot_without_room(p, act);
-        self.shift(p, f, act, to, NO_ROOM)
+        self.go(p, f, act, to, NO_ROOM)
     }
 
     /// The same, and it can be undone.
@@ -431,7 +613,8 @@ impl Board {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         let to = self.slot_without_room(p, act);
-        self.place(p, f, act, to, NO_ROOM)
+        self.remember(act);
+        self.go(p, f, act, to, NO_ROOM)
     }
 
     pub fn count_call(&mut self) -> bool
