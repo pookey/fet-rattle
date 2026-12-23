@@ -70,6 +70,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "Print every week, a page each.",
       "Find a time to meet: choose some teachers, or all those of a subject or class, and see when they are all free. When there is no such time, see which times the fewest would miss, and why.",
       "Publish a read-only link that anyone can open without signing in.",
+      "Real dates: give your terms, holidays and lesson times, and see any week of the year with its dates, in the app and on the published link. Timetables of two weeks or more (week A and week B) take turns. FET plans one repeating week and has no dates.",
     ],
   },
   {

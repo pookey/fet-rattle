@@ -4,8 +4,10 @@
 import { useQuery } from "@tanstack/react-query";
 import { CalendarRange, CalendarX2, Search } from "lucide-react";
 import { useMemo, useState } from "react";
+import type { Calendar, DatedModel } from "../../../src/calendar/calendar";
 import { api, type Placement } from "../api";
 import { AllWeeks, namesOf, PrintButton, useLightWhilePrinting, ViewTabs, type PrintView } from "../components/AllWeeks";
+import { useDatedWeeks, weekAt, WeekPicker } from "../components/DatedWeeks";
 import { EmptyState, Spinner } from "../components/ui";
 import { WeekGrid, type WeekModel } from "../components/WeekGrid";
 
@@ -13,7 +15,9 @@ interface PublishedTimetable {
   org: string;
   name: string;
   publishedAt: string;
-  model: WeekModel & { institution: string; teachers: { name: string }[]; rooms: { name: string }[] };
+  /** The terms, holidays and lesson times, if the school has set them. */
+  calendar: Calendar | null;
+  model: WeekModel & DatedModel & { institution: string; teachers: { name: string }[]; rooms: { name: string }[] };
   placements: Placement[];
 }
 
@@ -26,6 +30,10 @@ export function Published({ link }: { link: string }) {
   const [all, setAll] = useState(false);
   const [q, setQ] = useState("");
   const m = p.data?.model;
+  // With dates, it opens on this week.
+  const dates = useDatedWeeks(p.data?.calendar, m);
+  const [week, setWeek] = useState<string | null | undefined>(undefined);
+  const dated = dates && week !== null ? { calendar: dates.calendar, week: dates.weeks[weekAt(dates, week)] } : undefined;
   const views = useMemo(() => (m ? (["teachers", "students", "rooms"] as PrintView[]).filter((v) => namesOf(m, v).length > 0) : []), [m]);
   const shownView = views.includes(view) ? view : (views[0] ?? "teachers");
   const names = m ? namesOf(m, shownView) : [];
@@ -75,8 +83,9 @@ export function Published({ link }: { link: string }) {
               <div className="flex-1" />
               <PrintButton />
             </div>
+            {dates && <WeekPicker dates={dates} date={dated?.week.start ?? null} onChange={setWeek} />}
             {all ? (
-              <AllWeeks model={m} placements={p.data.placements} view={shownView} names={names} />
+              <AllWeeks model={m} placements={p.data.placements} view={shownView} names={names} dated={dated} />
             ) : (
               <div className="grid gap-4 md:grid-cols-[14rem_minmax(0,1fr)]">
                 <div className="card flex max-h-[40vh] flex-col print:hidden md:max-h-[70vh]">
@@ -100,7 +109,7 @@ export function Published({ link }: { link: string }) {
                       ))}
                   </ul>
                 </div>
-                {chosen && <WeekGrid model={m} placements={p.data.placements} view={shownView} of={chosen} />}
+                {chosen && <WeekGrid model={m} placements={p.data.placements} view={shownView} of={chosen} dated={dated} />}
               </div>
             )}
           </>

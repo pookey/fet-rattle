@@ -16,9 +16,10 @@ Asked for on FET's forum ("A list of possible free hours for a group of teachers
 
 ## Checks (real results)
 
-- `npx vitest run test/meeting.test.ts`: 11 tests passed. The whole suite: 321 passed.
+- `npx vitest run test/meeting.test.ts`: 11 tests passed. The whole suite: 351 passed.
 - `FET_CL=/path/to/fet-cl npm run check:meeting -- --timelimit 4`: against FET's own "Teachers' Free Periods" page, on FET's
-  examples: RESULT
+  examples, all 130 that FET solved in 4 seconds agree (5,731 periods, and 2,600 random groups of teachers). Another 129 weren't solved
+  in that time and 8 have no teachers or aren't read, so those weren't compared.
 - `npm run check:meeting-browser` against the running app: the page's numbers against the generation's placements, counted
   separately, for two teachers, two periods, a teacher made unavailable afterwards, a subject's teachers and all teachers; the
   copied list; 6 axe checks. Passed. The API and worker were run with node here and an unpatched fet-cl, not through compose.

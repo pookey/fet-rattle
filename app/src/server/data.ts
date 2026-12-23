@@ -6,6 +6,7 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import { createHash, randomBytes, randomInt, randomUUID, timingSafeEqual } from "node:crypto";
 import type { Db } from "../db/client.js";
 import { audit, invitations, jobFiles, jobs, memberships, oidcStates, orgs, people, pupils, revisions, sessions, signInCodes, timetables, type Role } from "../db/schema.js";
+import { calendarProblem, type Calendar } from "../calendar/calendar.js";
 import type { EngineId } from "../engine/engines.js";
 import type { Series } from "../engine/series.js";
 import type { OutputSettings } from "../engine/fetoutput.js";
@@ -302,10 +303,10 @@ export function makeData(db: Db) {
         .all();
     },
 
-    createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object) {
+    createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object, calendar: Calendar | null = null) {
       const id = randomUUID();
       db.transaction((tx) => {
-        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId }).run();
+        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId, calendar }).run();
         tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
         tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
       }, IMMEDIATE);
@@ -420,6 +421,22 @@ export function makeData(db: Db) {
       log(s.orgId, s.personId, "timetable.delete", id);
     },
 
+    // ---- dates (src/calendar/calendar.ts)
+
+    /** Sets the terms, holidays, weekdays and lesson times, or takes them away with null. `version` is the one the change was made
+     * from: refused if someone else has changed them since. */
+    setCalendar(s: Scope, id: string, version: number, calendar: Calendar | null) {
+      return db.transaction((tx) => {
+        const head = this.getRevision(s, id);
+        if (head.timetable.calendarVersion !== version) throw new HttpError(409, "Someone else changed the dates while you had them open. Choose Undo changes to see theirs, then make yours again.");
+        const problem = calendar && calendarProblem(calendar, head.model);
+        if (problem) throw new HttpError(422, problem);
+        tx.update(timetables).set({ calendar, calendarVersion: version + 1 }).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();
+        tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: calendar ? "calendar.set" : "calendar.remove", target: id }).run();
+        return version + 1;
+      }, IMMEDIATE);
+    },
+
     // ---- generation jobs
 
     /** Queues a generation of the timetable's latest revision. Refused while this timetable already has one waiting or running,
@@ -511,7 +528,7 @@ export function makeData(db: Db) {
         .where(and(eq(revisions.timetableId, t.id), eq(revisions.number, t.headRevision)))
         .get()!;
       const js = db.select({ id: jobs.id, state: jobs.state, outcome: jobs.outcome, progress: jobs.progress }).from(jobs).where(and(eq(jobs.timetableId, t.id), eq(jobs.orgId, s.orgId))).orderBy(desc(jobs.createdAt)).limit(20).all();
-      return { head, jobs: js, publishedLink: t.publishedLink };
+      return { head, jobs: js, publishedLink: t.publishedLink, calendarVersion: t.calendarVersion };
     },
 
     // ---- publishing: one generation of a timetable shown to anyone with its link
@@ -543,7 +560,7 @@ export function makeData(db: Db) {
       const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
       if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
-      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, model: r.model as FetModel, placements: (j.result as { placements: unknown[] }).placements };
+      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, model: r.model as FetModel, placements: (j.result as { placements: unknown[] }).placements };
     },
 
     countJobsAhead(createdAt: Date) {

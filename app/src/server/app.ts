@@ -14,6 +14,7 @@ import { fileStem, randomSeeds, seedProblem } from "../engine/fetcl.js";
 import { MAX_TIMETABLES, seriesSeeds, type Series } from "../engine/series.js";
 import { enoughDisk, LOW_DISK } from "./disk.js";
 import { changedOutput, outputProblem } from "../engine/fetoutput.js";
+import { fitCalendar, MAX_WEEKS } from "../calendar/calendar.js";
 import { contextOf, shortDescription } from "../translator/describe.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { applyEdit, Edit, preview } from "../edit/index.js";
@@ -357,8 +358,27 @@ export function makeApp(data: Data) {
       const a = applyEdit(model, { op: "unlockAll", time: true, space: true });
       if (a.ok) model = a.model;
     }
-    const id = data.createTimetable(s, body.name, r.timetable.source, model, { kind: "copy", name: r.timetable.name, revision: r.number, unlocked: body.unlock });
+    const id = data.createTimetable(s, body.name, r.timetable.source, model, { kind: "copy", name: r.timetable.name, revision: r.number, unlocked: body.unlock }, r.timetable.calendar);
     return c.json({ id }, 201);
+  });
+
+  // ---- real dates (src/calendar/calendar.ts): the app's own, never in the .fet file
+  api.put("/orgs/:org/timetables/:tt/calendar", async (c) => {
+    const s = scope(c, "edit");
+    const date = z.string().max(10);
+    const name = z.string().trim().max(100);
+    const time = z.string().max(5);
+    const Dates = z.object({
+      terms: z.array(z.object({ name, start: date, end: date, firstWeek: z.number().int().min(0).max(MAX_WEEKS - 1).nullable() })).max(60),
+      closed: z.array(z.object({ name, start: date, end: date })).max(500),
+      days: z.array(z.object({ name: z.string().max(1000), week: z.number().int().min(0).max(MAX_WEEKS - 1), weekday: z.number().int().min(0).max(6).nullable(), bell: z.number().int().min(0).max(19) })).max(1000),
+      bells: z.array(z.object({ name, hours: z.array(z.object({ name: z.string().max(1000), start: time, end: time })).max(1440) })).min(1).max(20),
+    });
+    const body = z.object({ version: z.number().int().min(0), calendar: Dates.nullable() }).parse(await c.req.json());
+    const byStart = (a: { start: string }, b: { start: string }) => a.start.localeCompare(b.start);
+    body.calendar?.terms.sort(byStart);
+    body.calendar?.closed.sort(byStart);
+    return c.json({ version: data.setCalendar(s, c.req.param("tt"), body.version, body.calendar) });
   });
 
   api.get("/orgs/:org/timetables/:tt", (c) => {
@@ -675,6 +695,8 @@ export function makeApp(data: Data) {
       const head = data.getRevision(s, t.id);
       tree[`${dir}/${dir}.fet`] = enc.encode(writeFet(head.model));
       tree[`${dir}/history.json`] = enc.encode(JSON.stringify(data.listRevisions(s, t.id), null, 1));
+      const { calendar } = head.timetable;
+      if (calendar) tree[`${dir}/dates.json`] = enc.encode(JSON.stringify(calendar, null, 1));
       tree[`${dir}/generations.json`] = enc.encode(JSON.stringify(data.listJobs(s, t.id).map((j) => ({ ...j, seeds: data.getJob(s, j.id).seeds })), null, 1));
       const names = new Map(data.listPupils(s, t.id).map((p) => [p.id, p]));
       const rows: string[][] = [];
@@ -683,8 +705,8 @@ export function makeApp(data: Data) {
     }
     tree["README.txt"] = enc.encode(
       `Everything ${org.name} holds in Timetabler, exported ${new Date().toISOString().slice(0, 16).replace("T", " ")} UTC.\n\n` +
-        `Each folder is one timetable: its newest data as a FET file (opens in FET 7.14.1), its history, its generations with\n` +
-        `their seeds, and its pupils as a CSV file the Pupils page can read back. members.csv lists the organisation's people.\n` +
+        `Each folder is one timetable: its newest data as a FET file (opens in FET 7.14.1), its history, its dates (terms and\n` +
+        `holidays) if it has any, its generations with their seeds, and its pupils as a CSV file the Pupils page can read back. members.csv lists the organisation's people.\n` +
         `Timetabler is free software derived from FET by Liviu Lalescu, Volker Dirr and contributors (GNU AGPL v3).\n`,
     );
     const stamp = new Date().toISOString().slice(0, 10);
@@ -709,7 +731,7 @@ export function makeApp(data: Data) {
     const p = data.getPublished(link);
     c.header("Cache-Control", "no-store");
     c.header("X-Robots-Tag", "noindex");
-    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, model: publicModel(p.model), placements: p.placements });
+    return c.json({ org: p.org, name: p.name, publishedAt: p.publishedAt, calendar: p.calendar && fitCalendar(p.calendar, p.model).calendar, model: publicModel(p.model), placements: p.placements });
   });
 
   app.route("/api/v1", api);
@@ -724,6 +746,8 @@ export function publicModel(m: FetModel) {
   for (const a of m.activities) if (a.active) activities.push({ id: a.id, subject: a.subject, teachers: a.teachers, students: a.students, duration: a.duration, active: true });
   return {
     institution: m.institution,
+    mode: m.mode,
+    daysPerTerm: m.daysPerTerm,
     days: m.days.map((d) => ({ name: d.name, longName: d.longName })),
     hours: m.hours.map((h) => ({ name: h.name, longName: h.longName })),
     teachers: m.teachers.map((t) => ({ name: t.name })),

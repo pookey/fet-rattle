@@ -81,6 +81,7 @@
     "check:meeting": "tsx scripts/meeting-check.ts",
     "check:meeting-browser": "tsx e2e/meeting.ts",
     "check:several-browser": "tsx e2e/several.ts",
+    "check:dates-browser": "tsx e2e/dates.ts",
     "check:wishes-browser": "tsx e2e/wishes.ts",
     "check:split-browser": "tsx e2e/splitquestion.ts",
     "check:csv-browser": "tsx e2e/csv.ts",
