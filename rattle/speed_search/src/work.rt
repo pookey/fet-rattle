@@ -30,6 +30,8 @@ pub struct Work {
     pub enough: usize,
     pub choice: Choice,
     pub learns: bool,
+    /// Whether a kind of constraint was looked at after which the C++ search doesn't look if the slot can still be chosen.
+    pub waiting: bool,
     pub fallback: usize,
     tries: usize,
     ghost fits: { sized.RowOf slots sizes.slots (sizes.slots + 1) × (spare.sizes ≡ sizes) },
@@ -51,6 +53,7 @@ impl Work {
             enough: usize::MAX,
             choice: Choice::new(p)?,
             learns,
+            waiting: false,
             fallback: sizes.slots,
             tries,
         })

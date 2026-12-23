@@ -37,3 +37,5 @@ src/rooms.rt | let need = Need::of(p, b, gone, act)?; | let need = Need::none(p.
 src/rooms.rt | day: f.day_of.get(slot), bits: f.bits(p, act, slot) };\n        if p.extra | day: slot, bits: f.bits(p, act, slot) };\n        if p.extra
 # 6s
 src/rooms.rt | f.limited.placed.get(act) == 1 | f.limited.placed.get(act + 1) == 1
+# 6t
+src/swap.rt | !f.parts.has(t.act, part) | !f.parts.has(t.act + 1, part)

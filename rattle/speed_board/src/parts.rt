@@ -1,0 +1,245 @@
+//! Which parts of its checks the C++ search goes through for an activity: `checksOfActivity` in `src/engine/generate_checks.h` of the speed patches.
+//! It matters where the smarter search looks again whether a slot can still be chosen, since the look at the end of a part that is passed by
+//! doesn't happen. A part can be there because of a constraint that isn't about the activity.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::limited::{Limited, flag, has_marked};
+use crate::related::has_one;
+use crate::wanted::{self, Wanted, of_least, of_real};
+use generate_input::chosen as kinds;
+use generate_input::extra::NONE;
+use generate_input::tags::{Limits, Side};
+use generate_input::{Problem, Sizes};
+use table::Row;
+
+/// The parts, first those of the students, then the same three of the teachers, and what comes after.
+#[derive(Clone, Copy)]
+pub enum Part {
+    /// From the most days per week to the span of a real day.
+    Days,
+    /// From the resting hours to the least mornings and afternoons.
+    Hours,
+    /// From the activity tags of a day to the single gaps.
+    Other,
+    TeacherDays,
+    TeacherHours,
+    TeacherOther,
+    /// From the hours of a term to the sections.
+    Last,
+}
+
+/// 1 for each activity that has the part.
+#[derive(Drop)]
+pub struct Parts {
+    pub sizes: Sizes,
+    days: Row,
+    hours: Row,
+    other: Row,
+    teacher_days: Row,
+    teacher_hours: Row,
+    teacher_other: Row,
+    last: Row,
+    ghost for_groups: { sized.RowOf days sizes.acts 2 × sized.RowOf hours sizes.acts 2 × sized.RowOf other sizes.acts 2 },
+    ghost for_teachers: {
+        sized.RowOf teacher_days sizes.acts 2 × sized.RowOf teacher_hours sizes.acts 2 × sized.RowOf teacher_other sizes.acts 2
+    },
+    ghost for_last: { sized.RowOf last sizes.acts 2 },
+}
+
+const DAYS: u64 = wanted::DAYS_IN | wanted::SPAN | wanted::THREE | wanted::REAL_DAYS | wanted::AFTERNOONS | wanted::MORNINGS | wanted::MORNINGS_IN
+    | wanted::AFTERNOONS_IN | wanted::REAL_SPAN | wanted::NO_TWO_DAYS;
+const HOURS: u64 = wanted::REST | wanted::REAL_REST | wanted::GAPS | wanted::REAL_WEEK_GAPS | wanted::HALF_GAPS | wanted::AFTERNOON_GAPS
+    | wanted::HOURS_IN | wanted::REAL_HOURS | wanted::REAL_RUN | wanted::MIN_DAYS | wanted::LEAST_REAL_HOURS | wanted::LEAST_REAL_DAYS
+    | wanted::HALF_DAYS;
+const EARLY: u64 = wanted::AFTERNOONS_EARLY | wanted::MORNINGS_EARLY;
+
+impl Parts {
+    pub fn new(p: &Problem, limited: &Limited, wanted: &Wanted) -> Parts
+        requires { (limited.now.sizes ≡ p.now.sizes) × (wanted.now.words.rows ≡ p.now.sizes.acts) }
+        ensures { result.sizes ≡ p.now.sizes }
+    {
+        let of_all = Everybody::new(p);
+        let (mut days, mut hours, mut other) = (Row::empty(2), Row::empty(2), Row::empty(2));
+        let (mut teacher_days, mut teacher_hours, mut teacher_other) = (Row::empty(2), Row::empty(2), Row::empty(2));
+        let mut last = Row::empty(2);
+        for act in 0..p.sizes.acts {
+            days.push(flag(of_all.groups & EARLY != 0 || wanted.has(act, DAYS, false) || has_one(&p.extra.student_days.of, act)));
+            hours.push(flag(of_all.groups & wanted::REAL_GAPS != 0 || wanted.has(act, HOURS, false) || has_group_hours(p, limited, act)
+                || has_marked(&p.subgroups_of, &of_all.group_tags, act)));
+            other.push(flag(of_all.group_other || wanted.has(act, wanted::AFTERNOON_HOURS, false) || has_order(&p.extra.tags.subgroups, act)));
+            teacher_days.push(flag(of_all.teachers & EARLY != 0 || wanted.has(act, DAYS, true) || has_one(&p.extra.days.of, act)));
+            teacher_hours.push(flag(of_all.teachers & wanted::REAL_GAPS != 0 || of_all.teacher_tags || wanted.has(act, HOURS, true)
+                || has_teacher_hours(limited, act)));
+            teacher_other.push(flag(of_all.teacher_other || wanted.has(act, wanted::AFTERNOON_HOURS, true)
+                || has_order(&p.extra.tags.teachers, act)));
+            last.push(flag(has_last(p, act)));
+        }
+        Parts { sizes: p.sizes, days, hours, other, teacher_days, teacher_hours, teacher_other, last }
+    }
+
+    pub fn has(&self, act: usize, part: Part) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        let row = match part {
+            Part::Days => &self.days,
+            Part::Hours => &self.hours,
+            Part::Other => &self.other,
+            Part::TeacherDays => &self.teacher_days,
+            Part::TeacherHours => &self.teacher_hours,
+            Part::TeacherOther => &self.teacher_other,
+            Part::Last => &self.last,
+        };
+        row.get(act) == 1
+    }
+}
+
+/// What the constraints of anybody make each activity go through: the `have...` of the original.
+#[derive(Drop)]
+struct Everybody {
+    /// The limits in `wanted` of version 17 and 18 that any subgroup has, and any teacher.
+    groups: u64,
+    teachers: u64,
+    /// 1 for each subgroup with a limit on the hours with a tag. For teachers, whether anybody has one.
+    group_tags: Row,
+    teacher_tags: bool,
+    /// Whether there are limits of the third part.
+    group_other: bool,
+    teacher_other: bool,
+    ghost fits: { group_tags.bound ≡ 2 },
+}
+
+impl Everybody {
+    fn new(p: &Problem) -> Everybody
+        ensures { sized.RowOf result.group_tags p.now.sizes.subgroups 2 }
+    {
+        let (tags, chosen) = (&p.extra.tags, &p.extra.chosen);
+        let (mut groups, mut teachers): (u64, u64) = (0, 0);
+        if p.extra.modes.halves.used {
+            for who in 0..p.sizes.subgroups {
+                groups |= of_real(&p.extra.real_weeks.subgroups, who) | of_least(&p.extra.least.subgroups, who);
+            }
+            for who in 0..p.sizes.teachers {
+                teachers |= of_real(&p.extra.real_weeks.teachers, who) | of_least(&p.extra.least.teachers, who);
+            }
+        }
+        let mut group_tags = Row::new(p.sizes.subgroups, 2, 0);
+        mark(&tags.subgroups.daily, &mut group_tags);
+        mark(&tags.subgroups.run, &mut group_tags);
+        let sets = has_kind(p, kinds::TEACHER_MAX_SETS) || has_kind(p, kinds::GROUP_MAX_SETS);
+        Everybody {
+            groups,
+            teachers,
+            group_tags,
+            teacher_tags: has_some(&tags.teachers.daily) || has_some(&tags.teachers.run),
+            group_other: has_sets(&tags.subgroups) || has_kind(p, kinds::GROUP_GAPS) || has_limit(&chosen.group_early) || has_half_gaps(p),
+            teacher_other: has_sets(&tags.teachers) || sets || has_kind(p, kinds::TEACHER_GAPS) || has_limit(&chosen.teacher_early),
+        }
+    }
+}
+
+fn has_some(limits: &Limits) -> bool {
+    limits.who.len() > 0
+}
+
+/// Limits on the tags of a day, or on the least hours with one.
+fn has_sets(side: &Side) -> bool {
+    has_some(&side.per_day) || has_some(&side.min)
+}
+
+/// Whether the activity is in an ordered pair of tags, or has a tag that needs gaps.
+fn has_order(side: &Side, act: usize) -> bool
+    requires { act < side.now.acts }
+{
+    has_one(&side.ordered.of, act) || has_one(&side.between.of, act)
+}
+
+/// Marks those who have one of these limits.
+fn mark(limits: &Limits, marks: &mut Row)
+    requires { (length marks.old.items ≡ limits.now.people) × (marks.old.bound ≡ 2) }
+    ensures { (length marks.new.items ≡ length marks.old.items) × (marks.new.bound ≡ 2) }
+{
+    for i in 0..limits.who.len() {
+        marks.set(limits.who.get(i), 1);
+    }
+}
+
+fn has_limit(limits: &Row) -> bool {
+    for i in 0..limits.len() {
+        if limits.get(i) != NONE {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_half_gaps(p: &Problem) -> bool {
+    for who in 0..p.sizes.subgroups {
+        if p.extra.real_changes.limits_gaps(who) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether there is a constraint about chosen slots of this kind.
+fn has_kind(p: &Problem, kind: usize) -> bool {
+    for k in 0..p.extra.chosen.count {
+        if p.extra.chosen.kind.get(k) == kind {
+            return true;
+        }
+    }
+    false
+}
+
+fn has_group_hours(p: &Problem, limited: &Limited, act: usize) -> bool
+    requires { (limited.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) }
+{
+    has_one(&limited.early, act) || has_one(&limited.gaps, act) || has_one(&limited.max_hours, act) || has_one(&limited.min_hours, act)
+        || has_one(&limited.group_runs, act)
+}
+
+fn has_teacher_hours(limited: &Limited, act: usize) -> bool
+    requires { act < limited.now.sizes.acts }
+{
+    has_one(&limited.teacher_gaps, act) || has_one(&limited.teacher_day_gaps, act) || has_one(&limited.teacher_max, act)
+        || has_one(&limited.teacher_min, act) || has_one(&limited.teacher_runs, act)
+}
+
+/// The most hours of a term, changes of tags, and the constraints about chosen slots that come last.
+fn has_last(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    let c = &p.extra.chosen;
+    for place in c.of.start(act)..c.of.end(act) {
+        if c.kind.get(c.of.get(place)) >= kinds::MAX_TOGETHER {
+            return true;
+        }
+    }
+    let tags = &p.extra.tags;
+    let tagged = has_one(&tags.of, act);
+    for place in p.teachers_of.start(act)..p.teachers_of.end(act) {
+        let who = p.teachers_of.get(place);
+        if p.extra.modes.term_hours.get(who) != NONE || tagged && limits_changes(&tags.teachers, who) {
+            return true;
+        }
+    }
+    tagged && has_group_changes(p, act)
+}
+
+fn limits_changes(side: &Side, who: usize) -> bool
+    requires { who < side.now.people }
+{
+    side.changes_day.get(who) != NONE || side.changes_week.get(who) != NONE
+}
+
+fn has_group_changes(p: &Problem, act: usize) -> bool
+    requires { act < p.now.sizes.acts }
+{
+    for place in p.subgroups_of.start(act)..p.subgroups_of.end(act) {
+        if limits_changes(&p.extra.tags.subgroups, p.subgroups_of.get(place)) {
+            return true;
+        }
+    }
+    false
+}

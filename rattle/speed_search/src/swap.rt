@@ -8,7 +8,7 @@ use generate_input::chance::{choose, skip};
 use generate_input::chosen as slots;
 use generate_input::{LEVELS, Problem, Stop};
 use rng::Rng;
-use speed_board::{Board, Fixed, Trial};
+use speed_board::{Board, Fixed, Part, Trial};
 use speed_board::learn;
 use speed_board::masks::has;
 use speed_board::related::{NEVER, has_one};
@@ -203,6 +203,7 @@ impl Work {
         ensures room { (room : ℕ) → result ≡ Ok (Some room) → room < given.any }
     {
         self.week.start();
+        self.waiting = false;
         if has(f.maybe.get(act, day), first) && !skip(p.not_allowed.get(act, slot), rng) {
             return Ok(None);
         }
@@ -249,8 +250,10 @@ impl Work {
             && self.keep_slot_kinds(p, f, b, rng, t, slots::PAIR, slots::GROUP_PAIR_OF_SETS)?
             && self.keep_halves(p, f, b, rng, t)?
             && limit_group_days(p, f, b, &mut self.week, rng, t)?
+            && self.look_again(f, b, t, Part::Days)
             && !self.is_useless(b)
             && (!f.wanted.has(t.act, WEEKS, false) || self.keep_weeks(p, f, b, rng, t, false)?)
+            && self.look_again(f, b, t, Part::Hours)
             && limit_early(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
@@ -260,8 +263,10 @@ impl Work {
             && self.keep_real(p, f, b, rng, t, RealRule::Gaps, false)?
             && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
+            && self.look_again(f, b, t, Part::TeacherDays)
             && !self.is_useless(b)
-            && (!f.wanted.has(t.act, WEEKS, true) || self.keep_weeks(p, f, b, rng, t, true)?))
+            && (!f.wanted.has(t.act, WEEKS, true) || self.keep_weeks(p, f, b, rng, t, true)?)
+            && self.look_again(f, b, t, Part::TeacherHours))
     }
 
     /// The limits on which days have activities, when a day begins and ends, and how long people are free between days, all in `WEEKS`. Only
@@ -280,11 +285,15 @@ impl Work {
             && self.keep_half_week(p, f, b, rng, t, HalfRule::Afternoons, teachers)?
             && self.keep_half_week(p, f, b, rng, t, HalfRule::Mornings, teachers)?
             && self.keep_week(p, f, b, rng, t, Rule::DaysIn, teachers)?
+            && self.wait()
             && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, teachers)?
             && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, teachers)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, teachers)?
+            && self.look_again(f, b, t, if teachers { Part::TeacherDays } else { Part::Days })
+            && (teachers || self.wait())
             && self.keep_real(p, f, b, rng, t, RealRule::Span, teachers)?
             && self.keep_week(p, f, b, rng, t, Rule::Rest, teachers)?
+            && self.look_again(f, b, t, if teachers { Part::TeacherHours } else { Part::Hours })
             && self.keep_real(p, f, b, rng, t, RealRule::Rest, teachers)?)
     }
 
@@ -300,7 +309,7 @@ impl Work {
         Ok(limit_halves(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && break_threes(p, f, b, &mut self.week, rng, t)?
-            && !self.is_useless(b))
+            && self.wait())
     }
 
     /// The kinds of tie one after the other. Those of the input's version 9 are only looked at if the activity has one.
@@ -428,7 +437,7 @@ impl Work {
             && limit_group_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_least(p, f, b, rng, t, LeastRule::HalfDays, false)?
-            && self.keep_all_tags(p, f, b, rng, t, Tags::PerDay, false)?
+            && self.keep_sets(p, f, b, rng, t, false)?
             && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, Per::Day, false)?
             && self.keep_all_tags(p, f, b, rng, t, Tags::Ordered, false)?
@@ -472,22 +481,27 @@ impl Work {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         if f.limited.tagged.get(t.act) == 0 && f.limited.slotted.used.get(t.act) == 0 {
-            return self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true);
+            return Ok(self.look_again(f, b, t, Part::TeacherOther) && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true)?);
         }
-        Ok(self.keep_all_tags(p, f, b, rng, t, Tags::PerDay, true)?
+        Ok(self.keep_sets(p, f, b, rng, t, true)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::TEACHER_MAX_SETS, slots::GROUP_MAX_SETS)?
+            && self.wait()
             && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, Per::Day, true)?
+            && self.look_again(f, b, t, Part::TeacherOther)
             && self.keep_all_tags(p, f, b, rng, t, Tags::Ordered, true)?
             && self.keep_all_tags(p, f, b, rng, t, Tags::Between, true)?
             && self.keep_gaps(p, f, b, rng, t, true)?
             && self.keep_term_hours(p, f, b, rng, t)?
+            && self.look_again(f, b, t, Part::Last)
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, Per::Day, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, Per::Day, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesDay, Per::Day, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::ChangesWeek, Per::Day, false)?
+            && self.wait()
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOGETHER, slots::MAX_STUDENTS)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_TOTAL, slots::MAX_TOTAL)?
+            && self.look_again(f, b, t, Part::Last)
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MIN_SLOTS, slots::MIN_TOGETHER)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::MAX_IN_TERM, slots::SAME_SECTIONS)?)
     }
@@ -560,6 +574,18 @@ impl Work {
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         Ok(keep_slots(p, f, b, &mut self.week, rng, t, kind)? && (kind == slots::SAME_SECTIONS || !self.is_useless(b)))
+    }
+
+    /// The most tags from a set on a day and on a real day. The first is the start of a part of the checks.
+    #[inline(always)]
+    fn keep_sets(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, teachers: bool) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(self.keep_tags(p, f, b, rng, t, Tags::PerDay, Per::Day, teachers)?
+            && self.look_again(f, b, t, if teachers { Part::TeacherOther } else { Part::Other })
+            && self.keep_tags(p, f, b, rng, t, Tags::PerDay, Per::RealDay, teachers)?)
     }
 
     /// One kind of the limits on activity tags for days, then for real days, and then between a morning and its afternoon.
@@ -659,7 +685,30 @@ impl Work {
         requires { b.now.sizes ≡ self.old.sizes }
         ensures { self.new.sizes ≡ self.old.sizes }
     {
-        self.bar.is_useless(&b.rates, &self.week.found)
+        !self.waiting && self.bar.is_useless(&b.rates, &self.week.found)
+    }
+
+    /// The C++ search doesn't look whether the slot can still be chosen after 11 kinds of constraint. `patches/fet-7.14.1-search` left them out. Then it
+    /// looks after the next kind of its list. That makes a difference if that one draws a number.
+    #[inline(always)]
+    fn wait(&mut self) -> bool
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        self.waiting = self.learns;
+        true
+    }
+
+    /// Looks again after such a kind, if the original goes through this part of the checks. False if the slot can't be chosen.
+    #[inline(always)]
+    fn look_again(&mut self, f: &Fixed, b: &Board, t: Trial, part: Part) -> bool
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (t.act < self.old.sizes.acts) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !self.waiting || !f.parts.has(t.act, part) {
+            return true;
+        }
+        self.waiting = false;
+        !self.is_useless(b)
     }
 
     /// Whether the slot can't be chosen any more, and no numbers would be drawn for it in FET's own search.

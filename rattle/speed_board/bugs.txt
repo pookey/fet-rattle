@@ -82,3 +82,8 @@ src/wanted.rt | let mut words = Masks::new(p.sizes.acts, 1)?; | let mut words = 
 src/wanted.rt | word |= of_week(&p.extra.weeks.subgroups, who);\n | word |= of_week(&p.extra.weeks.teachers, who);\n
 src/limited.rt | for i in 0..limits.len() {\n        if limits.get(i) != NONE | for i in 0..limits.len() + 1 {\n        if limits.get(i) != NONE
 src/limited.rt | places.teacher_rooms.limits(who) | places.group_rooms.limits(who)
+# 6t, the parts of the checks
+src/parts.rt | for i in 0..limits.who.len() { | for i in 0..limits.who.len() + 1 {
+src/parts.rt | let mut group_tags = Row::new(p.sizes.subgroups, 2, 0); | let mut group_tags = Row::new(p.sizes.teachers, 2, 0);
+src/parts.rt | last.push(flag(has_last(p, act))); | last.push(flag(has_last(p, act)) + 1);
+src/parts.rt | limits_changes(&p.extra.tags.subgroups, p.subgroups_of.get(place)) | limits_changes(&p.extra.tags.teachers, p.subgroups_of.get(place))

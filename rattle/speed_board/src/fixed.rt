@@ -4,6 +4,7 @@ ghost { use Rattle.table.specs as sized };
 
 use crate::limited::Limited;
 use crate::masks::{MOST, Masks, hours_from};
+use crate::parts::Parts;
 use crate::people::People;
 use crate::wanted::Wanted;
 use generate_input::problem::ALWAYS;
@@ -17,6 +18,8 @@ pub struct Fixed {
     pub limited: Limited,
     /// Which of the limits that few activities have each one's people have.
     pub wanted: Wanted,
+    /// Which parts of the checks the C++ search goes through.
+    pub parts: Parts,
     /// For each activity and day, the hours at which it can't start, and those at which a draw decides it.
     pub never: Masks,
     pub maybe: Masks,
@@ -30,7 +33,7 @@ pub struct Fixed {
     pub day_of: Row,
     pub hour_of: Row,
     ghost small: { (sizes.days ≤ 63) × (sizes.hours ≤ 63) },
-    ghost for_people: { (people.sizes ≡ sizes) × (limited.sizes ≡ sizes) × (wanted.words.rows ≡ sizes.acts) },
+    ghost for_people: { (people.sizes ≡ sizes) × (limited.sizes ≡ sizes) × (wanted.words.rows ≡ sizes.acts) × (parts.sizes ≡ sizes) },
     ghost for_masks: {
         specs.MasksOf never sizes.acts sizes.days × specs.MasksOf maybe sizes.acts sizes.days × specs.MasksOf idle (specs.people sizes) sizes.days
     },
@@ -60,7 +63,8 @@ impl Fixed {
         let (idle, usable, chosen) = (list_idle(p)?, list_usable(p)?, list_chosen(p)?);
         let limited = Limited::new(p);
         let wanted = Wanted::new(p, &limited)?;
-        Some(Fixed { sizes, people: People::new(p), limited, wanted, never, maybe, idle, usable, chosen, day_of, hour_of })
+        let parts = Parts::new(p, &limited, &wanted);
+        Some(Fixed { sizes, people: People::new(p), limited, wanted, parts, never, maybe, idle, usable, chosen, day_of, hour_of })
     }
 
     /// The hours that an activity takes in its day, if it starts at this slot.

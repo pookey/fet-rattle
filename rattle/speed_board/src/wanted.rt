@@ -134,7 +134,7 @@ fn of_halves(limits: &HalfWeekly, who: usize) -> u64
         | bit(AFTERNOONS_IN, limits.afternoons_in.of.start(who) < limits.afternoons_in.of.end(who))
 }
 
-fn of_real(limits: &RealWeekly, who: usize) -> u64
+pub fn of_real(limits: &RealWeekly, who: usize) -> u64
     requires { who < limits.now.count }
 {
     bit(REAL_SPAN, limits.span.get(who) != NONE)
@@ -148,7 +148,7 @@ fn of_real(limits: &RealWeekly, who: usize) -> u64
         | bit(AFTERNOON_HOURS, limits.afternoon_hours.get(who) != NONE)
 }
 
-fn of_least(limits: &Least, who: usize) -> u64
+pub fn of_least(limits: &Least, who: usize) -> u64
     requires { who < limits.now.count }
 {
     let (mornings, afternoons) = (limits.early_mornings.get(who) != NONE, limits.early_afternoons.get(who) != NONE);
