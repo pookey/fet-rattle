@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { clsx } from "clsx";
-import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, Hourglass, LayoutGrid, Loader2, Play, Settings2, XCircle } from "lucide-react";
+import { CheckCircle2, CircleAlert, CircleStop, Clock3, Download, FileText, GitCompareArrows, Hourglass, LayoutGrid, Loader2, Play, Settings2, XCircle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { DEFAULT_ENGINE, ENGINES, engineName, type EngineId } from "../../../../src/engine/engines";
@@ -381,6 +381,11 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             {!!j.result?.placements?.length && (
               <Link className="btn-primary" to={`../view?job=${j.id}`} relative="path">
                 <LayoutGrid className="size-4" /> Open the timetable
+              </Link>
+            )}
+            {!!j.result?.placements?.length && (
+              <Link className="btn-secondary" to={`../compare?b=${j.id}`} relative="path">
+                <GitCompareArrows className="size-4" /> Compare with another
               </Link>
             )}
             {pages.map((f) => (

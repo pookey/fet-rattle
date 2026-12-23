@@ -77,6 +77,7 @@
     "check:tmp-full-browser": "tsx e2e/tmpfull.ts",
     "check:fet-languages": "tsx scripts/fetlang-check.ts",
     "check:language-browser": "tsx e2e/language.ts",
+    "check:compare-browser": "tsx e2e/compare.ts",
     "check:split-browser": "tsx e2e/splitquestion.ts",
     "check:csv-browser": "tsx e2e/csv.ts",
     "check:csv-import-browser": "tsx e2e/importcsv.ts",
