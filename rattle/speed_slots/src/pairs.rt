@@ -1,0 +1,99 @@
+//! Only one of two slots, or of two sets of slots.
+//! Original: `generate.cpp`, `randomSwap`, "activities pair of mutually exclusive time slots" (line 13540) and "sets of time slots", and the same for
+//! teachers and students.
+
+use crate::{clear_one, is_in, is_tried_in};
+use generate_input::{Problem, Stop};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::stays;
+
+/// Which of the two sets has to be empty if the activity is where it is tried.
+#[derive(Clone, Copy)]
+enum Side {
+    Neither,
+    One(usize),
+    /// The activity itself would be in both.
+    Both,
+}
+
+fn side(p: &Problem, f: &Fixed, t: Trial, k: usize) -> Side
+    requires { (f.now.sizes ≡ p.now.sizes) × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    let mut first = false;
+    let mut second = false;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        if is_tried_in(f, t, c.slots.get(place)) {
+            if c.parts.get(place) == 0 {
+                first = true;
+            } else {
+                second = true;
+            }
+        }
+    }
+    if first && second {
+        Side::Both
+    } else if first {
+        Side::One(1)
+    } else if second {
+        Side::One(0)
+    } else {
+        Side::Neither
+    }
+}
+
+/// All activities of the constraint that are in the other set have to go.
+pub fn clear_activities(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let part = match side(p, f, t, k) {
+        Side::Both => return Ok(false),
+        Side::Neither => return Ok(true),
+        Side::One(part) => part,
+    };
+    let acts = &p.extra.chosen.acts;
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if stays(b, act, &week.found) && is_in_part(p, f, b, act, k, part) && !clear_one(b, week, act) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn is_in_part(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize, part: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        if c.parts.get(place) == part && is_in(p, f, b, act, c.slots.get(place)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// All that the person has in the other set has to go.
+pub fn clear_person(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    requires { (who < specs.people p.now.sizes) × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let part = match side(p, f, t, k) {
+        Side::Both => return Ok(false),
+        Side::Neither => return Ok(true),
+        Side::One(part) => part,
+    };
+    let c = &p.extra.chosen;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        if c.parts.get(place) == part {
+            let act = b.cells.get(c.slots.get(place), who);
+            if act < p.sizes.acts && !clear_one(b, week, act) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}

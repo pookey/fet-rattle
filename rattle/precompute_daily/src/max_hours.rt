@@ -11,6 +11,7 @@ use precompute_internal::{Internal, Kept, Stop};
 use precompute_limits::FULL;
 use precompute_limits::days::{best_days, free_per_day};
 use precompute_limits::times::Off;
+use precompute_tags::{Most, check_duration};
 
 /// For each teacher or subgroup, at most two limits that the constraints compress to, with their weights; -1 for none.
 #[derive(Drop)]
@@ -192,19 +193,32 @@ fn longer(two: &Two, i: usize, id: i32, duration: usize, template: &[u8], name: 
     Ok(ok)
 }
 
-/// `checkMaxHoursForActivityDuration`: the limits on a day and then those on hours continuously (`..._run`).
-pub fn check_durations(internal: &Internal, teachers: &Two, teacher_run: &Two, subgroups: &Two, subgroup_run: &Two, log: &mut Log) -> Result<(), Stop> {
+/// Teachers' and subgroups' limits on hours with an activity tag, for a day and continuously.
+#[derive(Clone, Copy)]
+pub struct Tagged<'a> {
+    pub teachers: &'a Vec<Vec<Most>>,
+    pub teacher_run: &'a Vec<Vec<Most>>,
+    pub subgroups: &'a Vec<Vec<Most>>,
+    pub subgroup_run: &'a Vec<Vec<Most>>,
+}
+
+/// `checkMaxHoursForActivityDuration`: the limits on a day and then those on hours continuously (`..._run`), and then those with a tag.
+pub fn check_durations(
+    internal: &Internal, teachers: &Two, teacher_run: &Two, subgroups: &Two, subgroup_run: &Two, tagged: &Tagged, log: &mut Log,
+) -> Result<(), Stop> {
     let mut ok = true;
     for act in &internal.activities {
         for &t in &act.teachers {
             let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(1007)) };
             ok = longer(teachers, t, act.id, act.duration, TEACHER_LONGER, name, log)? && ok;
             ok = longer(teacher_run, t, act.id, act.duration, TEACHER_LONGER_RUN, name, log)? && ok;
+            ok = check_duration(internal, act, t, true, tagged.teachers, tagged.teacher_run, log)? && ok;
         }
         for &s in &act.subgroups {
             let Some(name) = internal.students.subgroups.get(s) else { return Err(Stop::Internal(1008)) };
             ok = longer(subgroups, s, act.id, act.duration, SUBGROUP_LONGER, name, log)? && ok;
             ok = longer(subgroup_run, s, act.id, act.duration, SUBGROUP_LONGER_RUN, name, log)? && ok;
+            ok = check_duration(internal, act, s, false, tagged.subgroups, tagged.subgroup_run, log)? && ok;
         }
     }
     if !ok {

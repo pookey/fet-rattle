@@ -1,0 +1,218 @@
+//! The most single gaps of a teacher or a subgroup in some slots of the week, or at the start of the days.
+//! Original: `generate.cpp`, `randomSwap`, "students (set) max single gaps in selected time slots" (line 25424) and "max single early gaps" (25246), and
+//! the same for teachers (36825 and after).
+
+ghost { use Rattle.table.types as tables };
+
+use crate::clear_one;
+use crate::lists::{sort, without};
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{MOST, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::pick;
+use table::{ANY, Row};
+
+/// The gaps of a person's week, and its hours with an activity.
+#[derive(Clone, Copy)]
+struct Count {
+    gaps: usize,
+    busy: usize,
+}
+
+/// The limits on early gaps of each of the activity's teachers, or else of its subgroups.
+pub fn keep_early(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, teachers: bool) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if teachers { keep_early_teachers(p, f, b, week, rng, t) } else { keep_early_groups(p, f, b, week, rng, t) }
+}
+
+fn keep_early_teachers(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let who = p.teachers_of.get(place);
+        let most = p.extra.chosen.teacher_early.get(who);
+        if most != NONE && !keep(p, f, b, week, rng, t, who, None, most)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+fn keep_early_groups(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for place in p.subgroups_of.start(t.act)..p.subgroups_of.end(t.act) {
+        let who = p.subgroups_of.get(place);
+        let most = p.extra.chosen.group_early.get(who);
+        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, None, most)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Constraint `k` on the gaps in its slots.
+pub fn keep_single(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    requires { (who < specs.people p.now.sizes) × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let most = p.extra.chosen.limit.get(k);
+    keep(p, f, b, week, rng, t, who, Some(k), most)
+}
+
+/// The gaps are those in the slots of the constraint `chosen`, or else those in the first hour of a day. Those above the limit need as many hours that still have no place, in activities of one hour. While there are fewer, one of the person's
+/// activities goes. If only the short activities are too few, it is one next to a gap as the week was at first.
+fn keep(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, chosen: Option<usize>, most: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    requires { who < specs.people p.now.sizes }
+    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let all = if who < p.sizes.teachers { p.teacher_hours.get(who) } else { p.extra.students.hours.get(who - p.sizes.teachers) };
+    let mut singles = count_singles(p, f, b, &week.found, t, who);
+    let mut count = look_at(p, f, b, week, t, who, chosen)?;
+    let enough = all.saturating_add(most) >= count.gaps.saturating_add(count.busy);
+    if enough && singles.saturating_add(most) >= count.gaps {
+        return Ok(true);
+    }
+    let mut list = candidates(p, f, b, week, t, who, chosen, enough)?;
+    let mut ties = Row::empty(ANY);
+    while all.saturating_add(most) < count.gaps.saturating_add(count.busy) || singles.saturating_add(most) < count.gaps {
+        if list.len() == 0 {
+            return Ok(false);
+        }
+        let gone = pick(b, rng, t.level, &list, &mut ties)?;
+        if !clear_one(b, week, gone) {
+            return Err(Stop::Internal(65));
+        }
+        if p.duration.get(gone) == 1 {
+            singles = singles.saturating_add(1);
+        }
+        list = without(&list, gone);
+        count = look_at(p, f, b, week, t, who, chosen)?;
+    }
+    Ok(true)
+}
+
+/// The person's other activities of one hour that have no slot or are going.
+fn count_singles(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, who: usize) -> usize
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) }
+{
+    let slotted = &f.limited.slotted;
+    let acts = if who < p.sizes.teachers { slotted.teacher_singles.row(who) } else { slotted.group_singles.row(who - p.sizes.teachers) };
+    let mut count: usize = 0;
+    for i in 0..acts.len() {
+        let act = acts.get(i);
+        if act != t.act && (b.times.get(act) >= p.sizes.slots || found.contains(act)) {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+/// Counts the week with the activity where it is tried and without what goes.
+fn look_at(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, chosen: Option<usize>) -> Result<Count, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    requires { who < specs.people p.now.sizes }
+    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    let mut count = Count { gaps: 0, busy: 0 };
+    for day in 0..p.sizes.days {
+        let busy = week.busy_on(day);
+        let (gaps, _) = gaps_on(p, f, chosen, day, busy, f.idle.get(who, day));
+        count.gaps = count.gaps.saturating_add(gaps);
+        count.busy = count.busy.saturating_add(busy.count_ones() as usize);
+    }
+    Ok(count)
+}
+
+/// How many gaps a day has that are counted, and which hours are next to them. The original takes a gap at the start away with what is after it.
+fn gaps_on(p: &Problem, f: &Fixed, chosen: Option<usize>, day: usize, busy: u64, open: u64) -> (usize, u64)
+    requires { (f.now.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
+    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+{
+    let Some(k) = chosen else { return early_gap(busy, open) };
+    let slots = &p.extra.chosen.slots;
+    let mut gaps: usize = 0;
+    let mut near = 0;
+    for place in slots.start(k)..slots.end(k) {
+        let slot = slots.get(place);
+        let hour = f.hour_of.get(slot);
+        if f.day_of.get(slot) == day && hour > 0 && hour + 1 < p.sizes.hours {
+            let beside = around(open, hour);
+            if has(open & !busy, hour) && beside & busy == beside && beside.count_ones() == 2 {
+                gaps = gaps.saturating_add(1);
+                near |= beside;
+            }
+        }
+    }
+    (gaps, near)
+}
+
+/// The last open hour before this one and the first after it.
+fn around(open: u64, hour: usize) -> u64 {
+    let mut before = 0;
+    let mut after = 0;
+    for other in 0..MOST {
+        if has(open, other) {
+            let bit = 1u64 << (other & 63);
+            if other < hour {
+                before = bit;
+            } else if other > hour && after == 0 {
+                after = bit;
+            }
+        }
+    }
+    before | after
+}
+
+/// Whether the first open hour is free and the second isn't.
+fn early_gap(busy: u64, open: u64) -> (usize, u64) {
+    let later = open & open.wrapping_sub(1);
+    let second = later & later.wrapping_neg();
+    if open & !later & busy == 0 && second & busy != 0 { (1, second) } else { (0, 0) }
+}
+
+/// The person's activities that can go, in order, or only those next to a gap.
+fn candidates(p: &Problem, f: &Fixed, b: &Board, week: &Week, t: Trial, who: usize, chosen: Option<usize>, near_only: bool) -> Result<Row, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.now.sizes t.act t.day }
+    requires { who < specs.people p.now.sizes }
+    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    ensures { (list : tables.row-Row) → result ≡ Ok list → list.bound ≡ p.now.sizes.acts }
+{
+    let mut list = Row::empty(p.sizes.acts);
+    for day in 0..p.sizes.days {
+        let busy = week.busy_on(day);
+        let hours = if near_only { gaps_on(p, f, chosen, day, busy, f.idle.get(who, day)).1 } else { busy };
+        add_movable(p, f, b, who, day, hours & !t.on(day), &mut list)?;
+    }
+    sort(&mut list);
+    Ok(list)
+}
+
+fn add_movable(p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize, hours: u64, list: &mut Row) -> Result<(), Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+    requires { list.old.bound ≡ p.now.sizes.acts }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    for hour in 0..64 {
+        if has(hours, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts && b.moved.get(act) == 0 {
+                list.insert(act);
+            }
+        }
+    }
+    Ok(())
+}

@@ -9,6 +9,7 @@
 
 pub mod log;
 pub mod students;
+pub mod chosen;
 mod constraints;
 mod ends;
 mod ids;
@@ -17,6 +18,7 @@ mod relations;
 mod rooms;
 pub mod runs;
 pub mod together;
+pub mod tagged;
 pub mod weekly;
 mod tests;
 
@@ -28,7 +30,7 @@ pub use together::Relation;
 use log::Log;
 use model::names::Names;
 use model::number::digits;
-use model::rules::{Mode, Rules};
+use model::rules::{Activity, Mode, Rules, StudentsSet};
 use model::text::{Text, add, fill, text};
 use students::Students;
 
@@ -55,6 +57,10 @@ pub struct Act {
     /// Places of teachers in `Rules::teachers`, and internal subgroups, in the original's order, without repeats.
     pub teachers: Vec<usize>,
     pub subgroups: Vec<usize>,
+    /// Places in `Rules::tags`, in order.
+    pub tags: Vec<usize>,
+    /// How many students it has: the number that it says, or that of its sets. `nTotalStudents`.
+    pub number: i64,
 }
 
 #[derive(Drop)]
@@ -65,6 +71,9 @@ pub struct Internal {
     /// The teachers' names, in the file's order.
     pub teacher_names: Vec<Text>,
     pub students: Students,
+    /// The activity tags, and their names in the file's order.
+    pub tags: Names,
+    pub tag_names: Vec<Text>,
     pub activities: Vec<Act>,
     /// The ids of the active activities, and of the others.
     pub active: Ids,
@@ -126,7 +135,15 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         }
         teacher_names.push(text(&teacher.entity.name));
     }
-    let activities = activities(rules, &teachers, &students)?;
+    let mut tags = Names::new();
+    let mut tag_names = Vec::new();
+    for tag in &rules.tags {
+        if !tags.has(&tag.entity.name) {
+            tags.add(&tag.entity.name);
+        }
+        tag_names.push(text(&tag.entity.name));
+    }
+    let activities = activities(rules, &teachers, &students, &tags)?;
     let mut active = Vec::new();
     let mut inactive = Vec::new();
     let mut place: usize = 0;
@@ -144,6 +161,8 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         teachers: rules.teachers.len(),
         teacher_names,
         students,
+        tags,
+        tag_names,
         activities,
         active: Ids::new(&active),
         inactive: Ids::new(&inactive),
@@ -164,8 +183,52 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
     Ok(internal)
 }
 
+/// The number of students of each year, group and subgroup.
+#[derive(Drop)]
+struct Sizes {
+    names: Names,
+    numbers: Vec<i64>,
+}
+
+impl Sizes {
+    fn of(rules: &Rules) -> Sizes {
+        let mut sizes = Sizes { names: Names::new(), numbers: Vec::new() };
+        for year in &rules.years {
+            sizes.add(&year.set);
+        }
+        for group in &rules.groups {
+            sizes.add(&group.set);
+        }
+        for set in &rules.subgroups {
+            sizes.add(set);
+        }
+        sizes
+    }
+
+    fn add(&mut self, set: &StudentsSet) {
+        if !self.names.has(&set.entity.name) {
+            self.names.add(&set.entity.name);
+            self.numbers.push(set.students as i64);
+        }
+    }
+
+    fn of_activity(&self, activity: &Activity) -> Result<i64, Stop> {
+        let mut total: i64 = 0;
+        for name in &activity.students {
+            let Some(place) = self.names.find(name) else { return Err(Stop::Internal(6)) };
+            let Some(&number) = self.numbers.get(place) else { return Err(Stop::Internal(7)) };
+            total = total.saturating_add(number);
+        }
+        Ok(match activity.number {
+            Some(number) => number as i64,
+            None => total,
+        })
+    }
+}
+
 /// The active activities. Names that don't exist can't happen in rules that `model_check` accepted.
-fn activities(rules: &Rules, teachers: &Names, students: &Students) -> Result<Vec<Act>, Stop> {
+fn activities(rules: &Rules, teachers: &Names, students: &Students, tags: &Names) -> Result<Vec<Act>, Stop> {
+    let sizes = Sizes::of(rules);
     let mut out = Vec::new();
     for source in 0..rules.activities.len() {
         let activity = &rules.activities[source];
@@ -188,6 +251,11 @@ fn activities(rules: &Rules, teachers: &Names, students: &Students) -> Result<Ve
                 }
             }
         }
+        let mut of_tags = Vec::new();
+        for name in &activity.tags {
+            let Some(tag) = tags.find(name) else { return Err(Stop::Internal(5)) };
+            tagged::add_in_order(&mut of_tags, tag);
+        }
         if activity.duration < 1 {
             return Err(Stop::Internal(3));
         }
@@ -199,6 +267,8 @@ fn activities(rules: &Rules, teachers: &Names, students: &Students) -> Result<Ve
             total_duration: activity.total_duration,
             teachers: of_teachers,
             subgroups: of_students,
+            tags: of_tags,
+            number: sizes.of_activity(activity)?,
         });
     }
     Ok(out)

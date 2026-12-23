@@ -1,0 +1,257 @@
+//! The most activities or students at the same time in some slots, and the most of these slots that are used.
+//! Original: `generate.cpp`, `randomSwap`, "activities max simultaneous in selected time slots" (line 37890), "activities occupy max time slots from
+//! selection" (38043), and "activities max total number of students in selected time slots" (38623).
+
+use crate::groups::is_tried;
+use crate::lists::{can_go, shuffle, sort, without};
+use crate::{clear_one, is_in, is_tried_in};
+use generate_input::chance::choose;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::{Rank, WORST, pick, stays};
+use table::{ANY, Row};
+
+/// What the constraint's activities bring to a slot: how many or how many students, and of these what can't go.
+#[derive(Clone, Copy)]
+struct Load {
+    all: usize,
+    stuck: usize,
+}
+
+/// Takes activities away from the slots of the activity until none of them has too many, or too many students.
+pub fn thin_out(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize, students: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if !is_tried(p, f, t, k) {
+        return Ok(true);
+    }
+    let limit = p.extra.chosen.limit.get(k);
+    let own = if students { own_label(p, t, k) } else { 1 };
+    if own > limit {
+        return Ok(false);
+    }
+    let mut list = Row::empty(p.sizes.acts);
+    if !find_full(p, f, b, &week.found, t, k, students, own, &mut list) {
+        return Ok(false);
+    }
+    sort(&mut list);
+    let mut ties = Row::empty(ANY);
+    while is_full(p, f, b, &week.found, t, k, students, own) {
+        if list.len() == 0 {
+            return Err(Stop::Internal(66));
+        }
+        let gone = pick(b, rng, t.level, &list, &mut ties)?;
+        if !clear_one(b, week, gone) {
+            return Err(Stop::Internal(67));
+        }
+        list = without(&list, gone);
+        if !students {
+            // The original makes this list again each time.
+            list = in_full(p, f, b, &week.found, t, k);
+        }
+    }
+    Ok(true)
+}
+
+/// The number that belongs to the activity itself.
+fn own_label(p: &Problem, t: Trial, k: usize) -> usize
+    requires { k < p.now.extra.chosen.count }
+{
+    let c = &p.extra.chosen;
+    for place in c.acts.start(k)..c.acts.end(k) {
+        if c.acts.get(place) == t.act {
+            return c.labels.get(place);
+        }
+    }
+    0
+}
+
+fn load(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize, slot: usize, students: bool) -> Load
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (slot < p.now.sizes.slots) }
+{
+    let c = &p.extra.chosen;
+    let mut load = Load { all: 0, stuck: 0 };
+    for place in c.acts.start(k)..c.acts.end(k) {
+        let act = c.acts.get(place);
+        if stays(b, act, found) && is_in(p, f, b, act, slot) {
+            let one = if students { c.labels.get(place) } else { 1 };
+            load.all = load.all.saturating_add(one);
+            if b.moved.get(act) == 1 {
+                load.stuck = load.stuck.saturating_add(one);
+            }
+        }
+    }
+    load
+}
+
+/// Fills the list with what can go from the slots that are too full. False if that isn't enough for one of them.
+fn find_full(
+    p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, students: bool, own: usize, list: &mut Row,
+) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (list.old.bound ≡ p.now.sizes.acts) }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let c = &p.extra.chosen;
+    let limit = c.limit.get(k);
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let slot = c.slots.get(place);
+        if is_tried_in(f, t, slot) {
+            let load = load(p, f, b, found, k, slot, students);
+            if load.all.saturating_add(own) > limit {
+                if load.stuck.saturating_add(own) > limit {
+                    return false;
+                }
+                add_movable(p, f, b, found, k, slot, list);
+            }
+        }
+    }
+    true
+}
+
+fn is_full(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, students: bool, own: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let slot = c.slots.get(place);
+        if is_tried_in(f, t, slot) && load(p, f, b, found, k, slot, students).all.saturating_add(own) > c.limit.get(k) {
+            return true;
+        }
+    }
+    false
+}
+
+/// The activities that can go from the slots that have too many, in order.
+fn in_full(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize) -> Row
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    ensures { result.bound ≡ p.now.sizes.acts }
+{
+    let c = &p.extra.chosen;
+    let mut list = Row::empty(p.sizes.acts);
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let slot = c.slots.get(place);
+        if is_tried_in(f, t, slot) && load(p, f, b, found, k, slot, false).all >= c.limit.get(k) {
+            add_movable(p, f, b, found, k, slot, &mut list);
+        }
+    }
+    sort(&mut list);
+    list
+}
+
+/// Adds the constraint's activities in the slot that can go.
+fn add_movable(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize, slot: usize, list: &mut Row)
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (slot < p.now.sizes.slots) }
+    requires { list.old.bound ≡ p.now.sizes.acts }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    let acts = &p.extra.chosen.acts;
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if can_go(b, act, found) && is_in(p, f, b, act, slot) {
+            list.insert(act);
+        }
+    }
+}
+
+/// While the activities use too many of the slots, all of them leave one slot. False if none can be emptied.
+pub fn empty_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if !is_tried(p, f, t, k) {
+        return Ok(true);
+    }
+    while count_used(p, f, b, &week.found, t, k) > p.extra.chosen.limit.get(k) {
+        let slots = can_be_empty(p, f, b, &week.found, t, k);
+        if slots.len() == 0 {
+            return Ok(false);
+        }
+        let slot = pick_slot(p, f, b, &week.found, rng, t, k, &slots)?;
+        let mut list = Row::empty(p.sizes.acts);
+        add_movable(p, f, b, &week.found, k, slot, &mut list);
+        sort(&mut list);
+        shuffle(rng, &mut list)?;
+        if list.len() == 0 {
+            return Err(Stop::Internal(68));
+        }
+        clear_all(b, week, &list);
+    }
+    Ok(true)
+}
+
+fn clear_all(b: &Board, week: &mut Week, list: &Row)
+    requires { (week.old.sizes ≡ b.now.sizes) × (list.now.bound ≡ b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for i in 0..list.len() {
+        clear_one(b, week, list.get(i));
+    }
+}
+
+/// How many of the slots are used, with the activity where it is tried.
+fn count_used(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize) -> usize
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    let slots = &p.extra.chosen.slots;
+    let mut count: usize = 0;
+    for place in slots.start(k)..slots.end(k) {
+        let slot = slots.get(place);
+        if is_tried_in(f, t, slot) || load(p, f, b, found, k, slot, false).all > 0 {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+/// The used slots without the activity where everything can go, in order.
+fn can_be_empty(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize) -> Row
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    ensures { result.bound ≡ p.now.sizes.slots }
+{
+    let slots = &p.extra.chosen.slots;
+    let mut list = Row::empty(p.sizes.slots);
+    for place in slots.start(k)..slots.end(k) {
+        let slot = slots.get(place);
+        if !is_tried_in(f, t, slot) {
+            let load = load(p, f, b, found, k, slot, false);
+            if load.all > 0 && load.stuck == 0 {
+                list.push(slot);
+            }
+        }
+    }
+    sort(&mut list);
+    list
+}
+
+/// One of the slots. At the first level it is one whose activities were removed the least lately. There is always a draw.
+fn pick_slot(p: &Problem, f: &Fixed, b: &Board, found: &Row, rng: &mut Rng, t: Trial, k: usize, slots: &Row) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (slots.now.bound ≡ p.now.sizes.slots) }
+    ensures { (slot : ℕ) → result ≡ Ok slot → slot < p.now.sizes.slots }
+{
+    if t.level > 0 {
+        let place = choose(rng, slots.len())?;
+        return Ok(slots.get(place));
+    }
+    let mut best = WORST;
+    let mut ties = Row::empty(p.sizes.slots);
+    for i in 0..slots.len() {
+        let slot = slots.get(i);
+        let mut list = Row::empty(p.sizes.acts);
+        add_movable(p, f, b, found, k, slot, &mut list);
+        let rank = Rank::of(b, &list, 0, list.len())?;
+        if rank.is_better(&best) {
+            best = rank;
+            ties.truncate(0);
+        }
+        if !best.is_better(&rank) {
+            ties.push(slot);
+        }
+    }
+    let place = choose(rng, ties.len())?;
+    Ok(ties.get(place))
+}

@@ -7,7 +7,10 @@ from Prim.Native.Nat use ◌+◌, ◌≤◌
 from Rattle.generate_input.crate.given use
     numbers-impl-Numbers-row-given, numbers-impl-Numbers-limits-given, extra-empty_lists-given, numbers-impl-Numbers-lists-given,
     fixed-fixed-given, rooms-fixed-given, runs-impl-Runs-are_used-given,
-    ends-impl-Ends-are_used-given
+    ends-impl-Ends-are_used-given,
+    tags-impl-Limits-mark-given, tags-impl-Side-limited-given, tags-impl-Tags-has-given, tags-impl-Tags-share-given,
+    tags-impl-Tags-in_set-given,
+    chosen-impl-Chosen-about_teachers-given, chosen-impl-Chosen-about_groups-given
 from Rattle.table.specs use ListsOf, RowOf
 from RattleGenerated.Prelude use ⊤
 from native.List use length
@@ -42,3 +45,30 @@ runs-impl-Runs-are_used = record { loop-who = λ now. ⊤; loop-who-2 = λ now. 
 
 abbrev pub ends-impl-Ends-are_used {𝓁} : ends-impl-Ends-are_used-given {𝓁, _}
 ends-impl-Ends-are_used = record { loop-act = λ now. ⊤; }
+
+abbrev pub tags-impl-Limits-mark {𝓁} : tags-impl-Limits-mark-given {𝓁, _}
+tags-impl-Limits-mark = record { loop-i = λ now. RowOf now.marks.old now.args.self.now.people 2; }
+
+abbrev pub tags-impl-Side-limited {𝓁} : tags-impl-Side-limited-given {𝓁, _}
+tags-impl-Side-limited = record { loop-who = λ now. RowOf now.marks now.args.self.now.people 2; }
+
+abbrev pub tags-impl-Tags-has {𝓁} : tags-impl-Tags-has-given {𝓁, _}
+tags-impl-Tags-has = record { loop-place = λ now. ⊤; }
+
+abbrev pub tags-impl-Tags-share {𝓁} : tags-impl-Tags-share-given {𝓁, _}
+tags-impl-Tags-share = record { loop-place = λ now. ⊤; }
+
+abbrev pub tags-impl-Tags-in_set {𝓁} : tags-impl-Tags-in_set-given {𝓁, _}
+tags-impl-Tags-in_set = record { loop-place = λ now. ⊤; }
+
+abbrev pub chosen-impl-Chosen-about_teachers {𝓁} : chosen-impl-Chosen-about_teachers-given {𝓁, _}
+chosen-impl-Chosen-about_teachers = record {
+  loop-i = λ now. RowOf now.marks now.args.self.now.sizes.teachers 2;
+  loop-who = λ now. RowOf now.marks now.args.self.now.sizes.teachers 2;
+}
+
+abbrev pub chosen-impl-Chosen-about_groups {𝓁} : chosen-impl-Chosen-about_groups-given {𝓁, _}
+chosen-impl-Chosen-about_groups = record {
+  loop-i = λ now. RowOf now.marks now.args.self.now.sizes.subgroups 2;
+  loop-who = λ now. RowOf now.marks now.args.self.now.sizes.subgroups 2;
+}

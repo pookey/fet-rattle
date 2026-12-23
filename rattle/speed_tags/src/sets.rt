@@ -1,0 +1,91 @@
+//! Max activity tags per day from a set.
+//! Original: `generate.cpp`, `randomSwap`, "students (set) max activity tags per day from set" (line 23483) and the same for teachers (34387),
+//! and `getOptimumActivitiesToDisplace`.
+
+use crate::{Limit, clear_one};
+use generate_input::chance::choose;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::max_days::{Day, is_better};
+use table::{ANY, Row};
+
+/// If the activity brings one more tag of the set to the day than allowed, takes everything with one of the other tags away. False if none can
+/// go. With a limit of one tag there is only one to choose, with two the original draws only for a tie, and with more always.
+pub fn drop_a_tag(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let sets = &p.extra.tags.sets;
+    if limit.b >= p.extra.tags.set_count {
+        return Err(Stop::Internal(43));
+    }
+    let mut tags: usize = 0;
+    let mut best = Day::worst(p.sizes.acts);
+    let mut ties = Row::empty(ANY);
+    for place in sets.start(limit.b)..sets.end(limit.b) {
+        let tag = sets.get(place);
+        let stats = look_at(p, b, &week.found, limit.who, t.day, tag)?;
+        if stats.occupied {
+            if tag == limit.tag {
+                return Ok(true);
+            }
+            tags = tags.saturating_add(1);
+        }
+        if stats.can_empty {
+            if is_better(stats, best, t.level) {
+                best = stats;
+                ties.truncate(0);
+            }
+            if !is_better(best, stats, t.level) {
+                ties.push(tag);
+            }
+        }
+    }
+    if tags < limit.a {
+        return Ok(true);
+    }
+    if ties.len() == 0 {
+        return Ok(false);
+    }
+    let pick = if limit.a > 2 || ties.len() > 1 { choose(rng, ties.len())? } else { 0 };
+    clear(p, b, week, limit.who, t.day, ties.get(pick))
+}
+
+/// What the day has with the tag, without the activities in `found`.
+fn look_at(p: &Problem, b: &Board, found: &Row, who: usize, day: usize, tag: usize) -> Result<Day, Stop>
+    requires { b.now.sizes ≡ p.now.sizes }
+{
+    let mut stats = Day::empty(p.sizes.acts);
+    let mut stuck = false;
+    let list = b.days.row(b.days.place(who, day)?);
+    for i in 0..list.len() {
+        let act = list.get(i);
+        if p.extra.tags.has(act, tag) && !found.contains(act) {
+            stats.occupied = true;
+            if b.moved.get(act) == 1 {
+                stuck = true;
+            } else {
+                stats.add(b, act)?;
+            }
+        }
+    }
+    stats.can_empty = stats.occupied && !stuck;
+    Ok(stats)
+}
+
+/// Adds the day's activities with the tag to those that go.
+fn clear(p: &Problem, b: &Board, week: &mut Week, who: usize, day: usize, tag: usize) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (week.old.sizes ≡ p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let list = b.days.row(b.days.place(who, day)?);
+    for i in 0..list.len() {
+        let act = list.get(i);
+        if p.extra.tags.has(act, tag) && !clear_one(b, week, act) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}

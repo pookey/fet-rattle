@@ -1,0 +1,179 @@
+//! Min hours daily with an activity tag, and min days with it.
+//! Original: `generate.cpp`, `randomSwap`, "students activity tag min hours daily" (line 24409) and the same for teachers.
+
+ghost { use Rattle.generate_input.specs as given };
+ghost { use Rattle.table.types as tables };
+
+use crate::{Limit, staying, with_tag};
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{MOST, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use table::{ANY, Row};
+
+/// The person's hours with the tag on each day, whether all of these can go, how many days have some, and the hours that they need.
+#[derive(Drop)]
+struct Days {
+    hours: Row,
+    can_empty: Row,
+    count: usize,
+    needed: usize,
+    ghost rows: { (hours.bound ≡ given.any) × (can_empty.bound ≡ 2) },
+}
+
+impl Days {
+    /// Adds the next day.
+    fn add(&mut self, hours: usize, can_empty: bool, limit: Limit) {
+        self.hours.push(usize::min(hours, MOST));
+        self.can_empty.push(if can_empty { 1 } else { 0 });
+        if hours > 0 {
+            self.count = self.count.saturating_add(1);
+            self.needed = self.needed.saturating_add(usize::max(limit.a, hours));
+        }
+    }
+
+    /// Whether activities may be taken from a day: it can be emptied, or it has more than the least hours.
+    fn can_shrink(&self, day: usize, limit: Limit) -> bool {
+        if day >= self.hours.len() || day >= self.can_empty.len() {
+            return false;
+        }
+        let hours = self.hours.get(day);
+        hours > 0 && (hours > limit.a || self.count > limit.b && self.can_empty.get(day) == 1)
+    }
+
+    /// Takes some hours from a day. The original counts those of a day that is now empty only if enough others are left.
+    fn shrink(&mut self, day: usize, gone: usize, limit: Limit) -> Result<(), Stop> {
+        if day >= self.hours.len() || self.hours.get(day) < gone {
+            return Err(Stop::Internal(44));
+        }
+        let left = self.hours.get(day) - gone;
+        self.needed = self.needed.saturating_sub(if left > 0 || self.count > limit.b { usize::max(limit.a, left + gone) } else { 0 });
+        if left == 0 {
+            self.count = self.count.saturating_sub(1);
+        } else {
+            self.needed = self.needed.saturating_add(usize::max(limit.a, left));
+        }
+        self.hours.set(day, left);
+        Ok(())
+    }
+}
+
+/// If the hours that the days with the tag need are more than there are, takes activities away until they aren't. False if none can go.
+pub fn fill_up(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut days = look_at(p, f, b, &week.found, t, limit)?;
+    if days.needed <= limit.c {
+        return Ok(true);
+    }
+    let mut list = candidates(p, f, b, &week.found, t, limit, &days)?;
+    while days.needed > limit.c {
+        week.clear_choices();
+        for i in 0..list.len() {
+            week.add_choice(list.get(i), p.sizes.acts);
+        }
+        let Some(gone) = week.pick_choice(b, rng, t.level)? else {
+            return Ok(false);
+        };
+        week.insert(gone);
+        let day = f.day_of.get(b.slot_of(gone)?);
+        days.shrink(day, p.duration.get(gone), limit)?;
+        list = without(f, b, &list, gone, if days.can_shrink(day, limit) { p.sizes.days } else { day })?;
+    }
+    Ok(true)
+}
+
+/// The days with the activity where it is tried, and without those that are going.
+fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, limit: Limit) -> Result<Days, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (limit.who < specs.people p.now.sizes) }
+{
+    let mut days = Days { hours: Row::empty(ANY), can_empty: Row::empty(2), count: 0, needed: 0 };
+    for day in 0..p.sizes.days {
+        let all = with_tag(p, f, b, limit.who, day, !t.on(day), limit.tag)?;
+        let left = staying(p, f, b, found, limit.who, day, all)?;
+        let hours = (left | t.on(day)).count_ones() as usize;
+        let free = t.on(day) == 0 && can_go(p, f, b, limit.who, day, left)?;
+        days.add(hours, free, limit);
+    }
+    days.needed = days.needed.saturating_add(limit.b.saturating_sub(days.count).saturating_mul(limit.a));
+    Ok(days)
+}
+
+/// Whether the activities in these hours can all be moved.
+fn can_go(p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize, hours: u64) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    for hour in 0..64 {
+        if has(hours, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act >= p.sizes.acts || b.moved.get(act) == 1 {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
+/// The activities with the tag that can be taken from the days that allow it, by their place among all activities.
+fn candidates(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, limit: Limit, days: &Days) -> Result<Row, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (limit.who < specs.people p.now.sizes) }
+    ensures { (list : tables.row-Row) → result ≡ Ok list → list.bound ≡ p.now.sizes.acts }
+{
+    let mut list = Row::empty(p.sizes.acts);
+    for day in 0..p.sizes.days {
+        if days.can_shrink(day, limit) {
+            let all = with_tag(p, f, b, limit.who, day, !t.on(day), limit.tag)?;
+            let left = staying(p, f, b, found, limit.who, day, all)?;
+            add_all(p, f, b, limit.who, day, left, &mut list)?;
+        }
+    }
+    sort(&mut list);
+    Ok(list)
+}
+
+/// Adds the activities in these hours that can be moved.
+fn add_all(p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize, hours: u64, list: &mut Row) -> Result<(), Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+    requires { list.old.bound ≡ p.now.sizes.acts }
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    for hour in 0..64 {
+        if has(hours, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts && b.moved.get(act) == 0 {
+                list.insert(act);
+            }
+        }
+    }
+    Ok(())
+}
+
+/// From the least to the largest.
+fn sort(list: &mut Row)
+    ensures { list.new.bound ≡ list.old.bound }
+{
+    for end in 1..list.len() {
+        let mut at = end;
+        while at > 0 && at < list.len() && list.get(at) < list.get(at - 1) {
+            list.swap(at, at - 1);
+            at -= 1;
+        }
+    }
+}
+
+/// The list without an activity and without everything on `day`, if that is a day.
+fn without(f: &Fixed, b: &Board, list: &Row, gone: usize, day: usize) -> Result<Row, Stop>
+    requires { (f.now.sizes ≡ b.now.sizes) × (list.now.bound ≡ b.now.sizes.acts) }
+    ensures { (left : tables.row-Row) → result ≡ Ok left → left.bound ≡ b.now.sizes.acts }
+{
+    let mut left = Row::empty(b.sizes.acts);
+    for i in 0..list.len() {
+        let act = list.get(i);
+        if act != gone && f.day_of.get(b.slot_of(act)?) != day {
+            left.push(act);
+        }
+    }
+    Ok(left)
+}

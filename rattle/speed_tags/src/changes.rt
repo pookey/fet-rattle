@@ -1,0 +1,121 @@
+//! Max changes of activity tags in a day and in a week: how often an activity follows one that has no tag in common with it. Free hours and
+//! activities without tags don't count.
+//! Original: `generate.cpp`, `randomSwap`, from "teachers max activity tag changes per day" (line 37402) to "students max activity tag changes
+//! per week" (37880).
+
+use crate::staying;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::has;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use table::Row;
+
+pub fn keep_changes(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, teachers: bool, all_days: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let tags = &p.extra.tags;
+    if tags.of.start(t.act) >= tags.of.end(t.act) {
+        return Ok(true);
+    }
+    if teachers {
+        let limits = if all_days { &tags.teachers.changes_week } else { &tags.teachers.changes_day };
+        for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+            let who = p.teachers_of.get(place);
+            if !keep_one(p, f, b, week, rng, t, who, limits.get(who), all_days)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let limits = if all_days { &tags.subgroups.changes_week } else { &tags.subgroups.changes_day };
+    let of = &p.subgroups_of;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !keep_one(p, f, b, week, rng, t, p.sizes.teachers + group, limits.get(group), all_days)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Takes activities with tags away until there are at most `most` changes on the day, or in the week.
+fn keep_one(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, most: usize, all_days: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if most == NONE {
+        return Ok(true);
+    }
+    let days = if all_days { 0..p.sizes.days } else { t.day..t.day + 1 };
+    while count(p, f, b, &week.found, t, who, days.start, days.end)? > most {
+        week.clear_choices();
+        for day in days.start..days.end {
+            let hours = tagged(p, f, b, &week.found, who, day, !t.on(day))?;
+            week.add_hours(f, b, t, who, day, hours)?;
+        }
+        let Some(gone) = week.pick_choice(b, rng, t.level)? else {
+            return Ok(false);
+        };
+        week.insert(gone);
+    }
+    Ok(true)
+}
+
+/// Which of these hours have an activity with a tag that isn't going already.
+fn tagged(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usize, hours: u64) -> Result<u64, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    let busy = staying(p, f, b, found, who, day, b.busy.get(who, day) & hours)?;
+    let mut out = 0;
+    for hour in 0..64 {
+        if has(busy, hour) {
+            let act = b.at(f, who, day, hour)?;
+            if act < p.sizes.acts && p.extra.tags.of.start(act) < p.extra.tags.of.end(act) {
+                out |= 1u64 << (hour & 63);
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// The changes on some days.
+fn count(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, who: usize, start: usize, end: usize) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) }
+    requires { (end ≤ p.now.sizes.days) × (t.act < p.now.sizes.acts) }
+{
+    let mut changes: usize = 0;
+    for day in start..end {
+        let hours = tagged(p, f, b, found, who, day, !t.on(day))?;
+        changes = changes.saturating_add(count_day(p, f, b, t, who, day, hours)?);
+    }
+    Ok(changes)
+}
+
+fn count_day(p: &Problem, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, hours: u64) -> Result<usize, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (who < specs.people p.now.sizes) }
+    requires { (day < p.now.sizes.days) × (t.act < p.now.sizes.acts) }
+{
+    let mut changes: usize = 0;
+    let mut before = p.sizes.acts;
+    for hour in 0..64 {
+        let own = has(t.on(day), hour);
+        if own || has(hours, hour) {
+            let act = if own { t.act } else { b.at(f, who, day, hour)? };
+            if act >= p.sizes.acts {
+                return Err(Stop::Internal(42));
+            }
+            if before < p.sizes.acts && act != before && !p.extra.tags.share(before, act) {
+                changes = changes.saturating_add(1);
+            }
+            before = act;
+        }
+    }
+    Ok(changes)
+}

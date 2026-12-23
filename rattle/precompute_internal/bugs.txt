@@ -25,3 +25,7 @@ src/relations.rt | let Some(&third) = acts.get(2) else { return Err(Stop::Intern
 # 5j
 src/weekly.rt | let second = shape.first.saturating_add(1); | let second = usize::MAX - shape.first + 1;
 src/weekly.rt | (usize::try_from(int(c, shape.first)?), usize::try_from(int(c, second)?)) | (Ok::<usize, Stop>(int(c, shape.first)? as usize), usize::try_from(int(c, second)?))
+# 5k and 5l
+src/chosen.rt | if day >= internal.days || hour >= internal.hours {\n        return None;\n    }\n    Some(hour.saturating_mul(internal.days).saturating_add(day)) | Some(hour * internal.days + day)
+src/chosen.rt | let next = first.saturating_add(1); | let next = first - 1;
+src/tagged.rt | let next = first.saturating_add(1); | let next = first - 1;

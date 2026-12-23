@@ -1,0 +1,148 @@
+//! What version 12 of the input adds: constraints about chosen slots of the week, all at 100%.
+//! Original, in `generate_pre.h`: the items `...PairOfMutuallyExclusiveTimeSlots`, `...SetsOfTimeSlots`, `...InSelectedTimeSlots` and
+//! `...FromSelection`, and `...MaxSingleEarlyGapsMaxGaps`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::{NONE, empty_lists};
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+/// The kinds of constraint, in the order in which the search looks at them. First those about activities: only one of two slots, only one of two
+/// sets of slots, and the most sets of slots that they use.
+pub const PAIR: usize = 0;
+pub const PAIR_OF_SETS: usize = 1;
+pub const MAX_SETS: usize = 2;
+/// The same for a teacher or a subgroup, where a pair of single slots is a pair of sets, and the most single gaps in some slots.
+pub const TEACHER_PAIR: usize = 3;
+pub const GROUP_PAIR: usize = 4;
+pub const TEACHER_PAIR_OF_SETS: usize = 5;
+pub const GROUP_PAIR_OF_SETS: usize = 6;
+pub const GROUP_GAPS: usize = 7;
+pub const TEACHER_MAX_SETS: usize = 8;
+pub const GROUP_MAX_SETS: usize = 9;
+pub const TEACHER_GAPS: usize = 10;
+/// The most activities at the same time, slots used, activity tags and students at the same time, and the least slots used and activities at the
+/// same time.
+pub const MAX_TOGETHER: usize = 11;
+pub const MAX_SLOTS: usize = 12;
+pub const MAX_TAGS: usize = 13;
+pub const MAX_STUDENTS: usize = 14;
+pub const MIN_SLOTS: usize = 15;
+pub const MIN_TOGETHER: usize = 16;
+
+#[derive(Drop)]
+pub struct Chosen {
+    pub sizes: Sizes,
+    pub count: usize,
+    pub kind: Row,
+    /// The teacher or subgroup, for those about one.
+    pub who: Row,
+    pub limit: Row,
+    /// Whether slots without an activity are allowed, for `MIN_TOGETHER`.
+    pub empty: Row,
+    /// The activities of each, and for each of these the place of its tag for `MAX_TAGS`, or its students for `MAX_STUDENTS`.
+    pub acts: Lists,
+    pub labels: Row,
+    /// The slots of each, and for each of these which set it is in.
+    pub slots: Lists,
+    pub parts: Row,
+    /// Those of each activity, in the order of their kinds.
+    pub of: Lists,
+    /// The most single gaps at the start of the days, `NONE` for no limit.
+    pub teacher_early: Row,
+    pub group_early: Row,
+    ghost fits: { specs.ChosenFit sizes count kind who limit empty acts labels slots parts of },
+    ghost early: { sized.RowOf teacher_early sizes.teachers specs.any × sized.RowOf group_early sizes.subgroups specs.any },
+}
+
+impl Chosen {
+    pub fn none(sizes: Sizes) -> Chosen
+        ensures { result.sizes ≡ sizes }
+    {
+        let (acts, slots) = (empty_lists(0, sizes.acts), empty_lists(0, sizes.slots));
+        let labels = Row::new(acts.total(), ANY, 0);
+        let parts = Row::new(slots.total(), ANY, 0);
+        Chosen {
+            sizes,
+            count: 0,
+            kind: Row::new(0, ANY, 0),
+            who: Row::new(0, ANY, 0),
+            limit: Row::new(0, ANY, 0),
+            empty: Row::new(0, 2, 0),
+            acts,
+            labels,
+            slots,
+            parts,
+            of: empty_lists(sizes.acts, 0),
+            teacher_early: Row::new(sizes.teachers, ANY, NONE),
+            group_early: Row::new(sizes.subgroups, ANY, NONE),
+        }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Chosen, ReadError>
+        ensures { (chosen : types.chosen-Chosen) → result ≡ Ok chosen → chosen.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let kind = from.row(count, ANY)?;
+        let who = from.row(count, ANY)?;
+        let limit = from.row(count, ANY)?;
+        let empty = from.row(count, 2)?;
+        let acts = from.lists(count, sizes.acts)?;
+        let labels = from.row(acts.total(), ANY)?;
+        let slots = from.lists(count, sizes.slots)?;
+        let parts = from.row(slots.total(), ANY)?;
+        let of = from.lists(sizes.acts, count)?;
+        let teacher_early = from.limits(sizes.teachers, ANY)?;
+        let group_early = from.limits(sizes.subgroups, ANY)?;
+        Ok(Chosen { sizes, count, kind, who, limit, empty, acts, labels, slots, parts, of, teacher_early, group_early })
+    }
+
+    /// For each teacher whether there is any constraint about it, or only one about its gaps.
+    pub fn about_teachers(&self, gaps_only: bool) -> Row
+        ensures { sized.RowOf result self.now.sizes.teachers 2 }
+    {
+        let mut marks = Row::new(self.sizes.teachers, 2, 0);
+        for i in 0..self.count {
+            let kind = self.kind.get(i);
+            let who = self.who.get(i);
+            if (kind == TEACHER_GAPS || !gaps_only && is_about_teacher(kind)) && who < self.sizes.teachers {
+                marks.set(who, 1);
+            }
+        }
+        for who in 0..self.sizes.teachers {
+            if self.teacher_early.get(who) != NONE {
+                marks.set(who, 1);
+            }
+        }
+        marks
+    }
+
+    /// The same for each subgroup.
+    pub fn about_groups(&self, gaps_only: bool) -> Row
+        ensures { sized.RowOf result self.now.sizes.subgroups 2 }
+    {
+        let mut marks = Row::new(self.sizes.subgroups, 2, 0);
+        for i in 0..self.count {
+            let kind = self.kind.get(i);
+            let who = self.who.get(i);
+            if (kind == GROUP_GAPS || !gaps_only && is_about_group(kind)) && who < self.sizes.subgroups {
+                marks.set(who, 1);
+            }
+        }
+        for who in 0..self.sizes.subgroups {
+            if self.group_early.get(who) != NONE {
+                marks.set(who, 1);
+            }
+        }
+        marks
+    }
+}
+
+pub fn is_about_teacher(kind: usize) -> bool {
+    kind == TEACHER_PAIR || kind == TEACHER_PAIR_OF_SETS || kind == TEACHER_MAX_SETS || kind == TEACHER_GAPS
+}
+
+pub fn is_about_group(kind: usize) -> bool {
+    kind == GROUP_PAIR || kind == GROUP_PAIR_OF_SETS || kind == GROUP_GAPS || kind == GROUP_MAX_SETS
+}

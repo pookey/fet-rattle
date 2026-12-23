@@ -1,0 +1,67 @@
+//! Max hours daily and continuously with an activity tag.
+//! Original: `generate.cpp`, `randomSwap`, "students activity tag max hours daily" (line 21770) and "continuously" (22097), and the same for
+//! teachers.
+
+use crate::{Limit, staying, with_tag};
+use generate_input::chance::skip;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::run;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// Whether the activity adds hours with the tag to the day: some of its hours have nothing with the tag now.
+fn adds_hours(p: &Problem, f: &Fixed, b: &Board, t: Trial, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (limit.who < specs.people p.now.sizes) × (t.day < p.now.sizes.days) }
+{
+    Ok(with_tag(p, f, b, limit.who, t.day, t.bits, limit.tag)? != t.bits)
+}
+
+/// Takes activities with the tag away until the day has at most `limit.a` hours of them. Whether that is needed is decided with those that are
+/// going already.
+pub fn thin_out(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let all = with_tag(p, f, b, limit.who, t.day, !t.bits, limit.tag)?;
+    if (all | t.bits).count_ones() as usize <= limit.a || !adds_hours(p, f, b, t, limit)? || skip(limit.b, rng) {
+        return Ok(true);
+    }
+    if t.bits.count_ones() as usize > limit.a {
+        return Ok(false);
+    }
+    let mut left = staying(p, f, b, &week.found, limit.who, t.day, all)?;
+    while (left | t.bits).count_ones() as usize > limit.a {
+        week.clear_choices();
+        week.add_hours(f, b, t, limit.who, t.day, left)?;
+        let Some(gone) = week.pick_choice(b, rng, t.level)? else {
+            return Ok(false);
+        };
+        week.insert(gone);
+        left = staying(p, f, b, &week.found, limit.who, t.day, left)?;
+    }
+    Ok(true)
+}
+
+/// The same for the activities with the tag that are before and after it without a break. Here those that are going already don't count.
+pub fn break_up(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, limit: Limit) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let all = with_tag(p, f, b, limit.who, t.day, !t.bits, limit.tag)?;
+    let mut left = staying(p, f, b, &week.found, limit.who, t.day, all)?;
+    if run(left, t.bits) <= limit.a || !adds_hours(p, f, b, t, limit)? || skip(limit.b, rng) {
+        return Ok(true);
+    }
+    if t.bits.count_ones() as usize > limit.a {
+        return Ok(false);
+    }
+    while run(left, t.bits) > limit.a {
+        let Some(gone) = week.pick_beside(f, b, rng, t, limit.who, left)? else {
+            return Ok(false);
+        };
+        week.insert(gone);
+        left = staying(p, f, b, &week.found, limit.who, t.day, left)?;
+    }
+    Ok(true)
+}

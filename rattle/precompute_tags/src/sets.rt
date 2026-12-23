@@ -1,0 +1,95 @@
+//! Max activity tags per day from a set.
+//! Original: `generate_pre.cpp`, `computeTeachersStudentsMaxActivityTagsFromSet` (line 25201), without its parts on real days. It takes any weight for 100%.
+
+use crate::people;
+use model::number::write_int;
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::tagged::{TagLimit, Tagged};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_weeks::{count, name_in, places};
+
+/// The most tags of a set on a day.
+#[derive(Clone, Copy)]
+pub struct SetLimit {
+    /// The place in `PerDay::sets`.
+    pub set: usize,
+    pub max: i32,
+}
+
+/// The limits of each teacher and each subgroup, and the sets, each with its tags in order.
+#[derive(Drop)]
+pub struct PerDay {
+    pub sets: Vec<Vec<usize>>,
+    pub teachers: Vec<Vec<SetLimit>>,
+    pub subgroups: Vec<Vec<SetLimit>>,
+}
+
+const T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teacher %2 max activity tags per day from set - please correct this.";
+const ALL_T: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type teachers max activity tags per day from set - please correct this.";
+const S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students set %2 max activity tags per day from set - please correct this.";
+const ALL_S: &[u8] = b"Activity with id=%1 has more than one activity tag from the set of activity tags of your constraint of type students max activity tags per day from set - please correct this.";
+
+pub fn per_day(internal: &Internal, log: &mut Log) -> Result<PerDay, Stop> {
+    let mut out = PerDay { sets: Vec::new(), teachers: empty(count(internal, true)), subgroups: empty(count(internal, false)) };
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Tagged(limit) = &used.kept else { continue };
+        let Tagged::PerDay(tags, max) = &limit.what else { continue };
+        let new = SetLimit { set: out.sets.len(), max: *max };
+        out.sets.push(tags.clone());
+        let list = if limit.teachers { &mut out.teachers } else { &mut out.subgroups };
+        for &i in &places(&limit.who, list.len()) {
+            let Some(own) = list.get_mut(i) else { return Err(Stop::Internal(1541)) };
+            own.push(new);
+        }
+        ok = one_of_each(internal, limit, tags, log) && ok;
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+fn empty(n: usize) -> Vec<Vec<SetLimit>> {
+    let mut out = Vec::new();
+    for _ in 0..n {
+        out.push(Vec::new());
+    }
+    out
+}
+
+/// Whether no activity has two tags of the set. For a set of students the original looks at an activity once for each subgroup.
+fn one_of_each(internal: &Internal, limit: &TagLimit, tags: &Vec<usize>, log: &mut Log) -> bool {
+    let mut ok = true;
+    let Some((_, list)) = &limit.who else {
+        for act in &internal.activities {
+            if people(act, limit.teachers).len() > 0 && has_two(&act.tags, tags) {
+                ok = false;
+                let message = if limit.teachers { ALL_T } else { ALL_S };
+                log.confirm(true, b"FET warning", fill(message, &[&write_int(act.id)]), skip_or_next());
+            }
+        }
+        return ok;
+    };
+    for i in list {
+        for act in &internal.activities {
+            if people(act, limit.teachers).contains(i) && has_two(&act.tags, tags) {
+                ok = false;
+                let message = fill(if limit.teachers { T } else { S }, &[&write_int(act.id), &name_in(&limit.who)]);
+                log.confirm(true, b"FET warning", message, skip_or_next());
+            }
+        }
+    }
+    ok
+}
+
+fn has_two(own: &Vec<usize>, tags: &Vec<usize>) -> bool {
+    let mut one = false;
+    for tag in own {
+        if tags.contains(tag) {
+            if one {
+                return true;
+            }
+            one = true;
+        }
+    }
+    false
+}

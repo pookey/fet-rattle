@@ -19,6 +19,7 @@ from Rattle.speed_limits.crate.given use
     gaps-hours_with_gaps-given,
     week-impl-Week-add_before-given,
     week-impl-Week-add_after-given,
+    week-impl-Week-add_hours-given,
     runs-limit_group_runs-given,
     runs-limit_teacher_runs-given,
     runs-shorten-given,
@@ -219,6 +220,9 @@ week-impl-Week-add_before = record { loop-back = λ now. now.self.old.sizes ≡ 
 
 abbrev pub week-impl-Week-add_after {𝓁} : week-impl-Week-add_after-given {𝓁, _}
 week-impl-Week-add_after = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
+
+abbrev pub week-impl-Week-add_hours {𝓁} : week-impl-Week-add_hours-given {𝓁, _}
+week-impl-Week-add_hours = record { loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes; }
 
 abbrev pub runs-limit_group_runs {𝓁} : runs-limit_group_runs-given {𝓁, _}
 runs-limit_group_runs = record { loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes; }

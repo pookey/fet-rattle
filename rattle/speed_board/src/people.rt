@@ -2,7 +2,7 @@
 
 ghost { use Rattle.table.specs as sized };
 
-use crate::limited::{is_kept, mark_either};
+use crate::limited::{flag, is_kept, mark_either};
 use generate_input::{Problem, Sizes};
 use table::{Lists, Row, Stacks};
 
@@ -49,9 +49,11 @@ fn list_kept(p: &Problem) -> Row
     ensures { sized.RowOf result p.now.sizes.subgroups 2 }
 {
     let either = mark_either(p);
+    let tags = p.extra.tags.subgroups.limited();
+    let slots = p.extra.chosen.about_groups(false);
     let mut kept = Row::empty(2);
     for who in 0..p.sizes.subgroups {
-        kept.push(if is_kept(p, who) || either.get(who) == 1 { 1 } else { 0 });
+        kept.push(flag(is_kept(p, who) || either.get(who) == 1 || tags.get(who) == 1 || slots.get(who) == 1));
     }
     kept
 }

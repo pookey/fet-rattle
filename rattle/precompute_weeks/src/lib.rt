@@ -75,7 +75,8 @@ pub fn count(internal: &Internal, teachers: bool) -> usize {
     if teachers { internal.teachers } else { internal.students.subgroups.len() }
 }
 
-fn names(internal: &Internal, teachers: bool) -> &Vec<Text> {
+/// Their names.
+pub fn names(internal: &Internal, teachers: bool) -> &Vec<Text> {
     if teachers { &internal.teacher_names } else { &internal.students.subgroups }
 }
 
@@ -96,7 +97,7 @@ pub fn no(n: usize) -> Vec<bool> {
 }
 
 /// The places that a constraint is about: those of `who`, or all.
-fn places(who: &Option<(Text, Vec<usize>)>, n: usize) -> Vec<usize> {
+pub fn places(who: &Option<(Text, Vec<usize>)>, n: usize) -> Vec<usize> {
     match who {
         Some((_, list)) => list.clone(),
         None => {
@@ -114,7 +115,7 @@ fn no_name() -> Text {
 }
 
 /// The name in a constraint, which the message for all has no place for.
-fn name_in(who: &Option<(Text, Vec<usize>)>) -> Text {
+pub fn name_in(who: &Option<(Text, Vec<usize>)>) -> Text {
     match who {
         Some((name, _)) => name.clone(),
         None => no_name(),

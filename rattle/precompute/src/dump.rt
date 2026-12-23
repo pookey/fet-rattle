@@ -3,6 +3,8 @@
 //! Version 3, which the generator trial doesn't read, adds the limits on subgroups and min hours daily when a subgroup is
 //! counted, or a teacher has min or max hours daily, or a subgroup has max hours daily; else it is 2. Of each min hours array it has index 1 then index 0, which are the same.
 
+use crate::slots;
+use crate::tags;
 use crate::weeks::write_weeks;
 use crate::weight::threshold;
 use crate::{Dense, FULL};
@@ -17,7 +19,7 @@ use precompute_pairs::relations::places;
 use precompute_rooms::Rooms;
 
 /// `trialWeight`: 0 for no constraint, 2^32 - 1 for 100%, else what `threshold` says.
-fn weight(w: i64) -> Result<u64, Stop> {
+pub fn weight(w: i64) -> Result<u64, Stop> {
     if w < 0 {
         return Ok(0);
     }
@@ -105,12 +107,16 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 12 is version 11 and then the constraints about chosen slots.
+    // Version 11 is version 10 and then the limits on activity tags.
     // Version 10 is version 9 and then more limits on the days and hours of a week.
     // Version 9 is version 8 and then the other relations between activities and the other ends of a day.
     // Version 8 is version 7 and then the gaps between activities and those that end the students' day.
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
-    let weeks = d.teacher_weeks.are_used() || d.subgroup_weeks.are_used();
+    let slotted = d.chosen.are_used();
+    let tagged = slotted || tags::are_used(&d.teacher_tags) || tags::are_used(&d.subgroup_tags);
+    let weeks = tagged || d.teacher_weeks.are_used() || d.subgroup_weeks.are_used();
     let relations = weeks || has_relations(d);
     let ends = relations || has_ends(d);
     let more = ends || has_more(d);
@@ -121,7 +127,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -267,6 +273,12 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if weeks {
         write_weeks(&mut out, &d.teacher_weeks);
         write_weeks(&mut out, &d.subgroup_weeks);
+    }
+    if tagged {
+        tags::write_tags(&mut out, internal, &d.tag_sets, &d.teacher_tags, &d.subgroup_tags)?;
+    }
+    if slotted {
+        slots::write_chosen(&mut out, &d.chosen);
     }
     if out.too_large {
         return Err(Stop::Internal(703));

@@ -1,0 +1,274 @@
+//! The most sets of slots that activities or a person can use, and the most activity tags from a set in some slots.
+//! Original: `generate.cpp`, `randomSwap`, "activities occupy max sets of time slots from selection" (line 13711), the same for teachers (35179) and
+//! students (35510), and "activities max activity tags from set in selected time slots" (38236); and `getOptimumActivitiesToDisplace`.
+
+use crate::lists::{shuffle, sort};
+use crate::{clear_one, is_in, is_tried_in};
+use generate_input::chance::choose;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::max_days::{Day, is_better};
+use speed_ties::stays;
+use table::{ANY, Row};
+
+/// No set or tag.
+const NO_GROUP: usize = ANY - 1;
+
+/// Activities with the set or tag of each, and these groups in the order in which the original looks at them.
+#[derive(Drop)]
+struct Groups {
+    acts: usize,
+    members: Row,
+    of: Row,
+    order: Row,
+    /// The group of the activity that is being tried, which isn't in the lists.
+    own: usize,
+    ghost fits: { (members.bound ≡ acts) × (of.bound ≡ 2 ^ 32) × (order.bound ≡ 2 ^ 32) },
+}
+
+impl Groups {
+    fn new(acts: usize, own: usize) -> Groups
+        requires { acts ≤ 2 ^ 32 }
+        ensures { result.acts ≡ acts }
+    {
+        Groups { acts, members: Row::empty(acts), of: Row::empty(ANY), order: Row::empty(ANY), own }
+    }
+
+    /// Adds an activity, once for each group.
+    fn add(&mut self, act: usize, group: usize)
+        requires { (act < self.old.acts) × (group < 2 ^ 32) }
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        if group == self.own || group == NO_GROUP || self.has(act, group) {
+            return;
+        }
+        self.members.push(act);
+        self.of.push(group);
+        self.order.insert(group);
+    }
+
+    fn has(&self, act: usize, group: usize) -> bool {
+        for i in 0..self.members.len() {
+            if self.members.get(i) == act && self.group(i) == group {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// The group of member `i`.
+    fn group(&self, i: usize) -> usize {
+        if i < self.of.len() { self.of.get(i) } else { NO_GROUP }
+    }
+
+    fn sort(&mut self)
+        ensures { self.new.acts ≡ self.old.acts }
+    {
+        sort(&mut self.order);
+    }
+
+    /// What the original keeps for a group. None of its activities is going already.
+    fn look_at(&self, b: &Board, group: usize) -> Result<Day, Stop>
+        requires { self.now.acts ≡ b.now.sizes.acts }
+    {
+        let mut stats = Day::empty(b.sizes.acts);
+        stats.occupied = true;
+        stats.can_empty = true;
+        for i in 0..self.members.len() {
+            let act = self.members.get(i);
+            if self.group(i) == group {
+                if b.moved.get(act) == 1 {
+                    stats.can_empty = false;
+                    return Ok(stats);
+                }
+                stats.add(b, act)?;
+            }
+        }
+        Ok(stats)
+    }
+}
+
+/// If the activity brings one more group than allowed, takes everything of another one away. False if none can go. With a limit of one there is only
+/// one to choose, with two the original draws only for a tie, and with more always.
+fn empty_a_group(b: &Board, week: &mut Week, rng: &mut Rng, level: usize, limit: usize, groups: &Groups) -> Result<bool, Stop>
+    requires { (week.old.sizes ≡ b.now.sizes) × (groups.now.acts ≡ b.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if groups.order.len() < limit {
+        return Ok(true);
+    }
+    if groups.order.len() > limit {
+        return Err(Stop::Internal(63));
+    }
+    let mut best = Day::worst(b.sizes.acts);
+    let mut ties = Row::empty(ANY);
+    for i in 0..groups.order.len() {
+        let group = groups.order.get(i);
+        let stats = groups.look_at(b, group)?;
+        if stats.can_empty {
+            if is_better(stats, best, level) {
+                best = stats;
+                ties.truncate(0);
+            }
+            if !is_better(best, stats, level) {
+                ties.push(group);
+            }
+        }
+    }
+    if ties.len() == 0 {
+        return Ok(false);
+    }
+    let pick = if limit > 2 || ties.len() > 1 { choose(rng, ties.len())? } else { 0 };
+    let gone = ties.get(pick);
+    for i in 0..groups.members.len() {
+        if groups.group(i) == gone && !clear_one(b, week, groups.members.get(i)) {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Which set of the constraint a slot is in.
+fn set_of(p: &Problem, k: usize, slot: usize) -> usize
+    requires { k < p.now.extra.chosen.count }
+    ensures { result < 2 ^ 32 }
+{
+    let c = &p.extra.chosen;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        if c.slots.get(place) == slot {
+            return c.parts.get(place);
+        }
+    }
+    NO_GROUP
+}
+
+/// The set that the activity would be in, `NO_GROUP` if in none. None if in two.
+fn own_set(p: &Problem, f: &Fixed, t: Trial, k: usize) -> Option<usize>
+    requires { (f.now.sizes ≡ p.now.sizes) × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    let mut own = NO_GROUP;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        if is_tried_in(f, t, c.slots.get(place)) {
+            let part = c.parts.get(place);
+            if own != NO_GROUP && own != part {
+                return None;
+            }
+            own = part;
+        }
+    }
+    Some(own)
+}
+
+/// The most sets that the activities of the constraint use.
+pub fn empty_a_set(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let c = &p.extra.chosen;
+    let Some(own) = own_set(p, f, t, k) else { return Ok(false) };
+    if own == NO_GROUP {
+        return Ok(true);
+    }
+    let mut groups = Groups::new(p.sizes.acts, own);
+    for place in c.acts.start(k)..c.acts.end(k) {
+        let act = c.acts.get(place);
+        if stays(b, act, &week.found) {
+            add_hours(p, b, act, k, &mut groups);
+        }
+    }
+    empty_a_group(b, week, rng, t.level, c.limit.get(k), &groups)
+}
+
+/// Adds the activity with the set of each of its hours.
+fn add_hours(p: &Problem, b: &Board, act: usize, k: usize, groups: &mut Groups)
+    requires { (b.now.sizes ≡ p.now.sizes) × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) × (groups.old.acts ≡ p.now.sizes.acts) }
+    ensures { groups.new.acts ≡ groups.old.acts }
+{
+    let mut slot = b.times.get(act);
+    for hour in 0..p.duration.get(act) {
+        groups.add(act, set_of(p, k, slot));
+        slot = slot.saturating_add(p.sizes.days);
+    }
+}
+
+/// The most sets that a teacher or a subgroup uses.
+pub fn empty_a_set_of(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    requires { (who < specs.people p.now.sizes) × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let c = &p.extra.chosen;
+    let Some(own) = own_set(p, f, t, k) else { return Ok(false) };
+    if own == NO_GROUP {
+        return Ok(true);
+    }
+    let mut groups = Groups::new(p.sizes.acts, own);
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let act = b.cells.get(c.slots.get(place), who);
+        if act < p.sizes.acts && !week.found.contains(act) {
+            groups.add(act, c.parts.get(place));
+        }
+    }
+    empty_a_group(b, week, rng, t.level, c.limit.get(k), &groups)
+}
+
+/// The most tags that the activities in the constraint's slots have. The original puts those in a random order first, even if there are few.
+pub fn drop_a_tag(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let c = &p.extra.chosen;
+    if !is_tried(p, f, t, k) {
+        return Ok(true);
+    }
+    let mut own = NO_GROUP;
+    let mut places = Row::empty(ANY);
+    for place in c.acts.start(k)..c.acts.end(k) {
+        let act = c.acts.get(place);
+        if act == t.act {
+            own = c.labels.get(place);
+        } else if place < ANY && stays(b, act, &week.found) && is_there(p, f, b, act, k) {
+            places.push(place);
+        }
+    }
+    shuffle(rng, &mut places)?;
+    let mut groups = Groups::new(p.sizes.acts, own);
+    for i in 0..places.len() {
+        let place = places.get(i);
+        if place >= c.acts.total() {
+            return Err(Stop::Internal(64));
+        }
+        groups.add(c.acts.get(place), c.labels.get(place));
+    }
+    groups.sort();
+    empty_a_group(b, week, rng, t.level, c.limit.get(k), &groups)
+}
+
+/// Whether the activity would be in one of the constraint's slots.
+pub fn is_tried(p: &Problem, f: &Fixed, t: Trial, k: usize) -> bool
+    requires { (f.now.sizes ≡ p.now.sizes) × (k < p.now.extra.chosen.count) }
+{
+    let slots = &p.extra.chosen.slots;
+    for place in slots.start(k)..slots.end(k) {
+        if is_tried_in(f, t, slots.get(place)) {
+            return true;
+        }
+    }
+    false
+}
+
+/// Whether an activity is in one of the constraint's slots now.
+fn is_there(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
+{
+    let slots = &p.extra.chosen.slots;
+    for place in slots.start(k)..slots.end(k) {
+        if is_in(p, f, b, act, slots.get(place)) {
+            return true;
+        }
+    }
+    false
+}

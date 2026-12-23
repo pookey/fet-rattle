@@ -1,0 +1,9 @@
+# Each makes an overflow or a bad index possible, so the build must refuse it.
+src/check.rt | hours = hours.saturating_add(act.duration); | hours += act.duration;
+src/check.rt | (choice.limit.max(0) as usize).saturating_mul(slots) | (choice.limit.max(0) as usize) * slots
+src/check.rt | let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1704)) }; | let act = &internal.activities[a];
+src/table.rt | let Some(own) = out.get_mut(item.who) else { return Err(Stop::Internal(1710)) }; | let own = &mut out[item.who];
+src/table.rt | let Some(limit) = out.get_mut(i) else { return Err(Stop::Internal(1711)) }; | let limit = &mut out[i];
+src/table.rt | let Some(own) = out.of.get_mut(a) else { return Err(Stop::Internal(1712)) }; | let own = &mut out.of[a];
+src/table.rt | let Some(own) = lists.get_mut(i) else { return Err(Stop::Internal(1715)) }; | let own = &mut lists[i];
+src/table.rt | let Some(list) = numbers.get(i) else { return Err(Stop::Internal(1717)) }; | let list = &numbers[i];

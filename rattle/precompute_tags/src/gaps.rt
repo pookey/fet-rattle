@@ -1,0 +1,121 @@
+//! Min gaps between an ordered pair of activity tags, and between activities with the same tag.
+//! Original: `generate_pre.cpp`, `computeStudentsMinGapsBetweenOrderedPairOfActivityTags` (line 20492), `computeStudentsMinGapsBetweenActivityTag`
+//! (20652) and the same for teachers.
+
+use crate::listed::Listed;
+use crate::max::tag_name;
+use crate::{hours_with, people};
+use model::number::write_int;
+use model::text::fill;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::tagged::{TagLimit, Tagged};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_weeks::places;
+
+const T_ORDERED: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'teacher min gaps between ordered pair of activity tags' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const ALL_T_ORDERED: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'teachers min gaps between ordered pair of activity tags' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const S_ORDERED: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'students set min gaps between ordered pair of activity tags' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const ALL_S_ORDERED: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'students min gaps between ordered pair of activity tags' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const T_SAME: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'teacher min gaps between activity tag' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const ALL_T_SAME: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'teachers min gaps between activity tag' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const S_SAME: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'students set min gaps between activity tag' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const ALL_S_SAME: &[u8] = b"Cannot optimize, because you have constraint(s) of type 'students min gaps between activity tag' with weight (percentage) below 100.0%. Please make the weight 100.0% and try again";
+const T_BOTH: &[u8] = b"Cannot optimize, because the activity with id %1 has both the first and the second activity tags of the constraint of type 'teacher min %2 gaps between ordered pair of activity tags %3 and %4'. Please correct and try again.";
+const ALL_T_BOTH: &[u8] = b"Cannot optimize, because the activity with id %1 has both the first and the second activity tags of the constraint of type 'teachers min %2 gaps between ordered pair of activity tags %3 and %4'. Please correct and try again.";
+const S_BOTH: &[u8] = b"Cannot optimize, because the activity with id %1 has both the first and the second activity tags of the constraint of type 'students set min %2 gaps between ordered pair of activity tags %3 and %4'. Please correct and try again.";
+const ALL_S_BOTH: &[u8] = b"Cannot optimize, because the activity with id %1 has both the first and the second activity tags of the constraint of type 'students min %2 gaps between ordered pair of activity tags %3 and %4'. Please correct and try again.";
+
+/// One of the four messages for a kind of constraint.
+fn choose(limit: &TagLimit, messages: [&'static [u8]; 4]) -> &'static [u8] {
+    match (limit.teachers, limit.who.is_some()) {
+        (true, true) => messages[0],
+        (true, false) => messages[1],
+        (false, true) => messages[2],
+        (false, false) => messages[3],
+    }
+}
+
+fn is_full(limit: &TagLimit, weight: u32, messages: [&'static [u8]; 4], log: &mut Log) -> bool {
+    if weight as i64 == FULL {
+        return true;
+    }
+    log.confirm(true, b"FET warning", fill(choose(limit, messages), &[]), skip_or_next());
+    false
+}
+
+/// Whether each person is one that the constraint is about and has activities with both tags.
+fn canonical(internal: &Internal, limit: &TagLimit, second: usize) -> Result<Vec<bool>, Stop> {
+    let (one, two) = (hours_with(internal, limit.teachers, limit.tag)?, hours_with(internal, limit.teachers, second)?);
+    let mut out = precompute_weeks::no(one.len());
+    for &i in &places(&limit.who, one.len()) {
+        let (Some(&one), Some(&two), Some(cell)) = (one.get(i), two.get(i), out.get_mut(i)) else { return Err(Stop::Internal(1531)) };
+        *cell = one > 0 && two > 0;
+    }
+    Ok(out)
+}
+
+fn marked(of: &Vec<usize>, marks: &Vec<bool>) -> Vec<usize> {
+    let mut out = Vec::new();
+    for &i in of {
+        if let Some(&true) = marks.get(i) {
+            out.push(i);
+        }
+    }
+    out
+}
+
+/// For each activity with one of the tags, each of its people: the other tag, the gaps, and 1 if that comes after or 0 if before.
+pub fn ordered(internal: &Internal, teachers: bool, log: &mut Log) -> Result<Listed, Stop> {
+    let mut out = Listed::new(internal.activities.len());
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Tagged(limit) = &used.kept else { continue };
+        let Tagged::Ordered(second, gaps) = limit.what else { continue };
+        if limit.teachers != teachers {
+            continue;
+        }
+        ok = is_full(limit, used.weight, [T_ORDERED, ALL_T_ORDERED, S_ORDERED, ALL_S_ORDERED], log) && ok;
+        let marks = canonical(internal, limit, second)?;
+        for a in 0..internal.activities.len() {
+            let act = &internal.activities[a];
+            let who = marked(people(act, teachers), &marks);
+            let (is_first, is_second) = (act.tags.contains(&limit.tag), act.tags.contains(&second));
+            if who.len() > 0 && is_first && is_second {
+                ok = false;
+                let (one, two) = (tag_name(internal, limit.tag)?, tag_name(internal, second)?);
+                let message = fill(choose(limit, [T_BOTH, ALL_T_BOTH, S_BOTH, ALL_S_BOTH]), &[&write_int(act.id), &write_int(gaps), &one, &two]);
+                log.confirm(true, b"FET warning", message, skip_or_next());
+            } else if is_first || is_second {
+                for &i in &who {
+                    out.add(a, i, if is_first { second } else { limit.tag }, gaps as i64, if is_first { 1 } else { 0 }, 0)?;
+                }
+            }
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// For each activity with the tag, each of its people: the tag and the gaps.
+pub fn between(internal: &Internal, teachers: bool, log: &mut Log) -> Result<Listed, Stop> {
+    let mut out = Listed::new(internal.activities.len());
+    let mut ok = true;
+    for used in &internal.time {
+        let Kept::Tagged(limit) = &used.kept else { continue };
+        let Tagged::Between(gaps) = limit.what else { continue };
+        if limit.teachers != teachers {
+            continue;
+        }
+        ok = is_full(limit, used.weight, [T_SAME, ALL_T_SAME, S_SAME, ALL_S_SAME], log) && ok;
+        let marks = canonical(internal, limit, limit.tag)?;
+        for a in 0..internal.activities.len() {
+            let act = &internal.activities[a];
+            if act.tags.contains(&limit.tag) {
+                for &i in &marked(people(act, teachers), &marks) {
+                    out.add(a, i, limit.tag, gaps as i64, 0, 0)?;
+                }
+            }
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}

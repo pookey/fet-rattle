@@ -16,6 +16,7 @@ pub mod limited;
 pub mod masks;
 pub mod people;
 pub mod related;
+pub mod slotted;
 pub mod trial;
 
 pub use board::Board;

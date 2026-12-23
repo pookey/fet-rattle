@@ -1,0 +1,29 @@
+//! Min gaps between an ordered pair of activity tags, and between activities with the same tag.
+//! Original: `generate.cpp`, `randomSwap`, "students min gaps between ordered pair of activity tags" (line 24603), "students min gaps between
+//! activity tag" (24942) and the same for teachers.
+
+use crate::{Limit, clear_one};
+use generate_input::{Problem, Stop};
+use speed_board::masks::{ends, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// Takes away what has the limit's tag less than `limit.a` hours after the activity, or before it, from the nearest hour on. False if something
+/// there can't be moved.
+pub fn keep_away(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, limit: Limit, after: bool) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (limit.who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let busy = b.busy.get(limit.who, t.day);
+    let (first, last) = ends(t.bits);
+    for step in 0..usize::min(limit.a, if after { 63 - last } else { first }) {
+        let hour = if after { last + 1 + step } else { first - 1 - step };
+        if has(busy, hour) {
+            let act = b.at(f, limit.who, t.day, hour)?;
+            if act < p.sizes.acts && p.extra.tags.has(act, limit.tag) && !clear_one(b, week, act) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}

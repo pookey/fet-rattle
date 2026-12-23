@@ -1,0 +1,17 @@
+load("@rattle//bazel:rules.bzl", "rattle_library")
+
+rattle_library(
+    name = "speed_slots",
+    visibility = [
+        "//speed_search:__subpackages__",
+    ],
+    deps = [
+        "//generate_input",
+        "//rng",
+        "//speed_board",
+        "//speed_limits",
+        "//speed_ties",
+        "//table",
+        "@rattle//library/std",
+    ],
+)

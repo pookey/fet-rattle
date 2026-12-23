@@ -6,7 +6,7 @@
 use crate::{Rooms, Wish};
 use model::names::Names;
 use model::number::{digits, write_int};
-use model::rules::{Rules, StudentsSet};
+use model::rules::Rules;
 use model::text::{Text, fill};
 use precompute_internal::log::{Log, skip_or_next};
 use precompute_internal::{Internal, Kept, Stop};
@@ -140,9 +140,8 @@ pub fn rooms(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Rooms,
     }
     add_certain(&mut rooms, certain)?;
     ok = check_home(internal, &rooms, log)? && ok;
-    let sizes = sizes(rules, internal)?;
-    ok = fit_wishes(rules, internal, &sizes, &mut rooms, log)? && ok;
-    ok = fit_home(rules, internal, &sizes, &mut rooms, log)? && ok;
+    ok = fit_wishes(rules, internal, &mut rooms, log)? && ok;
+    ok = fit_home(rules, internal, &mut rooms, log)? && ok;
     if ok { Ok(rooms) } else { Err(Stop::Refused) }
 }
 
@@ -178,43 +177,6 @@ fn check_home(internal: &Internal, rooms: &Rooms, log: &mut Log) -> Result<bool,
     Ok(ok)
 }
 
-fn add_set(names: &mut Names, numbers: &mut Vec<i64>, set: &StudentsSet) {
-    if !names.has(&set.entity.name) {
-        names.add(&set.entity.name);
-        numbers.push(set.students as i64);
-    }
-}
-
-/// How many students each activity has: the number that it says, or that of its sets.
-fn sizes(rules: &Rules, internal: &Internal) -> Result<Vec<i64>, Stop> {
-    let mut names = Names::new();
-    let mut numbers: Vec<i64> = Vec::new();
-    for year in &rules.years {
-        add_set(&mut names, &mut numbers, &year.set);
-    }
-    for group in &rules.groups {
-        add_set(&mut names, &mut numbers, &group.set);
-    }
-    for set in &rules.subgroups {
-        add_set(&mut names, &mut numbers, set);
-    }
-    let mut out = Vec::new();
-    for act in &internal.activities {
-        let Some(activity) = rules.activities.get(act.source) else { return Err(Stop::Internal(1318)) };
-        let mut total: i64 = 0;
-        for name in &activity.students {
-            let Some(place) = names.find(name) else { return Err(Stop::Internal(1319)) };
-            let Some(&number) = numbers.get(place) else { return Err(Stop::Internal(1320)) };
-            total = total.saturating_add(number);
-        }
-        out.push(match activity.number {
-            Some(number) => number as i64,
-            None => total,
-        });
-    }
-    Ok(out)
-}
-
 /// Those of the rooms with enough seats.
 fn large_enough(rules: &Rules, rooms: &Vec<usize>, students: i64) -> Result<Vec<usize>, Stop> {
     let mut out = Vec::new();
@@ -227,13 +189,14 @@ fn large_enough(rules: &Rules, rooms: &Vec<usize>, students: i64) -> Result<Vec<
     Ok(out)
 }
 
-fn fit_wishes(rules: &Rules, internal: &Internal, sizes: &Vec<i64>, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
+fn fit_wishes(rules: &Rules, internal: &Internal, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
     let mut ok = true;
-    for a in 0..sizes.len() {
+    for a in 0..internal.activities.len() {
+        let number = internal.activities[a].number;
         let Some(wishes) = rooms.wishes.get_mut(a) else { return Err(Stop::Internal(1322)) };
         for i in 0..wishes.len() {
             let Some(wish) = wishes.get_mut(i) else { return Err(Stop::Internal(1323)) };
-            let left = large_enough(rules, &wish.rooms, sizes[a])?;
+            let left = large_enough(rules, &wish.rooms, number)?;
             if left.len() == 0 {
                 ok = false;
                 warn(log, if wish.rooms.len() == 0 { NO_PREFERRED } else { SMALL_PREFERRED }, &[&id(internal, a)?]);
@@ -244,11 +207,12 @@ fn fit_wishes(rules: &Rules, internal: &Internal, sizes: &Vec<i64>, rooms: &mut 
     Ok(ok)
 }
 
-fn fit_home(rules: &Rules, internal: &Internal, sizes: &Vec<i64>, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
+fn fit_home(rules: &Rules, internal: &Internal, rooms: &mut Rooms, log: &mut Log) -> Result<bool, Stop> {
     let mut ok = true;
-    for a in 0..sizes.len() {
+    for a in 0..internal.activities.len() {
+        let number = internal.activities[a].number;
         let Some(home) = rooms.home.get_mut(a) else { return Err(Stop::Internal(1324)) };
-        let left = large_enough(rules, home, sizes[a])?;
+        let left = large_enough(rules, home, number)?;
         if left.len() == 0 && home.len() > 0 {
             ok = false;
             warn(log, SMALL_HOME, &[&id(internal, a)?]);

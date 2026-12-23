@@ -288,7 +288,7 @@ impl Week {
         self.pick_choice(b, rng, t.level)
     }
 
-    fn clear_choices(&mut self)
+    pub fn clear_choices(&mut self)
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         self.choices.truncate(0);
@@ -325,9 +325,26 @@ impl Week {
         Ok(())
     }
 
+    /// Adds the activities in some hours of a day that can go, each once and from the first hour on.
+    pub fn add_hours(&mut self, f: &Fixed, b: &Board, t: Trial, who: usize, day: usize, hours: u64) -> Result<(), Stop>
+        requires { (f.now.sizes ≡ self.old.sizes) × (b.now.sizes ≡ self.old.sizes) × (who < specs.people self.old.sizes) }
+        requires { day < self.old.sizes.days }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        let mut before = self.sizes.acts;
+        for hour in 0..64 {
+            if has(hours, hour) {
+                let one = self.if_free(f, b, t, who, day, hour)?;
+                self.add_choice(one, before);
+                before = one;
+            }
+        }
+        Ok(())
+    }
+
     /// Adds an activity, unless it is the one that was added before it.
     #[inline(always)]
-    fn add_choice(&mut self, act: usize, before: usize)
+    pub fn add_choice(&mut self, act: usize, before: usize)
         ensures { self.new.sizes ≡ self.old.sizes }
     {
         if act < self.sizes.acts && act != before {
@@ -336,7 +353,7 @@ impl Week {
     }
 
     /// At the top level it is one of those that were removed the least lately.
-    fn pick_choice(&mut self, b: &Board, rng: &mut Rng, level: usize) -> Result<Option<usize>, Stop>
+    pub fn pick_choice(&mut self, b: &Board, rng: &mut Rng, level: usize) -> Result<Option<usize>, Stop>
         requires { b.now.sizes ≡ self.old.sizes }
         ensures sizes { self.new.sizes ≡ self.old.sizes }
         ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < self.old.sizes.acts }

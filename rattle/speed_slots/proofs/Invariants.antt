@@ -1,0 +1,288 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌^◌
+from RattleGenerated.Prelude use ⊤
+from Rattle.speed_slots.crate.given use
+    keep_slots-given,
+    pairs-side-given,
+    pairs-clear_activities-given,
+    pairs-is_in_part-given,
+    pairs-clear_person-given,
+    lists-sort-given,
+    lists-shuffle-given,
+    lists-without-given,
+    groups-impl-Groups-has-given,
+    groups-impl-Groups-look_at-given,
+    groups-empty_a_group-given,
+    groups-set_of-given,
+    groups-own_set-given,
+    groups-empty_a_set-given,
+    groups-add_hours-given,
+    groups-empty_a_set_of-given,
+    groups-drop_a_tag-given,
+    groups-is_tried-given,
+    groups-is_there-given,
+    gaps-keep_early_teachers-given,
+    gaps-keep_early_groups-given,
+    gaps-keep-given,
+    gaps-count_singles-given,
+    gaps-look_at-given,
+    gaps-gaps_on-given,
+    gaps-around-given,
+    gaps-candidates-given,
+    gaps-add_movable-given,
+    most-thin_out-given,
+    most-own_label-given,
+    most-load-given,
+    most-find_full-given,
+    most-is_full-given,
+    most-in_full-given,
+    most-add_movable-given,
+    most-empty_slots-given,
+    most-clear_all-given,
+    most-count_used-given,
+    most-can_be_empty-given,
+    most-pick_slot-given,
+    least-fill_slots-given,
+    least-waiting-given,
+    least-look_at-given,
+    least-look_in-given,
+    least-candidates-given,
+    least-is_spare-given
+from std.Path use ◌≡◌
+
+abbrev pub keep_slots {𝓁} : keep_slots-given {𝓁, _}
+keep_slots = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub pairs-side {𝓁} : pairs-side-given {𝓁, _}
+pairs-side = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub pairs-clear_activities {𝓁} : pairs-clear_activities-given {𝓁, _}
+pairs-clear_activities = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub pairs-is_in_part {𝓁} : pairs-is_in_part-given {𝓁, _}
+pairs-is_in_part = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub pairs-clear_person {𝓁} : pairs-clear_person-given {𝓁, _}
+pairs-clear_person = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub lists-sort {𝓁} : lists-sort-given {𝓁, _}
+lists-sort = record {
+  loop-end = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+  loop-at = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub lists-shuffle {𝓁} : lists-shuffle-given {𝓁, _}
+lists-shuffle = record {
+  loop-i = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub lists-without {𝓁} : lists-without-given {𝓁, _}
+lists-without = record {
+  loop-i = λ now. now.left.bound ≡ now.args.list.now.bound;
+}
+
+abbrev pub groups-impl-Groups-has {𝓁} : groups-impl-Groups-has-given {𝓁, _}
+groups-impl-Groups-has = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub groups-impl-Groups-look_at {𝓁} : groups-impl-Groups-look_at-given {𝓁, _}
+groups-impl-Groups-look_at = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub groups-empty_a_group {𝓁} : groups-empty_a_group-given {𝓁, _}
+groups-empty_a_group = record {
+  loop-i = λ now. now.ties.bound ≡ 2 ^ 32;
+  loop-i-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub groups-set_of {𝓁} : groups-set_of-given {𝓁, _}
+groups-set_of = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub groups-own_set {𝓁} : groups-own_set-given {𝓁, _}
+groups-own_set = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub groups-empty_a_set {𝓁} : groups-empty_a_set-given {𝓁, _}
+groups-empty_a_set = record {
+  loop-place = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub groups-add_hours {𝓁} : groups-add_hours-given {𝓁, _}
+groups-add_hours = record {
+  loop-hour = λ now. now.groups.old.acts ≡ now.args.groups.old.acts;
+}
+
+abbrev pub groups-empty_a_set_of {𝓁} : groups-empty_a_set_of-given {𝓁, _}
+groups-empty_a_set_of = record {
+  loop-place = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub groups-drop_a_tag {𝓁} : groups-drop_a_tag-given {𝓁, _}
+groups-drop_a_tag = record {
+  loop-place = λ now. now.places.bound ≡ 2 ^ 32;
+  loop-i = λ now. now.groups.acts ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub groups-is_tried {𝓁} : groups-is_tried-given {𝓁, _}
+groups-is_tried = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub groups-is_there {𝓁} : groups-is_there-given {𝓁, _}
+groups-is_there = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub gaps-keep_early_teachers {𝓁} : gaps-keep_early_teachers-given {𝓁, _}
+gaps-keep_early_teachers = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-keep_early_groups {𝓁} : gaps-keep_early_groups-given {𝓁, _}
+gaps-keep_early_groups = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-keep {𝓁} : gaps-keep-given {𝓁, _}
+gaps-keep = record {
+  loop-all = λ now. (now.week.old.sizes ≡ now.args.week.old.sizes) × (now.list.bound ≡ now.p.now.sizes.acts) × (now.ties.bound ≡ 2 ^ 32);
+}
+
+abbrev pub gaps-count_singles {𝓁} : gaps-count_singles-given {𝓁, _}
+gaps-count_singles = record {
+  loop-i = λ now. ⊤;
+}
+
+abbrev pub gaps-look_at {𝓁} : gaps-look_at-given {𝓁, _}
+gaps-look_at = record {
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-gaps_on {𝓁} : gaps-gaps_on-given {𝓁, _}
+gaps-gaps_on = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub gaps-around {𝓁} : gaps-around-given {𝓁, _}
+gaps-around = record {
+  loop-other = λ now. ⊤;
+}
+
+abbrev pub gaps-candidates {𝓁} : gaps-candidates-given {𝓁, _}
+gaps-candidates = record {
+  loop-day = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub gaps-add_movable {𝓁} : gaps-add_movable-given {𝓁, _}
+gaps-add_movable = record {
+  loop-hour = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub most-thin_out {𝓁} : most-thin_out-given {𝓁, _}
+most-thin_out = record {
+  loop-p = λ now. (now.week.old.sizes ≡ now.args.week.old.sizes) × (now.list.bound ≡ now.p.now.sizes.acts) × (now.ties.bound ≡ 2 ^ 32);
+}
+
+abbrev pub most-own_label {𝓁} : most-own_label-given {𝓁, _}
+most-own_label = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-load {𝓁} : most-load-given {𝓁, _}
+most-load = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-find_full {𝓁} : most-find_full-given {𝓁, _}
+most-find_full = record {
+  loop-place = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub most-is_full {𝓁} : most-is_full-given {𝓁, _}
+most-is_full = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-in_full {𝓁} : most-in_full-given {𝓁, _}
+most-in_full = record {
+  loop-place = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub most-add_movable {𝓁} : most-add_movable-given {𝓁, _}
+most-add_movable = record {
+  loop-place = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub most-empty_slots {𝓁} : most-empty_slots-given {𝓁, _}
+most-empty_slots = record {
+  loop-p = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub most-clear_all {𝓁} : most-clear_all-given {𝓁, _}
+most-clear_all = record {
+  loop-i = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub most-count_used {𝓁} : most-count_used-given {𝓁, _}
+most-count_used = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub most-can_be_empty {𝓁} : most-can_be_empty-given {𝓁, _}
+most-can_be_empty = record {
+  loop-place = λ now. now.list.bound ≡ now.p.now.sizes.slots;
+}
+
+abbrev pub most-pick_slot {𝓁} : most-pick_slot-given {𝓁, _}
+most-pick_slot = record {
+  loop-i = λ now. now.ties.bound ≡ now.p.now.sizes.slots;
+}
+
+abbrev pub least-fill_slots {𝓁} : least-fill_slots-given {𝓁, _}
+least-fill_slots = record {
+  loop-filled = λ now. (now.week.old.sizes ≡ now.args.week.old.sizes) × (now.ties.bound ≡ 2 ^ 32);
+}
+
+abbrev pub least-waiting {𝓁} : least-waiting-given {𝓁, _}
+least-waiting = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub least-look_at {𝓁} : least-look_at-given {𝓁, _}
+least-look_at = record {
+  loop-place = λ now. (now.filled.slots.bound ≡ 2 ^ 32) × (now.filled.stuck.bound ≡ 2);
+}
+
+abbrev pub least-look_in {𝓁} : least-look_in-given {𝓁, _}
+least-look_in = record {
+  loop-place = λ now. ⊤;
+}
+
+abbrev pub least-candidates {𝓁} : least-candidates-given {𝓁, _}
+least-candidates = record {
+  loop-place = λ now. now.list.bound ≡ now.p.now.sizes.acts;
+}
+
+abbrev pub least-is_spare {𝓁} : least-is_spare-given {𝓁, _}
+least-is_spare = record {
+  loop-place = λ now. ⊤;
+}

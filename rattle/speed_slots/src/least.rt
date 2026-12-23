@@ -1,0 +1,138 @@
+//! The least number of some slots that activities use, and the least activities at the same time in them.
+//! Original: `generate.cpp`, `randomSwap`, "activities occupy min time slots from selection" (line 38909) and "activities min simultaneous in selected
+//! time slots" (39060).
+
+use crate::lists::can_go;
+use crate::{clear_one, is_in, is_tried_in};
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_ties::{pick, stays};
+use table::{ANY, Row};
+
+/// What the slots have: the hours that count for the limit, those that the limit asks for, and for each slot, by its place, how many activities are
+/// there and whether one of them can't go.
+#[derive(Drop)]
+struct Filled {
+    counted: usize,
+    needed: usize,
+    slots: Row,
+    stuck: Row,
+}
+
+/// While the hours of the activities without a slot can't fill what is missing, one that isn't needed where it is goes. False if there is none.
+/// `together` says that the limit is for the activities at the same time.
+pub fn fill_slots(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, k: usize, together: bool) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day × (k < p.now.extra.chosen.count) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let mut ties = Row::empty(ANY);
+    let mut filled = look_at(p, f, b, &week.found, t, k, together);
+    while filled.counted.saturating_add(waiting(p, b, &week.found, t, k)) < filled.needed {
+        let list = candidates(p, f, b, &week.found, k, together, &filled);
+        if list.len() == 0 {
+            return Ok(false);
+        }
+        let gone = pick(b, rng, t.level, &list, &mut ties)?;
+        if !clear_one(b, week, gone) {
+            return Err(Stop::Internal(69));
+        }
+        filled = look_at(p, f, b, &week.found, t, k, together);
+    }
+    Ok(true)
+}
+
+/// The hours of the constraint's other activities that have no slot or are going.
+fn waiting(p: &Problem, b: &Board, found: &Row, t: Trial, k: usize) -> usize
+    requires { (b.now.sizes ≡ p.now.sizes) × (k < p.now.extra.chosen.count) }
+{
+    let acts = &p.extra.chosen.acts;
+    let mut hours: usize = 0;
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if act != t.act && !stays(b, act, found) {
+            hours = hours.saturating_add(p.duration.get(act));
+        }
+    }
+    hours
+}
+
+fn look_at(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, together: bool) -> Filled
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    let (limit, may_be_empty) = (c.limit.get(k), c.empty.get(k) == 1);
+    let mut filled = Filled { counted: 0, needed: if together { 0 } else { limit }, slots: Row::empty(ANY), stuck: Row::empty(2) };
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let slot = c.slots.get(place);
+        let (count, stuck) = look_in(p, f, b, found, t, k, slot);
+        if together {
+            filled.counted = filled.counted.saturating_add(usize::min(count, limit));
+            if count > 0 || !may_be_empty {
+                filled.needed = filled.needed.saturating_add(limit);
+            }
+        } else if count > 0 {
+            filled.counted = filled.counted.saturating_add(1);
+        }
+        filled.slots.push(usize::min(count, ANY - 1));
+        filled.stuck.push(if stuck { 1 } else { 0 });
+    }
+    filled
+}
+
+/// How many of the constraint's activities are in the slot, with the one that is being tried, and whether one of them can't go.
+fn look_in(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, k: usize, slot: usize) -> (usize, bool)
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) × (slot < p.now.sizes.slots) }
+{
+    let acts = &p.extra.chosen.acts;
+    let mut stuck = is_tried_in(f, t, slot);
+    let mut count: usize = if stuck { 1 } else { 0 };
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if stays(b, act, found) && is_in(p, f, b, act, slot) {
+            count = count.saturating_add(1);
+            stuck = stuck || b.moved.get(act) == 1;
+        }
+    }
+    (count, stuck)
+}
+
+/// The activities that can go and aren't needed where they are, in the order of the constraint.
+fn candidates(p: &Problem, f: &Fixed, b: &Board, found: &Row, k: usize, together: bool, filled: &Filled) -> Row
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (k < p.now.extra.chosen.count) }
+    ensures { result.bound ≡ p.now.sizes.acts }
+{
+    let acts = &p.extra.chosen.acts;
+    let mut list = Row::empty(p.sizes.acts);
+    for place in acts.start(k)..acts.end(k) {
+        let act = acts.get(place);
+        if can_go(b, act, found) && is_spare(p, f, b, act, k, together, filled) {
+            list.push(act);
+        }
+    }
+    list
+}
+
+/// Whether one of the activity's hours is outside the slots or in one that has more than it needs, or if slots can be empty, in one that can be
+/// emptied.
+fn is_spare(p: &Problem, f: &Fixed, b: &Board, act: usize, k: usize, together: bool, filled: &Filled) -> bool
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (act < p.now.sizes.acts) × (k < p.now.extra.chosen.count) }
+{
+    let c = &p.extra.chosen;
+    let least = if together { c.limit.get(k) } else { 1 };
+    let mut inside: usize = 0;
+    for place in c.slots.start(k)..c.slots.end(k) {
+        let i = place.saturating_sub(c.slots.start(k));
+        if is_in(p, f, b, act, c.slots.get(place)) {
+            inside = inside.saturating_add(1);
+            if i >= filled.slots.len() || i >= filled.stuck.len() {
+                return true;
+            }
+            if filled.slots.get(i) > least || together && c.empty.get(k) == 1 && filled.stuck.get(i) == 0 {
+                return true;
+            }
+        }
+    }
+    inside < p.duration.get(act)
+}

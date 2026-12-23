@@ -32,3 +32,5 @@ src/swap.rt | if !has_one(people, t.act) { | if !has_one(people, slot) {
 src/swap.rt | related.begins_teachers.get(t.act) == NEVER | related.begins_teachers.get(slot) == NEVER
 # 5j
 src/swap.rt | &f.limited.group_weeks }, t.act) | &f.limited.group_weeks }, t.act + 1)
+# 5l
+src/swap.rt | for kind in first..last.saturating_add(1) { | for kind in first..last + 1 {

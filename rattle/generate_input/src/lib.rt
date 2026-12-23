@@ -8,6 +8,7 @@
 #![never_panics]
 
 pub mod chance;
+pub mod chosen;
 pub mod extra;
 mod fixed;
 pub mod links;
@@ -18,6 +19,7 @@ pub mod rooms;
 pub mod ends;
 pub mod runs;
 pub mod sizes;
+pub mod tags;
 pub mod weeks;
 
 pub use numbers::{Numbers, ReadError};

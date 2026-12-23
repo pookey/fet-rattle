@@ -1,0 +1,12 @@
+-- That the parts are for the same school, and the limits' own week too. As in `speed_board`, only this much is promised: indexes are in
+-- their tables and nothing overflows. That the limits are the original's isn't said here. Comparing with the original's results tests it.
+
+from Prim.Native.Nat use ℕ, ◌<◌
+from Rattle.generate_input.types use sizes-Sizes as Sizes
+pub from Rattle.speed_board.specs use Agree, people
+from std.Path use ◌≡◌
+
+-- What every limit is given, with the activity and the day that are being tried.
+abbrev pub Ready : (problem fixed board week : Sizes) → (act day : ℕ) → Type 0
+Ready problem fixed board week act day =
+    Agree problem fixed board × (week ≡ problem) × (act < problem.acts) × (day < problem.days)

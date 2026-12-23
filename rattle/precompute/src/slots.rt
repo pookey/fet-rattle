@@ -1,0 +1,86 @@
+//! The constraints about chosen slots: the checks at their places among the others, and how they are written.
+
+use model::rules::Rules;
+use precompute_internal::chosen::Rule;
+use precompute_internal::log::Log;
+use precompute_internal::{Internal, Stop};
+use precompute_slots::{Chosen, Item, Side, check};
+
+use crate::dump::{Out, end, flag, ints, item, list, num};
+
+pub fn check_gaps(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    for side in [Side::Teachers, Side::Students] {
+        check(rules, internal, Rule::EarlyGaps, side, log)?;
+        check(rules, internal, Rule::SingleGaps, side, log)?;
+    }
+    Ok(())
+}
+
+pub fn check_sets(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    for side in [Side::Activities, Side::Teachers, Side::Students] {
+        check(rules, internal, Rule::MaxSets, side, log)?;
+    }
+    for rule in [Rule::PairOfSlots, Rule::PairOfSets] {
+        for side in [Side::Teachers, Side::Students] {
+            check(rules, internal, rule, side, log)?;
+        }
+    }
+    Ok(())
+}
+
+pub fn check_activities(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(), Stop> {
+    let all = [
+        Rule::PairOfSlots, Rule::PairOfSets, Rule::MaxSlots, Rule::MinSlots, Rule::MaxTogether, Rule::MinTogether, Rule::MaxTags,
+        Rule::MaxStudents,
+    ];
+    for rule in all {
+        check(rules, internal, rule, Side::Activities, log)?;
+    }
+    Ok(())
+}
+
+/// How many there are; their kinds, persons, limits and whether slots may be empty; their activities with a number for each; their slots with the
+/// set of each; which of them each activity has; and the limits on early gaps.
+pub fn write_chosen(out: &mut Out, chosen: &Chosen) {
+    let items = &chosen.items;
+    num(out, items.len() as u64);
+    end(out);
+    for column in 0..4 {
+        for one in items {
+            item(out, number(one, column));
+        }
+        end(out);
+    }
+    for one in items {
+        list(out, &one.acts);
+    }
+    for one in items {
+        for &label in &one.labels {
+            item(out, label as u64);
+        }
+    }
+    end(out);
+    for one in items {
+        list(out, &one.slots);
+    }
+    for one in items {
+        for &part in &one.parts {
+            item(out, part as u64);
+        }
+    }
+    end(out);
+    for of in &chosen.of {
+        list(out, of);
+    }
+    ints(out, &chosen.teacher_early);
+    ints(out, &chosen.subgroup_early);
+}
+
+fn number(one: &Item, column: usize) -> u64 {
+    match column {
+        0 => one.kind as u64,
+        1 => one.who as u64,
+        2 => one.limit.max(0) as u64,
+        _ => flag(one.empty_allowed),
+    }
+}
