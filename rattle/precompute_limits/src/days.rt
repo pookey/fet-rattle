@@ -161,6 +161,21 @@ pub fn best_days(counts: &Vec<i64>, k: i32) -> Result<i64, Stop> {
     Ok(total)
 }
 
+/// The sums for the real days, each a morning with the afternoon after it.
+pub fn per_real_day(counts: &Vec<i64>) -> Vec<i64> {
+    let mut out = Vec::new();
+    for d in 0..counts.len() / 2 {
+        let mut sum: i64 = 0;
+        for half in [d * 2, d * 2 + 1] {
+            if let Some(&n) = counts.get(half) {
+                sum = sum.saturating_add(n);
+            }
+        }
+        out.push(sum);
+    }
+    out
+}
+
 /// The free times of each day: not off and not a break.
 pub fn free_per_day(breaks: &Vec<Vec<bool>>, off: &Vec<Vec<bool>>) -> Result<Vec<i64>, Stop> {
     let mut out = Vec::new();

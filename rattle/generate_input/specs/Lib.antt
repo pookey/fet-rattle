@@ -122,6 +122,12 @@ HalfWeeklyFit count mornings afternoons real_days three two_mornings two_afterno
     RowOf mornings count any × RowOf afternoons count any × RowOf real_days count any × RowOf three count any × RowOf two_mornings count 2
     × RowOf two_afternoons count 2
 
+-- For each of `count` people the limits on its real days and all afternoons, and with 0 or 1 whether it has those without a number.
+abbrev pub RealWeeklyFit : (count : ℕ) → (afternoon_hours no_gaps rest span extra half_gaps gaps gaps_extra week_gaps : Row) → Type 0
+RealWeeklyFit count afternoon_hours no_gaps rest span extra half_gaps gaps gaps_extra week_gaps =
+    RowOf afternoon_hours count any × RowOf no_gaps count 2 × RowOf rest count any × RowOf span count any × RowOf extra count 2
+    × RowOf half_gaps count any × RowOf gaps count any × RowOf gaps_extra count 2 × RowOf week_gaps count any
+
 -- For each of `acts` activities its limits on activity tags, and for each limit the person, the tag and three numbers.
 abbrev pub TagLimitsFit : (acts people : ℕ) → (of : Lists) → (who tag a b c : Row) → Type 0
 TagLimitsFit acts people of who tag a b c =

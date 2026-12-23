@@ -20,6 +20,7 @@ use speed_limits::min_hours::limit_group_min;
 use speed_limits::runs::{limit_group_runs, limit_teacher_runs};
 use speed_limits::students::{limit_early, limit_week_gaps};
 use speed_limits::teacher_hours::{limit_teacher_hours, limit_teacher_min};
+use speed_real::{RealRule, keep_real};
 use speed_ties::apart::keep_apart;
 use speed_ties::chain::keep_chains;
 use speed_ties::either::keep_either;
@@ -250,12 +251,16 @@ impl Work {
             && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, false)?
             && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, false)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Span, false)?
             && self.keep_week(p, f, b, rng, t, Rule::Rest, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Rest, false)?
             && limit_early(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && limit_week_gaps(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::Gaps, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::WeekGaps, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Gaps, false)?
             && self.keep_group_hours(p, f, b, rng, t)?
             && limit_teacher_days(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
@@ -268,7 +273,9 @@ impl Work {
             && self.keep_half_week(p, f, b, rng, t, HalfRule::MorningsIn, true)?
             && self.keep_half_week(p, f, b, rng, t, HalfRule::AfternoonsIn, true)?
             && self.keep_week(p, f, b, rng, t, Rule::Span, true)?
-            && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?)
+            && self.keep_real(p, f, b, rng, t, RealRule::Span, true)?
+            && self.keep_week(p, f, b, rng, t, Rule::Rest, true)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Rest, true)?)
     }
 
     /// The halves of the real days in which the activity's teachers can work, and no more than two mornings or afternoons after each other.
@@ -402,13 +409,16 @@ impl Work {
         Ok(limit_group_hours(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::HoursIn, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Hours, false)?
             && limit_group_runs(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_real(p, f, b, rng, t, RealRule::Run, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::MaxDaily, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::MaxRun, false)?
             && limit_group_min(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_tags(p, f, b, rng, t, Tags::PerDay, false)?
+            && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::Ordered, false)?
             && self.keep_tags(p, f, b, rng, t, Tags::Between, false)?
@@ -423,6 +433,11 @@ impl Work {
     {
         Ok(limit_day_gaps(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
+            && self.keep_real(p, f, b, rng, t, RealRule::HalfGaps, true)?
+            && self.keep_real(p, f, b, rng, t, RealRule::AfternoonGaps, true)?
+            && self.keep_real(p, f, b, rng, t, RealRule::WeekGaps, true)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Gaps, true)?
+            && self.keep_real(p, f, b, rng, t, RealRule::Hours, true)?
             && limit_teacher_hours(p, f, b, &mut self.week, rng, t)?
             && !self.is_useless(b)
             && self.keep_week(p, f, b, rng, t, Rule::HoursIn, true)?
@@ -444,6 +459,7 @@ impl Work {
     {
         Ok(self.keep_tags(p, f, b, rng, t, Tags::PerDay, true)?
             && self.keep_slot_kinds(p, f, b, rng, t, slots::TEACHER_MAX_SETS, slots::GROUP_MAX_SETS)?
+            && self.keep_real(p, f, b, rng, t, RealRule::AfternoonHours, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::MinDaily, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::Ordered, true)?
             && self.keep_tags(p, f, b, rng, t, Tags::Between, true)?
@@ -541,6 +557,20 @@ impl Work {
             return Ok(true);
         }
         Ok(keep_half_week(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
+    }
+
+    /// One kind of the limits of version 17, for the activity's teachers or for its subgroups.
+    fn keep_real(
+        &mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial, rule: RealRule, teachers: bool,
+    ) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        if !p.extra.modes.halves.used || !has_one(if teachers { &f.limited.teacher_weeks } else { &f.limited.group_weeks }, t.act) {
+            return Ok(true);
+        }
+        Ok(keep_real(p, f, b, &mut self.week, rng, t, rule, teachers)? && !self.is_useless(b))
     }
 
     /// One kind of the limits of version 10, for the activity's teachers or for its subgroups.

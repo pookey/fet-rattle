@@ -1,0 +1,89 @@
+//! The limits on a teacher's or a subgroup's real days, each a morning with the afternoon after it, and on the gaps and hours of afternoons,
+//! which only the mode for mornings and afternoons has. Each function says whether an activity can be where it is tried, and adds what else has
+//! to go for that.
+//!
+//! They make the same choices and draws as the original, which each cites. The proofs say that nothing here panics or reads outside its tables.
+//! That the choices are the original's isn't proved. Comparing with the original's results tests it.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0: `src/engine/generate.cpp`.
+
+#![targets("x86_64-linux")]
+#![never_panics]
+
+mod afternoons;
+mod gaps;
+mod hours;
+mod pick;
+mod runs;
+mod span;
+
+use generate_input::real_weeks::RealWeekly;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// The kinds of limit.
+#[derive(Clone, Copy)]
+pub enum RealRule {
+    Span,
+    Rest,
+    /// The gaps of all real days, of each, of a morning and its afternoon without those between them, and of an afternoon.
+    WeekGaps,
+    Gaps,
+    HalfGaps,
+    AfternoonGaps,
+    Hours,
+    Run,
+    AfternoonHours,
+}
+
+/// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
+/// possible.
+pub fn keep_real(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: RealRule, teachers: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if teachers {
+        let of = &f.limited.teacher_weeks;
+        for place in of.start(t.act)..of.end(t.act) {
+            let who = of.get(place);
+            if !keep_one(p, f, b, week, rng, t, rule, &p.extra.real_weeks.teachers, who, who)? {
+                return Ok(false);
+            }
+        }
+        return Ok(true);
+    }
+    let of = &f.limited.group_weeks;
+    for place in of.start(t.act)..of.end(t.act) {
+        let group = of.get(place);
+        if !keep_one(p, f, b, week, rng, t, rule, &p.extra.real_weeks.subgroups, group, p.sizes.teachers + group)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The same for one person: `one` is its place in `limits`, and `who` that among all people.
+fn keep_one(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: RealRule, limits: &RealWeekly, one: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (t.act < p.now.sizes.acts) }
+    requires { specs.Person p.now.sizes limits.now.count one who }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    match rule {
+        RealRule::Span => span::shorten(p, f, b, week, rng, t, who, limits.span.get(one), limits.extra.get(one) == 1),
+        RealRule::Rest => span::keep_rest(p, f, b, week, t, who, limits.rest.get(one)),
+        RealRule::WeekGaps | RealRule::Gaps | RealRule::HalfGaps | RealRule::AfternoonGaps => {
+            gaps::close_gaps(p, f, b, week, rng, t, rule, limits, one, who)
+        }
+        RealRule::Hours => Ok(hours::shorten(p, f, b, week, rng, t, who, limits.hours.max1.get(one), limits.hours.weight1.get(one))?
+            && hours::shorten(p, f, b, week, rng, t, who, limits.hours.max2.get(one), limits.hours.weight2.get(one))?),
+        RealRule::Run => Ok(runs::shorten(p, f, b, week, rng, t, who, limits.runs.max1.get(one), limits.runs.weight1.get(one))?
+            && runs::shorten(p, f, b, week, rng, t, who, limits.runs.max2.get(one), limits.runs.weight2.get(one))?),
+        RealRule::AfternoonHours => afternoons::free_hours(p, f, b, week, rng, t, who, limits.afternoon_hours.get(one)),
+    }
+}

@@ -1,0 +1,6 @@
+# Each makes a bad index, an overflow or a value out of range possible, so the build must refuse it.
+# 5q, real days
+src/gaps.rt | let (Some(day), Some(extra)) = (gaps.day.get_mut(t), gaps.extra.get_mut(t)) else { return Err(Stop::Internal(1525)) }; | let (day, extra) = (&mut gaps.day[t], &mut gaps.extra[t]);
+src/gaps.rt | most.saturating_mul(i32::try_from(internal.days).unwrap_or(i32::MAX)) / 2 | most * (internal.days as i32) / 2
+src/lib.rt | let Some(most) = out.get_mut(i) else { return Err(Stop::Internal(1501)) }; | let most = &mut out[i];
+src/hours.rt | out = out.saturating_add(free[d].unsigned_abs()); | out += free[d] as u64;

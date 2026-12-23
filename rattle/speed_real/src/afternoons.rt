@@ -1,0 +1,67 @@
+//! The hours of all afternoons of a week.
+//! Original: `generate.cpp`, `randomSwap`, "students max hours per all afternoons" (line 24276) and the same for teachers (35844).
+
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{MOST, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+
+/// Takes activities out of afternoons until their hours fit. Only an activity in an afternoon can make them too many.
+pub fn free_hours(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if max == NONE || t.day % 2 == 0 {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    if in_afternoons(week) <= max {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while in_afternoons(week) > max {
+        let Some(gone) = pick(f, b, week, rng, t, who)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+fn in_afternoons(week: &Week) -> usize {
+    let mut total: usize = 0;
+    for day in 0..week.sizes.days {
+        if day % 2 == 1 {
+            total = total.saturating_add(week.day(day).0);
+        }
+    }
+    total
+}
+
+/// One of the activities of the afternoons. The original goes over the hours, and in each over the days, so one of two hours is there twice.
+fn pick(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    week.clear_choices();
+    for hour in 0..usize::min(week.sizes.hours, MOST) {
+        add_hour(f, b, week, t, who, hour)?;
+    }
+    week.pick_choice(b, rng, t.level)
+}
+
+fn add_hour(f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, hour: usize) -> Result<(), Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) × (hour < 64) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    for day in 0..week.sizes.days {
+        if day % 2 == 1 && has(week.busy_on(day), hour) {
+            let one = week.if_free(f, b, t, who, day, hour)?;
+            week.add_choice(one, week.sizes.acts);
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,106 @@
+//! The limits on real days, each a morning with the afternoon after it, that only the mode for mornings and afternoons has: steps of
+//! `processTimeSpaceConstraints` in `generate_pre.cpp`. Each file says which.
+//!
+//! Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+#![targets("x86_64-linux")]
+#![total]
+
+mod gaps;
+mod hours;
+mod span;
+
+pub use gaps::{Gaps, half_gaps, no_afternoon_gaps, student_gaps, teacher_gaps};
+pub use hours::{all_afternoons, daily, runs};
+pub use span::{half_rest, real_span};
+
+use model::text::{Text, fill};
+use precompute_daily::max_hours::Two;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::{Limit, Real, Weekly};
+use precompute_internal::{Internal, Kept, Stop};
+use precompute_limits::FULL;
+use precompute_weeks::span::Span;
+use precompute_weeks::{count, name_in, none, places};
+
+/// What teachers or subgroups are limited to, -1 for no limit.
+#[derive(Drop)]
+pub struct RealWeeks {
+    /// The most hours of all afternoons.
+    pub afternoon_hours: Vec<i32>,
+    /// Whether an afternoon has no gaps: `teacherConstrainedToZeroGapsPerAfternoon`.
+    pub no_gaps: Vec<bool>,
+    /// The least hours between a morning and its afternoon.
+    pub rest: Vec<i32>,
+    pub runs: Two,
+    pub span: Span,
+    pub hours: Two,
+    /// The most gaps of a morning and its afternoon, without those between them.
+    pub half_gaps: Vec<i32>,
+    pub gaps: Gaps,
+}
+
+impl RealWeeks {
+    /// For each one 0 if there is a limit that needs its timetable (`mustComputeTimetable...`), else -1. All of them do.
+    pub fn needed(&self) -> Vec<i32> {
+        let mut out = Vec::new();
+        for i in 0..self.no_gaps.len() {
+            let mut any = self.no_gaps[i];
+            // Two limits compress to the first if there is one.
+            for limits in [&self.afternoon_hours, &self.rest, &self.runs.max1, &self.span.max, &self.hours.max1, &self.half_gaps, &self.gaps.day, &self.gaps.week] {
+                if let Some(&limit) = limits.get(i) {
+                    any = any || limit >= 0;
+                }
+            }
+            out.push(if any { 0 } else { -1 });
+        }
+        out
+    }
+
+    /// Whether there is any limit.
+    pub fn are_used(&self) -> bool {
+        for &limit in &self.needed() {
+            if limit >= 0 {
+                return true;
+            }
+        }
+        false
+    }
+}
+
+/// The limit of this kind, if the constraint is one for teachers, or else students.
+fn limit_of(kept: &Kept, teachers: bool, kind: Real) -> Option<&Limit> {
+    let Kept::Weekly(limit) = kept else { return None };
+    let Weekly::Real(of) = limit.what else { return None };
+    if limit.teachers == teachers && of.number() == kind.number() { Some(limit) } else { None }
+}
+
+/// The messages for the weights below 100%, `one` for some and `all` for all. False if there was one.
+fn check_weights(internal: &Internal, teachers: bool, kind: Real, one: &[u8], all: &[u8], log: &mut Log) -> bool {
+    let mut ok = true;
+    for used in &internal.time {
+        let Some(limit) = limit_of(&used.kept, teachers, kind) else { continue };
+        if used.weight as i64 != FULL {
+            ok = false;
+            let message = fill(if limit.who.is_some() { one } else { all }, &[&name_in(&limit.who)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+    }
+    ok
+}
+
+/// The least limit of this kind of each one, -1 for none.
+fn least(internal: &Internal, teachers: bool, kind: Real) -> Result<Vec<i32>, Stop> {
+    let n = count(internal, teachers);
+    let mut out = none(n);
+    for used in &internal.time {
+        let Some(limit) = limit_of(&used.kept, teachers, kind) else { continue };
+        for &i in &places(&limit.who, n) {
+            let Some(most) = out.get_mut(i) else { return Err(Stop::Internal(1501)) };
+            if *most == -1 || *most > limit.most {
+                *most = limit.most;
+            }
+        }
+    }
+    Ok(out)
+}

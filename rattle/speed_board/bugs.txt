@@ -67,3 +67,5 @@ src/slotted.rt | p.extra.modes.term_hours.get(p.teachers_of.get(place)) | p.extr
 src/limited.rt | if p.extra.modes.halves.both.get(p.teachers_of.get(place)) != NONE { | if p.extra.modes.halves.both.get(act) != NONE {
 # 5p, mornings, afternoons and real days
 src/limited.rt | || p.extra.half_weeks.teachers.limits(who) | || p.extra.half_weeks.teachers.limits(who + 1)
+# 5q, real days
+src/limited.rt | p.extra.real_weeks.teachers.limits(who) | p.extra.real_weeks.subgroups.limits(who)

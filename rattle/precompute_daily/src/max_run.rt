@@ -15,7 +15,7 @@ const T_LONG: &[u8] = b"Cannot optimize for teacher %1, because there is a const
 const S_LONG: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint of type max %2 hours continuously which cannot be respected because of activity with id %3 (which has duration %4).\n\nPlease modify your data accordingly and try again";
 
 /// The message for each limit of `i` below this duration.
-fn warn(two: &Two, i: usize, names: &Vec<Text>, id: i32, duration: usize, template: &[u8], log: &mut Log) -> Result<(), Stop> {
+pub fn warn(two: &Two, i: usize, names: &Vec<Text>, id: i32, duration: usize, template: &[u8], log: &mut Log) -> Result<(), Stop> {
     let Some(name) = names.get(i) else { return Err(Stop::Internal(1011)) };
     for (limits, weights) in [(&two.max1, &two.weight1), (&two.max2, &two.weight2)] {
         let (Some(&max), Some(&weight)) = (limits.get(i), weights.get(i)) else { return Err(Stop::Internal(1012)) };

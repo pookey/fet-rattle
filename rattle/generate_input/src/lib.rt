@@ -19,6 +19,7 @@ pub mod numbers;
 pub mod pairs;
 pub mod places;
 pub mod problem;
+pub mod real_weeks;
 pub mod reals;
 pub mod relations;
 pub mod rooms;

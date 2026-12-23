@@ -1,0 +1,104 @@
+//! The most hours of all afternoons, of a real day and without a break in one.
+//! Original: `generate_pre.cpp`, `computeTeachersMaxHoursPerAllAfternoons` (line 9871) and `computeStudentsMaxHoursPerAllAfternoons` (9964),
+//! `computeTeachersMaxHoursDailyRealDays` (8442), `computeSubgroupsMaxHoursDailyRealDays` (3666), and
+//! `computeStudentsMaxHoursContinuouslyRealDays` (5751).
+
+use crate::{check_weights, least, limit_of};
+use model::number::{digits, write_int};
+use model::text::fill;
+use precompute_daily::max_hours::{Two, apply, check_slots, none as no_limits};
+use precompute_daily::max_run::warn;
+use precompute_internal::log::{Log, skip_or_next};
+use precompute_internal::weekly::Real;
+use precompute_internal::{Internal, Stop};
+use precompute_limits::FULL;
+use precompute_limits::days::free_per_day;
+use precompute_limits::times::Off;
+use precompute_weeks::{at, count, names};
+
+const T_AFTERNOONS: &[u8] = b"Cannot optimize, because you have constraint teacher max hours per all afternoons for teacher %1 with weight (percentage) below 100. Please make weight 100% and try again";
+const ALL_T_AFTERNOONS: &[u8] = b"Cannot optimize, because you have constraint teachers max hours per all afternoons with weight (percentage) below 100. Please make weight 100% and try again";
+const T_FEW: &[u8] = b"Cannot optimize, because you have constraint teacher(s) max hours per all afternoons for teacher %1 which is impossible to respect (allowed afternoon = %2, available morning = %3, total hours for teacher = %4)";
+const S_AFTERNOONS: &[u8] = b"Cannot optimize, because you have constraint students set max hours per all afternoons for students set %1 with weight (percentage) below 100. Please make weight 100% and try again";
+const ALL_S_AFTERNOONS: &[u8] = b"Cannot optimize, because you have constraint students max hours per all afternoons with weight (percentage) below 100. Please make weight 100% and try again";
+const S_FEW: &[u8] = b"Cannot optimize, because you have constraint students (set) max hours per all afternoons for subgroup %1 which is impossible to respect (allowed afternoon = %2, available morning = %3, total hours for subgroup = %4)";
+const T_TOO_MANY: &[u8] = b"Cannot optimize for teacher %1, because there are too many constraints of type max hours daily per real day relating to him/her, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a teacher, but their resultant must be maximum 2 constraints of type max hours daily per real day.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const T_SLOTS: &[u8] = b"Cannot optimize for teacher %1, because there is a constraint of type max %2 hours daily per real day with 100% weight which cannot be respected because of number of days per week, number of hours per day, teacher(s) max real days per week, teacher not available and/or breaks. The number of total hours for this teacher is %3 and the number of available slots is, considering max hours daily per real day and all other constraints, %4.\n\nPlease modify your data accordingly and try again";
+const S_TOO_MANY: &[u8] = b"Cannot optimize for subgroup %1, because there are too many constraints of type max hours daily for real days relating to it, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup, but their resultant must be maximum 2 constraints of type max hours daily for real days.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const S_SLOTS: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint of type max %2 hours daily for real days with 100% weight which cannot be respected because of number of days per week, number of hours per day, students (set) max real days per week, students set not available and/or breaks. The number of total hours for this subgroup is %3 and the number of available slots is, considering max hours daily for real days and all other constraints, %4.\n\nPlease modify your data accordingly and try again";
+const RUN_TOO_MANY: &[u8] = b"Cannot optimize for subgroup %1, because there are too many constraints of type max hours continuously for real days relating to it, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup, but their resultant must be maximum 2 constraints of type max hours continuously.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const RUN_LONG: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint of type max %2 hours continuously for real days which cannot be respected because of activity with id %3 (which has duration %4).\n\nPlease modify your data accordingly and try again";
+
+/// `...MaxHoursPerAllAfternoonsMaxHours`: the least of the constraints, if the rest of the hours fits in the mornings.
+pub fn all_afternoons(internal: &Internal, teachers: bool, off: &Off, hours: &Vec<usize>, log: &mut Log) -> Result<Vec<i32>, Stop> {
+    let (one, all) = if teachers { (T_AFTERNOONS, ALL_T_AFTERNOONS) } else { (S_AFTERNOONS, ALL_S_AFTERNOONS) };
+    let mut ok = check_weights(internal, teachers, Real::AfternoonHours, one, all, log);
+    let out = least(internal, teachers, Real::AfternoonHours)?;
+    let grids = if teachers { &off.teacher_off } else { &off.subgroup_off };
+    for i in 0..count(internal, teachers) {
+        let most = at(&out, i)?;
+        if most < 0 {
+            continue;
+        }
+        let (Some(grid), Some(&hours), Some(name)) = (grids.get(i), hours.get(i), names(internal, teachers).get(i)) else { return Err(Stop::Internal(1511)) };
+        let mornings = in_mornings(&free_per_day(&off.breaks, grid)?);
+        if (most as u64).saturating_add(mornings) < hours as u64 {
+            ok = false;
+            let message = fill(if teachers { T_FEW } else { S_FEW }, &[name, &write_int(most), &digits(mornings), &digits(hours as u64)]);
+            log.confirm(true, b"FET warning", message, skip_or_next());
+        }
+    }
+    if ok { Ok(out) } else { Err(Stop::Refused) }
+}
+
+/// The free slots of all mornings.
+fn in_mornings(free: &Vec<i64>) -> u64 {
+    let mut out: u64 = 0;
+    for d in 0..free.len() {
+        if d % 2 == 0 {
+            out = out.saturating_add(free[d].unsigned_abs());
+        }
+    }
+    out
+}
+
+/// The compression of the constraints of one kind into two limits. False if there was one too many.
+fn compress(internal: &Internal, teachers: bool, kind: Real, two: &mut Two, too_many: &[u8], log: &mut Log) -> Result<bool, Stop> {
+    let n = count(internal, teachers);
+    let mut ok = true;
+    for used in &internal.time {
+        let Some(limit) = limit_of(&used.kept, teachers, kind) else { continue };
+        let weight = used.weight as i64;
+        if weight < FULL {
+            two.under_full = true;
+        }
+        let who = match &limit.who {
+            Some((_, list)) => Some(list.clone()),
+            None => None,
+        };
+        ok = apply(two, &who, n, limit.most, weight, names(internal, teachers), too_many, log)? && ok;
+    }
+    Ok(ok)
+}
+
+/// `...MaxHoursDailyRealDays...`. `most` are the most real days per week.
+pub fn daily(internal: &Internal, teachers: bool, off: &Off, hours: &Vec<usize>, most: &Vec<i32>, log: &mut Log) -> Result<Two, Stop> {
+    let (too_many, slots, grids) =
+        if teachers { (T_TOO_MANY, T_SLOTS, &off.teacher_off) } else { (S_TOO_MANY, S_SLOTS, &off.subgroup_off) };
+    let mut two = no_limits(count(internal, teachers));
+    let mut ok = compress(internal, teachers, Real::Hours, &mut two, too_many, log)?;
+    ok = check_slots(&two, grids, &off.breaks, hours, most, true, names(internal, teachers), slots, log)? && ok;
+    if ok { Ok(two) } else { Err(Stop::Refused) }
+}
+
+/// `subgroupsMaxHoursContinuouslyRealDays...`. An activity that is too long gives a message and no more, as in `max_run.rt`.
+pub fn runs(internal: &Internal, log: &mut Log) -> Result<Two, Stop> {
+    let mut two = no_limits(count(internal, false));
+    let ok = compress(internal, false, Real::Run, &mut two, RUN_TOO_MANY, log)?;
+    for act in &internal.activities {
+        for &s in &act.subgroups {
+            warn(&two, s, &internal.students.subgroups, act.id, act.duration, RUN_LONG, log)?;
+        }
+    }
+    if ok { Ok(two) } else { Err(Stop::Refused) }
+}

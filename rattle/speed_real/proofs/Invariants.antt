@@ -1,0 +1,124 @@
+-- What stays true in each loop: nearly always that the sizes are still the same.
+
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
+from RattleGenerated.Prelude use ⊤, Some
+from Rattle.speed_real.crate.given use
+    keep_real-given,
+    pick-pick_outer-given,
+    pick-pick_of_halves-given,
+    gaps-hours_needed-given,
+    hours-shorten-given,
+    hours-day_fits-given,
+    runs-count_back-given,
+    runs-count_on-given,
+    runs-add_back-given,
+    runs-add_on-given,
+    span-shorten_teacher-given,
+    span-longer_day-given,
+    afternoons-free_hours-given,
+    afternoons-in_afternoons-given,
+    afternoons-pick-given,
+    afternoons-add_hour-given,
+    gaps-close_gaps-given,
+    runs-shorten-given,
+    span-shorten_group-given
+from std.Path use ◌≡◌
+
+abbrev pub keep_real {𝓁} : keep_real-given {𝓁, _}
+keep_real = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-place-2 = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub pick-pick_outer {𝓁} : pick-pick_outer-given {𝓁, _}
+pick-pick_outer = record {
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub pick-pick_of_halves {𝓁} : pick-pick_of_halves-given {𝓁, _}
+pick-pick_of_halves = record {
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-hours_needed {𝓁} : gaps-hours_needed-given {𝓁, _}
+gaps-hours_needed = record {
+  loop-real = λ now. ⊤;
+}
+
+abbrev pub hours-shorten {𝓁} : hours-shorten-given {𝓁, _}
+hours-shorten = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub hours-day_fits {𝓁} : hours-day_fits-given {𝓁, _}
+hours-day_fits = record {
+  loop-other = λ now. ⊤;
+}
+
+abbrev pub runs-count_back {𝓁} : runs-count_back-given {𝓁, _}
+runs-count_back = record {
+  loop-back = λ now. ⊤;
+}
+
+abbrev pub runs-count_on {𝓁} : runs-count_on-given {𝓁, _}
+runs-count_on = record {
+  loop-step = λ now. ⊤;
+}
+
+abbrev pub runs-add_back {𝓁} : runs-add_back-given {𝓁, _}
+runs-add_back = record {
+  loop-back = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub runs-add_on {𝓁} : runs-add_on-given {𝓁, _}
+runs-add_on = record {
+  loop-hour = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-shorten_teacher {𝓁} : span-shorten_teacher-given {𝓁, _}
+span-shorten_teacher = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-longer_day {𝓁} : span-longer_day-given {𝓁, _}
+span-longer_day = record {
+  loop-other = λ now. ⊤;
+}
+
+abbrev pub afternoons-free_hours {𝓁} : afternoons-free_hours-given {𝓁, _}
+afternoons-free_hours = record {
+  loop-week = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub afternoons-in_afternoons {𝓁} : afternoons-in_afternoons-given {𝓁, _}
+afternoons-in_afternoons = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub afternoons-pick {𝓁} : afternoons-pick-given {𝓁, _}
+afternoons-pick = record {
+  loop-hour = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub afternoons-add_hour {𝓁} : afternoons-add_hour-given {𝓁, _}
+afternoons-add_hour = record {
+  loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-close_gaps {𝓁} : gaps-close_gaps-given {𝓁, _}
+gaps-close_gaps = record {
+  loop-f = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub runs-shorten {𝓁} : runs-shorten-given {𝓁, _}
+runs-shorten = record {
+  loop-around = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub span-shorten_group {𝓁} : span-shorten_group-given {𝓁, _}
+span-shorten_group = record {
+  loop-f = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}

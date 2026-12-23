@@ -1,0 +1,234 @@
+//! The hours from the start to the end of a real day, and those between a morning and its afternoon.
+//! Original: `generate.cpp`, `randomSwap`, for students "max span per real day" (line 18755) and "min resting hours between morning and
+//! afternoon" (19398), and the same for teachers (29249, 29729).
+
+use crate::pick::{Halves, halves, line_ends, pick_end, pick_last};
+use generate_input::chance::draw_small;
+use generate_input::extra::NONE;
+use generate_input::{Problem, Stop};
+use rng::Rng;
+use speed_board::masks::{MOST, ends, has};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::rules::{Rules, rules_of};
+use speed_limits::teacher_hours::pick_first_or_last;
+use speed_weeks::rest::{clear_part, free_hours};
+
+/// Takes activities from the start or the end of the real day until it is short enough. With `extra`, one real day can have one hour more.
+pub fn shorten(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, extra: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if max == NONE {
+        return Ok(true);
+    }
+    let of = halves(p.sizes.days, t.day / 2)?;
+    if who < p.sizes.teachers {
+        shorten_teacher(p, f, b, week, rng, t, who, max, extra, of)
+    } else {
+        shorten_group(p, f, b, week, rng, t, who, max, of)
+    }
+}
+
+/// The hours from the first to the last.
+fn length(morning: u64, afternoon: u64, hours: usize) -> usize {
+    match line_ends(morning, afternoon, hours) {
+        Some((first, last)) => last.saturating_add(1).saturating_sub(first),
+        None => 0,
+    }
+}
+
+fn shorten_teacher(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, extra: bool, of: Halves,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    requires { (of.morning < p.now.sizes.days) × (of.afternoon < p.now.sizes.days) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (hours, more) = (p.sizes.hours, max.saturating_add(1));
+    let new = length(b.busy.get(who, of.morning) | t.on(of.morning), b.busy.get(who, of.afternoon) | t.on(of.afternoon), hours);
+    if new <= max {
+        return Ok(true);
+    }
+    let other = if extra { longer_day(b, who, t.day / 2, more)? } else { None };
+    if extra && other.is_none() && new == more {
+        return Ok(true);
+    }
+    week.plan(f, b, t, who);
+    week.drop_found(p, f, b, t, who)?;
+    while length(week.busy_on(of.morning), week.busy_on(of.afternoon), hours) > max {
+        // If the week had no longer day before, the original doesn't use the extra hour here, though it could.
+        if length(week.busy_on(of.morning), week.busy_on(of.afternoon), hours) == more {
+            if let Some(real) = other {
+                return shorten_one(f, b, week, rng, t, who, of, halves(p.sizes.days, real)?);
+            }
+        }
+        let Some(gone) = pick_end(f, b, week, rng, t, who, of)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// The last other real day with so many hours from start to end.
+fn longer_day(b: &Board, who: usize, real: usize, hours: usize) -> Result<Option<usize>, Stop>
+    requires { who < specs.people b.now.sizes }
+{
+    let mut found = None;
+    for other in 0..b.sizes.days / 2 {
+        let of = halves(b.sizes.days, other)?;
+        if other != real && length(b.busy.get(who, of.morning), b.busy.get(who, of.afternoon), b.sizes.hours) == hours {
+            found = Some(other);
+        }
+    }
+    Ok(found)
+}
+
+/// Two real days have the extra hour: takes one activity from this one or from the other, by a draw, or from the one where it is possible.
+fn shorten_one(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves, other: Halves) -> Result<bool, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) }
+    requires { (other.morning < week.old.sizes.days) × (other.afternoon < week.old.sizes.days) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let (one, two) = if draw_small(rng, 2) == 0 { (of, other) } else { (other, of) };
+    let mut gone = pick_end(f, b, week, rng, t, who, one)?;
+    if gone.is_none() {
+        gone = pick_end(f, b, week, rng, t, who, two)?;
+    }
+    let Some(act) = gone else { return Ok(false) };
+    week.insert(act);
+    Ok(true)
+}
+
+/// The same for a subgroup, whose day may have to start earlier than its activities do. Without late beginnings it starts at the first hour that
+/// is open, and else at the second at the latest.
+fn length_for(f: &Fixed, week: &Week, who: usize, of: Halves, rules: Rules) -> usize
+    requires { (f.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    let hours = week.sizes.hours;
+    let Some((first, last)) = line_ends(week.busy_on(of.morning), week.busy_on(of.afternoon), hours) else { return 0 };
+    let mut start = Some(first);
+    if rules.early {
+        let (morning, afternoon) = (f.idle.get(who, of.morning), f.idle.get(who, of.afternoon));
+        let open = line_ends(morning, afternoon, hours);
+        start = match open {
+            Some((opens, _)) => {
+                if rules.early_limit == 0 {
+                    Some(opens)
+                } else if first <= opens {
+                    Some(first)
+                } else {
+                    second(morning, afternoon, hours)
+                }
+            }
+            None => if rules.early_limit == 0 { None } else { Some(first) },
+        };
+    }
+    match start {
+        Some(start) => last.saturating_add(1).saturating_sub(start),
+        None => 0,
+    }
+}
+
+/// The second hour that is open.
+fn second(morning: u64, afternoon: u64, hours: usize) -> Option<usize> {
+    let rest = if morning != 0 {
+        line_ends(morning & morning.wrapping_sub(1), afternoon, hours)
+    } else {
+        line_ends(0, afternoon & afternoon.wrapping_sub(1), hours)
+    };
+    match rest {
+        Some((first, _)) => Some(first),
+        None => None,
+    }
+}
+
+fn shorten_group(
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, max: usize, of: Halves,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    requires { (of.morning < p.now.sizes.days) × (of.afternoon < p.now.sizes.days) × (p.now.sizes.teachers ≤ who) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let rules = rules_of(p, who - p.sizes.teachers, max);
+    week.plan(f, b, t, who);
+    if length_for(f, week, who, of, rules) <= max {
+        return Ok(true);
+    }
+    week.drop_found(p, f, b, t, who)?;
+    while length_for(f, week, who, of, rules) > max {
+        let Some(gone) = next_of_group(f, b, week, rng, t, who, of, rules)? else {
+            return Ok(false);
+        };
+        week.remove(p, f, b, t, who, gone)?;
+    }
+    Ok(true)
+}
+
+/// In an afternoon with a morning before it, either end can go. Else with early beginnings the first activity only goes if some days can start late
+/// and this one starts at the first hour that is open.
+fn next_of_group(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves, rules: Rules,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) × (t.day < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    let alone = t.day == of.afternoon && week.busy_on(of.morning) == 0;
+    if t.day == of.afternoon && !alone || !rules.early && !alone {
+        return pick_end(f, b, week, rng, t, who, of);
+    }
+    if !rules.early {
+        return pick_first_or_last(f, b, week, rng, t, who, t.day);
+    }
+    let last = if alone { found(week, week.end_of(f, b, t, who, t.day, true)?) } else { pick_last(f, b, week, rng, t, who, of)? };
+    if last.is_some() || rules.early_limit == 0 {
+        return Ok(last);
+    }
+    let open = f.idle.get(who, t.day);
+    if open == 0 || !has(week.busy_on(t.day), ends(open).0) {
+        return Ok(None);
+    }
+    Ok(found(week, week.end_of(f, b, t, who, t.day, false)?))
+}
+
+fn found(week: &Week, act: usize) -> Option<usize>
+    ensures { (one : ℕ) → result ≡ Some one → one < week.now.sizes.acts }
+{
+    if act < week.sizes.acts { Some(act) } else { None }
+}
+
+/// Clears the first hours of the afternoon, if the activity is near the end of the morning, or the last hours of the morning, if it is near the
+/// start of the afternoon.
+pub fn keep_rest(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, least: usize) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.day × (who < specs.people p.now.sizes) }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    if least == NONE || t.bits == 0 {
+        return Ok(true);
+    }
+    let hours = usize::min(p.sizes.hours, MOST);
+    let (first, last) = ends(t.bits);
+    let of = halves(p.sizes.days, t.day / 2)?;
+    let morning = t.day == of.morning;
+    let free = if morning {
+        free_hours(f, b, &week.found, t, who, last + 1, hours, true)?
+    } else {
+        free_hours(f, b, &week.found, t, who, 0, first, false)?
+    };
+    let need = least.saturating_sub(free);
+    if need > hours {
+        return Ok(false);
+    }
+    if morning {
+        clear_part(p, f, b, week, who, of.afternoon, 0, need, false)
+    } else {
+        clear_part(p, f, b, week, who, of.morning, hours - need, hours, true)
+    }
+}

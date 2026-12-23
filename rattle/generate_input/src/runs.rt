@@ -37,7 +37,7 @@ pub struct Runs {
 }
 
 impl Two {
-    fn none(count: usize) -> Two
+    pub fn none(count: usize) -> Two
         ensures { result.count ≡ count }
     {
         Two {
@@ -49,7 +49,7 @@ impl Two {
         }
     }
 
-    fn read(from: &mut Numbers, count: usize) -> Result<Two, ReadError>
+    pub fn read(from: &mut Numbers, count: usize) -> Result<Two, ReadError>
         ensures { (two : types.runs-Two) → result ≡ Ok two → two.count ≡ count }
     {
         let max1 = from.limits(count, ANY)?;

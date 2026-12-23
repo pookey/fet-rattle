@@ -66,7 +66,7 @@ fn shorten(
     if max == NONE || now & t.bits == t.bits || run(now, t.bits) <= max {
         return Ok(true);
     }
-    let mut busy = week.left_of_day(p, f, b, t, who)?;
+    let mut busy = week.left_of(p, f, b, who, t.day)?;
     // The draw comes only for a run that is too long, unlike with max hours daily.
     if run(busy, t.bits) <= max || skip(weight, rng) {
         return Ok(true);
@@ -84,15 +84,15 @@ fn shorten(
 }
 
 impl Week {
-    /// The hours that the person has on the day that is being tried, without what has to go and without the activity that is being tried.
-    fn left_of_day(&self, p: &Problem, f: &Fixed, b: &Board, t: Trial, who: usize) -> Result<u64, Stop>
-        requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes self.now.sizes t.day × (who < specs.people p.now.sizes) }
+    /// The hours that the person has on a day, without what has to go and without the activity that is being tried.
+    pub fn left_of(&self, p: &Problem, f: &Fixed, b: &Board, who: usize, day: usize) -> Result<u64, Stop>
+        requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes self.now.sizes day × (who < specs.people p.now.sizes) }
     {
-        let mut busy = b.busy.get(who, t.day);
+        let mut busy = b.busy.get(who, day);
         for i in 0..self.found.len() {
             let gone = self.found.get(i);
             let slot = b.slot_of(gone)?;
-            if f.day_of.get(slot) == t.day && b.cells.get(slot, who) == gone {
+            if f.day_of.get(slot) == day && b.cells.get(slot, who) == gone {
                 busy = busy & !f.bits(p, gone, slot);
             }
         }

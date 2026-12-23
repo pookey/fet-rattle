@@ -1,0 +1,158 @@
+//! The two halves of a real day, what is in them, and the ways to choose which of a person's activities goes next.
+//! Original: `generate.cpp`, the functions `teacherRemoveAnActivityFrom...` (from line 1229) and `subgroupRemoveAnActivityFrom...` (from 2553).
+
+use generate_input::Stop;
+use rng::Rng;
+use speed_board::masks::{count_day, ends};
+use speed_board::{Board, Fixed, Trial};
+use speed_limits::Week;
+use speed_limits::week::Part;
+
+/// The two days of the week that are the halves of a real day.
+#[derive(Clone, Copy)]
+pub struct Halves {
+    pub morning: usize,
+    pub afternoon: usize,
+}
+
+pub fn halves(days: usize, real: usize) -> Result<Halves, Stop>
+    ensures { (of : types.pick-Halves) → result ≡ Ok of → (of.morning < days) × (of.afternoon < days) }
+{
+    let morning = real.saturating_mul(2);
+    let afternoon = morning.saturating_add(1);
+    if morning < days && afternoon < days { Ok(Halves { morning, afternoon }) } else { Err(Stop::Internal(81)) }
+}
+
+/// The hours of a real day, the gaps, also those between its halves, and the free hours before the first activity. If the morning is empty,
+/// those are only the afternoon's.
+pub fn count_real(f: &Fixed, week: &Week, who: usize, of: Halves) -> (usize, usize, usize)
+    requires { (f.now.sizes ≡ week.now.sizes) × (who < specs.people week.now.sizes) }
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+{
+    let (morning, afternoon) = (week.busy_on(of.morning), week.busy_on(of.afternoon));
+    let idle = f.idle.get(who, of.morning);
+    let late = count_day(afternoon, f.idle.get(who, of.afternoon));
+    if morning == 0 {
+        return late;
+    }
+    let early = count_day(morning, idle);
+    if afternoon == 0 {
+        return early;
+    }
+    let after = (idle & !(u64::MAX >> (morning.leading_zeros() & 63))).count_ones() as usize;
+    (early.0.saturating_add(late.0), early.1.saturating_add(after).saturating_add(late.2).saturating_add(late.1), early.2)
+}
+
+/// One of the first activities of the mornings and the last ones of the afternoons.
+pub fn pick_outer(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    week.clear_choices();
+    for day in 0..week.sizes.days {
+        week.add_day(f, b, t, who, day, if day % 2 == 0 { Part::First } else { Part::Last })?;
+    }
+    week.pick_choice(b, rng, t.level)
+}
+
+/// One of the first activities of the mornings, or of the last ones of the afternoons.
+pub fn pick_of_halves(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, afternoons: bool,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    week.clear_choices();
+    for day in 0..week.sizes.days {
+        if (day % 2 == 1) == afternoons {
+            week.add_day(f, b, t, who, day, if afternoons { Part::Last } else { Part::First })?;
+        }
+    }
+    week.pick_choice(b, rng, t.level)
+}
+
+/// The first activity of a real day or its last one.
+pub fn pick_end(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    let first = week.end_of(f, b, t, who, if week.busy_on(of.morning) != 0 { of.morning } else { of.afternoon }, false)?;
+    let last = week.end_of(f, b, t, who, later_half(week, of), true)?;
+    week.clear_choices();
+    week.add_choice(first, week.sizes.acts);
+    week.add_choice(last, first);
+    week.pick_choice(b, rng, t.level)
+}
+
+/// Only the last one.
+pub fn pick_last(f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, of: Halves) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (of.morning < week.old.sizes.days) × (of.afternoon < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    week.clear_choices();
+    week.add_day(f, b, t, who, later_half(week, of), Part::Last)?;
+    week.pick_choice(b, rng, t.level)
+}
+
+/// The afternoon, or the morning if that is empty.
+fn later_half(week: &Week, of: Halves) -> usize
+    requires { (of.morning < week.now.sizes.days) × (of.afternoon < week.now.sizes.days) }
+    ensures { result < week.now.sizes.days }
+{
+    if week.busy_on(of.afternoon) != 0 { of.afternoon } else { of.morning }
+}
+
+/// One of a part of the activities of two days.
+pub fn pick_in_both(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, other: usize, part: Part,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (t.day < week.old.sizes.days) × (other < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    week.clear_choices();
+    week.add_day(f, b, t, who, t.day, part)?;
+    week.add_day(f, b, t, who, other, part)?;
+    week.pick_choice(b, rng, t.level)
+}
+
+/// The first activity of one of two days, or the last one. Unlike the others, it doesn't draw if only one of them can go.
+pub fn pick_side(
+    f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, other: usize, last: bool,
+) -> Result<Option<usize>, Stop>
+    requires { (f.now.sizes ≡ week.old.sizes) × (b.now.sizes ≡ week.old.sizes) × (who < specs.people week.old.sizes) }
+    requires { (t.day < week.old.sizes.days) × (other < week.old.sizes.days) }
+    ensures sizes { week.new.sizes ≡ week.old.sizes }
+    ensures act { (act : ℕ) → result ≡ Ok (Some act) → act < week.old.sizes.acts }
+{
+    let none = week.sizes.acts;
+    let one = week.end_of(f, b, t, who, t.day, last)?;
+    let two = week.end_of(f, b, t, who, other, last)?;
+    if one >= none {
+        return Ok(if two < none { Some(two) } else { None });
+    }
+    if two >= none {
+        return Ok(Some(one));
+    }
+    week.clear_choices();
+    week.add_choice(one, none);
+    week.add_choice(two, none);
+    week.pick_choice(b, rng, t.level)
+}
+
+/// Where the hours of a real day start and end, counted from the first hour of its morning. `None` if it is empty.
+pub fn line_ends(morning: u64, afternoon: u64, hours: usize) -> Option<(usize, usize)> {
+    if morning == 0 && afternoon == 0 {
+        return None;
+    }
+    let first = if morning != 0 { ends(morning).0 } else { hours.saturating_add(ends(afternoon).0) };
+    let last = if afternoon != 0 { hours.saturating_add(ends(afternoon).1) } else { ends(morning).1 };
+    Some((first, last))
+}

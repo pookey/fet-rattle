@@ -2,7 +2,8 @@
 //! version 4 adds to version 3, the students' max days per week. Version 5 adds the ties of `links.rt`, and
 //! version 6 the rooms of `rooms.rt`, version 7 the runs of `runs.rt`, and version 8 the ends of `ends.rt`, version 9 the relations of `relations.rt`, version 10 the weeks of `weeks.rt`, version 11 the
 //! tags of `tags.rt`, version 12 the chosen slots of `chosen.rt`, version 13 the rooms and buildings of `places.rt`, and version 14
-//! the virtual rooms of `reals.rt`, version 15 the modes of `modes.rt`, and version 16 the limits of `half_weeks.rt`.
+//! the virtual rooms of `reals.rt`, version 15 the modes of `modes.rt`, version 16 the limits of `half_weeks.rt`,
+//! and version 17 those of `real_weeks.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
@@ -11,6 +12,7 @@ ghost { use Rattle.table.specs as sized };
 use crate::ends::Ends;
 use crate::links::Ties;
 use crate::half_weeks::HalfWeeks;
+use crate::real_weeks::RealWeeks;
 use crate::modes::Modes;
 use crate::places::Places;
 use crate::reals::Reals;
@@ -46,10 +48,11 @@ pub struct Extra {
     pub reals: Reals,
     pub modes: Modes,
     pub half_weeks: HalfWeeks,
+    pub real_weeks: RealWeeks,
     /// The version of the input, which says what there can be in it.
     pub version: usize,
     ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) × (rooms.sizes ≡ sizes) × (runs.sizes ≡ sizes) },
-    ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) × (weeks.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (chosen.sizes ≡ sizes) × (places.sizes ≡ sizes) × (reals.sizes ≡ sizes) × (modes.sizes ≡ sizes) × (half_weeks.sizes ≡ sizes) },
+    ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) × (weeks.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (chosen.sizes ≡ sizes) × (places.sizes ≡ sizes) × (reals.sizes ≡ sizes) × (modes.sizes ≡ sizes) × (half_weeks.sizes ≡ sizes) × (real_weeks.sizes ≡ sizes) },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -151,13 +154,14 @@ impl Extra {
             reals: Reals::none(sizes),
             modes: Modes::none(sizes),
             half_weeks: HalfWeeks::none(sizes),
+            real_weeks: RealWeeks::none(sizes),
             version: 2,
         })
     }
 
     /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the
     /// runs since 7, the ends since 8, the relations since 9, the weeks since 10, the tags since 11, the chosen slots since 12, the places since 13,
-    /// the virtual rooms since 14, the modes since 15, the half weeks since 16.
+    /// the virtual rooms since 14, the modes since 15, the half weeks since 16, the real days since 17.
     pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
@@ -186,7 +190,8 @@ impl Extra {
         }
         let modes = Modes::read(from, sizes, version)?;
         let half_weeks = HalfWeeks::read(from, sizes, version)?;
-        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, places, reals, modes, half_weeks, version })
+        let real_weeks = RealWeeks::read(from, sizes, version)?;
+        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, places, reals, modes, half_weeks, real_weeks, version })
     }
 }
 

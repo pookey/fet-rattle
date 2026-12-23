@@ -21,7 +21,7 @@ fn teacher_name(rules: &Rules, used_source: usize) -> Result<Text, Stop> {
 }
 
 /// Keeps the stronger of two limits, or says that neither is.
-fn combine(limit: &mut i32, weight: &mut i64, new_limit: i32, new_weight: i64) -> bool {
+pub fn combine(limit: &mut i32, weight: &mut i64, new_limit: i32, new_weight: i64) -> bool {
     if *limit == -1 || (*limit >= 0 && *limit >= new_limit && *weight <= new_weight) {
         *limit = new_limit;
         *weight = new_weight;

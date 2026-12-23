@@ -1,0 +1,119 @@
+//! What version 17 of the input adds: the limits on each teacher's and each subgroup's real days, a morning with the afternoon after it, and on
+//! the gaps and the hours of afternoons. All are at 100% but the hours per real day and the hours without a break.
+//! Original, in `generate_pre.cpp`: `...MaxHoursPerAllAfternoonsMaxHours`, `teacherConstrainedToZeroGapsPerAfternoon`,
+//! `...MinRestingHoursBetweenMorningAndAfternoonMinHours`, `subgroupsMaxHoursContinuouslyRealDays...`, `...MaxSpanPerRealDay...`,
+//! `...MaxHoursDailyRealDays...`, `teachersMaxGapsPerMorningAndAfternoonMaxGaps`, `...MaxGapsPerRealDay...` and
+//! `...MaxGapsPerWeekForRealDaysMaxGaps`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::runs::Two;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+/// The limits of `count` teachers or subgroups, `NONE` where there isn't one.
+#[derive(Drop)]
+pub struct RealWeekly {
+    pub count: usize,
+    /// The most hours of all afternoons.
+    pub afternoon_hours: Row,
+    /// Whether afternoons have no gaps.
+    pub no_gaps: Row,
+    /// The least hours from the end of a morning to the start of its afternoon.
+    pub rest: Row,
+    /// The most hours from the start to the end, and whether one real day can have one more.
+    pub span: Row,
+    pub extra: Row,
+    /// The most gaps of a morning and those of its afternoon together, without those between them.
+    pub half_gaps: Row,
+    /// The most gaps of a real day, whether one can have one more, and the most of all real days.
+    pub gaps: Row,
+    pub gaps_extra: Row,
+    pub week_gaps: Row,
+    /// The most hours without a break, and the most hours.
+    pub runs: Two,
+    pub hours: Two,
+    ghost fits: { specs.RealWeeklyFit count afternoon_hours no_gaps rest span extra half_gaps gaps gaps_extra week_gaps },
+    ghost same: { (runs.count ≡ count) × (hours.count ≡ count) },
+}
+
+#[derive(Drop)]
+pub struct RealWeeks {
+    pub sizes: Sizes,
+    pub teachers: RealWeekly,
+    pub subgroups: RealWeekly,
+    ghost same: { (teachers.count ≡ sizes.teachers) × (subgroups.count ≡ sizes.subgroups) },
+}
+
+impl RealWeekly {
+    fn none(count: usize) -> RealWeekly
+        ensures { result.count ≡ count }
+    {
+        RealWeekly {
+            count,
+            afternoon_hours: Row::new(count, ANY, NONE),
+            no_gaps: Row::new(count, 2, 0),
+            rest: Row::new(count, ANY, NONE),
+            span: Row::new(count, ANY, NONE),
+            extra: Row::new(count, 2, 0),
+            half_gaps: Row::new(count, ANY, NONE),
+            gaps: Row::new(count, ANY, NONE),
+            gaps_extra: Row::new(count, 2, 0),
+            week_gaps: Row::new(count, ANY, NONE),
+            runs: Two::none(count),
+            hours: Two::none(count),
+        }
+    }
+
+    fn read(from: &mut Numbers, count: usize) -> Result<RealWeekly, ReadError>
+        ensures { (weekly : types.real_weeks-RealWeekly) → result ≡ Ok weekly → weekly.count ≡ count }
+    {
+        let afternoon_hours = from.limits(count, ANY)?;
+        let no_gaps = from.row(count, 2)?;
+        let rest = from.limits(count, ANY)?;
+        let runs = Two::read(from, count)?;
+        let span = from.limits(count, ANY)?;
+        let extra = from.row(count, 2)?;
+        let hours = Two::read(from, count)?;
+        let half_gaps = from.limits(count, ANY)?;
+        let gaps = from.limits(count, ANY)?;
+        let gaps_extra = from.row(count, 2)?;
+        let week_gaps = from.limits(count, ANY)?;
+        Ok(RealWeekly { count, afternoon_hours, no_gaps, rest, span, extra, half_gaps, gaps, gaps_extra, week_gaps, runs, hours })
+    }
+
+    /// Whether the person has any limit of these.
+    pub fn limits(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.limits_gaps(who) || self.afternoon_hours.get(who) != NONE || self.rest.get(who) != NONE || self.span.get(who) != NONE
+            || self.runs.limits(who) || self.hours.limits(who)
+    }
+
+    fn limits_gaps(&self, who: usize) -> bool
+        requires { who < self.now.count }
+    {
+        self.no_gaps.get(who) == 1 || self.half_gaps.get(who) != NONE || self.gaps.get(who) != NONE || self.week_gaps.get(who) != NONE
+    }
+}
+
+impl RealWeeks {
+    pub fn none(sizes: Sizes) -> RealWeeks
+        ensures { result.sizes ≡ sizes }
+    {
+        RealWeeks { sizes, teachers: RealWeekly::none(sizes.teachers), subgroups: RealWeekly::none(sizes.subgroups) }
+    }
+
+    /// None in a version before 17.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<RealWeeks, ReadError>
+        ensures { (weeks : types.real_weeks-RealWeeks) → result ≡ Ok weeks → weeks.sizes ≡ sizes }
+    {
+        if version < 17 {
+            return Ok(RealWeeks::none(sizes));
+        }
+        let teachers = RealWeekly::read(from, sizes.teachers)?;
+        let subgroups = RealWeekly::read(from, sizes.subgroups)?;
+        Ok(RealWeeks { sizes, teachers, subgroups })
+    }
+}
