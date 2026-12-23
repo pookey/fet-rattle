@@ -38,6 +38,15 @@ pub enum Rule {
     ChangesWeek,
 }
 
+/// The day that a limit is for. A real day is a morning and its afternoon in the mode that has those.
+#[derive(Clone, Copy)]
+pub enum Per {
+    Day,
+    RealDay,
+    /// Only between the activities of a morning and those of its afternoon.
+    Halves,
+}
+
 /// One limit: the person among all people, the tag, and the numbers of `generate_input::tags::Limits`.
 #[derive(Clone, Copy)]
 struct Limit {
@@ -46,12 +55,24 @@ struct Limit {
     a: usize,
     b: usize,
     c: usize,
+    per: Per,
+}
+
+impl Per {
+    /// As the input has it, in `c`.
+    fn number(self) -> usize {
+        match self {
+            Per::Day => 0,
+            Per::RealDay => 1,
+            Per::Halves => 2,
+        }
+    }
 }
 
 /// Finds what else has to go for the limits of one kind of each of the activity's teachers, or else of its subgroups. False if that isn't
-/// possible.
+/// possible. Only those for `per` count, since the original goes over the others in another step.
 pub fn keep_tags(
-    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, teachers: bool,
+    p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, per: Per, teachers: bool,
 ) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
     ensures { week.new.sizes ≡ week.old.sizes }
@@ -67,12 +88,23 @@ pub fn keep_tags(
         Rule::ChangesDay | Rule::ChangesWeek => return changes::keep_changes(p, f, b, week, rng, t, teachers, is_week(rule)),
     };
     for place in limits.of.start(t.act)..limits.of.end(t.act) {
-        let limit = get(p, limits, limits.of.get(place), teachers)?;
-        if !keep_one(p, f, b, week, rng, t, rule, limit)? {
-            return Ok(false);
+        let i = limits.of.get(place);
+        if is_for(rule, per, limits.c.get(i)) {
+            let limit = get(p, limits, i, per, teachers)?;
+            if !keep_one(p, f, b, week, rng, t, rule, limit)? {
+                return Ok(false);
+            }
         }
     }
     Ok(true)
+}
+
+/// Whether a limit is for `per`. `c` says so but for the least hours, which are only for days.
+fn is_for(rule: Rule, per: Per, c: usize) -> bool {
+    match rule {
+        Rule::MinDaily => true,
+        _ => c == per.number(),
+    }
 }
 
 fn is_week(rule: Rule) -> bool {
@@ -83,7 +115,7 @@ fn is_week(rule: Rule) -> bool {
 }
 
 /// The limit at place `i`.
-fn get(p: &Problem, limits: &Limits, i: usize, teachers: bool) -> Result<Limit, Stop>
+fn get(p: &Problem, limits: &Limits, i: usize, per: Per, teachers: bool) -> Result<Limit, Stop>
     requires { i < length limits.now.who.items }
     ensures { (limit : types.Limit) → result ≡ Ok limit → limit.who < specs.people p.now.sizes }
 {
@@ -92,7 +124,7 @@ fn get(p: &Problem, limits: &Limits, i: usize, teachers: bool) -> Result<Limit, 
     if own >= if teachers { p.sizes.teachers } else { p.sizes.subgroups } {
         return Err(Stop::Internal(41));
     }
-    Ok(Limit { who, tag: limits.tag.get(i), a: limits.a.get(i), b: limits.b.get(i), c: limits.c.get(i) })
+    Ok(Limit { who, tag: limits.tag.get(i), a: limits.a.get(i), b: limits.b.get(i), c: limits.c.get(i), per })
 }
 
 fn keep_one(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, rule: Rule, limit: Limit) -> Result<bool, Stop>
@@ -146,4 +178,29 @@ fn staying(p: &Problem, f: &Fixed, b: &Board, found: &Row, who: usize, day: usiz
         }
     }
     Ok(out)
+}
+
+/// The other half of the real day for a limit that looks at it, and else the day itself.
+fn other_half(p: &Problem, per: Per, day: usize) -> Result<usize, Stop>
+    requires { day < p.now.sizes.days }
+    ensures { (other : ℕ) → result ≡ Ok other → other < p.now.sizes.days }
+{
+    let other = match per {
+        Per::Day => day,
+        Per::RealDay | Per::Halves => if day % 2 == 0 { day + 1 } else { day - 1 },
+    };
+    if other >= p.sizes.days {
+        return Err(Stop::Internal(45));
+    }
+    Ok(other)
+}
+
+/// The hours with the tag on the other half of the day that the activity is tried on, and none if that isn't another day.
+fn with_tag_beside(p: &Problem, f: &Fixed, b: &Board, t: Trial, limit: Limit, other: usize) -> Result<u64, Stop>
+    requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (limit.who < specs.people p.now.sizes) × (other < p.now.sizes.days) }
+{
+    if other == t.day {
+        return Ok(0);
+    }
+    with_tag(p, f, b, limit.who, other, !0, limit.tag)
 }

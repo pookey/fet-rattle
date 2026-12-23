@@ -65,12 +65,13 @@ static QList<int> trialSorted(const QSet<int>& tags){
 }
 
 // Teachers or subgroups. `people` are those of an activity, and `inSet` those of an item of min gaps.
-template<typename People, typename Min, typename Total, typename Ordered, typename Between, typename InSet>
+// The last number of a limit is 0 for a day, 1 for a real day and 2 for between a morning and its afternoon. Those come after those for a day.
+template<typename People, typename Min, typename Total, typename Ordered, typename Between, typename InSet, typename Real>
 static void trialTagsOf(FILE* f, int count, People people, Matrix1D<QList<int>>& dailyTag, Matrix1D<QList<int>>& dailyMax, Matrix1D<QList<double>>& dailyWeight,
  Matrix1D<QList<int>>& runTag, Matrix1D<QList<int>>& runMax, Matrix1D<QList<double>>& runWeight, Matrix1D<QList<Min*>>& min, Total total,
  Matrix1D<QList<Ordered*>>& ordered, Matrix1D<QList<Between*>>& between, InSet inSet,
  Matrix1D<QList<std::tuple<int, int, int>>>& perDay, Matrix1D<QList<int>>& perDayMax, const QList<QList<int>>& setOf,
- Matrix1D<int>& changesDay, Matrix1D<int>& changesWeek){
+ Matrix1D<int>& changesDay, Matrix1D<int>& changesWeek, Real& real){
 	Rules& r=gt.rules;
 	TrialLimits blocks[6];
 	for(TrialLimits& block : blocks)
@@ -89,22 +90,46 @@ static void trialTagsOf(FILE* f, int count, People people, Matrix1D<QList<int>>&
 				if(own.contains(item->activityTag))
 					blocks[2].add(i, p, item->activityTag, item->minHoursDaily, item->minDaysWithTag, total(item));
 		}
+		if(r.mode==MORNINGS_AFTERNOONS)
+			for(int p : std::as_const(people(i)))
+				for(int k=0; k<real.dailyMax[p].count(); k++)
+					if(own.contains(real.dailyTag[p].at(k)))
+						blocks[0].add(i, p, real.dailyTag[p].at(k), real.dailyMax[p].at(k), trialWeight(real.dailyWeight[p].at(k)), 1);
 	}
-	for(int i=0; i<r.nInternalActivities; i++){
-		const QSet<int>& own=r.internalActivitiesList[i].iActivityTagsSet;
-		for(Ordered* item : std::as_const(ordered[i]))
-			for(int p : std::as_const(people(i)))
-				if(inSet(item).contains(p)){
-					bool first=own.contains(item->firstActivityTag);
-					blocks[3].add(i, p, first ? item->secondActivityTag : item->firstActivityTag, item->minGaps, first ? 1 : 0, 0);
-				}
-		for(Between* item : std::as_const(between[i]))
-			for(int p : std::as_const(people(i)))
-				if(inSet(item).contains(p))
-					blocks[4].add(i, p, item->activityTag, item->minGaps, 0, 0);
-		for(const std::tuple<int, int, int>& limit : std::as_const(perDay[i])){
+	auto addOrdered=[&](int i, auto* item, int days){
+		for(int p : std::as_const(people(i)))
+			if(inSet(item).contains(p)){
+				bool first=r.internalActivitiesList[i].iActivityTagsSet.contains(item->firstActivityTag);
+				blocks[3].add(i, p, first ? item->secondActivityTag : item->firstActivityTag, item->minGaps, first ? 1 : 0, days);
+			}
+	};
+	auto addBetween=[&](int i, auto* item, int days){
+		for(int p : std::as_const(people(i)))
+			if(inSet(item).contains(p))
+				blocks[4].add(i, p, item->activityTag, item->minGaps, 0, days);
+	};
+	auto addPerDay=[&](int i, const QList<std::tuple<int, int, int>>& limits, Matrix1D<QList<int>>& most, const QList<QList<int>>& places, int days){
+		for(const std::tuple<int, int, int>& limit : std::as_const(limits)){
 			int p=std::get<0>(limit), k=std::get<1>(limit);
-			blocks[5].add(i, p, std::get<2>(limit), perDayMax[p].at(k), setOf.at(p).at(k), 0);
+			blocks[5].add(i, p, std::get<2>(limit), most[p].at(k), places.at(p).at(k), days);
+		}
+	};
+	for(int i=0; i<r.nInternalActivities; i++){
+		for(Ordered* item : std::as_const(ordered[i]))
+			addOrdered(i, item, 0);
+		for(Between* item : std::as_const(between[i]))
+			addBetween(i, item, 0);
+		addPerDay(i, perDay[i], perDayMax, setOf, 0);
+		if(r.mode==MORNINGS_AFTERNOONS){
+			for(auto* item : std::as_const(real.ordered[i]))
+				addOrdered(i, item, 1);
+			for(auto* item : std::as_const(real.orderedHalves[i]))
+				addOrdered(i, item, 2);
+			for(auto* item : std::as_const(real.between[i]))
+				addBetween(i, item, 1);
+			for(auto* item : std::as_const(real.betweenHalves[i]))
+				addBetween(i, item, 2);
+			addPerDay(i, real.perDay[i], real.perDayMax, real.setOf, 1);
 		}
 	}
 	for(const TrialLimits& block : blocks){
@@ -124,16 +149,37 @@ static void trialTagsOf(FILE* f, int count, People people, Matrix1D<QList<int>>&
 	}
 }
 
+// The same limits for real days.
+template<typename Ordered, typename OrderedHalves, typename Between, typename BetweenHalves>
+struct TrialRealTags {
+	Matrix1D<QList<int>>& dailyTag;
+	Matrix1D<QList<int>>& dailyMax;
+	Matrix1D<QList<double>>& dailyWeight;
+	Matrix1D<QList<Ordered*>>& ordered;
+	Matrix1D<QList<OrderedHalves*>>& orderedHalves;
+	Matrix1D<QList<Between*>>& between;
+	Matrix1D<QList<BetweenHalves*>>& betweenHalves;
+	Matrix1D<QList<std::tuple<int, int, int>>>& perDay;
+	Matrix1D<QList<int>>& perDayMax;
+	const QList<QList<int>>& setOf;
+};
+template<typename Ordered, typename OrderedHalves, typename Between, typename BetweenHalves>
+TrialRealTags(Matrix1D<QList<int>>&, Matrix1D<QList<int>>&, Matrix1D<QList<double>>&, Matrix1D<QList<Ordered*>>&, Matrix1D<QList<OrderedHalves*>>&,
+ Matrix1D<QList<Between*>>&, Matrix1D<QList<BetweenHalves*>>&, Matrix1D<QList<std::tuple<int, int, int>>>&, Matrix1D<QList<int>>&,
+ const QList<QList<int>>&) -> TrialRealTags<Ordered, OrderedHalves, Between, BetweenHalves>;
+
 static void trialTags(FILE* f){
 	Rules& r=gt.rules;
 	for(int i=0; i<r.nInternalActivities; i++)
 		trialList(f, trialSorted(r.internalActivitiesList[i].iActivityTagsSet), true);
 	// The sets of the limits on tags per day, and for each teacher and subgroup the places of its sets.
-	QList<QList<int>> sets, ofTeacher, ofSubgroup;
+	QList<QList<int>> sets, ofTeacher, ofSubgroup, realOfTeacher, realOfSubgroup;
 	for(int t=0; t<r.nInternalTeachers; t++)
 		ofTeacher.append(QList<int>());
+	realOfTeacher=ofTeacher;
 	for(int s=0; s<r.nInternalSubgroups; s++)
 		ofSubgroup.append(QList<int>());
+	realOfSubgroup=ofSubgroup;
 	for(int k=0; k<r.nInternalTimeConstraints; k++){
 		TimeConstraint* c=r.internalTimeConstraintsList[k];
 		int place=int(sets.count());
@@ -158,24 +204,53 @@ static void trialTags(FILE* f){
 			for(QList<int>& of : ofSubgroup)
 				of.append(place);
 		}
+		else if(c->type==CONSTRAINT_TEACHER_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			ConstraintTeacherMaxActivityTagsPerRealDayFromSet* one=(ConstraintTeacherMaxActivityTagsPerRealDayFromSet*)c;
+			sets.append(trialSorted(one->internalTagsSet));
+			realOfTeacher[one->teacher_ID].append(place);
+		}
+		else if(c->type==CONSTRAINT_TEACHERS_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			sets.append(trialSorted(((ConstraintTeachersMaxActivityTagsPerRealDayFromSet*)c)->internalTagsSet));
+			for(QList<int>& of : realOfTeacher)
+				of.append(place);
+		}
+		else if(c->type==CONSTRAINT_STUDENTS_SET_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			ConstraintStudentsSetMaxActivityTagsPerRealDayFromSet* one=(ConstraintStudentsSetMaxActivityTagsPerRealDayFromSet*)c;
+			sets.append(trialSorted(one->internalTagsSet));
+			for(int s : std::as_const(one->iSubgroupsList))
+				realOfSubgroup[s].append(place);
+		}
+		else if(c->type==CONSTRAINT_STUDENTS_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			sets.append(trialSorted(((ConstraintStudentsMaxActivityTagsPerRealDayFromSet*)c)->internalTagsSet));
+			for(QList<int>& of : realOfSubgroup)
+				of.append(place);
+		}
 	}
 	std::fprintf(f, "%d\n", int(sets.count()));
 	for(const QList<int>& set : std::as_const(sets))
 		trialList(f, set, true);
+	TrialRealTags teacherReal={teachersActivityTagMaxHoursDailyRealDaysActivityTag, teachersActivityTagMaxHoursDailyRealDaysMaxHours,
+	 teachersActivityTagMaxHoursDailyRealDaysPercentage, tmgbopoatprdListForActivity, tmgbopoatbmaaListForActivity,
+	 tmgbatprdListForActivity, tmgbatbmaaListForActivity, teachersMaxActivityTagsPerRealDayForActivity, teachersMaxActivityTagsPerRealDayFromSetMaxTags,
+	 realOfTeacher};
+	TrialRealTags subgroupReal={subgroupsActivityTagMaxHoursDailyRealDaysActivityTag, subgroupsActivityTagMaxHoursDailyRealDaysMaxHours,
+	 subgroupsActivityTagMaxHoursDailyRealDaysPercentage, smgbopoatprdListForActivity, smgbopoatbmaaListForActivity,
+	 smgbatprdListForActivity, smgbatbmaaListForActivity, subgroupsMaxActivityTagsPerRealDayForActivity, subgroupsMaxActivityTagsPerRealDayFromSetMaxTags,
+	 realOfSubgroup};
 	trialTagsOf(f, r.nInternalTeachers, [&r](int i) -> const QList<int>& { return r.internalActivitiesList[i].iTeachersList; },
 	 teachersActivityTagMaxHoursDailyActivityTag, teachersActivityTagMaxHoursDailyMaxHours, teachersActivityTagMaxHoursDailyPercentage,
 	 teachersActivityTagMaxHoursContinuouslyActivityTag, teachersActivityTagMaxHoursContinuouslyMaxHours, teachersActivityTagMaxHoursContinuouslyPercentage,
 	 tatmhdListForTeacher, [](TeacherActivityTagMinHoursDaily_item* item){ return item->durationOfActivitiesWithActivityTagForTeacher; },
 	 tmgbopoatListForActivity, tmgbatListForActivity, [](auto* item) -> const QSet<int>& { return item->canonicalSetOfTeachers; },
 	 teachersMaxActivityTagsPerDayForActivity, teachersMaxActivityTagsPerDayFromSetMaxTags, ofTeacher,
-	 teachersMaxActivityTagChangesPerDayMaxChanges, teachersMaxActivityTagChangesPerWeekMaxChanges);
+	 teachersMaxActivityTagChangesPerDayMaxChanges, teachersMaxActivityTagChangesPerWeekMaxChanges, teacherReal);
 	trialTagsOf(f, r.nInternalSubgroups, [&r](int i) -> const QList<int>& { return r.internalActivitiesList[i].iSubgroupsList; },
 	 subgroupsActivityTagMaxHoursDailyActivityTag, subgroupsActivityTagMaxHoursDailyMaxHours, subgroupsActivityTagMaxHoursDailyPercentage,
 	 subgroupsActivityTagMaxHoursContinuouslyActivityTag, subgroupsActivityTagMaxHoursContinuouslyMaxHours, subgroupsActivityTagMaxHoursContinuouslyPercentage,
 	 satmhdListForSubgroup, [](SubgroupActivityTagMinHoursDaily_item* item){ return item->durationOfActivitiesWithActivityTagForSubgroup; },
 	 smgbopoatListForActivity, smgbatListForActivity, [](auto* item) -> const QSet<int>& { return item->canonicalSetOfSubgroups; },
 	 subgroupsMaxActivityTagsPerDayForActivity, subgroupsMaxActivityTagsPerDayFromSetMaxTags, ofSubgroup,
-	 subgroupsMaxActivityTagChangesPerDayMaxChanges, subgroupsMaxActivityTagChangesPerWeekMaxChanges);
+	 subgroupsMaxActivityTagChangesPerDayMaxChanges, subgroupsMaxActivityTagChangesPerWeekMaxChanges, subgroupReal);
 }
 
 // The constraints about chosen time slots, in the order in which randomSwap looks at them. Those about teachers or students are one for each person.
@@ -534,11 +609,11 @@ static void trialRoomRules(FILE* f){
 	QList<QList<int>> of;
 	for(int m=0; m<r.nInternalRooms; m++)
 		of.append(QList<int>());
-	auto add=[&](int room, bool inWeek, int limit, const QSet<int>& set){
+	auto add=[&](int room, int days, int limit, const QSet<int>& set){
 		for(int m=0; m<r.nInternalRooms; m++)
 			if(room<0 || room==m)
 				of[m].append(int(week.count()));
-		week.append(inWeek ? 1 : 0);
+		week.append(days);
 		most.append(limit);
 		sets.append(set);
 	};
@@ -546,19 +621,27 @@ static void trialRoomRules(FILE* f){
 		SpaceConstraint* c=r.internalSpaceConstraintsList[i];
 		if(c->type==CONSTRAINT_ROOM_MAX_ACTIVITY_TAGS_PER_DAY_FROM_SET){
 			auto* one=(ConstraintRoomMaxActivityTagsPerDayFromSet*)c;
-			add(one->room_ID, false, one->maxTags, one->internalTagsSet);
+			add(one->room_ID, 0, one->maxTags, one->internalTagsSet);
 		}
 		else if(c->type==CONSTRAINT_ROOMS_MAX_ACTIVITY_TAGS_PER_DAY_FROM_SET){
 			auto* one=(ConstraintRoomsMaxActivityTagsPerDayFromSet*)c;
-			add(-1, false, one->maxTags, one->internalTagsSet);
+			add(-1, 0, one->maxTags, one->internalTagsSet);
+		}
+		else if(c->type==CONSTRAINT_ROOM_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			auto* one=(ConstraintRoomMaxActivityTagsPerRealDayFromSet*)c;
+			add(one->room_ID, 2, one->maxTags, one->internalTagsSet);
+		}
+		else if(c->type==CONSTRAINT_ROOMS_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET){
+			auto* one=(ConstraintRoomsMaxActivityTagsPerRealDayFromSet*)c;
+			add(-1, 2, one->maxTags, one->internalTagsSet);
 		}
 		else if(c->type==CONSTRAINT_ROOM_MAX_ACTIVITY_TAGS_PER_WEEK_FROM_SET){
 			auto* one=(ConstraintRoomMaxActivityTagsPerWeekFromSet*)c;
-			add(one->room_ID, true, one->maxTags, one->internalTagsSet);
+			add(one->room_ID, 1, one->maxTags, one->internalTagsSet);
 		}
 		else if(c->type==CONSTRAINT_ROOMS_MAX_ACTIVITY_TAGS_PER_WEEK_FROM_SET){
 			auto* one=(ConstraintRoomsMaxActivityTagsPerWeekFromSet*)c;
-			add(-1, true, one->maxTags, one->internalTagsSet);
+			add(-1, 1, one->maxTags, one->internalTagsSet);
 		}
 	}
 	std::fprintf(f, "%d\n", int(week.count()));
@@ -871,6 +954,19 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_REAL_DAY
 		 && c->type!=CONSTRAINT_TEACHER_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_MAX_GAPS_PER_WEEK_FOR_REAL_DAYS
+		 // Since 5s: activity tags in real days, only in the lists of versions 11 and 13.
+		 && c->type!=CONSTRAINT_TEACHER_ACTIVITY_TAG_MAX_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_TEACHERS_ACTIVITY_TAG_MAX_HOURS_DAILY_REAL_DAYS
+		 && c->type!=CONSTRAINT_STUDENTS_ACTIVITY_TAG_MAX_HOURS_DAILY_REAL_DAYS && c->type!=CONSTRAINT_STUDENTS_SET_ACTIVITY_TAG_MAX_HOURS_DAILY_REAL_DAYS
+		 && c->type!=CONSTRAINT_TEACHER_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_PER_REAL_DAY && c->type!=CONSTRAINT_TEACHERS_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_SET_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_TEACHERS_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_STUDENTS_SET_MIN_GAPS_BETWEEN_ORDERED_PAIR_OF_ACTIVITY_TAGS_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHER_MIN_GAPS_BETWEEN_ACTIVITY_TAG_PER_REAL_DAY && c->type!=CONSTRAINT_TEACHERS_MIN_GAPS_BETWEEN_ACTIVITY_TAG_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_GAPS_BETWEEN_ACTIVITY_TAG_PER_REAL_DAY && c->type!=CONSTRAINT_STUDENTS_SET_MIN_GAPS_BETWEEN_ACTIVITY_TAG_PER_REAL_DAY
+		 && c->type!=CONSTRAINT_TEACHER_MIN_GAPS_BETWEEN_ACTIVITY_TAG_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_TEACHERS_MIN_GAPS_BETWEEN_ACTIVITY_TAG_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_GAPS_BETWEEN_ACTIVITY_TAG_BETWEEN_MORNING_AND_AFTERNOON && c->type!=CONSTRAINT_STUDENTS_SET_MIN_GAPS_BETWEEN_ACTIVITY_TAG_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_TEACHER_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET && c->type!=CONSTRAINT_TEACHERS_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET && c->type!=CONSTRAINT_STUDENTS_SET_MAX_ACTIVITY_TAGS_PER_REAL_DAY_FROM_SET
 		 // Since 5r: early beginnings, and the least hours and days of mornings, afternoons and real days, only in version 18.
 		 && c->type!=CONSTRAINT_TEACHER_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_TEACHER_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
 		 && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_TEACHER_MIN_HOURS_PER_AFTERNOON
@@ -953,14 +1049,22 @@ static void trialDump(Generate& gen){
 	for(int i=0; i<n; i++)
 		if(smgbopoatListForActivity[i].count()>0 || tmgbopoatListForActivity[i].count()>0 || smgbatListForActivity[i].count()>0 || tmgbatListForActivity[i].count()>0)
 			tags=true;
+	if(r.mode==MORNINGS_AFTERNOONS)
+		for(int i=0; i<n; i++)
+			if(smgbopoatprdListForActivity[i].count()>0 || tmgbopoatprdListForActivity[i].count()>0 || smgbopoatbmaaListForActivity[i].count()>0
+			 || tmgbopoatbmaaListForActivity[i].count()>0 || smgbatprdListForActivity[i].count()>0 || tmgbatprdListForActivity[i].count()>0
+			 || smgbatbmaaListForActivity[i].count()>0 || tmgbatbmaaListForActivity[i].count()>0)
+				tags=true;
 	for(int t=0; t<r.nInternalTeachers; t++)
 		if(teachersActivityTagMaxHoursDailyMaxHours[t].count()>0 || teachersActivityTagMaxHoursContinuouslyMaxHours[t].count()>0
 		 || tatmhdListForTeacher[t].count()>0 || teachersMaxActivityTagsPerDayFromSetMaxTags[t].count()>0
+		 || teachersActivityTagMaxHoursDailyRealDaysMaxHours[t].count()>0 || teachersMaxActivityTagsPerRealDayFromSetMaxTags[t].count()>0
 		 || teachersMaxActivityTagChangesPerDayMaxChanges[t]>=0 || teachersMaxActivityTagChangesPerWeekMaxChanges[t]>=0)
 			tags=true;
 	for(int s=0; s<r.nInternalSubgroups; s++)
 		if(subgroupsActivityTagMaxHoursDailyMaxHours[s].count()>0 || subgroupsActivityTagMaxHoursContinuouslyMaxHours[s].count()>0
 		 || satmhdListForSubgroup[s].count()>0 || subgroupsMaxActivityTagsPerDayFromSetMaxTags[s].count()>0
+		 || subgroupsActivityTagMaxHoursDailyRealDaysMaxHours[s].count()>0 || subgroupsMaxActivityTagsPerRealDayFromSetMaxTags[s].count()>0
 		 || subgroupsMaxActivityTagChangesPerDayMaxChanges[s]>=0 || subgroupsMaxActivityTagChangesPerWeekMaxChanges[s]>=0)
 			tags=true;
 	// Version 12 is version 11 and then the constraints about chosen time slots.

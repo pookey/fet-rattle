@@ -869,6 +869,36 @@ def half_cases(c):
                          of_gaps('MaxGapsPerWeekForRealDays', 30, 'T1'), of_gaps('MaxGapsPerWeekForRealDays', 0, 'T2')])
 
 
+def in_halves(text):
+    """The same school with ten half days."""
+    old = ''.join('<Day><Name>%s</Name></Day>' % d for d in DAYS)
+    text = text.replace('<Number_of_Days>5</Number_of_Days>' + old, '<Number_of_Days>10</Number_of_Days>' + ''.join(
+        '<Day><Name>%s%d</Name></Day>' % (d, h) for d in DAYS for h in (1, 2)))
+    for i, d in enumerate(DAYS):
+        text = text.replace('<Day>%s</Day>' % d, '<Day>%s%d</Day>' % (DAYS[i // 2], i % 2 + 1))
+    text = re.sub(r'(<Teacher><Name>T\d</Name>)', r'\1<Mornings_Afternoons_Behavior>Unrestricted</Mornings_Afternoons_Behavior>', text)
+    return text.replace('>Official<', '>Mornings_Afternoons<')
+
+
+def real_tag_cases(c):
+    """The cases about activity tags once more, with the limits for real days and for the gaps between a morning and its afternoon."""
+    ends = (('ActivityTagMaxHoursDaily', ('RealDays',)), ('OrderedPairOfActivityTags', ('PerRealDay', 'BetweenMorningAndAfternoon')),
+            ('GapsBetweenActivityTag', ('PerRealDay', 'BetweenMorningAndAfternoon')))
+    for name, text in list(c.items()):
+        halves = in_halves(text)
+        for end, news in ends:
+            for new in news:
+                changed = halves.replace(end + '>', end + new + '>')
+                if changed != halves:
+                    c['real-%s-%s' % (name, new[:4].lower())] = changed
+        changed = halves.replace('PerDayFromSet>', 'PerRealDayFromSet>')
+        if changed != halves:
+            c['real-%s-sets' % name] = changed
+    full = c['tag-daily-slots']
+    c['real-tag-daily-few'] = re.sub(r'(<Activity>.*?</Activity>)(?=</Activities_List>)', lambda m: m.group(1) + ''.join(
+        tagged(activity(200 + i, 'T2', 'C2'), 'A0') for i in range(9)), in_halves(full).replace('MaxHoursDaily>', 'MaxHoursDailyRealDays>'), flags=re.S)
+
+
 def kinds_of_halves(halves, acts, many, first, kinds):
     """The limits on mornings, afternoons and real days. Each has a function that writes its fields for a limit, a low limit and one that is often
     possible, and whether it is only for teachers."""
@@ -1070,6 +1100,7 @@ def cases():
     order_cases(c)
     mode_cases(c)
     half_cases(c)
+    real_tag_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

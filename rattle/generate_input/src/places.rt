@@ -48,18 +48,19 @@ pub struct RoomSlots {
     ghost fits: { specs.RoomSlotsFit sizes rooms count kind limit slots parts of },
 }
 
-/// The most activity tags of a set in a room, in a day or else in the week.
+/// The most activity tags of a set in a room, in a day, in the week or in a real day, which is a morning and its afternoon.
 #[derive(Drop)]
 pub struct RoomTags {
     pub sizes: Sizes,
     pub rooms: usize,
     pub count: usize,
-    pub week: Row,
+    /// 0 for a day, 1 for the week, and 2 for a real day.
+    pub time: Row,
     pub limit: Row,
     /// For each limit and activity, the tag that it has in the set and 1 more, or 0.
     pub label: Table2,
     pub of: Lists,
-    ghost fits: { specs.RoomTagsFit sizes rooms count week limit label of },
+    ghost fits: { specs.RoomTagsFit sizes rooms count time limit label of },
 }
 
 /// How teachers use rooms.
@@ -199,18 +200,18 @@ impl RoomTags {
         ensures { (all : types.places-RoomTags) → result ≡ Some all → (all.sizes ≡ sizes) × (all.rooms ≡ 0) }
     {
         let label = Table2::new(0, sizes.acts, ANY, 0)?;
-        Some(RoomTags { sizes, rooms: 0, count: 0, week: Row::empty(2), limit: Row::empty(ANY), label, of: empty_lists(0, 0) })
+        Some(RoomTags { sizes, rooms: 0, count: 0, time: Row::empty(3), limit: Row::empty(ANY), label, of: empty_lists(0, 0) })
     }
 
     fn read(from: &mut Numbers, sizes: Sizes, rooms: usize) -> Result<RoomTags, ReadError>
         ensures { (all : types.places-RoomTags) → result ≡ Ok all → (all.sizes ≡ sizes) × (all.rooms ≡ rooms) }
     {
         let count = from.below(ANY)?;
-        let week = from.row(count, 2)?;
+        let time = from.row(count, 3)?;
         let limit = from.row(count, ANY)?;
         let label = from.table2(count, sizes.acts, ANY)?;
         let of = from.lists(rooms, count)?;
-        Ok(RoomTags { sizes, rooms, count, week, limit, label, of })
+        Ok(RoomTags { sizes, rooms, count, time, limit, label, of })
     }
 }
 

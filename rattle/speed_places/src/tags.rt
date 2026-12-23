@@ -1,4 +1,4 @@
-//! The most activity tags of a set in a room, in a day or in the week. Original: `checkRoomMaxActivityTagsPerDayFromSet` (line 6064) and
+//! The most activity tags of a set in a room, in a day, in a real day or in the week. Original: `checkRoomMaxActivityTagsPerDayFromSet` (line 6064), `...PerRealDay...` (6402) and
 //! `checkRoomMaxActivityTagsPerWeekFromSet` (line 6753).
 
 use crate::groups::{Groups, add_group};
@@ -8,22 +8,28 @@ use rng::Rng;
 use speed_board::{Board, Trial};
 use table::Row;
 
-/// First the limits for a day, then those for the week.
+const DAY: usize = 0;
+const WEEK: usize = 1;
+const REAL_DAY: usize = 2;
+
+/// First the limits for a day, then those for a real day, then those for the week.
 pub fn limit_tags(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
     ensures { found.new.bound ≡ found.old.bound }
 {
-    Ok(limit_all(p, b, gone, found, rng, t, room, 0)? && limit_all(p, b, gone, found, rng, t, room, 1)?)
+    Ok(limit_all(p, b, gone, found, rng, t, room, DAY)?
+        && limit_all(p, b, gone, found, rng, t, room, REAL_DAY)?
+        && limit_all(p, b, gone, found, rng, t, room, WEEK)?)
 }
 
-fn limit_all(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, week: usize) -> Result<bool, Stop>
+fn limit_all(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, time: usize) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes p.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
     ensures { found.new.bound ≡ found.old.bound }
 {
     let tags = &p.extra.places.tags;
     for place in tags.of.start(room)..tags.of.end(room) {
         let k = tags.of.get(place);
-        if tags.week.get(k) == week && tags.label.get(k, t.act) != 0 && !limit_one(p, b, gone, found, rng, t, room, k)? {
+        if tags.time.get(k) == time && tags.label.get(k, t.act) != 0 && !limit_one(p, b, gone, found, rng, t, room, k)? {
             return Ok(false);
         }
     }
@@ -35,7 +41,15 @@ fn limit_one(p: &Problem, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng,
     ensures { found.new.bound ≡ found.old.bound }
 {
     let tags = &p.extra.places.tags;
-    let (first, last) = if tags.week.get(k) == 1 { (0, p.sizes.days) } else { (t.day, t.day + 1) };
+    let morning = t.day - t.day % 2;
+    let time = tags.time.get(k);
+    let (first, last) = if time == WEEK {
+        (0, p.sizes.days)
+    } else if time == REAL_DAY {
+        (morning, usize::min(morning.saturating_add(2), p.sizes.days))
+    } else {
+        (t.day, t.day + 1)
+    };
     let list = list_room(p, b, gone, found, room, first, last)?;
     let own = tags.label.get(k, t.act);
     let mut groups = Groups::new(p.sizes.acts, own);

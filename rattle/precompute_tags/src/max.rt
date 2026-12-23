@@ -1,15 +1,15 @@
 //! Max hours daily and continuously with an activity tag.
-//! Original: `generate_pre.cpp`, `computeStudentsActivityTagMaxHoursDaily` (line 5910), `computeStudentsActivityTagMaxHoursContinuously` (6367), the
+//! Original: `generate_pre.cpp`, `computeStudentsActivityTagMaxHoursDaily` (line 5910), `...RealDays` (6136), `computeStudentsActivityTagMaxHoursContinuously` (6367), the
 //! same for teachers (9233 and 9687), and the parts on tags of `checkMaxHoursForActivityDuration` (6640 and 6778).
 
-use crate::hours_with;
+use crate::{hours_with, put};
 use model::number::{digits, write_int};
-use model::text::{Text, fill};
+use model::text::{Text, fill, same};
 use precompute_internal::log::{Log, skip_or_next};
-use precompute_internal::tagged::Tagged;
+use precompute_internal::tagged::{Per, TagLimit, Tagged};
 use precompute_internal::{Act, Internal, Kept, Stop};
 use precompute_limits::FULL;
-use precompute_limits::days::free_per_day;
+use precompute_limits::days::{free_per_day, per_real_day};
 use precompute_weeks::{count, names, places};
 
 /// The most hours with a tag.
@@ -20,27 +20,37 @@ pub struct Most {
     pub weight: i64,
 }
 
-const T_DAILY: &[u8] = b"Cannot optimize for teacher %1 and activity tag %2, because there are too many constraints of type activity tag max hours daily relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a teacher and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours daily.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
-const T_RUN: &[u8] = b"Cannot optimize for teacher %1 and activity tag %2, because there are too many constraints of type activity tag max hours continuously relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a teacher and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours continuously.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
-const S_DAILY: &[u8] = b"Cannot optimize for subgroup %1 and activity tag %2, because there are too many constraints of type activity tag max hours daily relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours daily.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
-const S_RUN: &[u8] = b"Cannot optimize for subgroup %1 and activity tag %2, because there are too many constraints of type activity tag max hours continuously relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours continuously.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
-const T_SLOTS: &[u8] = b"Cannot optimize for teacher %1, because there is a constraint activity tag %2 max %3 hours daily for him/her with weight 100% which cannot be satisfied, considering the number of available slots (%4) and total duration of activities with this activity tag (%5). Please correct and try again.";
-const S_SLOTS: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint activity tag %2 max %3 hours daily for it with weight 100% which cannot be satisfied, considering the number of available slots (%4) and total duration of activities with this activity tag (%5). Please correct and try again.";
+// The `$` stands for one of `DAILY`, `REAL_DAYS` and `RUN`.
+const T_MANY: &[u8] = b"Cannot optimize for teacher %1 and activity tag %2, because there are too many constraints of type activity tag max hours $ relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a teacher and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours $.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+const S_MANY: &[u8] = b"Cannot optimize for subgroup %1 and activity tag %2, because there are too many constraints of type activity tag max hours $ relating to them, which cannot be compressed in 2 constraints of this type. Two constraints max hours can be compressed into a single one if the max hours are lower in the first one and the weight percentage is higher on the first one. It is possible to use any number of such constraints for a subgroup and an activity tag, but their resultant must be maximum 2 constraints of type activity tag max hours $.\n\n Example: you are allowed to use 3 constraints: 6 hours 95%, 7 hours 100% and 8 hours 100%, which can be compressed into 2 constraints: 6 hours 95%, 7 hours 100%\n\n Please modify your data accordingly and try again.";
+pub const DAILY: &[u8] = b"daily";
+pub const REAL_DAYS: &[u8] = b"daily per real day";
+const RUN: &[u8] = b"continuously";
+const T_SLOTS: &[u8] = b"Cannot optimize for teacher %1, because there is a constraint activity tag %2 max %3 hours $ for him/her with weight 100% which cannot be satisfied, considering the number of available slots (%4) and total duration of activities with this activity tag (%5). Please correct and try again.";
+const S_SLOTS: &[u8] = b"Cannot optimize for subgroup %1, because there is a constraint activity tag %2 max %3 hours $ for it with weight 100% which cannot be satisfied, considering the number of available slots (%4) and total duration of activities with this activity tag (%5). Please correct and try again.";
 const T_LONG: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint teacher(s) activity tag max %3 hours daily with weight = 100% for the teacher %4 and activity tag %5. The activity's duration is higher than the teacher's max hours daily with this activity tag (which the activity contains). Please correct and try again.";
 const T_LONG_RUN: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint teacher(s) activity tag max %3 hours continuously with weight = 100% for the teacher %4 and activity tag %5. The activity's duration is higher than the teacher's max hours continuously with this activity tag (which the activity contains). Please correct and try again.";
 const S_LONG: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint students (set) activity tag max %3 hours daily with weight = 100% for the subgroup %4 and activity tag %5. The activity's duration is higher than the subgroup's max hours daily with this activity tag (which the activity contains). Please correct and try again.";
 const S_LONG_RUN: &[u8] = b"Cannot optimize, because you have activity id = %1 with duration = %2 and a constraint students (set) activity tag max %3 hours continuously with weight = 100% for the subgroup %4 and activity tag %5. The activity's duration is higher than the subgroup's max hours continuously with this activity tag (which the activity contains). Please correct and try again.";
 
-/// `...ActivityTagMaxHoursDaily...`: at most two limits for each person and tag. A limit at 100% must leave enough slots.
-pub fn daily(internal: &Internal, teachers: bool, breaks: &Vec<Vec<bool>>, off: &Vec<Vec<Vec<bool>>>, log: &mut Log) -> Result<Vec<Vec<Most>>, Stop> {
+/// `...ActivityTagMaxHoursDaily...`, or `...ActivityTagMaxHoursDailyRealDays...` with `per`: at most two limits for each person and tag. A limit
+/// at 100% must leave enough slots.
+pub fn daily(
+    internal: &Internal, teachers: bool, per: Per, breaks: &Vec<Vec<bool>>, off: &Vec<Vec<Vec<bool>>>, log: &mut Log,
+) -> Result<Vec<Vec<Most>>, Stop> {
     let mut ok = true;
-    let out = limits(internal, teachers, false, &mut ok, log)?;
+    let real = per.is(Per::RealDay);
+    let words = if real { REAL_DAYS } else { DAILY };
+    let out = limits(internal, teachers, words, &mut ok, log)?;
     for i in 0..out.len() {
         let Some(off) = off.get(i) else { return Err(Stop::Internal(1511)) };
-        let free = free_per_day(breaks, off)?;
+        let mut free = free_per_day(breaks, off)?;
+        if real {
+            free = per_real_day(&free);
+        }
         for most in &out[i] {
             if most.weight == FULL {
-                ok = has_room(internal, teachers, i, most, &free, log)? && ok;
+                ok = has_room(internal, teachers, i, most, &free, words, log)? && ok;
             }
         }
     }
@@ -50,24 +60,29 @@ pub fn daily(internal: &Internal, teachers: bool, breaks: &Vec<Vec<bool>>, off: 
 /// `...ActivityTagMaxHoursContinuously...`.
 pub fn run(internal: &Internal, teachers: bool, log: &mut Log) -> Result<Vec<Vec<Most>>, Stop> {
     let mut ok = true;
-    let out = limits(internal, teachers, true, &mut ok, log)?;
+    let out = limits(internal, teachers, RUN, &mut ok, log)?;
     if ok { Ok(out) } else { Err(Stop::Refused) }
 }
 
+/// How the messages name the limit on hours, with its number.
+fn max_hours(limit: &TagLimit) -> Option<(&'static [u8], i32)> {
+    match limit.what {
+        Tagged::MaxDaily(max) => Some((if limit.per.is(Per::RealDay) { REAL_DAYS } else { DAILY }, max)),
+        Tagged::MaxRun(max) => Some((RUN, max)),
+        _ => None,
+    }
+}
+
 /// The limits that all the constraints of the kind come to. `ok` becomes false if there are too many for a person.
-fn limits(internal: &Internal, teachers: bool, run: bool, ok: &mut bool, log: &mut Log) -> Result<Vec<Vec<Most>>, Stop> {
+fn limits(internal: &Internal, teachers: bool, words: &[u8], ok: &mut bool, log: &mut Log) -> Result<Vec<Vec<Most>>, Stop> {
     let mut out: Vec<Vec<Most>> = Vec::new();
     for _ in 0..count(internal, teachers) {
         out.push(Vec::new());
     }
     for used in &internal.time {
         let Kept::Tagged(limit) = &used.kept else { continue };
-        let max = match limit.what {
-            Tagged::MaxDaily(max) if !run => max,
-            Tagged::MaxRun(max) if run => max,
-            _ => continue,
-        };
-        if limit.teachers != teachers {
+        let Some((own, max)) = max_hours(limit) else { continue };
+        if limit.teachers != teachers || !same(own, words) {
             continue;
         }
         let new = Most { tag: limit.tag, max, weight: used.weight as i64 };
@@ -78,13 +93,8 @@ fn limits(internal: &Internal, teachers: bool, run: bool, ok: &mut bool, log: &m
             };
             if hours > 0 && !compress(list, new) {
                 *ok = false;
-                let message = match (teachers, run) {
-                    (true, false) => T_DAILY,
-                    (true, true) => T_RUN,
-                    (false, false) => S_DAILY,
-                    (false, true) => S_RUN,
-                };
-                log.confirm(true, b"FET warning", fill(message, &[name, &tag_name(internal, limit.tag)?]), skip_or_next());
+                let message = put(if teachers { T_MANY } else { S_MANY }, b'$', words);
+                log.confirm(true, b"FET warning", fill(&message, &[name, &tag_name(internal, limit.tag)?]), skip_or_next());
             }
         }
     }
@@ -121,7 +131,7 @@ pub fn tag_name(internal: &Internal, tag: usize) -> Result<Text, Stop> {
 }
 
 /// Whether the days have slots for all the hours with the tag, each day at most as many as the limit.
-fn has_room(internal: &Internal, teachers: bool, i: usize, most: &Most, free: &Vec<i64>, log: &mut Log) -> Result<bool, Stop> {
+fn has_room(internal: &Internal, teachers: bool, i: usize, most: &Most, free: &Vec<i64>, words: &[u8], log: &mut Log) -> Result<bool, Stop> {
     let (Some(&hours), Some(name)) = (hours_with(internal, teachers, most.tag)?.get(i), names(internal, teachers).get(i)) else {
         return Err(Stop::Internal(1514));
     };
@@ -132,9 +142,9 @@ fn has_room(internal: &Internal, teachers: bool, i: usize, most: &Most, free: &V
     if room >= hours as u64 {
         return Ok(true);
     }
-    let message = if teachers { T_SLOTS } else { S_SLOTS };
+    let message = put(if teachers { T_SLOTS } else { S_SLOTS }, b'$', words);
     let tag = tag_name(internal, most.tag)?;
-    log.confirm(true, b"FET warning", fill(message, &[name, &tag, &write_int(most.max), &digits(room), &digits(hours as u64)]), skip_or_next());
+    log.confirm(true, b"FET warning", fill(&message, &[name, &tag, &write_int(most.max), &digits(room), &digits(hours as u64)]), skip_or_next());
     Ok(false)
 }
 

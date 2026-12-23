@@ -24,3 +24,6 @@ src/changes.rt | if self.hours > 0 && i % self.hours | if i % self.hours
 src/changes.rt | for i in start..usize::min(end, self.places.len()) {\n            let act | for i in start..end {\n            let act
 src/changes.rt | if hour < self.places.len() { (self | if hour <= self.places.len() { (self
 src/changes.rt | acts: Row::empty(p.sizes.acts + 1) | acts: Row::empty(p.sizes.acts)
+# 5s
+src/tags.rt | tags.time.get(k) == time && tags.label.get(k, t.act) | tags.time.get(k + 1) == time && tags.label.get(k, t.act)
+src/tags.rt | let morning = t.day - t.day % 2; | let morning = t.day - 1;

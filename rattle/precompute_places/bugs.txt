@@ -8,3 +8,5 @@ src/buildings.rt | if let Some(None) = plan.buildings.of.get(room) { | if plan.b
 src/shared.rt | count = count.saturating_add(1);\n        }\n    }\n    count\n | count += 1;\n        }\n    }\n    count\n
 src/teachers.rt | day.saturating_add(hour.saturating_mul(internal.days)) | day + hour * internal.days
 src/teachers.rt | let (Some(old), Some(kept)) = (out.most.get_mut(room), out.keep.get_mut(room)) else { return Err(Stop::Internal(1811)) }; | let (old, kept) = (&mut out.most[room], &mut out.keep[room]);
+# 5s
+src/shared.rt | count = count.saturating_add(1);\n        }\n    }\n    count\n | count += 1;\n        }\n    }\n    count\n

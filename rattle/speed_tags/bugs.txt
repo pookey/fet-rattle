@@ -13,3 +13,12 @@ src/sets.rt | tags = tags.saturating_add(1); | tags += 1;
 src/min.rt | while at > 0 && at < list.len() && list.get(at) | while at < list.len() && list.get(at)
 src/min.rt | if act >= p.sizes.acts || b.moved.get(act) == 1 { | if b.moved.get(act) == 1 {
 src/min.rt | if act < p.sizes.acts && b.moved.get(act) == 0 { | if b.moved.get(act) == 0 {
+# 5s
+src/lib.rt | if day % 2 == 0 { day + 1 } else { day - 1 },\n    };\n    if other >= p.sizes.days {\n        return Err(Stop::Internal(45));\n    }\n | if day % 2 == 0 { day + 1 } else { day - 1 },\n    };\n
+src/lib.rt | if day % 2 == 0 { day + 1 } else { day - 1 } | if day % 2 == 1 { day + 1 } else { day - 1 }
+src/lib.rt | let limit = get(p, limits, i, per, teachers)?; | let limit = get(p, limits, i + 1, per, teachers)?;
+src/hours.rt | staying(p, f, b, &week.found, limit.who, other, beside)? | staying(p, f, b, &week.found, limit.who, other + 1, beside)?
+src/gaps.rt | last.saturating_add(1).saturating_add(limit.a).saturating_sub(hours) | last + 1 + limit.a - hours
+src/gaps.rt | for step in 0..usize::min(near, hours) { | for step in 0..near {
+src/gaps.rt | let hour = if after { step } else | let hour = if after { step + limit.a } else
+src/gaps.rt | act >= p.sizes.acts || !p.extra.tags.has | !p.extra.tags.has

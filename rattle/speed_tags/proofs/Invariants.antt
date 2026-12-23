@@ -11,14 +11,12 @@ from Rattle.speed_tags.crate.given use
     staying-given,
     hours-thin_out-given,
     hours-break_up-given,
-    gaps-keep_away-given,
     changes-keep_changes-given,
     changes-keep_one-given,
     changes-tagged-given,
     changes-count-given,
     changes-count_day-given,
     sets-drop_a_tag-given,
-    sets-look_at-given,
     sets-clear-given,
     min-fill_up-given,
     min-look_at-given,
@@ -26,7 +24,10 @@ from Rattle.speed_tags.crate.given use
     min-candidates-given,
     min-add_all-given,
     min-sort-given,
-    min-without-given
+    min-without-given,
+    gaps-keep_own_half-given,
+    gaps-keep_other_half-given,
+    sets-add_day-given
 from Rattle.generate_input.specs use any
 from std.Path use ◌≡◌
 
@@ -47,17 +48,12 @@ staying = record {
 
 abbrev pub hours-thin_out {𝓁} : hours-thin_out-given {𝓁, _}
 hours-thin_out = record {
-  loop-left = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+  loop-t = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }
 
 abbrev pub hours-break_up {𝓁} : hours-break_up-given {𝓁, _}
 hours-break_up = record {
   loop-left = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
-}
-
-abbrev pub gaps-keep_away {𝓁} : gaps-keep_away-given {𝓁, _}
-gaps-keep_away = record {
-  loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }
 
 abbrev pub changes-keep_changes {𝓁} : changes-keep_changes-given {𝓁, _}
@@ -90,11 +86,6 @@ changes-count_day = record {
 abbrev pub sets-drop_a_tag {𝓁} : sets-drop_a_tag-given {𝓁, _}
 sets-drop_a_tag = record {
   loop-place = λ now. now.ties.bound ≡ any;
-}
-
-abbrev pub sets-look_at {𝓁} : sets-look_at-given {𝓁, _}
-sets-look_at = record {
-  loop-i = λ now. ⊤;
 }
 
 abbrev pub sets-clear {𝓁} : sets-clear-given {𝓁, _}
@@ -137,4 +128,19 @@ min-sort = record {
 abbrev pub min-without {𝓁} : min-without-given {𝓁, _}
 min-without = record {
   loop-i = λ now. now.left.bound ≡ now.args.b.now.sizes.acts;
+}
+
+abbrev pub gaps-keep_own_half {𝓁} : gaps-keep_own_half-given {𝓁, _}
+gaps-keep_own_half = record {
+  loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-keep_other_half {𝓁} : gaps-keep_other_half-given {𝓁, _}
+gaps-keep_other_half = record {
+  loop-step = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub sets-add_day {𝓁} : sets-add_day-given {𝓁, _}
+sets-add_day = record {
+  loop-i = λ now. ⊤;
 }

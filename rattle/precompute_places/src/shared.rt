@@ -7,7 +7,7 @@ use model::number::write_int;
 use model::rules::Rules;
 use model::text::{Text, add, fill, text};
 use precompute_internal::log::Log;
-use precompute_internal::places::Place;
+use precompute_internal::places::{Place, Time};
 use precompute_internal::real::is_misused;
 use precompute_internal::{Internal, Kept, Stop};
 use precompute_limits::FULL;
@@ -46,11 +46,11 @@ pub fn same_room(internal: &Internal, log: &mut Log) -> Result<Vec<Vec<usize>>, 
     if ok { Ok(out) } else { Err(Stop::Refused) }
 }
 
-/// The most tags of a set in one room or, with `None`, in each, on a day or else in the week.
+/// The most tags of a set in one room or, with `None`, in each, in a time.
 #[derive(Drop)]
 pub struct TagLimit {
     pub room: Option<usize>,
-    pub week: bool,
+    pub per: Time,
     pub tags: Vec<usize>,
     pub most: i32,
 }
@@ -59,45 +59,53 @@ pub fn tags(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<Vec<Tag
     let mut out = Vec::new();
     let mut ok = true;
     for used in &internal.space {
-        let Kept::Place(Place::Tags(room, week, tags, most)) = &used.kept else { continue };
+        let Kept::Place(Place::Tags(room, per, tags, most)) = &used.kept else { continue };
         for act in &internal.activities {
             if has_two(&act.tags, tags) {
                 ok = false;
-                warn(log, fill(TWO_TAGS, &[&write_int(act.id), &name_of(room, *week)]));
+                warn(log, fill(TWO_TAGS, &[&write_int(act.id), &name_of(room, *per)]));
             }
         }
         let only = match room {
             Some((_, room)) => Some(*room),
             None => None,
         };
-        out.push(TagLimit { room: only, week: *week, tags: tags.clone(), most: *most });
+        out.push(TagLimit { room: only, per: *per, tags: tags.clone(), most: *most });
     }
     for room in 0..internal.real.len() {
-        for week in [false, true] {
-            let what: &[u8] = if week { b"max activity tags per week from set" } else { b"max activity tags per day from set" };
-            ok = !is_misused(rules, internal, room, count_for(&out, room, week), what, log) && ok;
+        for per in [Time::Day, Time::RealDay, Time::Week] {
+            ok = !is_misused(rules, internal, room, count_for(&out, room, per), named(per), log) && ok;
         }
     }
     if ok { Ok(out) } else { Err(Stop::Refused) }
 }
 
-fn count_for(limits: &Vec<TagLimit>, room: usize, week: bool) -> usize {
+fn count_for(limits: &Vec<TagLimit>, room: usize, per: Time) -> usize {
     let mut count: usize = 0;
     for limit in limits {
-        if limit.week == week && (limit.room.is_none() || limit.room == Some(room)) {
+        if limit.per.number() == per.number() && (limit.room.is_none() || limit.room == Some(room)) {
             count = count.saturating_add(1);
         }
     }
     count
 }
 
-fn name_of(room: &Option<(Text, usize)>, week: bool) -> Text {
+fn named(per: Time) -> &'static [u8] {
+    match per {
+        Time::Day => b"max activity tags per day from set",
+        Time::RealDay => b"max activity tags per real day from set",
+        Time::Week => b"max activity tags per week from set",
+    }
+}
+
+fn name_of(room: &Option<(Text, usize)>, per: Time) -> Text {
     let mut out = text(b"rooms");
     if let Some((name, _)) = room {
         out = text(b"room ");
         add(&mut out, name);
     }
-    add(&mut out, if week { b" max activity tags per week from set" } else { b" max activity tags per day from set" });
+    add(&mut out, b" ");
+    add(&mut out, named(per));
     out
 }
 

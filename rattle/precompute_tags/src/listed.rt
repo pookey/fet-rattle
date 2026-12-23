@@ -4,9 +4,11 @@ use crate::people;
 use crate::max::Most;
 use crate::min::Least;
 use crate::sets::SetLimit;
-use precompute_internal::{Internal, Stop};
+use precompute_internal::tagged::Per;
+use precompute_internal::{Act, Internal, Stop};
 
-/// Limits on people: `who` is the place among teachers or subgroups. What `a`, `b` and `c` are depends on the kind.
+/// Limits on people: `who` is the place among teachers or subgroups. What `a`, `b` and `c` are depends on the kind. `c` is `Per::number` but for
+/// `min`.
 #[derive(Drop)]
 pub struct Listed {
     /// For each activity, the places of its limits in the lists below.
@@ -79,20 +81,29 @@ impl Listed {
     }
 }
 
-pub fn list_max(internal: &Internal, teachers: bool, of: &Vec<Vec<Most>>) -> Result<Listed, Stop> {
+/// For each activity the limits for a day, and then those for a real day.
+pub fn list_max(internal: &Internal, teachers: bool, of: &Vec<Vec<Most>>, real: Option<&Vec<Vec<Most>>>) -> Result<Listed, Stop> {
     let mut out = Listed::new(internal.activities.len());
     for a in 0..internal.activities.len() {
-        let act = &internal.activities[a];
-        for &i in people(act, teachers) {
-            let Some(limits) = of.get(i) else { return Err(Stop::Internal(1562)) };
-            for one in limits {
-                if act.tags.contains(&one.tag) {
-                    out.add(a, i, one.tag, one.max as i64, one.weight, 0)?;
-                }
-            }
+        add_max(internal, teachers, a, of, Per::Day, &mut out)?;
+        if let Some(real) = real {
+            add_max(internal, teachers, a, real, Per::RealDay, &mut out)?;
         }
     }
     Ok(out)
+}
+
+fn add_max(internal: &Internal, teachers: bool, a: usize, of: &Vec<Vec<Most>>, per: Per, out: &mut Listed) -> Result<(), Stop> {
+    let Some(act) = internal.activities.get(a) else { return Err(Stop::Internal(1568)) };
+    for &i in people(act, teachers) {
+        let Some(limits) = of.get(i) else { return Err(Stop::Internal(1562)) };
+        for one in limits {
+            if act.tags.contains(&one.tag) {
+                out.add(a, i, one.tag, one.max as i64, one.weight, per.number())?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub fn list_min(internal: &Internal, teachers: bool, of: &Vec<Vec<Least>>) -> Result<Listed, Stop> {
@@ -112,18 +123,17 @@ pub fn list_min(internal: &Internal, teachers: bool, of: &Vec<Vec<Least>>) -> Re
     Ok(out)
 }
 
-/// `...MaxActivityTagsPerDayForActivity`. An activity has at most one tag of a set.
+/// `...MaxActivityTagsPerDayForActivity`, and then `...MaxActivityTagsPerRealDayForActivity`. An activity has at most one tag of a set.
 pub fn list_sets(internal: &Internal, teachers: bool, sets: &Vec<Vec<usize>>, of: &Vec<Vec<SetLimit>>) -> Result<Listed, Stop> {
     let mut out = Listed::new(internal.activities.len());
     for a in 0..internal.activities.len() {
         let act = &internal.activities[a];
-        for &i in people(act, teachers) {
-            let Some(limits) = of.get(i) else { return Err(Stop::Internal(1565)) };
-            for one in limits {
-                let (Some(tags), Ok(set)) = (sets.get(one.set), i64::try_from(one.set)) else { return Err(Stop::Internal(1566)) };
-                for &tag in &act.tags {
-                    if tags.contains(&tag) {
-                        out.add(a, i, tag, one.max as i64, set, 0)?;
+        for per in [Per::Day, Per::RealDay] {
+            for &i in people(act, teachers) {
+                let Some(limits) = of.get(i) else { return Err(Stop::Internal(1565)) };
+                for one in limits {
+                    if one.per.is(per) {
+                        add_set(act, a, i, one, sets, &mut out)?;
                     }
                 }
             }
@@ -132,13 +142,23 @@ pub fn list_sets(internal: &Internal, teachers: bool, sets: &Vec<Vec<usize>>, of
     Ok(out)
 }
 
+fn add_set(act: &Act, a: usize, i: usize, one: &SetLimit, sets: &Vec<Vec<usize>>, out: &mut Listed) -> Result<(), Stop> {
+    let (Some(tags), Ok(set)) = (sets.get(one.set), i64::try_from(one.set)) else { return Err(Stop::Internal(1566)) };
+    for &tag in &act.tags {
+        if tags.contains(&tag) {
+            out.add(a, i, tag, one.max as i64, set, one.per.number())?;
+        }
+    }
+    Ok(())
+}
+
 /// Whether each person has any of these limits, 0, or none, -1.
-pub fn needed(daily: &Vec<Vec<Most>>, run: &Vec<Vec<Most>>, min: &Vec<Vec<Least>>, sets: &Vec<Vec<SetLimit>>, changes: [&Vec<i32>; 2]) -> Vec<i32> {
+pub fn needed(daily: &Vec<Vec<Most>>, real: &Vec<Vec<Most>>, run: &Vec<Vec<Most>>, min: &Vec<Vec<Least>>, sets: &Vec<Vec<SetLimit>>, changes: [&Vec<i32>; 2]) -> Vec<i32> {
     let mut out = Vec::new();
     for i in 0..daily.len() {
         let mut any = daily[i].len() > 0;
-        if let (Some(run), Some(min), Some(sets)) = (run.get(i), min.get(i), sets.get(i)) {
-            any = any || run.len() > 0 || min.len() > 0 || sets.len() > 0;
+        if let (Some(real), Some(run), Some(min), Some(sets)) = (real.get(i), run.get(i), min.get(i), sets.get(i)) {
+            any = any || real.len() > 0 || run.len() > 0 || min.len() > 0 || sets.len() > 0;
         }
         for limits in changes {
             if let Some(&limit) = limits.get(i) {

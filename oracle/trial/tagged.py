@@ -3,7 +3,8 @@
 
 KIND is `daily` or `run` (max hours daily and continuously), `min` (min hours daily and min days with the tag), `ordered` (min gaps between an
 ordered pair of tags), `same` (min gaps between activities with a tag), `sets` (max tags per day from a set) or `changes` (max tag changes per
-day and per week). Without it, all are added. Most of the activities get one of six new tags, or two. `free` takes the limits on gaps, hours and
+day and per week). Without it, all are added. For schools in the mode for mornings and afternoons there are also `real_daily`, `real_ordered`,
+`real_same` and `real_sets`, for real days, and `noon_ordered` and `noon_same`, for the gaps between a morning and its afternoon. Most of the activities get one of six new tags, or two. `free` takes the limits on gaps, hours and
 days away. Some of these schools have no timetable, which tests the search as well.
 """
 import re
@@ -72,14 +73,14 @@ def turned(who, rest):
     return m.group(2) + who + m.group(1) if who.startswith('<Students>') else who + rest
 
 
-def most(kind, field, choices):
+def most(kind, field, choices, top=hours, of=days):
     def inner(who, names):
         t = rnd.choice(TAGS[:3] + ['Loud'])
         need = max(total(who, name, t) for name in names)
         number = rnd.choice(choices)
-        if field == 'Maximum_Hours_Daily' and number * days < need:
-            number = -(-need // days) + rnd.choice([0, 1])
-        return tag(t) + '<%s>%d</%s>' % (field, min(hours, max(1, number)), field)
+        if field == 'Maximum_Hours_Daily' and number * of < need:
+            number = -(-need // of) + rnd.choice([0, 1])
+        return tag(t) + '<%s>%d</%s>' % (field, min(top, max(1, number)), field)
     people(kind, inner, 0.5, True, turned)
 
 
@@ -95,23 +96,23 @@ def least():
     people('ActivityTagMinHoursDaily', inner, 0.5)
 
 
-def ordered():
+def ordered(when='', gaps=(1, 1, 2, 3)):
     def inner(who, names):
         one, two = rnd.sample(ONE[:3], 2)
-        return tag(one, 'First_Activity_Tag') + tag(two, 'Second_Activity_Tag') + '<MinGaps>%d</MinGaps>' % rnd.choice([1, 1, 2, 3])
-    people('MinGapsBetweenOrderedPairOfActivityTags', inner)
+        return tag(one, 'First_Activity_Tag') + tag(two, 'Second_Activity_Tag') + '<MinGaps>%d</MinGaps>' % rnd.choice(gaps)
+    people('MinGapsBetweenOrderedPairOfActivityTags' + when, inner)
 
 
-def same():
-    people('MinGapsBetweenActivityTag', lambda *_: tag(rnd.choice(TAGS[:3] + ['Loud'])) + '<MinGaps>%d</MinGaps>' % rnd.choice([1, 1, 2]), 0.25)
+def same(when='', gaps=(1, 1, 2)):
+    people('MinGapsBetweenActivityTag' + when, lambda *_: tag(rnd.choice(TAGS[:3] + ['Loud'])) + '<MinGaps>%d</MinGaps>' % rnd.choice(gaps), 0.25)
 
 
-def sets():
+def sets(day='Day'):
     def inner(who, names):
         some = rnd.sample(ONE, rnd.choice([2, 3, 4, 5]))
         return '<Number_of_Activity_Tags>%d</Number_of_Activity_Tags>' % len(some) + ''.join(tag(t) for t in some) + (
             '<Maximum_Allowed_Activity_Tags>%d</Maximum_Allowed_Activity_Tags>' % rnd.choice([1, 1, 2, 2, 3]))
-    people('MaxActivityTagsPerDayFromSet', inner, 0.5)
+    people('MaxActivityTagsPer%sFromSet' % day, inner, 0.5)
 
 
 def changes():
@@ -125,8 +126,14 @@ KINDS = {
     'run': lambda: most('ActivityTagMaxHoursContinuously', 'Maximum_Hours_Continuously', [1, 1, 2, 3]),
     'min': least, 'ordered': ordered, 'same': same, 'sets': sets, 'changes': changes,
 }
+REAL_DAY, NOON, LONG = 'PerRealDay', 'BetweenMorningAndAfternoon', (1, 2, 3, 4, 6)
+REAL = {
+    'real_daily': lambda: most('ActivityTagMaxHoursDailyRealDays', 'Maximum_Hours_Daily', [1, 1, 2, 2, 3, 4], 2 * hours, days // 2),
+    'real_ordered': lambda: ordered(REAL_DAY, LONG), 'noon_ordered': lambda: ordered(NOON, LONG),
+    'real_same': lambda: same(REAL_DAY, LONG), 'noon_same': lambda: same(NOON, LONG), 'real_sets': lambda: sets('RealDay'),
+}
 wanted = sys.argv[4:] or list(KINDS)
 tag_all()
 for kind in wanted:
-    (KINDS.get(kind) or s.free)()
+    (KINDS.get(kind) or REAL.get(kind) or s.free)()
 s.write(sys.argv[2])
