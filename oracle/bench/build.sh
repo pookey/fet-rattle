@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds fet-cl 7.14.1 with the options of one variant, from its unmodified source except for "patched", "posted", "search" and the "-trace" variants.
+# Builds fet-cl 7.14.1 with the options of one variant, from its unmodified source except for "patched", "posted", "search", "single-*" and the "-trace" variants.
 # Runs inside the fet-bench image:
 #   oracle/bench/bench.sh build VARIANT...        (variants: see the case below)
 # Result: oracle/work/bench/bin/VARIANT/fet-cl
@@ -32,6 +32,9 @@ speed_patches() { # applies the speed patches to the copy; all, or those that $1
 }
 search_patches() { # changes the search itself, on top of the speed patches: patches/fet-7.14.1-search
   for p in "$ROOT"/patches/fet-7.14.1-search/${1:-*}.patch; do patch -d "$SRC" -p1 -F0 --quiet < "$p"; done
+}
+single_patch() { # one patch for the unpatched source: patches/fet-7.14.1-single
+  patch -d "$SRC" -p1 -F0 --quiet < "$ROOT/patches/fet-7.14.1-single/$1.patch"
 }
 trace() { python3 -I "$ROOT/oracle/bench/trace.py" "$SRC"; }
 gcc() { build "$1" g++ "$2" "${3:-}" gcc-ar gcc-ranlib; }
@@ -104,6 +107,9 @@ for v in "$@"; do
     search-clang-pgo-lto) (copied_source; speed_patches; search_patches; PROFILE=clang-search; clang_pgo $v "-flto=thin") ;;
     stock-trace) (copied_source; trace; gcc stock-trace "") ;; # for same_search.py
     patched-trace) (copied_source; speed_patches; trace; gcc patched-trace "") ;;
+    single-search-2-*) (copied_source; single_patch search-1-stop-evaluating-a-slot-that-cannot-be-chosen; single_patch "${v#single-}"; gcc $v "") ;; # needs search-1
+    single-*-trace) (copied_source; n=${v#single-}; single_patch "${n%-trace}"; trace; gcc $v "") ;;
+    single-*) (copied_source; single_patch "${v#single-}"; gcc $v "") ;;
     gcc-o2) RELEASE="-O2 -DNDEBUG" gcc $v "" ;;
     gcc-v3) gcc $v "$V3" ;;
     gcc-lto) gcc $v "-flto=auto" ;;

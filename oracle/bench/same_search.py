@@ -2,10 +2,11 @@
 """Checks that the patched FET makes exactly the search that stock FET makes, also where neither finds a timetable in time.
 
   oracle/bench/bench.sh build stock-trace patched-trace
-  oracle/bench/bench.sh same [FILE.fet or folder ...] [--seconds 1.5] [--seed 1234567] [--cpus 0,1,2,3] [--limit 60]
+  oracle/bench/bench.sh same [FILE.fet or folder ...] [--patched patched-trace] [--seconds 1.5] [--seed 1234567] [--cpus 0,1,2,3] [--limit 60]
 
 Stock searches for --seconds of CPU time, then the patched program makes the same number of steps, and the hashes of all they did
 must be equal (trace.py). With no files it takes all of FET's examples. random_cases.py makes files with rare constraints.
+--patched names another build to compare with stock, such as single-shorter-loops-trace (build.sh).
 A file is left out, and counted, if stock refuses it or completes no step within --limit seconds.
 
 Exit code: 0 all the same, 1 some differ, 2 nothing could be compared."""
@@ -34,6 +35,7 @@ def run(build, file, seed, cpu, limit, **stop):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("files", nargs="*", type=pathlib.Path, default=[ROOT / "upstream" / "fet-7.14.1" / "examples"])
+    ap.add_argument("--patched", default="patched-trace")
     ap.add_argument("--seconds", type=float, default=1.5)
     ap.add_argument("--seed", type=int, default=1234567)
     ap.add_argument("--limit", type=float, default=60)
@@ -51,7 +53,7 @@ def main():
             if stock is None:
                 return file, None, None
             # twice the time and more, so that only a program that is stuck is stopped
-            return file, stock, run("patched-trace", file, a.seed, cpu, a.limit * 2 + 60, FET_STEPS=stock[0][0].decode())
+            return file, stock, run(a.patched, file, a.seed, cpu, a.limit * 2 + 60, FET_STEPS=stock[0][0].decode())
         finally:
             free.put(cpu)
 

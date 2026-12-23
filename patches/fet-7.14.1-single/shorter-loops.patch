@@ -1,0 +1,556 @@
+Shorter loops
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -1226,6 +1226,7 @@ inline void Generate::tchGetNHoursGapsRealDays(int tch)
+ 	}
+ }
+ 
++//(the asserts that an activity is not yet in the list, made for every activity added, are left out)
+ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, QList<int>& conflActivities, int& nConflActivities, int& removedActivity) //returns true if successful, false if impossible
+ {
+ 	//Teacher: remove an activity from the beginning or from the end of any day
+@@ -1256,13 +1257,11 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEnd(int level, int ai, Q
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2);
+ 				atBeginning.append(true);
+ 				acts.append(actIndexBegin);
+ 			}
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2);
+ 				atBeginning.append(false);
+ 				acts.append(actIndexEnd);
+@@ -1368,7 +1367,6 @@ inline bool Generate::teacherRemoveAnActivityFromEnd(int level, int ai, QList<in
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2);
+ 				acts.append(actIndexEnd);
+ 			}
+@@ -1459,7 +1457,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 					actIndexBegin=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2_morning);
+ 				atBeginning.append(true);
+ 				acts.append(actIndexBegin);
+@@ -1480,7 +1477,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2_afternoon);
+ 				atBeginning.append(false);
+ 				acts.append(actIndexEnd);
+@@ -1590,7 +1586,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -1609,7 +1604,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -1630,7 +1624,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -1650,7 +1643,6 @@ inline bool Generate::teacherRemoveAnActivityFromBeginOrEndCertainRealDay(int d2
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -1978,7 +1970,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhere(int level, int ai, QLi
+ 						actIndex=-1;
+ 
+ 					if(actIndex>=0){
+-						assert(!acts.contains(actIndex));
+ 						acts.append(actIndex);
+ 					}
+ 				}
+@@ -2046,7 +2037,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDay(int d2, int
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2113,7 +2103,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayCertainActivi
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2179,7 +2168,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayDayPairCertai
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2197,7 +2185,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainDayDayPairCertai
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2263,7 +2250,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2280,7 +2266,6 @@ inline bool Generate::teacherRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -2580,13 +2565,11 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEnd(int level, int ai,
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2);
+ 				atBeginning.append(true);
+ 				acts.append(actIndexBegin);
+ 			}
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2);
+ 				atBeginning.append(false);
+ 				acts.append(actIndexEnd);
+@@ -2695,7 +2678,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 					actIndexBegin=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2_morning);
+ 				atBeginning.append(true);
+ 				acts.append(actIndexBegin);
+@@ -2716,7 +2698,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorningOrEndAfternoon(int
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2_afternoon);
+ 				atBeginning.append(false);
+ 				acts.append(actIndexEnd);
+@@ -2826,7 +2807,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -2845,7 +2825,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -2866,7 +2845,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -2886,7 +2864,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginOrEndCertainRealDay(int d
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -2996,7 +2973,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -3018,7 +2994,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -3038,7 +3013,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 				actIndexEnd=-1;
+ 
+ 		if(actIndexEnd>=0){
+-			assert(!acts.contains(actIndexEnd));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(false);
+ 			acts.append(actIndexEnd);
+@@ -3147,7 +3121,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_morning);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -3167,7 +3140,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndCertainRealDay(int d2, int
+ 				actIndexBegin=-1;
+ 
+ 		if(actIndexBegin>=0){
+-			assert(!acts.contains(actIndexBegin));
+ 			possibleDays.append(d2_afternoon);
+ 			atBeginning.append(true);
+ 			acts.append(actIndexBegin);
+@@ -3273,7 +3245,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBegin(int level, int ai, QList
+ 					actIndexBegin=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2);
+ 				acts.append(actIndexBegin);
+ 			}
+@@ -3361,7 +3332,6 @@ inline bool Generate::subgroupRemoveAnActivityFromBeginMorning(int level, int ai
+ 					actIndexBegin=-1;
+ 
+ 			if(actIndexBegin>=0){
+-				assert(!acts.contains(actIndexBegin));
+ 				possibleDays.append(d2);
+ 				acts.append(actIndexBegin);
+ 			}
+@@ -3563,7 +3533,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEnd(int level, int ai, QList<i
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2);
+ 				acts.append(actIndexEnd);
+ 			}
+@@ -3651,7 +3620,6 @@ inline bool Generate::subgroupRemoveAnActivityFromEndAfternoon(int level, int ai
+ 					actIndexEnd=-1;
+ 
+ 			if(actIndexEnd>=0){
+-				assert(!acts.contains(actIndexEnd));
+ 				possibleDays.append(d2);
+ 				acts.append(actIndexEnd);
+ 			}
+@@ -3849,7 +3817,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhere(int level, int ai, QL
+ 						actIndex=-1;
+ 
+ 					if(actIndex>=0){
+-						assert(!acts.contains(actIndex));
+ 						acts.append(actIndex);
+ 					}
+ 				}
+@@ -3917,7 +3884,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDay(int d2, int
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -4066,7 +4032,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayCertainActiv
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -4132,7 +4097,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayDayPairCerta
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -4150,7 +4114,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainDayDayPairCerta
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -4216,7 +4179,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -4232,7 +4194,6 @@ inline bool Generate::subgroupRemoveAnActivityFromAnywhereCertainTwoDays(int d2,
+ 					actIndex=-1;
+ 
+ 				if(actIndex>=0){
+-					assert(!acts.contains(actIndex));
+ 					acts.append(actIndex);
+ 				}
+ 			}
+@@ -7097,6 +7058,11 @@ inline bool Generate::checkRoomMaxActivityTagsPerWeekFromSet(const QList<int>& g
+ 	return true;
+ }
+ 
++inline bool Generate::hasTeacher(int ai2, int tch)
++{
++	return onlyTeacher[ai2]==tch || (onlyTeacher[ai2]==-2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch));
++}
++
+ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>& globalConflActivities, int level, const Activity* act, int ai, int d, int h,
+  int& roomSlot, int& selectedSlot, QList<int>& localConflActivities, QList<int>& realRoomsList /*if the selected room is virtual, these are the real rooms for sets 0..nsets-1*/)
+ {
+@@ -7119,12 +7085,11 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 
+ 						const QList<int>& tl=buildingsTimetable(bu,d2,h2);
+ 
+-						int cnt=0;
+-						for(int ai2 : std::as_const(tl)){
+-							if(!globalConflActivities.contains(ai2) /*&& !tmp_list.contains(ai2)*/){
+-								cnt++;
+-							}
+-						}
++						int cnt=tl.count();
++						if(!globalConflActivities.isEmpty()) //speed patch: most often there are none to leave out
++							for(int ai2 : std::as_const(tl))
++								if(globalConflActivities.contains(ai2) /*|| tmp_list.contains(ai2)*/)
++									cnt--;
+ 
+ 						if(cnt<ma){
+ 							nsrtNeeded+=ma-cnt;
+@@ -7536,8 +7501,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										int ai2=roomsTimetable(rm,d2,h2);
+ 										if(ai2>=0){
+ 											assert(act->iTeachersList.count()==1);
+-											if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+-											 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
++											if(hasTeacher(ai2, act->iTeachersList.at(0))){
+ 												if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 													if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 														//assert(0);
+@@ -7573,8 +7537,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										
+ 										if(ai2>=0){
+ 											assert(act->iTeachersList.count()==1);
+-											if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+-											 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
++											if(hasTeacher(ai2, act->iTeachersList.at(0))){
+ 												if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 													duplicateTeacherActivities.insert(ai2);
+ 												}
+@@ -7660,8 +7623,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												int ai2=roomsTimetable(rm2,d2,h2);
+ 												if(ai2>=0){
+ 													assert(act->iTeachersList.count()==1);
+-													if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==act->iTeachersList.at(0))
+-													 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(act->iTeachersList.at(0)))){
++													if(hasTeacher(ai2, act->iTeachersList.at(0))){
+ 														if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 															if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																//assert(0);
+@@ -8080,8 +8042,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										if(d2!=d || (d2==d && (h2<h || h2>=h+act->duration))){
+ 											int ai2=roomsTimetable(rm,d2,h2);
+ 											if(ai2>=0){
+-												if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+-												 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
++												if(hasTeacher(ai2, tch)){
+ 													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+@@ -8116,8 +8077,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											int ai2=roomsTimetable(rm,d2,h2);
+ 										
+ 											if(ai2>=0){
+-												if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+-												 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
++												if(hasTeacher(ai2, tch)){
+ 													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 														duplicateTeacherActivities.insert(ai2);
+ 													}
+@@ -8205,8 +8165,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 											for(int h2=0; h2<gt.rules.nHoursPerDay; h2++){
+ 												int ai2=roomsTimetable(rm2,d2,h2);
+ 												if(ai2>=0){
+-													if((gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1 && gt.rules.internalActivitiesList[ai2].iTeachersList.at(0)==tch)
+-													 || (gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2 && gt.rules.internalActivitiesList[ai2].iTeachersSet.contains(tch))){
++													if(hasTeacher(ai2, tch)){
+ 														if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 															if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																//assert(0);
+@@ -8531,6 +8490,16 @@ inline bool Generate::getHomeRoom(const QList<int>& globalConflActivities, int l
+ 	return chooseRoom(activitiesHomeRoomsHomeRooms[ai], globalConflActivities, level, act, ai, d, h, roomSlot, selectedSlot, localConflActivities, realRoomsList);
+ }
+ 
++//speed patch
++inline void Generate::computeOnlyTeacher()
++{
++	onlyTeacher.resize(gt.rules.nInternalActivities);
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++){
++		const QList<int>& teachers=gt.rules.internalActivitiesList[ai].iTeachersList;
++		onlyTeacher[ai]=(teachers.count()==0 ? -1 : (teachers.count()==1 ? teachers.at(0) : -2));
++	}
++}
++
+ inline bool Generate::getPreferredRoom(const QList<int>& globalConflActivities, int level, const Activity* act, int ai, int d, int h,
+  int& roomSlot, int& selectedSlot, QList<int>& localConflActivities, bool& canBeUnspecifiedPreferredRoom, QList<int>& realRoomsList)
+ {
+@@ -8983,6 +8952,8 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 		slotCanEmpty.resize(gt.rules.nHoursPerWeek);
+ 	}
+ 
++	computeOnlyTeacher();
++
+ 	if(threaded){
+ 		myMutex.lock();
+ 	}
+@@ -10565,11 +10536,13 @@ again_if_impossible_activity:
+ 		}
+ 		//same subgroup?
+ 		if(gt.rules.mode!=BLOCK_PLANNING){
++			int lastAi2=-1; //speed patch: neighbouring subgroups often have the same activity, which was then dealt with already
+ 			for(int dur=0; dur<act->duration; dur++){
+ 				assert(h+dur<gt.rules.nHoursPerDay);
+ 				for(int sbg : std::as_const(act->iSubgroupsList)){
+-					if(subgroupsTimetable(sbg,d,h+dur)>=0){
+-						int ai2=subgroupsTimetable(sbg,d,h+dur);
++					int ai2=subgroupsTimetable(sbg,d,h+dur);
++					if(ai2>=0 && ai2!=lastAi2){
++						lastAi2=ai2;
+ 						assert(ai2!=ai);
+ 
+ 						//assert(activitiesConflictingPercentage(ai,ai2)==100);
+@@ -17837,11 +17810,12 @@ impossiblestudentsmaxmorningsperweek:
+ 						}
+ 					}
+ 				}
++				if(!foundai || foundothers) //speed patch: the number of other days makes no difference then
++					continue;
+ 				int nrotherdays=0;
+ 				for(int dd=0; dd<gt.rules.nDaysPerWeek; dd++){
+-					if(dd!=d){
++					if(dd!=d && newSubgroupsDayNHours(sbg,dd)>0){ //speed patch: a day without activities needs no search
+ 						for(int hh=sth; hh<endh; hh++){
+-							assert(newSubgroupsTimetable(sbg,dd,hh)==subgroupsTimetable(sbg,dd,hh));
+ 							if(newSubgroupsTimetable(sbg,dd,hh)>=0 && !conflActivities[newtime].contains(newSubgroupsTimetable(sbg,dd,hh))){
+ 								nrotherdays++;
+ 								break;
+@@ -21374,6 +21348,9 @@ impossiblestudentsmaxhoursdailyrealdays:
+ 				else
+ 					increased=false;
+ 					
++				if(!increased) //speed patch: nothing below has an effect then
++					continue;
++
+ 				QList<int> removableActs;
+ 					
+ 				int nc=act->duration;
+@@ -21558,6 +21535,9 @@ impossiblestudentsmaxhourscontinuously:
+ 					else
+ 						increased=false;
+ 
++					if(!increased) //speed patch: nothing below has an effect then
++						continue;
++
+ 					QList<int> removableActs;
+ 
+ 					int nc=act->duration;
+@@ -22135,6 +22115,9 @@ impossiblestudentsactivitytagmaxhoursdailyrealdays:
+ 					else
+ 						increased=false;
+ 					
++					if(!increased) //speed patch: nothing below has an effect then
++						continue;
++
+ 					QList<int> removableActs;
+ 					
+ 					int nc=act->duration;
+@@ -28337,11 +28320,12 @@ impossibleteachermaxmorningsperweek:
+ 						}
+ 					}
+ 				}
++				if(!foundai || foundothers) //speed patch: the number of other days makes no difference then
++					continue;
+ 				int nrotherdays=0;
+ 				for(int dd=0; dd<gt.rules.nDaysPerWeek; dd++){
+-					if(dd!=d){
++					if(dd!=d && newTeachersDayNHours(tch,dd)>0){ //speed patch: a day without activities needs no search
+ 						for(int hh=sth; hh<endh; hh++){
+-							assert(newTeachersTimetable(tch,dd,hh)==teachersTimetable(tch,dd,hh));
+ 							if(newTeachersTimetable(tch,dd,hh)>=0 && !conflActivities[newtime].contains(newTeachersTimetable(tch,dd,hh))){
+ 								nrotherdays++;
+ 								break;
+@@ -31540,6 +31524,9 @@ impossibleteachersmaxhoursdailyininterval:
+ 				else
+ 					increased=false;
+ 				
++				if(!increased) //speed patch: nothing below has an effect then
++					continue;
++
+ 				QList<int> removableActs;
+ 				
+ 				int nc=act->duration;
+@@ -32052,6 +32039,9 @@ impossibleteachersactivitytagmaxhoursdailyrealdays:
+ 					else
+ 						increased=false;
+ 					
++					if(!increased) //speed patch: nothing below has an effect then
++						continue;
++
+ 					QList<int> removableActs;
+ 					
+ 					int nc=act->duration;
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -263,6 +263,10 @@ private:
+ 
+ 	void checkWriteCurrentAndHighestTimetable();
+ 
++	Matrix1D<int> onlyTeacher; //-1 if the activity has no teacher, -2 if it has more than one
++	inline bool hasTeacher(int ai2, int tch);
++	inline void computeOnlyTeacher();
++
+ public:
+ 	MRG32k3a rng;
+ 	

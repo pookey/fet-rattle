@@ -8,6 +8,13 @@ export interface Excerpt {
 }
 
 export const EXCERPTS = {
+  twoConsecutive: {
+    patch: "patches/fet-7.14.1-fixes/two-consecutive-mornings-afternoons.patch",
+    code: ` 				for(int tc : std::as_const(act->iTeachersList)){
+ 					if((d%2==0 && teachersMaxTwoConsecutiveMorningsPercentage[tc]>=0) || (d%2==1 && teachersMaxTwoConsecutiveAfternoonsPercentage[tc]>=0)){
++						d_first=d-4;
++						d_last=d+4;`,
+  },
   checks: {
     patch: "patches/fet-7.14.1/0001-check-only-the-subgroups-and-teachers-that-have-each-constraint.patch",
     code: ` 		okstudentsintervalmaxdaysperweek=true;

@@ -9,8 +9,8 @@ const base = process.argv[2]?.startsWith("http") ? process.argv[2] : "http://loc
 const shotsAt = process.argv.indexOf("--shots");
 const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const PAGES = [
-  { path: "/features", heading: "Features", must: ["What works now", "Not done yet", "Generate multiple"] },
-  { path: "/about", heading: "About", must: ["Faster, with the same timetables", "A changed search, with other timetables", "Where it is worse", "Explaining an impossible timetable"] },
+  { path: "/features", heading: "Features", must: ["What works now", "Not done yet", "Languages"] },
+  { path: "/about", heading: "About", must: ["Pick what is useful to FET", "A crash in FET 7.14.1", "Changelog", "Faster, with the same timetables", "A changed search, with other timetables", "Where it is worse", "Explaining an impossible timetable"] },
 ];
 const problems: string[] = [];
 const errors: string[] = [];

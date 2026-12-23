@@ -3,18 +3,25 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { useEffect } from "react";
 import { PublicPage } from "../components/PublicPage";
+import { CHANGES, day } from "./about-fet/changes";
 import { EXCERPTS } from "./about-fet/excerpts";
 import { A, DataTable, Diff, FlowDiagram, LevelsDiagram, List, Repo, Section, SpeedChart, Sub } from "./about-fet/parts";
+import { CHECKS, FIXES, OTHER, SAME, TOOLS } from "./about-fet/pick";
+import { Picks } from "./about-fet/picks";
 import { IN_THE_APP } from "./about-fet/status";
 import { HARD, OPTIONS, SEARCH, SECONDS, VERSIONS } from "./about-fet/timings";
 
 const CONTENTS = [
+  ["pick", "Pick what is useful to FET"],
+  ["two-consecutive", "A crash in FET 7.14.1"],
   ["app", "How the app uses FET"],
   ["timing", "How much time it saves"],
   ["faster", "Faster, with the same timetables"],
   ["search", "A changed search, with other timetables"],
   ["impossible", "Explaining an impossible timetable"],
+  ["rattle", "FET's search in another language"],
   ["reproduce", "Source code and how to repeat this"],
+  ["changes", "Changelog"],
 ];
 
 export function About() {
@@ -26,12 +33,16 @@ export function About() {
     <PublicPage title="About">
       <div className="max-w-4xl space-y-10 leading-relaxed">
         <Intro />
+        <PickList />
+        <TwoConsecutive />
         <HowTheAppUsesFet />
         <Timing />
         <SameTimetables />
         <ChangedSearch />
         <Impossible />
+        <Rattle />
         <Reproduce />
+        <Changes />
       </div>
     </PublicPage>
   );
@@ -41,12 +52,15 @@ function Intro() {
   return (
     <div className="space-y-4">
       <p className="text-lg">
-        Timetabler is a web app built on <A href="https://lalescu.ro/liviu/fet/">FET</A>, the timetabling program by Liviu Lalescu, Volker Dirr and contributors. This page is written for them. It shows what we changed in FET's generator, how we
-        measured and checked it, and where it falls short.
+        Timetabler is a web app built on <A href="https://lalescu.ro/liviu/fet/">FET</A>, the timetabling program by Liviu Lalescu, Volker Dirr and contributors. This page is written for them. It first lists everything we made that could be useful to
+        FET, one piece at a time, so that you can take what you like and leave the rest. After that it explains how each piece works, how we measured and checked it, and where it falls short.
       </p>
       <p>
-        This isn't an official FET site, and FET's authors haven't endorsed it. Everything that makes the timetables work is theirs. The patches, the measurements and this page were made with an AI assistant (Claude), directed by one person. As of 22
+        This isn't an official FET site, and FET's authors haven't endorsed it. Everything that makes the timetables work is theirs. The patches, the measurements and this page were made with an AI assistant (Claude), directed by one person. As of 23
         December 2026, nobody who knows FET's code well has reviewed them.
+      </p>
+      <p>
+        Last changed on <time dateTime={CHANGES[0]!.date}>{day(CHANGES[0]!.date)}</time>. <A href="#changes">See what is new.</A>
       </p>
       <DataTable
         caption="Three versions of fet-cl 7.14.1"
@@ -74,6 +88,87 @@ function Intro() {
   );
 }
 
+function PickList() {
+  return (
+    <Section id="pick" title="Pick what is useful to FET">
+      <p>
+        Everything here is for FET 7.14.1 and under FET's own licence, the GNU AGPL version 3. "Works alone" means that the patch goes on FET 7.14.1 as it is, without any other from this page. We built and tested each of those by itself.
+      </p>
+      <div className="card p-4">
+        <h3 className="font-semibold">Where we would start</h3>
+        <ol className="mt-2 list-decimal space-y-1.5 pl-5">
+          <li>
+            <A href="#pick-two-consecutive">The crash with two consecutive mornings or afternoons</A>: a mistake in FET 7.14.1, corrected by two lines.
+          </li>
+          <li>
+            <Repo path="patches/fet-7.14.1/README.md">The first five speed patches</Repo>, together: 1.55 times as fast, with the same timetables. Each one alone gains 3% to 11%.
+          </li>
+          <li>
+            <A href="#pick-search-1">Stop working out a slot that can't be chosen</A>: the largest gain for one simple idea, if other timetables for the same seeds are acceptable.
+          </li>
+        </ol>
+      </div>
+      <Sub title="A correction">
+        <Picks of={FIXES} />
+      </Sub>
+      <Sub title="Same timetables, less time">
+        <p>For the same seeds, FET makes the same choices, draws the same random numbers and writes the same timetable.</p>
+        <Picks of={SAME} />
+        <p className="muted text-sm">
+          The patches that work alone change some of the same lines, so two of them don't go together, except that the one for random numbers goes with any. To take several, use <Repo path="patches/fet-7.14.1/README.md">the series of nine</Repo> from the start and stop where you like: FET compiles and gives the same timetables after each.
+          The gains of single patches are for the search alone, on the 16 files <A href="#timing">below</A>, on a cloud server that others also use. So differences of about 2% mean nothing there. All of the series together gave {times(NINE_PLAIN.speed)} times on a quiet server.
+        </p>
+      </Sub>
+      <Sub title="Less time, with other timetables">
+        <p>FET's own code still checks every constraint, but the same seeds lead to another timetable.</p>
+        <Picks of={OTHER} />
+      </Sub>
+      <Sub title="Telling people that a timetable is impossible">
+        <Picks of={CHECKS} />
+      </Sub>
+      <Sub title="Tools for working on FET">
+        <Picks of={TOOLS} />
+      </Sub>
+      <p>
+        If you want one of these in another form, such as split up further or with FET's own naming, say so in <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7061.0">the forum topic</A>.
+      </p>
+    </Section>
+  );
+}
+
+function TwoConsecutive() {
+  return (
+    <Section id="two-consecutive" title="A crash in FET 7.14.1">
+      <p>
+        In the Mornings-Afternoons mode, with the constraints for teachers of max two consecutive mornings or afternoons, FET can place a teacher on three in a row if an activity has two or more teachers. The search ends with "Generation successful". Then the
+        check in <code>timeconstraint.cpp</code> finds the third one and stops FET at <code>assert(0)</code>, on line 55166 for mornings and 55719 for afternoons. No timetable is written.
+      </p>
+      <p>
+        <strong className="font-semibold">The cause:</strong> <code>randomSwap</code> sets <code>d_first</code> and <code>d_last</code> before its loop over the activity's teachers (lines 15552 and 15553 of <code>generate.cpp</code>), but changes them inside it (lines 15707 to 15712). So what was done for the first teacher can switch off a check
+        for the second. The correction sets them again for each teacher.
+      </p>
+      <Diff of={EXCERPTS.twoConsecutive} title="The two lines, at the start of the loop." />
+      <DataTable
+        caption="Made-up files in which every activity has two teachers, with 200 seeds each"
+        head={["File", "FET 7.14.1", "With the correction"]}
+        rows={[
+          [<Repo path="patches/fet-7.14.1-fixes/two-consecutive-12-teachers.fet">12 teachers</Repo>, "29 crashed, 171 solved", "200 solved"],
+          [<Repo path="patches/fet-7.14.1-fixes/two-consecutive-6-teachers.fet">6 teachers</Repo>, "4 crashed, 196 solved", "200 solved"],
+        ]}
+      />
+      <p>This run crashes:</p>
+      <pre tabIndex={0} aria-label="A command that makes FET crash" className="card overflow-x-auto p-4 font-mono text-xs leading-5">
+        {`fet-cl --inputfile=two-consecutive-12-teachers.fet \\
+  --randomseeds10=85 --randomseeds11=86 --randomseeds12=87 \\
+  --randomseeds20=86 --randomseeds21=87 --randomseeds22=88`}
+      </pre>
+      <p>
+        We tested only the command-line program on Linux. Our other patches keep the mistake, because their timetables have to stay the same as FET's. More in <Repo path="patches/fet-7.14.1-fixes/README.md">the notes with the patch</Repo>.
+      </p>
+    </Section>
+  );
+}
+
 function HowTheAppUsesFet() {
   return (
     <Section id="app" title="How the app uses FET">
@@ -88,6 +183,7 @@ function HowTheAppUsesFet() {
   );
 }
 
+const NINE_PLAIN = VERSIONS.patched;
 const NINE = VERSIONS["patched-clang-pgo-lto"];
 const times = (x: number) => x.toFixed(x < 10 ? 2 : 1).replace(/(\.\d)0$/, "$1");
 const saved = (speed: number) => `${Math.round(100 * (1 - 1 / speed))}%`;
@@ -191,7 +287,7 @@ function SameTimetables() {
         }
       />
 
-      <Sub title="1. Check only who has each constraint">
+      <Sub id="speed-1" title="1. Check only who has each constraint">
         <p>
           <code>randomSwap</code> makes about a hundred checks per time slot. Most loop over all the activity's subgroups or teachers, only to find that none of them has that constraint. This patch works out once, before the search, which ones do. The
           order stays the same, and a check that is left out would have drawn no random number. For the basic clash check, one subgroup stands for all those with exactly the same activities.
@@ -199,7 +295,7 @@ function SameTimetables() {
         <Diff of={EXCERPTS.checks} title="Students' interval max days per week, and the list it now uses." />
       </Sub>
 
-      <Sub title="2. Choose a room without a list for every room">
+      <Sub id="speed-2" title="2. Choose a room without a list for every room">
         <p>
           In four files we profiled, choosing rooms took between 20% and 83% of the time. <code>chooseRoom</code> stored the conflicting activities of every allowed room, then went through them again to pick out the best rooms. Now it keeps only the best
           so far, in the order found, so the final random choice is the same. An array of marks replaces <code>globalConflActivities.contains()</code>, and lists of preferred rooms that never change are sorted once.
@@ -207,7 +303,7 @@ function SameTimetables() {
         <Diff of={EXCERPTS.rooms} title="Keeping only the best rooms." />
       </Sub>
 
-      <Sub title="3. Count hours and gaps only for changed days">
+      <Sub id="speed-3" title="3. Count hours and gaps only for changed days">
         <p>
           <code>tchGetNHoursGaps</code> and <code>sbgGetNHoursGaps</code> counted the whole week again each time. <code>getTchTimetable</code> and <code>getSbgTimetable</code> now note which days lost an activity, and the other days take the numbers FET
           already keeps. This relies on each pair of functions being called one right after the other, as all of FET's code does today.
@@ -215,7 +311,7 @@ function SameTimetables() {
         <Diff of={EXCERPTS.days} title="The teachers' version." />
       </Sub>
 
-      <Sub title="4. Fewer allocations, lookups and sorting steps">
+      <Sub id="speed-4" title="4. Fewer allocations, lookups and sorting steps">
         <p>
           Short lists in the innermost functions live on the stack (<code>QVarLengthArray</code>), and the rows for the current level are found once. Most slots are usually impossible, so those move to the end before sorting, which leaves few to sort. The
           sort is still stable.
@@ -223,12 +319,12 @@ function SameTimetables() {
         <Diff of={EXCERPTS.sorting} title="Sorting the slots." />
       </Sub>
 
-      <Sub title="5. Leave loops early">
+      <Sub id="speed-5" title="5. Leave loops early">
         <p>Some loops go on after their result can no longer matter: over a day without activities, for a limit that isn't exceeded, or for an activity that was dealt with a moment before.</p>
         <Diff of={EXCERPTS.loops} title="Two of the places." />
       </Sub>
 
-      <Sub title="6. Keep each person's week as bits">
+      <Sub id="speed-6" title="6. Keep each person's week as bits">
         <p>
           The basic clash check read the timetable of every teacher and subgroup, for one slot after another. Each person's week is now also kept as bits, one per slot: where they are busy, and where the activity there can't be moved. Putting those of the
           activity's people together tells, for all slots at once, which are impossible and which are free. The hours and gaps of a day are counted from one word of bits. Slots with a "not allowed" weight below 100% still take FET's own path, because
@@ -237,7 +333,7 @@ function SameTimetables() {
         <Diff of={EXCERPTS.bits} title="Skipping impossible slots, and putting the people together." />
       </Sub>
 
-      <Sub title="7. Pass by whole groups of checks">
+      <Sub id="speed-7" title="7. Pass by whole groups of checks">
         <p>
           Most activities have few constraints, but each slot still passed by all hundred checks. The patch divides them into eight groups and works out once which groups an activity needs. This one costs maintenance: a new check inside a group has to be
           added to its list, or it is skipped. The patch's notes say how.
@@ -245,7 +341,7 @@ function SameTimetables() {
         <Diff of={EXCERPTS.parts} title="At the start of one of the groups." />
       </Sub>
 
-      <Sub title="8. Cheaper random numbers and sorting">
+      <Sub id="speed-8" title="8. Cheaper random numbers and sorting">
         <p>
           <code>MRG32k3a</code> gives the same numbers without its two divisions. From level 5 on, <code>randomSwap</code> uses only the best slot, so the patch looks for that one instead of sorting them all. If nothing after the min days check can draw a
           random number for the activity, a slot is dropped as soon as it can't be the best.
@@ -253,18 +349,18 @@ function SameTimetables() {
         <Diff of={EXCERPTS.early} title="Dropping a slot." />
       </Sub>
 
-      <Sub title="9. Teachers in common">
+      <Sub id="speed-9" title="9. Teachers in common">
         <p>With a limit on the activities per teacher in a room, two activities' sets of teachers are now compared as bits. Only files with that constraint gain, such as exam timetables.</p>
       </Sub>
 
-      <Sub title="The better build">
+      <Sub id="build" title="The better build">
         <p>
           The last step changes no code. Clang compiles FET with link-time optimisation, guided by a profile from eight of FET's examples, none of which is among the timed files. On nine quick files this gave {times(OPTIONS["clang-pgo-lto"].speed)} times the speed, and the same
           with GCC {times(OPTIONS["gcc-pgo-lto"].speed)}. Instructions of newer processors added nothing, other memory allocators 1% at most, and 2 MB pages 2%.
         </p>
       </Sub>
 
-      <Sub title="How we checked that nothing changed">
+      <Sub id="checked" title="How we checked that nothing changed">
         <DataTable
           caption="Patched FET against the original"
           head={["Check", "Result"]}
@@ -317,7 +413,7 @@ function ChangedSearch() {
       </p>
       <LevelsDiagram />
 
-      <Sub title="1. Stop working out a slot that can't be chosen">
+      <Sub id="search-1" title="1. Stop working out a slot that can't be chosen">
         <p>
           From level 5 on, <code>randomSwap</code> tries only the slot with the fewest conflicts, but it first works out every slot in full. A slot's list of conflicting activities only grows, so once it is as long as the best one found, the slot can be
           dropped. The choice between slots follows the same rule as before. Fewer random numbers are drawn, though, and that is why the timetables differ.
@@ -325,7 +421,7 @@ function ChangedSearch() {
         <Diff of={EXCERPTS.useless} title="The test, and one of the places that use it." />
       </Sub>
 
-      <Sub title="2. Learn which activities are hard to place again">
+      <Sub id="search-2" title="2. Learn which activities are hard to place again">
         <p>
           FET prefers the slot that displaces the fewest activities, however hard those are to place again. Its record of failures, <code>triedRemovals</code>, guides only level 0. This patch keeps a failure rate for each activity and takes the slot with
           the lowest total cost. The hardest displaced activity goes first, so that a dead end shows early.
@@ -445,6 +541,30 @@ function Impossible() {
   );
 }
 
+function Rattle() {
+  return (
+    <Section id="rattle" title="FET's search in another language">
+      <p>
+        As a side project, we also rewrote FET's search in <A href="https://github.com/anthropics/rattle">Rattle</A>, a language in which the compiler proves that a program can't crash or read outside its tables. It is not something for FET to
+        take over, but two results may interest you.
+      </p>
+      <List>
+        <li>
+          <strong className="font-semibold">Porting FET's search is possible, step for step.</strong> It covers all 357 constraint types and every mode, and takes the same steps as FET on 266 of its 267 examples. Both refuse the last one,{" "}
+          <code>ACHILES-MANHA</code>, with the same message.
+        </li>
+        <li>
+          <strong className="font-semibold">The gain came from the data layout, not the language.</strong> With FET's search it is level with the patched C++: 2% less time in all over 192 examples. What made its first version fast, weeks and days
+          kept as bits, is now <A href="#pick-weeks">a patch for FET</A>.
+        </li>
+      </List>
+      <p>
+        The proofs don't say that a timetable is right. That rests on the comparisons with FET. The app can use this search, but it is turned off. More in <Repo path="docs/status/rattle-engine.md" /> and <Repo path="docs/status/6s.md" />.
+      </p>
+    </Section>
+  );
+}
+
 function Reproduce() {
   return (
     <Section id="reproduce" title="Source code and how to repeat this">
@@ -454,6 +574,9 @@ function Reproduce() {
         head={["What", "Where"]}
         rows={[
           ["The nine speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
+          ["The correction for the crash, with test files", <Repo path="patches/fet-7.14.1-fixes/README.md" />],
+          ["The patches that work alone", <Repo path="patches/fet-7.14.1-single/README.md" />],
+          ["Checks and timings of the patches that work alone", <Repo path="docs/status/fet-single.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],
           ["All measurements of builds", <Repo path="oracle/bench/RESULTS.md" />],
           ["The two search patches", IN_THE_APP.newSearch ? <Repo path="patches/fet-7.14.1-search/README.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
@@ -476,6 +599,29 @@ oracle/bench/bench.sh same --seconds 1`}
       <p>
         If something here is wrong or unfair to FET, please say so in <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7061.0">the forum topic</A>, and we'll correct it.
       </p>
+    </Section>
+  );
+}
+
+function Changes() {
+  return (
+    <Section id="changes" title="Changelog">
+      <dl className="space-y-4">
+        {CHANGES.map((c) => (
+          <div key={c.date}>
+            <dt className="font-semibold">
+              <time dateTime={c.date}>{day(c.date)}</time>
+            </dt>
+            <dd className="mt-1.5">
+              <List>
+                {c.what.map((w, i) => (
+                  <li key={i}>{w.to ? <A href={`#${w.to}`}>{w.text}</A> : w.text}</li>
+                ))}
+              </List>
+            </dd>
+          </div>
+        ))}
+      </dl>
     </Section>
   );
 }

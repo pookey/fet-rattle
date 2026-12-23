@@ -1,0 +1,105 @@
+Teachers in common as bits
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -7097,6 +7097,27 @@ inline bool Generate::checkRoomMaxActivityTagsPerWeekFromSet(const QList<int>& g
+ 	return true;
+ }
+ 
++//speed patch: one bit for each teacher
++inline bool Generate::haveACommonTeacher(int ai, int ai2)
++{
++	for(int i=0; i<teachersWords; i++)
++		if(teachersBits(ai,i)&teachersBits(ai2,i))
++			return true;
++	return false;
++}
++
++inline void Generate::computeTeachersBits()
++{
++	teachersWords=std::max(1, (gt.rules.nInternalTeachers+63)/64);
++	teachersBits.resize(gt.rules.nInternalActivities, teachersWords);
++	for(int ai=0; ai<gt.rules.nInternalActivities; ai++){
++		for(int i=0; i<teachersWords; i++)
++			teachersBits(ai,i)=0;
++		for(int tch : std::as_const(gt.rules.internalActivitiesList[ai].iTeachersList))
++			teachersBits(ai,tch>>6)|=quint64(1)<<(tch&63);
++	}
++}
++
+ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>& globalConflActivities, int level, const Activity* act, int ai, int d, int h,
+  int& roomSlot, int& selectedSlot, QList<int>& localConflActivities, QList<int>& realRoomsList /*if the selected room is virtual, these are the real rooms for sets 0..nsets-1*/)
+ {
+@@ -7695,7 +7716,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										int ai2=roomsTimetable(rm,d2,h2);
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+@@ -7711,7 +7732,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												}
+ 											}
+ 											else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+-												if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 														if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 															//assert(0);
+@@ -7748,7 +7769,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 										
+ 										if(ai2>=0){
+ 											if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-												if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++												if(haveACommonTeacher(ai, ai2)){
+ 													if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 														QSet<int> ts=duplicateTeacherActivities.value(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0), QSet<int>());
+ 														ts.insert(ai2);
+@@ -7879,7 +7900,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 												int ai2=roomsTimetable(rm2,d2,h2);
+ 												if(ai2>=0){
+ 													if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()==1){
+-														if(act->iTeachersSet.contains(gt.rules.internalActivitiesList[ai2].iTeachersList.at(0))){
++														if(haveACommonTeacher(ai, ai2)){
+ 															if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+@@ -7893,7 +7914,7 @@ inline bool Generate::chooseRoom(const QList<int>& listOfRooms, const QList<int>
+ 														}
+ 													}
+ 													else if(gt.rules.internalActivitiesList[ai2].iTeachersList.count()>=2){
+-														if(act->iTeachersSet.intersects(gt.rules.internalActivitiesList[ai2].iTeachersSet)){
++														if(haveACommonTeacher(ai, ai2)){
+ 															if(!globalConflActivities.contains(ai2) && !tmp_list.contains(ai2)){
+ 																if(swappedActivities[ai2] || (fixedTimeActivity[ai2]&&fixedSpaceActivity[ai2])){
+ 																	//assert(0);
+@@ -8983,6 +9004,9 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 		slotCanEmpty.resize(gt.rules.nHoursPerWeek);
+ 	}
+ 
++	if(haveRoomsMaxActivitiesPerTeacher)
++		computeTeachersBits();
++
+ 	if(threaded){
+ 		myMutex.lock();
+ 	}
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -263,6 +263,12 @@ private:
+ 
+ 	void checkWriteCurrentAndHighestTimetable();
+ 
++	//speed patch
++	Matrix2D<quint64> teachersBits; //one bit for each teacher, only if haveRoomsMaxActivitiesPerTeacher
++	int teachersWords;
++	inline bool haveACommonTeacher(int ai, int ai2);
++	inline void computeTeachersBits();
++
+ public:
+ 	MRG32k3a rng;
+ 	

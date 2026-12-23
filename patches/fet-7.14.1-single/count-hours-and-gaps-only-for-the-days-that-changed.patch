@@ -1,0 +1,484 @@
+Count hours and gaps only for the days that changed
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The program makes the same search as without it. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -609,102 +609,79 @@ inline void Generate::removeAi2FromSbgTimetable(int ai2)
+ 
+ inline void Generate::getTchTimetable(int tch, const QList<int>& conflActivities)
+ {
++	//speed patch: copy the whole week, then take out the conflicting activities, which are nowhere but at their own time
++	std::copy_n(&newTeachersTimetable(tch,0,0), gt.rules.nDaysPerWeek*gt.rules.nHoursPerDay, &tchTimetable(0,0));
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++)
+-		for(int h2=0; h2<gt.rules.nHoursPerDay; h2++){
+-			int ai2=newTeachersTimetable(tch,d2,h2);
+-			if(ai2>=0 && !conflActivities.contains(ai2))
+-				tchTimetable(d2,h2)=ai2;
+-			else
+-				tchTimetable(d2,h2)=-1;
+-		}
+-		
+-	/*for(int dur=0; dur<act->duration; dur++){
+-		assert(tchTimetable(d,h+dur)==-1);
+-		tchTimetable(d,h+dur)=ai;
+-	}*/
++		tchDayChanged[d2]=false;
++	for(int ai2 : std::as_const(conflActivities)){
++		if(c.times[ai2]==UNALLOCATED_TIME)
++			continue;
++		int d2=c.times[ai2]%gt.rules.nDaysPerWeek;
++		int h2=c.times[ai2]/gt.rules.nDaysPerWeek;
++		for(int dur2=0; dur2<gt.rules.internalActivitiesList[ai2].duration; dur2++)
++			if(tchTimetable(d2,h2+dur2)==ai2){
++				tchTimetable(d2,h2+dur2)=-1;
++				tchDayChanged[d2]=true;
++			}
++	}
+ }
+ 
+ inline void Generate::getSbgTimetable(int sbg, const QList<int>& conflActivities)
+ {
++	//speed patch: copy the whole week, then take out the conflicting activities, which are nowhere but at their own time
++	std::copy_n(&newSubgroupsTimetable(sbg,0,0), gt.rules.nDaysPerWeek*gt.rules.nHoursPerDay, &sbgTimetable(0,0));
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++)
+-		for(int h2=0; h2<gt.rules.nHoursPerDay; h2++){
+-			int ai2=newSubgroupsTimetable(sbg,d2,h2);
+-			if(ai2>=0 && !conflActivities.contains(ai2))
+-				sbgTimetable(d2,h2)=ai2;
+-			else
+-				sbgTimetable(d2,h2)=-1;
+-		}
+-		
+-	/*for(int dur=0; dur<act->duration; dur++){
+-		assert(sbgTimetable(d,h+dur)==-1);
+-		sbgTimetable(d,h+dur)=ai;
+-	}*/
++		sbgDayChanged[d2]=false;
++	for(int ai2 : std::as_const(conflActivities)){
++		if(c.times[ai2]==UNALLOCATED_TIME)
++			continue;
++		int d2=c.times[ai2]%gt.rules.nDaysPerWeek;
++		int h2=c.times[ai2]/gt.rules.nDaysPerWeek;
++		for(int dur2=0; dur2<gt.rules.internalActivitiesList[ai2].duration; dur2++)
++			if(sbgTimetable(d2,h2+dur2)==ai2){
++				sbgTimetable(d2,h2+dur2)=-1;
++				sbgDayChanged[d2]=true;
++			}
++	}
+ }
+ 
+-inline void Generate::updateTchNHoursGaps(int tch, int d)
++//speed patch: the counting loop shared by the functions below. The matrices' rows are read directly.
++static inline void countHoursGaps(const int* timetable, const bool* breakHours, const bool* notAvailable, int nHours, int& hours, int& gaps, int& nfirstgaps)
+ {
+-	if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-		int hours=0, gaps=0;
++	hours=0;
++	gaps=0;
++	nfirstgaps=0;
+ 
+-		int h;
+-		for(h=0; h<gt.rules.nHoursPerDay; h++)
+-			if(tchTimetable(d,h)>=0)
+-				break;
+-		int ng=0;
+-		for(; h<gt.rules.nHoursPerDay; h++){
+-			if(tchTimetable(d,h)>=0){
+-				hours++;
+-				gaps+=ng;
+-				ng=0;
+-			}
+-			else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-				ng++;
+-		}
+-		tchDayNGaps[d]=gaps;
+-		tchDayNHours[d]=hours;
++	int h;
++	for(h=0; h<nHours; h++){
++		if(timetable[h]>=0)
++			break;
++		else if(!breakHours[h] && !notAvailable[h])
++			nfirstgaps++;
+ 	}
+-	else{
+-		int hours=0, gaps=0, nfirstgaps=0;
+-
+-		int h;
+-		for(h=0; h<gt.rules.nHoursPerDay; h++){
+-			if(tchTimetable(d,h)>=0)
+-				break;
+-			else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-				nfirstgaps++;
+-		}
+-		int ng=0;
+-		for(; h<gt.rules.nHoursPerDay; h++){
+-			if(tchTimetable(d,h)>=0){
+-				hours++;
+-				gaps+=ng;
+-				ng=0;
+-			}
+-			else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-				ng++;
+-		}
+-		tchDayNGaps[d]=gaps;
+-		tchDayNHours[d]=hours;
+-
+-		if(haveTeachersAfternoonsEarly && (d%2)==1){
+-			if(hours>0){
+-				tchDayNFirstGaps[d]=nfirstgaps;
+-			}
+-			else{
+-				tchDayNFirstGaps[d]=0;
+-			}
+-		}
+-		else if(haveTeachersMorningsEarly && (d%2)==0){
+-			if(hours>0){
+-				tchDayNFirstGaps[d]=nfirstgaps;
+-			}
+-			else{
+-				tchDayNFirstGaps[d]=0;
+-			}
++	int ng=0;
++	for(; h<nHours; h++){
++		if(timetable[h]>=0){
++			hours++;
++			gaps+=ng;
++			ng=0;
+ 		}
++		else if(!breakHours[h] && !notAvailable[h])
++			ng++;
+ 	}
+ }
+ 
++inline void Generate::updateTchNHoursGaps(int tch, int d)
++{
++	int hours, gaps, nfirstgaps;
++	countHoursGaps(&tchTimetable(d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++	tchDayNGaps[d]=gaps;
++	tchDayNHours[d]=hours;
++	if(gt.rules.mode==MORNINGS_AFTERNOONS)
++		if((haveTeachersAfternoonsEarly && (d%2)==1) || (haveTeachersMorningsEarly && (d%2)==0))
++			tchDayNFirstGaps[d]=(hours>0 ? nfirstgaps : 0);
++}
++
+ inline void Generate::updateTchNHoursGapsRealDay(int tch, int real_d)
+ {
+ 	assert(gt.rules.mode==MORNINGS_AFTERNOONS);
+@@ -744,31 +721,11 @@ inline void Generate::updateTchNHoursGapsRealDay(int tch, int real_d)
+ 
+ inline void Generate::updateSbgNHoursGaps(int sbg, int d)
+ {
+-	int hours=0, gaps=0, nfirstgaps=0;
+-
+-	int h;
+-	for(h=0; h<gt.rules.nHoursPerDay; h++){
+-		if(sbgTimetable(d,h)>=0)
+-			break;
+-		else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-			nfirstgaps++;
+-	}
+-	int ng=0;
+-	for(; h<gt.rules.nHoursPerDay; h++){
+-		if(sbgTimetable(d,h)>=0){
+-			hours++;
+-			gaps+=ng;
+-			ng=0;
+-		}
+-		else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-			ng++;
+-	}
++	int hours, gaps, nfirstgaps;
++	countHoursGaps(&sbgTimetable(d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 	sbgDayNGaps[d]=gaps;
+ 	sbgDayNHours[d]=hours;
+-	if(sbgDayNHours[d]>0)
+-		sbgDayNFirstGaps[d]=nfirstgaps;
+-	else
+-		sbgDayNFirstGaps[d]=0;
++	sbgDayNFirstGaps[d]=(hours>0 ? nfirstgaps : 0);
+ }
+ 
+ inline void Generate::updateSbgNHoursGapsRealDay(int sbg, int real_d)
+@@ -825,69 +782,15 @@ inline void Generate::updateSbgNHoursGapsRealDay(int sbg, int real_d)
+ 
+ inline void Generate::updateTeachersNHoursGaps(int ai, int d)
+ {
+-	if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-		for(int tch : std::as_const(mustComputeTimetableTeachers[ai])){
+-			int hours=0, gaps=0;
+-
+-			int h;
+-			for(h=0; h<gt.rules.nHoursPerDay; h++)
+-				if(newTeachersTimetable(tch,d,h)>=0)
+-					break;
+-			int ng=0;
+-			for(; h<gt.rules.nHoursPerDay; h++){
+-				if(newTeachersTimetable(tch,d,h)>=0){
+-					hours++;
+-					gaps+=ng;
+-					ng=0;
+-				}
+-				else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-					ng++;
+-			}
+-			newTeachersDayNGaps(tch,d)=gaps;
+-			newTeachersDayNHours(tch,d)=hours;
+-		}
+-	}
+-	else{
+-		for(int tch : std::as_const(mustComputeTimetableTeachers[ai])){
+-			int hours=0, gaps=0, nfirstgaps=0;
+-
+-			int h;
+-			for(h=0; h<gt.rules.nHoursPerDay; h++){
+-				if(newTeachersTimetable(tch,d,h)>=0)
+-					break;
+-				else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-					nfirstgaps++;
+-			}
+-			int ng=0;
+-			for(; h<gt.rules.nHoursPerDay; h++){
+-				if(newTeachersTimetable(tch,d,h)>=0){
+-					hours++;
+-					gaps+=ng;
+-					ng=0;
+-				}
+-				else if(!breakDayHour(d,h) && !teacherNotAvailableDayHour(tch,d,h))
+-					ng++;
+-			}
+-			newTeachersDayNGaps(tch,d)=gaps;
+-			newTeachersDayNHours(tch,d)=hours;
+-
+-			if(haveTeachersAfternoonsEarly && (d%2)==1){
+-				if(hours>0){
+-					newTeachersDayNFirstGaps(tch,d)=nfirstgaps;
+-				}
+-				else{
+-					newTeachersDayNFirstGaps(tch,d)=0;
+-				}
+-			}
+-			else if(haveTeachersMorningsEarly && (d%2)==0){
+-				if(hours>0){
+-					newTeachersDayNFirstGaps(tch,d)=nfirstgaps;
+-				}
+-				else{
+-					newTeachersDayNFirstGaps(tch,d)=0;
+-				}
+-			}
+-		}
++	const bool computeFirstGaps=(gt.rules.mode==MORNINGS_AFTERNOONS &&
++	 ((haveTeachersAfternoonsEarly && (d%2)==1) || (haveTeachersMorningsEarly && (d%2)==0)));
++	for(int tch : std::as_const(mustComputeTimetableTeachers[ai])){
++		int hours, gaps, nfirstgaps;
++		countHoursGaps(&newTeachersTimetable(tch,d,0), &breakDayHour(d,0), &teacherNotAvailableDayHour(tch,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
++		newTeachersDayNGaps(tch,d)=gaps;
++		newTeachersDayNHours(tch,d)=hours;
++		if(computeFirstGaps)
++			newTeachersDayNFirstGaps(tch,d)=(hours>0 ? nfirstgaps : 0);
+ 	}
+ }
+ 
+@@ -933,31 +836,11 @@ inline void Generate::updateTeachersNHoursGapsRealDay(int ai, int real_d)
+ inline void Generate::updateSubgroupsNHoursGaps(int ai, int d)
+ {
+ 	for(int sbg : std::as_const(mustComputeTimetableSubgroups[ai])){
+-		int hours=0, gaps=0, nfirstgaps=0;
+-
+-		int h;
+-		for(h=0; h<gt.rules.nHoursPerDay; h++){
+-			if(newSubgroupsTimetable(sbg,d,h)>=0)
+-				break;
+-			else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-				nfirstgaps++;
+-		}
+-		int ng=0;
+-		for(; h<gt.rules.nHoursPerDay; h++){
+-			if(newSubgroupsTimetable(sbg,d,h)>=0){
+-				hours++;
+-				gaps+=ng;
+-				ng=0;
+-			}
+-			else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-				ng++;
+-		}
++		int hours, gaps, nfirstgaps;
++		countHoursGaps(&newSubgroupsTimetable(sbg,d,0), &breakDayHour(d,0), &subgroupNotAvailableDayHour(sbg,d,0), gt.rules.nHoursPerDay, hours, gaps, nfirstgaps);
+ 		newSubgroupsDayNGaps(sbg,d)=gaps;
+ 		newSubgroupsDayNHours(sbg,d)=hours;
+-		if(hours>0)
+-			newSubgroupsDayNFirstGaps(sbg,d)=nfirstgaps;
+-		else
+-			newSubgroupsDayNFirstGaps(sbg,d)=0;
++		newSubgroupsDayNFirstGaps(sbg,d)=(hours>0 ? nfirstgaps : 0);
+ 	}
+ }
+ 
+@@ -1124,66 +1007,17 @@ inline void Generate::teacherGetNHoursGaps(int tch)
+ 
+ inline void Generate::tchGetNHoursGaps(int tch)
+ {
+-	if(gt.rules.mode!=MORNINGS_AFTERNOONS){
+-		for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-			tchDayNHours[d2]=0;
+-			tchDayNGaps[d2]=0;
+-		}
+-		for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-			bool countGaps=false;
+-			int ng=0;
+-			for(int h2=0; h2<gt.rules.nHoursPerDay; h2++){
+-				if(tchTimetable(d2,h2)>=0){
+-					tchDayNHours[d2]++;
+-					if(countGaps)
+-						tchDayNGaps[d2]+=ng;
+-					else
+-						countGaps=true;
+-					ng=0;
+-				}
+-				else if(!breakDayHour(d2,h2) && !teacherNotAvailableDayHour(tch,d2,h2))
+-					ng++;
+-			}
+-		}
+-	}
+-	else{
+-		for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-			tchDayNHours[d2]=0;
+-			tchDayNGaps[d2]=0;
+-
+-			if(haveTeachersAfternoonsEarly && d2%2==1)
+-				tchDayNFirstGaps[d2]=0;
+-			else if(haveTeachersMorningsEarly && d2%2==0)
+-				tchDayNFirstGaps[d2]=0;
+-		}
+-		for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-			bool countGaps=false;
+-			int ng=0;
+-			int nfirstgaps=0;
+-			int h2;
+-			for(h2=0; h2<gt.rules.nHoursPerDay; h2++){
+-				if(tchTimetable(d2,h2)>=0)
+-					break;
+-				else if(!breakDayHour(d2,h2) && !teacherNotAvailableDayHour(tch,d2,h2))
+-					nfirstgaps++;
+-			}
+-			for(; h2<gt.rules.nHoursPerDay; h2++){
+-				if(tchTimetable(d2,h2)>=0){
+-					tchDayNHours[d2]++;
+-					if(countGaps)
+-						tchDayNGaps[d2]+=ng;
+-					else
+-						countGaps=true;
+-					ng=0;
+-				}
+-				else if(!breakDayHour(d2,h2) && !teacherNotAvailableDayHour(tch,d2,h2))
+-					ng++;
+-			}
+-
+-			if(haveTeachersAfternoonsEarly && d2%2==1 && tchDayNHours[d2]>0)
+-				tchDayNFirstGaps[d2]=nfirstgaps;
+-			else if(haveTeachersMorningsEarly && d2%2==0 && tchDayNHours[d2]>0)
+-				tchDayNFirstGaps[d2]=nfirstgaps;
++	//speed patch: called right after getTchTimetable. A day it took nothing out of has the numbers already kept for the teacher.
++	const bool kept=mustComputeTimetableTeacher[tch];
++	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
++		if(!kept || tchDayChanged[d2])
++			updateTchNHoursGaps(tch, d2);
++		else{
++			tchDayNHours[d2]=newTeachersDayNHours(tch,d2);
++			tchDayNGaps[d2]=newTeachersDayNGaps(tch,d2);
++			if(gt.rules.mode==MORNINGS_AFTERNOONS)
++				if((haveTeachersAfternoonsEarly && (d2%2)==1) || (haveTeachersMorningsEarly && (d2%2)==0))
++					tchDayNFirstGaps[d2]=newTeachersDayNFirstGaps(tch,d2);
+ 		}
+ 	}
+ }
+@@ -2442,57 +2276,17 @@ inline void Generate::subgroupGetNHoursGaps(int sbg)
+ 
+ inline void Generate::sbgGetNHoursGaps(int sbg)
+ {
+-	for(int d=0; d<gt.rules.nDaysPerWeek; d++){
+-		int hours=0, gaps=0, nfirstgaps=0;
+-
+-		int h;
+-		for(h=0; h<gt.rules.nHoursPerDay; h++){
+-			if(sbgTimetable(d,h)>=0)
+-				break;
+-			else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-				nfirstgaps++;
+-		}
+-		int ng=0;
+-		for(; h<gt.rules.nHoursPerDay; h++){
+-			if(sbgTimetable(d,h)>=0){
+-				hours++;
+-				gaps+=ng;
+-				ng=0;
+-			}
+-			else if(!breakDayHour(d,h) && !subgroupNotAvailableDayHour(sbg,d,h))
+-				ng++;
+-		}
+-	
+-		sbgDayNGaps[d]=gaps;
+-		sbgDayNHours[d]=hours;
+-		if(sbgDayNHours[d]>0)
+-			sbgDayNFirstGaps[d]=nfirstgaps;
+-		else
+-			sbgDayNFirstGaps[d]=0;
+-	}
+-	
+-	/*
++	//speed patch: called right after getSbgTimetable. A day it took nothing out of has the numbers already kept for the subgroup.
++	const bool kept=mustComputeTimetableSubgroup[sbg];
+ 	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-		sbgDayNHours[d2]=0;
+-		sbgDayNGaps[d2]=0;
+-		sbgDayNFirstGaps[d2]=0;
+-	}
+-	for(int d2=0; d2<gt.rules.nDaysPerWeek; d2++){
+-		bool countGaps=false;
+-		int ng=0;
+-		for(int h2=0; h2<gt.rules.nHoursPerDay; h2++){
+-		if(sbgTimetable(d2,h2)>=0){
+-				sbgDayNHours[d2]++;
+-				if(countGaps)
+-					sbgDayNGaps[d2]+=ng;
+-				else
+-					countGaps=true;
+-				ng=0;
+-			}
+-			else if(!breakDayHour(d2,h2) && !subgroupNotAvailableDayHour(sbg,d2,h2))
+-				ng++;
++		if(!kept || sbgDayChanged[d2])
++			updateSbgNHoursGaps(sbg, d2);
++		else{
++			sbgDayNHours[d2]=newSubgroupsDayNHours(sbg,d2);
++			sbgDayNGaps[d2]=newSubgroupsDayNGaps(sbg,d2);
++			sbgDayNFirstGaps[d2]=newSubgroupsDayNFirstGaps(sbg,d2);
+ 		}
+-	}*/
++	}
+ }
+ 
+ inline void Generate::sbgGetNHoursGapsRealDays(int sbg)
+@@ -8950,6 +8744,8 @@ void Generate::generate(int maxSeconds, bool& restarted, bool& impossible, bool&
+ 	tchRealDayNHours.resize(gt.rules.nDaysPerWeek/2);
+ 	tchRealDayNGaps.resize(gt.rules.nDaysPerWeek/2);
+ 
++	tchDayChanged.resize(gt.rules.nDaysPerWeek);
++	sbgDayChanged.resize(gt.rules.nDaysPerWeek);
+ 	sbgTimetable.resize(gt.rules.nDaysPerWeek, gt.rules.nHoursPerDay);
+ 	sbgDayNHours.resize(gt.rules.nDaysPerWeek);
+ 	sbgDayNGaps.resize(gt.rules.nDaysPerWeek);
+--- a/src/engine/generate.h
++++ b/src/engine/generate.h
+@@ -263,6 +263,10 @@ private:
+ 
+ 	void checkWriteCurrentAndHighestTimetable();
+ 
++	//speed patch: the days that getTchTimetable and getSbgTimetable took an activity out of
++	Matrix1D<bool> tchDayChanged;
++	Matrix1D<bool> sbgDayChanged;
++
+ public:
+ 	MRG32k3a rng;
+ 	

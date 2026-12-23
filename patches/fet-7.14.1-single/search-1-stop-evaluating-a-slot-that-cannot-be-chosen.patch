@@ -1,0 +1,1687 @@
+Stop evaluating a slot that cannot be chosen
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. The search chooses as before, but draws fewer random numbers, so the same seeds give other timetables. README.md explains it.
+
+--- a/src/engine/generate.cpp
++++ b/src/engine/generate.cpp
+@@ -10242,6 +10242,9 @@ void Generate::randomSwap(int ai, int level){
+ 	
+ 	ncallsrandomswap++;
+ 	
++	//search patch: when a slot can no longer be chosen, stop evaluating it. The conflicting activities of a slot are only ever added to.
++	int leastConflicts=INF; //of the slots evaluated so far
++	
+ 	Activity* act=&gt.rules.internalActivitiesList[ai];
+ 	
+ 	bool updateSubgroups=(mustComputeTimetableSubgroups[ai].count()>0);
+@@ -10262,6 +10265,10 @@ again_if_impossible_activity:
+ 		perm[i+r]=t;
+ 	}
+ 	
++	//search patch
++	const bool onlyBestSlot=(level>=5); //only the slot with the fewest conflicts is tried, and the first of equals, see the end of this function
++	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
++	
+ 	for(int n=0; n<gt.rules.nHoursPerWeek; n++){
+ 		int newtime=perm[n];
+ 		
+@@ -10283,6 +10290,12 @@ again_if_impossible_activity:
+ 
+ 		nConflActivities[newtime]=0;
+ 		conflActivities[newtime].clear();
++		
++		auto slotIsUseless=[&]()->bool{
++			if(onlyFreeSlot)
++				return nConflActivities[newtime]>0;
++			return onlyBestSlot && nConflActivities[newtime]>=leastConflicts;
++		};
+ 
+ 		int d=newtime%gt.rules.nDaysPerWeek;
+ 		int h=newtime/gt.rules.nDaysPerWeek;
+@@ -10629,6 +10642,10 @@ impossiblebasictime:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10722,6 +10739,10 @@ impossiblemindays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10814,6 +10835,10 @@ impossibleminhalfdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10850,6 +10875,10 @@ impossiblemaxdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -10888,6 +10917,10 @@ impossiblemaxhalfdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11170,6 +11203,10 @@ impossiblemaxdaysbetweeneachpairofconsecutiveactivities:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11211,6 +11248,10 @@ impossiblemaxhourlyspan:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11249,6 +11290,10 @@ impossiblemaxterms:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 		//care about min gaps between activities
+@@ -11306,6 +11351,10 @@ impossiblemingapsbetweenactivities:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11367,6 +11416,10 @@ impossiblemaxgapsbetweenactivities:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11407,6 +11460,10 @@ impossiblesamestartingtime:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11445,6 +11502,10 @@ impossiblesamestartinghour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11483,6 +11544,10 @@ impossiblesamestartingday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11531,6 +11596,10 @@ impossiblenotoverlapping:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11586,6 +11655,10 @@ impossibleoverlapcompletelyordonotoverlap:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11691,6 +11764,10 @@ impossibletwoactivitiesconsecutive:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -11760,6 +11837,10 @@ impossibletwoactivitiesgrouped:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12155,6 +12236,10 @@ impossiblethreeactivitiesgrouped:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12237,6 +12322,10 @@ impossibletwoactivitiesordered:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12319,6 +12408,10 @@ impossibletwoactivitiesorderedifsameday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12413,6 +12506,10 @@ impossibleactivitybeginsstudentsday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12481,6 +12578,10 @@ impossibleactivityendsstudentsday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -12966,6 +13067,10 @@ impossibleactivitybeginsorendsstudentsday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13034,6 +13139,10 @@ impossibleactivitybeginsteachersday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13102,6 +13211,10 @@ impossibleactivityendsteachersday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13515,6 +13628,10 @@ impossibleactivitybeginsorendsteachersday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13605,6 +13722,10 @@ impossibleactivitiespairofmutuallyexclusivetimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -13707,6 +13828,10 @@ impossibleactivitiespairofmutuallyexclusivesetsoftimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14009,6 +14134,10 @@ impossibleactivitiesoccupymaxsetsoftimeslotsfromselection:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end activities occupy max sets of time slots from selection
+ 
+@@ -14085,6 +14214,10 @@ impossibleteacherspairofmutuallyexclusivetimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14159,6 +14292,10 @@ impossiblestudentspairofmutuallyexclusivetimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14258,6 +14395,10 @@ impossibleteacherspairofmutuallyexclusivesetsoftimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -14357,6 +14498,10 @@ impossiblestudentspairofmutuallyexclusivesetsoftimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 		
+@@ -15540,6 +15685,10 @@ impossibleteachersmorningsafternoonsbehavior:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -16336,6 +16485,12 @@ impossiblestudentsmaxdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max days per week
+ 
+@@ -16704,6 +16859,12 @@ impossiblestudentsmaxthreeconsecutivedays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max three consecutive days
+ 
+@@ -16917,6 +17078,12 @@ impossiblestudentsmaxrealdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max real days per week
+ 
+@@ -17166,6 +17333,12 @@ impossiblestudentsafternoonsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students afternoons early
+ 
+@@ -17414,6 +17587,12 @@ impossiblestudentsmorningsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students mornings early
+ 
+@@ -17606,6 +17785,12 @@ impossiblestudentsmaxafternoonsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max afternoons per week
+ 
+@@ -17799,6 +17984,12 @@ impossiblestudentsmaxmorningsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		////////////////////////////END students max mornings per week
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -18094,6 +18285,12 @@ impossiblestudentsintervalmaxdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students interval max days per week
+ 
+@@ -18742,6 +18939,12 @@ impossiblestudentsmaxspanperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max span per day
+ 
+@@ -19386,6 +19589,12 @@ impossiblestudentsminrestinghours:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students min resting hours
+ 
+@@ -19592,6 +19801,12 @@ impossiblestudentsminrestinghoursbetweenmorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students min resting hours between morning and afternoon
+ 
+@@ -19760,6 +19975,12 @@ impossiblestudentsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students early max beginnings at second hour
+ 
+@@ -19853,6 +20074,12 @@ impossiblestudentsmaxgapsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max gaps per week
+ 
+@@ -20035,6 +20262,12 @@ impossiblestudentsmaxgapsperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per day
+ 
+@@ -20203,6 +20436,12 @@ impossiblestudentsmaxgapsperweekforrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max gaps per week for real days
+ 
+@@ -20387,6 +20626,12 @@ impossiblestudentsmaxgapsperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per real day
+ 
+@@ -20787,6 +21032,12 @@ impossiblestudentsmaxhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -20920,6 +21171,12 @@ impossiblestudentsmaxhoursdailyininterval:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21336,6 +21593,12 @@ impossiblestudentsmaxhoursdailyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21519,6 +21782,12 @@ impossiblestudentsmaxhourscontinuously:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21764,6 +22033,12 @@ impossiblestudentsmaxhourscontinuouslyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -21917,6 +22192,12 @@ impossiblestudentsactivitytagmaxhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -22091,6 +22372,12 @@ impossiblestudentsactivitytagmaxhoursdailyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -22295,6 +22582,12 @@ impossiblestudentsactivitytagmaxhourscontinuously:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -23286,6 +23579,12 @@ impossiblestudentsminhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end students(s) min hours daily
+ 
+@@ -23475,6 +23774,12 @@ impossiblestudentsminmorningsafternoonsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) min mornings or afternoons per week
+ 
+@@ -23824,6 +24129,12 @@ impossiblestudentsmaxactivitytagsperdayfromset:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) max activity tags per day from set
+ 
+@@ -24265,6 +24576,12 @@ impossiblestudentsmaxactivitytagsperrealdayfromset:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) max activity tags per real day from set
+ 
+@@ -24403,6 +24720,12 @@ impossiblestudentsmaxhoursperallafternoons:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -24597,6 +24920,12 @@ impossiblestudentsactivitytagminhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -24685,7 +25014,13 @@ impossiblestudentsmingapsbetweenorderedpairofactivitytags:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
+-		
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
++		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+ //2024-03-15
+@@ -24828,6 +25163,12 @@ impossiblestudentsmingapsbetweenorderedpairofactivitytagsperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -24935,6 +25276,12 @@ impossiblestudentsmingapsbetweenorderedpairofactivitytagsbetweenmorningandaftern
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////
+@@ -25011,6 +25358,12 @@ impossiblestudentsmingapsbetweenactivitytag:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ ////////////////////////////////////////////////////////////////////////////////////////////
+@@ -25142,6 +25495,12 @@ impossiblestudentsmingapsbetweenactivitytagperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ ////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25235,6 +25594,12 @@ impossiblestudentsmingapsbetweenactivitytagbetweenmorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25414,6 +25779,12 @@ impossiblestudentsmaxsingleearlygaps:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25596,6 +25967,12 @@ impossiblestudentsmaxsinglegapsinselectedtimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25774,6 +26151,12 @@ impossiblestudentsmaxsingleearlymorninggaps:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -25952,6 +26335,12 @@ impossiblestudentsmaxsingleearlyafternoongaps:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -26164,6 +26553,12 @@ impossiblestudentsmaxsinglegapsbetweenmorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -26456,6 +26851,12 @@ impossibleteachersmaxdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max days per week
+ 
+@@ -26522,6 +26923,12 @@ impossibleteachersnotwoconsecutivedays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers no two consecutive days
+ 
+@@ -26890,6 +27297,12 @@ impossibleteachersmaxthreeconsecutivedays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max three consecutive days
+ 
+@@ -27099,6 +27512,12 @@ impossibleteachersmaxrealdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max real days per week
+ 
+@@ -27350,6 +27769,12 @@ impossibleteachersafternoonsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers afternoons early
+ 
+@@ -27600,6 +28025,12 @@ impossibleteachersmorningsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers mornings early
+ 
+@@ -27915,6 +28346,12 @@ impossibleteachersmorningsafternoonsearlymaxbeginningsatsecondhour:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers mornings+afternoons early
+ 
+@@ -28107,6 +28544,12 @@ impossibleteachermaxafternoonsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max afternoons per week
+ 
+@@ -28299,6 +28742,12 @@ impossibleteachermaxmorningsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		////////////////////////////END teachers max mornings per week
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -28596,6 +29045,12 @@ impossibleteachersintervalmaxdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers interval max days per week
+ 
+@@ -29237,6 +29692,12 @@ impossibleteachersmaxspanperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max span per day
+ 
+@@ -29503,6 +29964,12 @@ impossibleteachersmaxspanperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max span per real day
+ 
+@@ -29717,6 +30184,12 @@ impossibleteachersminrestinghours:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers min resting hours
+ 
+@@ -29923,6 +30396,12 @@ impossibleteachersminrestinghoursbetweenmorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers min resting hours between morning and afternoon
+ 
+@@ -29996,6 +30475,12 @@ impossibleteachersmaxgapsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per week
+ 
+@@ -30160,6 +30645,12 @@ impossibleteachersmaxgapsperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per day
+ 
+@@ -30261,6 +30752,12 @@ impossibleteachersmaxgapspermorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max gaps per morning and afternoon
+ 
+@@ -30360,6 +30857,12 @@ impossibleteachersmax0gapsperafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END max 0 gaps per afternoon
+ 
+@@ -30436,6 +30939,12 @@ impossibleteachersmaxgapsperweekforrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max gaps per week for real days
+ 
+@@ -30545,6 +31054,12 @@ impossibleteachersmaxgapsperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max gaps per real day
+ 
+@@ -30843,6 +31358,12 @@ impossibleteachersmaxhoursdailyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31369,6 +31890,12 @@ impossibleteachersmaxhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31502,6 +32029,12 @@ impossibleteachersmaxhoursdailyininterval:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31685,6 +32218,12 @@ impossibleteachersmaxhourscontinuously:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -31838,6 +32377,12 @@ impossibleteachersactivitytagmaxhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -32012,6 +32557,12 @@ impossibleteachersactivitytagmaxhoursdailyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -32211,6 +32762,12 @@ impossibleteachersactivitytagmaxhourscontinuously:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 				
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -32836,6 +33393,12 @@ impossibleteachersminhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end teacher(s) min hours daily
+ 
+@@ -33394,6 +33957,12 @@ impossibleteachersminhoursdailyrealdays:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min hours daily real day
+ 
+@@ -33901,6 +34470,12 @@ impossibleteachersmindaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 		/////////end teacher(s) min days per week
+ 
+@@ -34217,6 +34792,12 @@ impossibleteachersminrealdaysperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min real days per week
+ 
+@@ -34379,6 +34960,12 @@ impossibleteachersminmorningsafternoonsperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) min mornings or afternoons per week
+ 
+@@ -34728,6 +35315,12 @@ impossibleteachersmaxactivitytagsperdayfromset:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) max activity tags per day from set
+ 
+@@ -35169,6 +35762,12 @@ impossibleteachersmaxactivitytagsperrealdayfromset:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) max activity tags per real day from set
+ 
+@@ -35500,6 +36099,12 @@ impossibleteachersoccupymaxsetsoftimeslotsfromselection:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end teacher(s) occupy max sets of time slots from selection
+ 
+@@ -35833,6 +36438,12 @@ impossiblestudentsoccupymaxsetsoftimeslotsfromselection:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		/////////end students (set) occupy max sets of time slots from selection
+ 
+@@ -36164,6 +36775,12 @@ impossibleteachersactivitytagminhoursdaily:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -36254,6 +36871,12 @@ impossibleteachersmingapsbetweenorderedpairofactivitytags:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36400,6 +37023,12 @@ impossibleteachersmingapsbetweenorderedpairofactivitytagsperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36509,6 +37138,12 @@ impossibleteachersmingapsbetweenorderedpairofactivitytagsbetweenmorningandaftern
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36585,6 +37220,12 @@ impossibleteachersmingapsbetweenactivitytag:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36716,6 +37357,12 @@ impossibleteachersmingapsbetweenactivitytagperrealday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+@@ -36810,6 +37457,12 @@ impossibleteachersmingapsbetweenactivitytagbetweenmorningandafternoon:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -36989,6 +37642,12 @@ impossibleteachersmaxsingleearlygaps:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -37164,6 +37823,12 @@ impossibleteachersmaxsinglegapsinselectedtimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 		
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -37258,6 +37923,12 @@ impossibleteachersmaxhoursperterm:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max hours per term
+ 
+@@ -37408,6 +38079,12 @@ impossibleteachersmaxactivitytagchangesperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max activity tag changes per day
+ 
+@@ -37567,6 +38244,12 @@ impossibleteachersmaxactivitytagchangesperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END teachers max activity tag changes per week
+ 
+@@ -37717,6 +38400,12 @@ impossiblestudentsmaxactivitytagchangesperday:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max activity tag changes per day
+ 
+@@ -37876,6 +38565,12 @@ impossiblestudentsmaxactivitytagchangesperweek:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ 		////////////////////////////END students max activity tag changes per week
+ 
+@@ -38895,6 +39590,12 @@ impossiblemaxtotalactivitiesfromsetinselectedtimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39045,6 +39746,12 @@ impossibleactivitiesoccupymintimeslotsfromselection:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39222,6 +39929,12 @@ impossibleactivitiesminsimultaneousinselectedtimeslots:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39299,6 +40012,12 @@ impossibleactivitiesmaxinaterm:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39469,6 +40188,12 @@ impossibleactivitiesmininaterm:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39597,6 +40322,12 @@ impossibleactivitiesoccupymaxterms:
+ 			nConflActivities[newtime]=MAX_ACTIVITIES;
+ 			continue;
+ 		}
++		if(slotIsUseless()){
++			if(updateSubgroups || updateTeachers)
++				removeAiFromNewTimetable(ai, act, d, h);
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+ 
+ /////////////////////////////////////////////////////////////////////////////////////////////
+ 
+@@ -39842,6 +40573,8 @@ skip_here_if_already_allocated_in_time:
+ 		///////////////////////////////
+ 		
+ 		assert(nConflActivities[newtime]==conflActivities[newtime].count());
++		
++		leastConflicts=std::min(leastConflicts, nConflActivities[newtime]);
+ 	}
+ 	
+ 	//O(n*log(n)) stable sorting
