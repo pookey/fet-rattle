@@ -43,6 +43,5 @@ Code: `app/src/calendar/calendar.ts` (all the date logic, shared by server and b
 
 ## What could go to FET
 
-Nothing has been sent. Liviu's advice in topic 6855 is to type each date as a day's long name by hand. A small patch could do that: a
-"Fill in dates" button in the Days dialog that asks for a first day, weekdays and holidays, and fills in the names. It wouldn't touch
-the engine. The rest belongs in the app, since FET has no place to keep terms.
+`patches/fet-7.14.1-features/fill-in-dates.patch`: a "Fill in dates" button in FET's window for the days, since Liviu's advice in topic 6855 is to type
+each date by hand. It's on the About page's pick list, and hasn't been sent to anyone. The rest belongs in the app, since FET has no place to keep terms.
