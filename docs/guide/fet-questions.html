@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FET: common questions in plain words</title>
+<style>
+body { font-family: sans-serif; line-height: 1.5; max-width: 45em; margin: 2em auto; padding: 0 1em; }
+h2 { margin-top: 2.5em; } h3 { margin-top: 2em; }
+.where { border-left: 3px solid #888; padding-left: 0.8em; }
+.more { font-size: 0.85em; }
+</style>
+</head>
+<body>
+<!-- Written by app/scripts/guide-fet.ts from app/src/help/questions.md: change that file, not this one. -->
+<h1>FET: common questions in plain words</h1>
+<p>Answers to the questions that come up most often on FET's forum, checked against FET 7.14.1. This is not an official FET document. It may be used under the GNU Affero General Public License, version 3 or later, as FET itself.</p>
+<ul>
+<li>Starting out
+<ul>
+<li><a href="#order">What do I enter, and in what order?</a></li>
+<li><a href="#activity">What is an activity?</a></li>
+<li><a href="#lengths">Our lessons aren't all the same length</a></li>
+<li><a href="#not-asked">Why did FET do something no school would want?</a></li>
+</ul>
+</li>
+<li>Students
+<ul>
+<li><a href="#students-sets">Years, groups and subgroups: which do I use?</a></li>
+<li><a href="#options">Students choose between subjects, such as French or German</a></li>
+<li><a href="#subgroup-hours">A subgroup has too many hours, or far too few</a></li>
+</ul>
+</li>
+<li>Lessons
+<ul>
+<li><a href="#min-days">How do I spread a subject's lessons over the week?</a></li>
+<li><a href="#doubles">How do I ask for double lessons?</a></li>
+<li><a href="#more-than-days">Seven lessons a week, but only five days</a></li>
+<li><a href="#together">Two teachers or two classes in one lesson</a></li>
+<li><a href="#choose-teacher">Can FET decide which teacher takes a class?</a></li>
+<li><a href="#two-weeks">Lessons that happen every second week</a></li>
+</ul>
+</li>
+<li>Rooms
+<ul>
+<li><a href="#no-room">Why do my lessons have no room?</a></li>
+<li><a href="#home-room">Why does FET ignore a home room?</a></li>
+<li><a href="#rooms-shared">Two classes in the gym at once</a></li>
+<li><a href="#two-rooms">One lesson that needs two rooms</a></li>
+</ul>
+</li>
+<li>Rules and weights
+<ul>
+<li><a href="#weights">What does the weight of a rule mean?</a></li>
+<li><a href="#both-rules">One rule for all teachers, and another for just one</a></li>
+<li><a href="#duplicates">The same rule entered twice</a></li>
+</ul>
+</li>
+<li>Generating
+<ul>
+<li><a href="#impossible">FET says the timetable is impossible. What now?</a></li>
+<li><a href="#no-slot">&quot;Activity has no allowed slot&quot;</a></li>
+<li><a href="#stuck">It places most lessons, then gets stuck</a></li>
+<li><a href="#slow">How long should it take?</a></li>
+<li><a href="#random">Why is every timetable different?</a></li>
+<li><a href="#better">It works. How do I make it better?</a></li>
+</ul>
+</li>
+<li>Changing a timetable
+<ul>
+<li><a href="#locking">Something changed, but I want to keep most of the timetable</a></li>
+<li><a href="#locked-impossible">I moved one locked lesson, and now it is impossible</a></li>
+</ul>
+</li>
+<li>Getting data in and out
+<ul>
+<li><a href="#import">Can I import my lists from a spreadsheet?</a></li>
+<li><a href="#share">How do I print or share the result?</a></li>
+</ul>
+</li>
+</ul>
+<h2>Starting out</h2>
+<h3 id="order">What do I enter, and in what order?</h3>
+<p>Work from the simple lists to the rules:</p>
+<ol>
+<li>Days and hours: how many days, and how many lesson times in a day.</li>
+<li>Subjects, teachers and students.</li>
+<li>Activities: who teaches what to whom, and how often.</li>
+<li>Generate. With no rules yet, this should take seconds.</li>
+<li>Add the rules you can't do without, such as when part-time teachers are in, and generate again.</li>
+<li>Add rooms, then the rules that make a timetable pleasant, a few at a time.</li>
+</ol>
+<p>Generating after each step is the most useful habit there is. If a timetable stops being possible, you know it was something you just added.</p>
+<p class="where"><strong>In FET:</strong> everything is in the Data menu, in about this order. Generate with Timetable &gt; Generate new.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=3259.0">topic 3259</a></p>
+<h3 id="activity">What is an activity?</h3>
+<p>An activity is one lesson, or a set of lessons that belong together: a subject, who teaches it, who takes it and how long it lasts. &quot;Maths with teacher T1 for class 7A, four times a week&quot; is one activity split into four lessons.</p>
+<p>You say who teaches what. FET then finds the day, the hour and the room.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Activities &gt; Add. Use the Split box when there is more than one lesson a week.</p>
+<h3 id="lengths">Our lessons aren't all the same length</h3>
+<p>An hour in FET is only a slot, so it can stand for any length of time. Pick a length that every lesson is a multiple of. If lessons last 45 and 90 minutes, let a slot be 45 minutes: the short lessons last 1 slot and the long ones last 2. If they last 30, 45 and 90 minutes, let a slot be 15 minutes: they last 2, 3 and 6.</p>
+<p>Small slots give FET many more places to try, so generating is harder. Use the largest slot that works, and give each lesson its preferred starting times if lessons should only start at the bell.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Days and hours &gt; Hours (periods) per day, and the duration of each activity.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1367.0">topic 1367</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=4931.0">topic 4931</a></p>
+<h3 id="not-asked">Why did FET do something no school would want?</h3>
+<p>FET keeps to the rules it is given and knows no others. If nothing says that a class shouldn't have free hours in the middle of the day, or that a teacher shouldn't come in for a single lesson, a timetable with those in it is a correct one.</p>
+<p>So when a result looks silly, ask which rule would forbid it, and add that rule. The usual ones are:</p>
+<ul>
+<li>no gaps for students</li>
+<li>a limit on gaps for teachers</li>
+<li>a smallest and largest number of hours a day</li>
+<li>each class starting at the first hour</li>
+<li>a limit on the hours a teacher spends with one class in a day</li>
+</ul>
+<p class="where"><strong>In FET:</strong> Data &gt; Time constraints.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6945.0">topic 6945</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6704.0">topic 6704</a></p>
+<h2>Students</h2>
+<h3 id="students-sets">Years, groups and subgroups: which do I use?</h3>
+<p>A year is made of groups, and a group is made of subgroups. Use only as many levels as you need:</p>
+<ul>
+<li><strong>A class that always stays together</strong> can be a year with nothing inside it.</li>
+<li><strong>A class that is sometimes split,</strong> for example into two halves for science, is a year with two groups.</li>
+<li><strong>A year whose students mix,</strong> with a different set of people for languages than for maths, needs subgroups.</li>
+</ul>
+<p>A subgroup is a set of students who have exactly the same lessons. It can be a single student. Subgroups never share students, but groups can: the French group and the boys' sports group may both hold the subgroup &quot;boys who take French&quot;. FET then knows that those two groups can't have lessons at the same time.</p>
+<p>You rarely add an activity to a subgroup. Add it to the year or the group that takes it.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Students. To get the subgroups made for you, use Years &gt; Divide year by selecting categories.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6829.0">topic 6829</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1546.0">topic 1546</a></p>
+<h3 id="options">Students choose between subjects, such as French or German</h3>
+<p>There are two ways. Take the first if you can.</p>
+<p><strong>All the choices at the same time.</strong> Add one activity with the whole class and all the teachers: &quot;Languages, class 7A, teachers T1 and T2&quot;. No groups are needed. The students and both teachers are busy at that time, and who goes to which teacher is up to you. It takes up one room, so if each choice needs its own, use <a href="#two-rooms">a virtual room</a>.</p>
+<p><strong>The choices at different times.</strong> Divide the year into groups, one for each choice, and add an activity for each group. Keep the number of categories small. Every new one can double the number of subgroups, and a year divided in five or six ways is often impossible to timetable.</p>
+<p>If each student has a personal mix of choices, make one subgroup for each mix that a student really has, and leave out the mixes nobody takes.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Students &gt; Years &gt; Divide year by selecting categories.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6674.0">topic 6674</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6332.0">topic 6332</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=2576.0">topic 2576</a></p>
+<h3 id="subgroup-hours">A subgroup has too many hours, or far too few</h3>
+<p>Check the hours of every subgroup before you generate. A subgroup has the lessons of its year, its groups and itself, added up, and each should come to about the same as a real student's week.</p>
+<ul>
+<li><strong>Too many:</strong> &quot;Cannot optimize for subgroup&quot; usually means that the lessons don't fit in the time the students have. Look for a choice added for the whole year as well as for its groups.</li>
+<li><strong>Too few:</strong> the subgroup is probably one that no student is in, or its lessons were given to another group. It does harm, because rules such as &quot;no gaps&quot; and &quot;start at the first hour&quot; still apply to it. With two lessons a week, both would have to be the first of the day.</li>
+</ul>
+<p class="where"><strong>In FET:</strong> Statistics &gt; Students statistics, and choose the subgroups.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=2305.0">topic 2305</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1832.0">topic 1832</a></p>
+<h2>Lessons</h2>
+<h3 id="min-days">How do I spread a subject's lessons over the week?</h3>
+<p>Split the activity into its lessons, and FET adds a rule that keeps them on different days: &quot;min days between activities&quot;. A minimum of 1 day means different days. A minimum of 2 means at least one free day in between.</p>
+<p>The rule starts at a weight of 95%, which lets FET put two lessons on the same day now and then. If that happens too often, raise it to 99% or more, or to 100% if it must never happen.</p>
+<p>As long as lessons are joined by this rule, FET never puts more than two of them on the same day, whatever the weight. Without the rule it may put three on one day. So if you added the lessons one by one, add the rule yourself.</p>
+<p class="where"><strong>In FET:</strong> the weight is in Data &gt; Time constraints &gt; Activities, under min days between activities. To set it for every lesson at once, use Advanced &gt; Spread the activities evenly over the week.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=3818.0">topic 3818</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6957.0">topic 6957</a></p>
+<h3 id="doubles">How do I ask for double lessons?</h3>
+<p>Make one lesson that lasts 2 hours. Five hours of science with two doubles is an activity split into 2, 2 and 1.</p>
+<p>Don't add two single lessons and then a rule that keeps them together. It means the same to you, but to FET it is much harder. It also works against the rule that keeps lessons on different days.</p>
+<p>A double lesson never runs past the end of the day, or over a time marked as a break.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Activities &gt; Add, and set each part's duration in the Split box.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5815.0">topic 5815</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5980.0">topic 5980</a></p>
+<h3 id="more-than-days">Seven lessons a week, but only five days</h3>
+<p>Don't split it into seven single lessons that should be on different days. That can't be done: at 100% FET refuses to start, and below 100% it becomes much slower. Either:</p>
+<ul>
+<li>make some of them doubles: 2, 2, 1, 1 and 1</li>
+<li>add two activities, one with five lessons and one with two</li>
+</ul>
+<p class="where"><strong>In FET:</strong> this is one of the &quot;Important tips&quot; in the Help menu.</p>
+<h3 id="together">Two teachers or two classes in one lesson</h3>
+<p>Put them all in the same activity. An activity can have any number of teachers and any number of classes, and all of them are busy while it takes place.</p>
+<p>If two lessons should happen at the same time but are otherwise separate, add two activities and a rule that they have the same starting time. Then each can have its own room.</p>
+<p class="where"><strong>In FET:</strong> choose more than one teacher or students set in Data &gt; Activities &gt; Add. The rule is in Data &gt; Time constraints &gt; Activities.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7016.0">topic 7016</a></p>
+<h3 id="choose-teacher">Can FET decide which teacher takes a class?</h3>
+<p>No. Every activity needs its teachers before FET starts, and FET won't swap them. If either of two art teachers could take a class, decide first, and share the classes so that both have a fair number of hours.</p>
+<p>If the timetable then turns out impossible or poor, swap a class or two and generate again.</p>
+<p class="where"><strong>In FET:</strong> Advanced &gt; Activity planning shows who teaches what, with each teacher's hours.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5926.0">topic 5926</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6026.0">topic 6026</a></p>
+<h3 id="two-weeks">Lessons that happen every second week</h3>
+<p>FET plans one week that repeats. It has no odd and even weeks, but two tricks cover most cases:</p>
+<ul>
+<li><strong>Pair the lessons.</strong> If class 7A has art in odd weeks and music in even weeks, add one weekly activity with both teachers. Both are then kept free every week.</li>
+<li><strong>Plan both weeks.</strong> Enter ten days instead of five. Every weekly lesson then has to be entered twice, and nothing makes it fall at the same time in both weeks unless you add rules for that. Try it only if many lessons alternate.</li>
+</ul>
+<p class="where"><strong>In FET:</strong> the &quot;Frequently asked questions&quot; in the Help menu describe a third trick, with hours cut in half.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5370.0">topic 5370</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5593.0">topic 5593</a></p>
+<h2>Rooms</h2>
+<h3 id="no-room">Why do my lessons have no room?</h3>
+<p>FET only gives a lesson a room if a rule says which rooms it may use. Adding rooms to the list isn't enough.</p>
+<p>The quickest rules to add are:</p>
+<ul>
+<li>a home room for each class</li>
+<li>a list of preferred rooms for each subject, such as the labs for science</li>
+<li>preferred rooms for an activity tag, if lessons of one subject need different rooms</li>
+</ul>
+<p>If your classes simply stay in their own rooms, you can leave those rooms out and add only the ones that are shared, such as the gym.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Space constraints. Statistics &gt; Activities rooms statistics lists the lessons that will have no room.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=3943.0">topic 3943</a></p>
+<h3 id="home-room">Why does FET ignore a home room?</h3>
+<p>For one of these reasons:</p>
+<ul>
+<li><strong>A preferred room comes first.</strong> If any rule gives the lesson a preferred room, the home room isn't used. The exception is a preferred room with a weight under 100%: when FET gives up on that room, it tries the home room.</li>
+<li><strong>The lesson has more than one class or teacher.</strong> A class's home room is used only for lessons with exactly that class and no other. A teacher's home room is used only for lessons with that teacher alone. Give other lessons a preferred room.</li>
+<li><strong>The class and the teacher have different home rooms.</strong> A lesson needs a room that is in both lists, and if there is none, FET refuses to start. Give home rooms to the classes or to the teachers, not to both, or give such lessons a preferred room.</li>
+</ul>
+<p class="where"><strong>In FET:</strong> Data &gt; Space constraints &gt; Students, or Teachers.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6413.0">topic 6413</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7035.0">topic 7035</a></p>
+<h3 id="rooms-shared">Two classes in the gym at once</h3>
+<p>A room holds one lesson at a time in FET, whatever its size. For a gym that takes two classes, add two rooms, &quot;Gym 1&quot; and &quot;Gym 2&quot;, and give the sports lessons both as preferred rooms. FET then never plans more than two at once.</p>
+<p>If the two classes are always taught together, add one activity with both classes instead. It needs only one room.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Rooms, then Data &gt; Space constraints &gt; Subjects and activity tags.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=2925.0">topic 2925</a></p>
+<h3 id="two-rooms">One lesson that needs two rooms</h3>
+<p>Use a virtual room. It stands for several real rooms at once, and is made of sets: FET takes one room from each set, all of them different. For a lesson that needs the lab and any one classroom, the first set is the lab and the second set is all the classrooms.</p>
+<p>Then give the lesson the virtual room as its preferred room. If you have set how many students rooms hold, set that for the virtual room as well, large enough for the lesson.</p>
+<p>Virtual rooms make generating slower, so use them only where you need them.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; Rooms &gt; Make/edit virtual.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6933.0">topic 6933</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7037.0">topic 7037</a></p>
+<h2>Rules and weights</h2>
+<h3 id="weights">What does the weight of a rule mean?</h3>
+<p>At 100%, a rule is never broken. If it can't be kept, there is no timetable.</p>
+<p>Below 100%, it may be broken. Each time FET tries a place that would break the rule, it lets it through by chance: at 95% about one time in 20, at 99% one time in 100, at 99.9% one time in 1,000. FET tries places thousands of times, so the weight isn't the share of cases in which the rule is kept. A 50% rule does very little. A 99.9% rule is kept nearly always, unless it is impossible.</p>
+<p>So:</p>
+<ul>
+<li>Start wishes at 95%, and raise the ones that are broken too often.</li>
+<li>Keep 100% for what must hold.</li>
+<li>If generating is slow, lower the weight of the wishes first.</li>
+</ul>
+<p>Some rules can only have 100%, such as the times when a teacher isn't there.</p>
+<p class="where"><strong>In FET:</strong> each constraint has its own weight. After generating, Timetable &gt; Show soft conflicts lists the ones that were broken.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=2328.0">topic 2328</a></p>
+<h3 id="both-rules">One rule for all teachers, and another for just one</h3>
+<p>A rule for one teacher isn't an exception to the rule for all of them. Both count, so the stricter one wins. With &quot;at most 3 gaps a week&quot; for all teachers and &quot;at most 4&quot; for teacher T1, T1 still gets at most 3.</p>
+<p>To allow an exception, take away the rule for all teachers and give each teacher their own.</p>
+<p class="where"><strong>In FET:</strong> Data &gt; All time constraints shows both kinds.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1078.0">topic 1078</a></p>
+<h3 id="duplicates">The same rule entered twice</h3>
+<p>For most rules this does no harm. For &quot;min days between activities&quot;, the weights add up. Two copies at 95% act like one at 99.75%, and three like 99.99%. FET then works very hard to keep a rule you meant as a wish.</p>
+<p>This often happens unseen when lessons of several groups must start at the same time, because each group's lessons bring the rule along.</p>
+<p class="where"><strong>In FET:</strong> Advanced &gt; Remove redundant constraints, after adding &quot;same starting time&quot; rules.</p>
+<h2>Generating</h2>
+<h3 id="impossible">FET says the timetable is impossible. What now?</h3>
+<p>Some of your rules can't all hold at once. If FET refuses to start, its message names the rule and who it is about, so begin there. If it starts and then gives up:</p>
+<ol>
+<li>Look at the lesson FET names. The trouble is usually in the rules of its teacher, its class or its room.</li>
+<li>Do the sums. Does the teacher have more lessons than hours when they are in? Do all science lessons fit in the labs?</li>
+<li>Undo the last thing you added. If that helps, you have found one of the rules.</li>
+<li>Otherwise, switch off half of the rules, and generate. If it works, the clash involves a rule in the half you switched off. Switch some back on and go on until few are left.</li>
+</ol>
+<p>The rules that most often cause it are:</p>
+<ul>
+<li>at least two hours a day for a teacher who has only one lesson a week</li>
+<li>classes that must always start at the first hour</li>
+<li>part-time teachers who share classes</li>
+<li>lessons that must start at the same time, with teachers who are in on different days</li>
+</ul>
+<p class="where"><strong>In FET:</strong> select constraints in Data &gt; All time constraints and use Deactivate. Nothing is lost, and Activate brings them back.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6991.0">topic 6991</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1862.0">topic 1862</a></p>
+<h3 id="no-slot">&quot;Activity has no allowed slot&quot;</h3>
+<p>There isn't one hour in the week in which this lesson could take place, even if it were the only one. For example, the teacher is in on Monday and Tuesday, and the class is out on both days.</p>
+<p>Compare the times when its teachers and its students are away, the breaks, and the starting times you allowed for it. For a long lesson, check that enough free hours follow each other.</p>
+<p class="where"><strong>In FET:</strong> select the lesson in Data &gt; Activities to see its details and every rule about it.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1459.0">topic 1459</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1672.0">topic 1672</a></p>
+<h3 id="stuck">It places most lessons, then gets stuck</h3>
+<p>FET places the hardest lessons first. When it can't place one, it moves others out of the way and tries again. So the number of placed lessons goes up and down, and that is normal.</p>
+<p>If it always stops at about the same number, treat the timetable as impossible. The lesson after that number is the one to look at. If it gets further each time, it may just need longer.</p>
+<p class="where"><strong>In FET:</strong> stop, and look at &quot;View highest stage timetable&quot;. Its message names the lessons that were hard to place.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6301.0">topic 6301</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5807.0">topic 5807</a></p>
+<h3 id="slow">How long should it take?</h3>
+<p>FET's authors say that a complicated timetable usually takes 5 to 20 minutes, and an easy one takes seconds. Very hard ones can take hours.</p>
+<p>If yours is slow, try these:</p>
+<ul>
+<li>Mark the times when a class or teacher is never there as not available. This helps FET more than a rule on the number of hours.</li>
+<li>Lower the weight of rules that are only wishes.</li>
+<li>Don't ask for <a href="#more-than-days">more lessons than days</a>, and <a href="#duplicates">remove duplicate rules</a>.</li>
+<li>Divide years into fewer categories.</li>
+<li>Generate several timetables. Some random starts are much luckier than others.</li>
+</ul>
+<p>More memory doesn't help. More processor cores help only when you generate several timetables at once.</p>
+<p class="where"><strong>In FET:</strong> Timetable &gt; Generate multiple. Set a time limit for each, and the number of threads.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=5975.0">topic 5975</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=3259.0">topic 3259</a></p>
+<h3 id="random">Why is every timetable different?</h3>
+<p>FET makes random choices as it searches, so each run finds another timetable that follows the same rules. The time it takes changes as well: one run may need two minutes and the next one twenty.</p>
+<p>You can use this. Generate ten timetables and keep the one that breaks the fewest wishes.</p>
+<p>To get the same timetable again, start from the same random seed with the same data.</p>
+<p class="where"><strong>In FET:</strong> Timetable &gt; Generate multiple. The seed is in Settings &gt; Advanced.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6870.0">topic 6870</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=1892.0">topic 1892</a></p>
+<h3 id="better">It works. How do I make it better?</h3>
+<p>Make the rules stricter, a step at a time. If teachers have at most 5 gaps a week, try 4, then 3, and stop when FET can't do it in a reasonable time. A stricter rule doesn't always make generating much slower.</p>
+<p>Keep a copy of each version that worked, so you can go back.</p>
+<p class="where"><strong>In FET:</strong> save under a new name with File &gt; Save as before each step.</p>
+<h2>Changing a timetable</h2>
+<h3 id="locking">Something changed, but I want to keep most of the timetable</h3>
+<p>Lock the lessons that should stay, and generate again. FET keeps a locked lesson at its day, hour and room, and fits the others around it.</p>
+<ol>
+<li>Start from the timetable you use now, with every lesson locked.</li>
+<li>Make the change: a new teacher, a new lesson, a new rule.</li>
+<li>Unlock the lessons it touches, and generate.</li>
+<li>If that is impossible, unlock some more: the lessons of the same teacher, then those of the same classes.</li>
+</ol>
+<p class="where"><strong>In FET:</strong> open the file whose name ends in &quot;data_and_timetable.fet&quot; from the results folder. In it, everything is locked. Unlock in Timetable &gt; View teachers or View students, or with Timetable &gt; Advanced lock/unlock.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6693.0">topic 6693</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=4799.0">topic 4799</a></p>
+<h3 id="locked-impossible">I moved one locked lesson, and now it is impossible</h3>
+<p>The new place probably clashes with something: another locked lesson of the same teacher, class or room, or one of your rules. A locked lesson must still follow every rule at 100%.</p>
+<p>Unlock the lessons already at that time, or switch off the rule, and generate again. If the timetable came from an older version of FET, a rule may have become stricter since then, and unlocking everything is the only way.</p>
+<p class="where"><strong>In FET:</strong> a lock is a constraint, &quot;activity preferred starting time&quot;, at 100%. You can find it in Data &gt; All time constraints.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6693.0">topic 6693</a></p>
+<h2>Getting data in and out</h2>
+<h3 id="import">Can I import my lists from a spreadsheet?</h3>
+<p>Yes. Save each sheet as a CSV file. FET reads subjects, activity tags, teachers, years with their groups and subgroups, rooms and buildings, activities, and the times when teachers aren't available. Other rules have to be entered by hand.</p>
+<p>To see the layout FET expects, enter two or three rows by hand, export them, and copy that layout.</p>
+<p>Import the activities last. If a name is spelled in two ways, such as &quot;T. Smith&quot; and &quot;T Smith&quot;, FET takes it for two teachers.</p>
+<p class="where"><strong>In FET:</strong> File &gt; Import, and File &gt; Export.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6288.0">topic 6288</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=267.0">topic 267</a></p>
+<h3 id="share">How do I print or share the result?</h3>
+<p>FET writes the finished timetables as web pages: one set each for students, teachers, rooms and more. Open them in a browser to print them. You can also put them on a school website, or open them in a spreadsheet program to change the layout.</p>
+<p class="where"><strong>In FET:</strong> they are in the results folder, which you choose in Settings &gt; Output directory and files. Timetable &gt; Print prints them directly.</p>
+<p class="more">On the forum: <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6871.0">topic 6871</a>, <a href="https://lalescu.ro/liviu/fet/forum/index.php?topic=2248.0">topic 2248</a></p>
+</body>
+</html>
