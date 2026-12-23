@@ -347,5 +347,5 @@ Forum: 6288, 267
 FET writes the finished timetables as web pages: one set each for students, teachers, rooms and more. Open them in a browser to print them. You can also put them on a school website, or open them in a spreadsheet program to change the layout.
 
 In FET: they are in the results folder, which you choose in Settings > Output directory and files. Timetable > Print prints them directly.
-In Timetabler: "Print all" on the Timetable page prints every week. "Publish" makes a link that anyone can open without signing in.
+In Timetabler: "Print all" on the Timetable page prints every week, with your school's name, logo and notes if you like. "Publish" makes a link that anyone can open without signing in.
 Forum: 6871, 2248
