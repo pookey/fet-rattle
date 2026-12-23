@@ -242,7 +242,7 @@ export const FEATURES: Pick[] = [
     files: ["patches/fet-7.14.1-features/README.md"],
   },
   {
-    id: "pick-teachers",
+    id: "pick-share-teachers",
     title: "Share out teachers",
     what: "A button in the Activity planning window. Each activity without teachers gets one of the teachers who are qualified for its subject, chosen by when teachers and students are free and by the teachers' target hours. A window shows the result before anything changes.",
     gain: "It was asked for in the forum more than once: FET choosing between teachers. This does it before the search, with the qualified subjects and target hours that FET already has. With our test's activities opened to several teachers, FET placed everything in 17 of 25 examples, against 12 when hours were shared evenly.",
