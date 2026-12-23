@@ -116,6 +116,9 @@ function PickList() {
         <Picks of={FIXES} />
       </Sub>
       <Sub title="Small additions">
+        <p>
+          These are for FET's own program. The app doesn't use them, because it has its own pages for the same needs. The four additions, the two corrections and <Repo path="patches/fet-7.14.1/README.md">the series of nine speed patches</Repo> all go on FET together, the nine first. We built FET with all fifteen on Linux and ran its command-line program, but we didn't try the windows of that build.
+        </p>
         <Picks of={FEATURES} />
       </Sub>
       <Sub title="Same timetables, less time">
@@ -630,9 +633,9 @@ function Reproduce() {
         head={["What", "Where"]}
         rows={[
           ["The nine speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
-          ["The correction for the crash, with test files", <Repo path="patches/fet-7.14.1-fixes/README.md" />],
-          ["The dialog for when a group of teachers is free", <Repo path="patches/fet-7.14.1-features/README.md" />],
-          ["The patches that work alone", <Repo path="patches/fet-7.14.1-single/README.md" />],
+          ["The two corrections, with test files for the crash", <Repo path="patches/fet-7.14.1-fixes/README.md" />],
+          ["The four small additions, with the checks of each", <Repo path="patches/fet-7.14.1-features/README.md" />],
+          ["The speed and search patches that work alone", <Repo path="patches/fet-7.14.1-single/README.md" />],
           ["Checks and timings of the patches that work alone", <Repo path="docs/status/fet-single.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],
           ["All measurements of builds", <Repo path="oracle/bench/RESULTS.md" />],
