@@ -4,6 +4,7 @@ import type { EngineId } from "../../src/engine/engines";
 import type { Series } from "../../src/engine/series";
 import type { OutputSettings } from "../../src/engine/fetoutput";
 import type { Activity, FetModel, Summary } from "../../src/translator/model";
+import type { PrintSettings } from "../../src/print/settings";
 import type { Finding, Placement, SoftConflicts } from "../../src/translator/results";
 
 export type { Activity, FetModel, Finding, Placement, Summary };
@@ -38,6 +39,7 @@ export const api = {
   put: <T>(url: string, body: unknown) => call<T>("PUT", url, body),
   del: <T>(url: string, body?: unknown) => call<T>("DELETE", url, body),
   upload: <T>(url: string, file: Blob) => call<T>("POST", url, undefined, file),
+  putFile: <T>(url: string, file: Blob) => call<T>("PUT", url, undefined, file),
 };
 
 export type Role = "owner" | "editor" | "viewer";
@@ -81,6 +83,10 @@ export interface TimetableInfo extends TimetableListItem {
   publishedLink: string | null;
   publishedJobId: string | null;
   publishedAt: string | null;
+  /** How its pages print; null until someone saved that. */
+  print: PrintSettings | null;
+  /** The version of the organisation's logo; null for none. */
+  logo: string | null;
   /** Terms, holidays, weekdays and lesson times; null until they are set (src/calendar/calendar.ts). */
   calendar: Calendar | null;
   calendarVersion: number;

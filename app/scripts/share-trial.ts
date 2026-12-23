@@ -1,4 +1,4 @@
-// The trial behind sharing out teachers (docs/status/U21.md): in FET's own examples, every subject with several teachers has its
+// The trial behind sharing out teachers (docs/status/teacher-choice.md): in FET's own examples, every subject with several teachers has its
 // lessons opened to all of them, with each teacher's own hours as their target. The lessons are shared out again, and FET is given
 // the result. Compares, by whether FET places everything within the time limit: the example's own teachers ("own"), hours shared
 // evenly without a look at anyone's times ("even"), the app's sharing out ("app"), and for those that fail, up to two more

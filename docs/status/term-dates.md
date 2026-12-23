@@ -37,7 +37,6 @@ Code: `app/src/calendar/calendar.ts` (all the date logic, shared by server and b
 
 - Block planning says "not supported yet": there FET's days are teachers (`DaysForm::help` in `src/interface/daysform.cpp`).
 - Cycles that don't follow weekdays, such as a six-day cycle that carries on after a holiday.
-- "Print all" prints the repeating week. A published link prints the dated week it shows.
 - Changes to the dates aren't in History, and restoring an older revision leaves them as they are.
 - A calendar file for Google or Outlook. The dates and times it needs are now there. Volker Dirr, FET's co-author, sells that in TiTiTo
   (forum topic 4298), so it is Ian's choice.

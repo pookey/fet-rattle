@@ -67,7 +67,8 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
     title: "Timetables",
     items: [
       "Each teacher's, class's, room's and pupil's week, with clashes marked.",
-      "Print every week, a page each.",
+      "Printed pages that fill the sheet, in the largest text that fits: your school's name, logo and heading, notes on who teaches what, A3 to A5 or US paper, and up to four weeks on a sheet. The published link prints the same way.",
+      "Find a time to meet: choose some teachers, or all those of a subject or class, and see when they are all free. When there is no such time, see which times the fewest would miss, and why.",
       "Publish a read-only link that anyone can open without signing in.",
       "Real dates: give your terms, holidays and lesson times, and see any week of the year with its dates, in the app and on the published link. Timetables of two weeks or more (week A and week B) take turns. FET plans one repeating week and has no dates.",
     ],

@@ -13,6 +13,7 @@ import type { Series } from "../engine/series.js";
 import type { OutputSettings } from "../engine/fetoutput.js";
 import { unpack } from "./disk.js";
 import { followEdit, PupilsRefused, setYearPupils as setYearPupilsIn, type PupilsData } from "../pupils/derive.js";
+import type { PrintSettings } from "../print/settings.js";
 import { summarize, type FetModel } from "../translator/model.js";
 import { readFet } from "../translator/read.js";
 import { writeFet } from "../translator/write.js";
@@ -252,6 +253,24 @@ export function makeData(db: Db) {
       log(s.orgId, s.personId, "org.rename", s.orgId);
     },
 
+    // The logo is part of printing timetables, so whoever may edit them may set it.
+    setLogo(s: Scope, logo: Buffer | null) {
+      const version = logo ? randomBytes(6).toString("hex") : null;
+      db.update(orgs).set({ logo, logoVersion: version }).where(eq(orgs.id, s.orgId)).run();
+      log(s.orgId, s.personId, logo ? "org.logo" : "org.logo.remove", s.orgId);
+      return version;
+    },
+
+    logoVersion(s: Scope) {
+      return db.select({ v: orgs.logoVersion }).from(orgs).where(eq(orgs.id, s.orgId)).get()!.v;
+    },
+
+    getLogo(s: Scope) {
+      const o = db.select({ logo: orgs.logo }).from(orgs).where(eq(orgs.id, s.orgId)).get();
+      if (!o?.logo) throw new HttpError(404, "There is no logo");
+      return o.logo;
+    },
+
     /** Deletes the organisation and everything in it (the database's cascades: timetables, revisions, pupils, jobs and their
      * files, members, invitations). The audit log keeps ids only. */
     deleteOrg(s: Scope) {
@@ -304,10 +323,10 @@ export function makeData(db: Db) {
         .all();
     },
 
-    createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object, calendar: Calendar | null = null) {
+    createTimetable(s: Scope, name: string, source: string, model: FetModel, how: object, kept: { print?: PrintSettings | null; calendar?: Calendar | null } = {}) {
       const id = randomUUID();
       db.transaction((tx) => {
-        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId, calendar }).run();
+        tx.insert(timetables).values({ id, orgId: s.orgId, name, headRevision: 1, source, summary: summarize(model), createdBy: s.personId, print: kept.print ?? null, calendar: kept.calendar ?? null }).run();
         tx.insert(revisions).values({ timetableId: id, number: 1, authorId: s.personId, model, edit: how }).run();
         tx.insert(audit).values({ orgId: s.orgId, personId: s.personId, action: "timetable.create", target: id }).run();
       }, IMMEDIATE);
@@ -414,6 +433,12 @@ export function makeData(db: Db) {
       this.getTimetable(s, id);
       db.update(timetables).set({ name, updatedAt: new Date() }).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();
       log(s.orgId, s.personId, "timetable.rename", id);
+    },
+
+    setPrint(s: Scope, id: string, print: PrintSettings) {
+      this.getTimetable(s, id);
+      db.update(timetables).set({ print }).where(and(eq(timetables.id, id), eq(timetables.orgId, s.orgId))).run();
+      log(s.orgId, s.personId, "timetable.print", id);
     },
 
     deleteTimetable(s: Scope, id: string) {
@@ -564,11 +589,18 @@ export function makeData(db: Db) {
     getPublished(link: string) {
       const t = db.select().from(timetables).where(eq(timetables.publishedLink, link)).get();
       if (!t || !t.publishedJobId) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
-      const o = db.select({ name: orgs.name, suspendedAt: orgs.suspendedAt }).from(orgs).where(eq(orgs.id, t.orgId)).get();
+      const o = db.select({ name: orgs.name, suspendedAt: orgs.suspendedAt, logoVersion: orgs.logoVersion }).from(orgs).where(eq(orgs.id, t.orgId)).get();
       const j = db.select({ revision: jobs.revision, result: jobs.result, finishedAt: jobs.finishedAt }).from(jobs).where(and(eq(jobs.id, t.publishedJobId), eq(jobs.orgId, t.orgId))).get();
       if (!o || o.suspendedAt || !j) throw new HttpError(404, "This link doesn't show a timetable, or no longer does");
       const r = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, t.id), eq(revisions.number, j.revision))).get()!;
-      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
+      return { org: o.name, name: t.name, publishedAt: t.publishedAt!, calendar: t.calendar, print: t.print, logo: t.print?.logo === false ? null : o.logoVersion, madeAt: j.finishedAt, model: withChosen(r.model as FetModel, j.result), placements: (j.result as { placements: unknown[] }).placements };
+    },
+
+    /** The logo a published timetable prints with, if it does. */
+    getPublishedLogo(link: string) {
+      const row = db.select({ logo: orgs.logo, print: timetables.print, suspendedAt: orgs.suspendedAt }).from(timetables).innerJoin(orgs, eq(orgs.id, timetables.orgId)).where(eq(timetables.publishedLink, link)).get();
+      if (!row?.logo || row.suspendedAt || row.print?.logo === false) throw new HttpError(404, "There is no logo");
+      return row.logo;
     },
 
     countJobsAhead(createdAt: Date) {
