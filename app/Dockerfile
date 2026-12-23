@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 # The FET web app: the API, the worker and the FET 7.14.1 command-line engine (fet-cl), in one image. The engine is there three
-# times, for the user to choose from (app/src/engine/engines.ts): as published, with speed patches, and with another search.
+# times, for the user to choose from (app/src/engine/engines.ts): as published, with speed patches, and with another search. A fourth,
+# whose search is written in Rattle, is only offered when turned on.
 # Build from the repository's root folder:  docker build -f app/Dockerfile .   (compose.yaml does this for you)
 # Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 
@@ -46,6 +47,16 @@ RUN sh /src/oracle/bench/build.sh patched-clang-pgo-lto && cp /src/oracle/work/b
 COPY patches/fet-7.14.1-search /src/patches/fet-7.14.1-search
 RUN sh /src/oracle/bench/build.sh search-clang-pgo-lto && cp /src/oracle/work/bench/bin/search-clang-pgo-lto/fet-cl /fet-cl-search && rm -rf /tmp/*
 
+# ---- FET's program with the search left to the port in Rattle, which is a program of its own (oracle/engine/README.md). That one is in the
+# repository, compiled and proved, since its compiler takes four to six hours to build. It only runs on x86-64.
+FROM engine-build AS engine-rattle
+RUN apt-get install -y --no-install-recommends python3 xz-utils || (apt-get update && apt-get install -y --no-install-recommends python3 xz-utils)
+COPY oracle/trial/trial.inc /oracle/trial/
+COPY oracle/engine /oracle/engine
+RUN python3 /oracle/engine/patch.py /fet/src && cmake --build /b --parallel \
+ && find /b -name fet-cl -type f -exec cp {} /fet-cl-rattle \; \
+ && xz -dc /oracle/engine/fet-rattle-search.xz > /fet-rattle-search && cd / && sha256sum -c /oracle/engine/SHA256SUMS && chmod 755 /fet-rattle-search
+
 # ---- for tests only: the original engine with a small main() that reads and writes .fet files (tools/schema/reference)
 FROM engine-build AS readwrite-build
 COPY tools/schema/reference/driver.cpp /fet/src/cl/driver.cpp
@@ -87,6 +98,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends nodejs python3 
  && useradd --create-home --uid 10001 fet && mkdir -p /data && chown fet:fet /data
 COPY --from=engine-fast /fet-cl /fet-cl-search /usr/local/bin/
 COPY --from=engine-build /fet-cl /usr/local/bin/fet-cl-original
+COPY --from=engine-rattle /fet-cl-rattle /fet-rattle-search /usr/local/bin/
 COPY --from=translations /qm /usr/local/share/fet/translations
 COPY --from=fet-source /fet/examples /opt/fet/examples
 COPY --from=fet-source /fet/COPYING /opt/fet/COPYING

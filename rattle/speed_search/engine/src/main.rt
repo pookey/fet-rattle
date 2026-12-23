@@ -1,0 +1,136 @@
+//! The search for the app:  engine DUMP original|learning
+//!
+//! `oracle/engine/rattle.inc` starts it from FET's own program, which reads the school before and writes the files after, and stops it when the time is
+//! over or somebody asks. So it writes how far it is while it goes, a line for each thing:
+//! - `best COUNT SEATS`: more activities have a slot than ever before. Only the activities that sit elsewhere than in the last such line.
+//! - `now SEATS` and `hard ACTIVITIES`: about once a second, all activities as they are now, and those placed before the last one that had no slot, with that one.
+//! - and last `done STATE` with the state of the random numbers, `none ACTIVITY` if that one has no slot, or `failed REASON`.
+//! A seat is ACTIVITY SLOT ROOM COUNT REAL_ROOMS, where the slot and the room are -1 if there is none.
+//!
+//! Part of a port of FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0.
+
+use generate_input::{Numbers, Problem, Stop};
+use rng::Rng;
+use speed_search::{Failure, Finished, Search, Searching};
+use std::env;
+use std::fs;
+use std::io;
+use std::io::Write;
+use std::time::Instant;
+
+/// `MAX_RETRIES_FOR_AN_ACTIVITY_AT_LEVEL_0` in `src/engine/generate.cpp`
+const TRIES: usize = 2_000_000_000;
+const SECOND: u128 = 1_000_000_000;
+
+#[unconfined]
+fn main() {
+    let mut arguments = env::args().skip(1);
+    let (Some(path), Some(search)) = (arguments.next(), arguments.next()) else {
+        fail("usage: engine DUMP original|learning")
+    };
+    let search = if search.as_str() == "learning" { Search::Learning } else { Search::Original };
+    let Ok(data) = fs::read(&path) else {
+        fail("the school can't be read")
+    };
+    let Ok(problem) = Problem::read(&mut Numbers::new(data)) else {
+        fail("the school isn't as expected")
+    };
+    let Ok(mut random) = Rng::new(problem.seeds) else {
+        fail("bad seeds")
+    };
+    match run(&problem, &mut random, search) {
+        Ok(()) => {
+            let state = random.state();
+            say(&format!("done {} {} {} {} {} {}\n", state.s10, state.s11, state.s12, state.s20, state.s21, state.s22));
+        }
+        Err(Failure::Stopped(Stop::NoTime(act))) => say(&format!("none {}\n", act)),
+        Err(failure) => fail(&reason(failure)),
+    }
+}
+
+/// Searches until every activity has a slot.
+#[unconfined]
+fn run(problem: &Problem, random: &mut Rng, search: Search) -> Result<(), Failure> {
+    let mut searching = Searching::new(problem, TRIES, search)?;
+    let mut best = searching.solution(problem)?;
+    let mut most = 0;
+    let mut told: Option<Instant> = None;
+    while searching.count() < problem.sizes.acts {
+        let before = searching.count();
+        let due = match &told {
+            None => true,
+            Some(at) => at.elapsed().as_nanos() >= SECOND,
+        };
+        // The order changes when an activity has no slot, and the original lists the one from before.
+        let order = if due { searching.order() } else { Vec::new() };
+        searching.step(problem, random)?;
+        if searching.count() > most {
+            most = searching.count();
+            let found = searching.solution(problem)?;
+            say(&format!("best {}{}\n", most, seats(problem, &found, Some(&best))));
+            best = found;
+        } else if due && searching.count() <= before {
+            let mut line = String::from("hard");
+            for act in order.iter().take(before.saturating_add(1)) {
+                line.push_str(&format!(" {}", act));
+            }
+            say(&format!("{}\nnow{}\n", line, seats(problem, &searching.solution(problem)?, None)));
+            told = Some(Instant::now());
+        }
+    }
+    Ok(())
+}
+
+/// All activities, or those that sit elsewhere than before.
+#[unconfined]
+fn seats(problem: &Problem, found: &Finished, before: Option<&Finished>) -> String {
+    let mut line = String::new();
+    for act in 0..problem.sizes.acts {
+        let Some((slot, room, own)) = seat(found, act) else {
+            continue;
+        };
+        if let Some(old) = before {
+            if let Some((old_slot, old_room, old_own)) = seat(old, act) {
+                if old_slot == slot && old_room == room && old_own == own {
+                    continue;
+                }
+            }
+        }
+        line.push_str(&format!(" {} {} {} {}", act, or_none(slot, problem.sizes.slots), or_none(room, problem.extra.rooms.count), own.len()));
+        for real in own {
+            line.push_str(&format!(" {}", real));
+        }
+    }
+    line
+}
+
+fn seat(found: &Finished, act: usize) -> Option<(usize, usize, &Vec<usize>)> {
+    Some((*found.slots.get(act)?, *found.rooms.get(act)?, found.reals.get(act)?))
+}
+
+fn or_none(value: usize, limit: usize) -> String {
+    if value < limit { format!("{}", value) } else { String::from("-1") }
+}
+
+fn reason(failure: Failure) -> String {
+    match failure {
+        Failure::NotSupported => String::from("not supported yet: more than 63 days, or hours in a day"),
+        Failure::Stopped(Stop::Internal(test)) => format!("internal error {}", test),
+        Failure::Stopped(Stop::TooLarge) => String::from("the school is too large"),
+        Failure::Stopped(_) => String::from("the search stopped"),
+    }
+}
+
+/// Ends when nobody listens any more.
+#[unconfined]
+fn say(text: &str) {
+    if io::stdout().write_all(text.as_bytes()).is_err() {
+        std::process::exit(1);
+    }
+}
+
+#[unconfined]
+fn fail(why: &str) -> ! {
+    say(&format!("failed {}\n", why));
+    std::process::exit(1);
+}

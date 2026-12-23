@@ -6,6 +6,7 @@ import path from "node:path";
 import { openDb } from "../src/db/client.js";
 import { jobFiles, jobs } from "../src/db/schema.js";
 import { DEFAULT_ENGINE, ENGINE_IDS, ENGINES, engineName } from "../src/engine/engines.js";
+import { canRunRattle, offeredEngines } from "../src/engine/available.js";
 import { engineBinary, generate, seedProblem } from "../src/engine/fetcl.js";
 import { makeApp } from "../src/server/app.js";
 import { makeData } from "../src/server/data.js";
@@ -71,6 +72,19 @@ describe("engines", () => {
     expect(new Set(ENGINE_IDS.map((id) => engineBinary(id, "/x/fet-cl"))).size).toBe(ENGINE_IDS.length);
     expect(engineName(undefined)).toBeNull();
   });
+  it("offers the experimental one only where it is turned on, there, and can run", () => {
+    const intel = "processor : 0\nflags\t\t: fpu sse2 fma bmi1 avx2 bmi2\n";
+    expect(canRunRattle("x64", intel)).toBe(true);
+    expect(canRunRattle("arm64", intel)).toBe(false);
+    expect(canRunRattle("x64", intel.replace(" avx2", ""))).toBe(false);
+    expect(canRunRattle("x64", "")).toBe(false);
+    expect(offeredEngines(false)).toEqual(["faster", "original", "search"]);
+    const old = process.env.FET_CL;
+    process.env.FET_CL = "/nowhere/fet-cl";
+    expect(offeredEngines(true)).not.toContain("rattle");
+    if (old === undefined) delete process.env.FET_CL;
+    else process.env.FET_CL = old;
+  });
   it("runs the chosen program, and says so when it isn't there", async () => {
     const dir = mkdtempSync(path.join(os.tmpdir(), "engine-test-"));
     const old = process.env.FET_CL;
@@ -115,6 +129,7 @@ describe("jobs", () => {
     const { id } = await first.json();
     const engineOf = (job: string) => (db.select().from(jobs).where(eq(jobs.id, job)).get()!.settings as { engine?: string }).engine;
     expect(engineOf(id)).toBe(DEFAULT_ENGINE);
+    expect((await start(await upload(), { engine: "rattle" })).status).toBe(422); // not turned on
     expect((await start(await upload(), { engine: "/bin/sh" })).status).toBe(400);
     expect((await start(t1)).status).toBe(409);
     const max = config.maxActiveJobsPerOrg;

@@ -57,6 +57,8 @@ export interface AppConfig {
   /** The most timetables one series may have, and how many of its best keep all of FET's files (src/server/config.ts). */
   maxSeries?: number;
   seriesKeepFiles?: number;
+  /** The engines this installation offers (src/engine/available.ts). */
+  engines?: EngineId[];
 }
 
 

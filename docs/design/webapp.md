@@ -42,7 +42,7 @@ Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0
 | Database | SQLite, through an ORM that also speaks Postgres (Drizzle), so the database can be changed later without rewriting queries. It holds the data model, the history, the job queue and the audit log. One file, nothing always on, so the trial costs nothing while idle |
 | `worker` | Takes jobs from the queue. Writes the timetable as a `.fet` file, runs the engine in a container with no network and a CPU and time limit, and reads the results back |
 | Translator | A TypeScript library: `.fet` to data model and back, and FET's result files to placements. Driven by `tools/schema/schema.json` and `reading.json`, which already describe every constraint type's XML |
-| Engine | Today: `fet-cl` 7.14.1, in three builds that the user chooses from for each generation (`app/README.md`, "Engines"). The default has the speed patches of `patches/fet-7.14.1`, which leave its results the same. Later: the Rattle port's binaries, behind the same interface |
+| Engine | Today: `fet-cl` 7.14.1, in three builds that the user chooses from for each generation (`app/README.md`, "Engines"). The default has the speed patches of `patches/fet-7.14.1`, which leave its results the same. A fourth, off by default, leaves the search to the Rattle port (`oracle/engine/README.md`) |
 
 ## The translator, and how it is tested
 - `.fet` to model and back, from `schema.json` and `reading.json`. `tools/schema/model.py` already does this in Python and writes the

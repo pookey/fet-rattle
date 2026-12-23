@@ -29,7 +29,8 @@ from Rattle.speed_search.crate.given use
     swap-find_clashes-given,
     swap-find_fallback-given,
     swap-make_room-given,
-    run-search_all-given,
+    run-impl-Searching-order-given,
+    run-generate-given,
     run-new_levels-given,
     run-finish-given,
     run-impl-Run-start-given,
@@ -138,10 +139,11 @@ swap-make_room = record {
   loop-i-3 = λ now. (now.b.old.sizes ≡ now.args.b.old.sizes) × (now.work.old.sizes ≡ now.args.work.old.sizes);
 }
 
-abbrev pub run-search_all {𝓁} : run-search_all-given {𝓁, _}
-run-search_all = record {
-  loop-next = λ now. (now.b.sizes ≡ now.args.p.now.sizes) × (now.work.sizes ≡ now.args.p.now.sizes) × (now.run.sizes ≡ now.args.p.now.sizes);
-}
+abbrev pub run-generate {𝓁} : run-generate-given {𝓁, _}
+run-generate = record { loop-searching = λ now. ⊤; }
+
+abbrev pub run-impl-Searching-order {𝓁} : run-impl-Searching-order-given {𝓁, _}
+run-impl-Searching-order = record { loop-i = λ now. ⊤; }
 
 abbrev pub run-new_levels {𝓁} : run-new_levels-given {𝓁, _}
 run-new_levels = record {

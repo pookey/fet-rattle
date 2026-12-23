@@ -16,20 +16,25 @@ Sign in with any name and email (the development sign-in: only for trying it on 
 
 - Stop it: `docker compose down`. The data stays in the Docker volume `timetabler_data`; `docker compose down -v` deletes it.
 - Another port: `PORT=8090 docker compose up -d`. More CPU for generating: `WORKER_CPUS=4 docker compose up -d`.
-- Each generation can use one of three engines, chosen on the Generate page: see "Engines" below.
+- Each generation can use one of three engines (a fourth can be turned on), chosen on the Generate page: see "Engines" below.
 - To show where the source is (AGPL section 13), set `FET_SOURCE_URL` to the repository's address.
 
 ## Engines
 
-All three are FET 7.14.1's command-line program, and check every rule with FET's own code. A timetable shows which one made it.
+The first three are FET 7.14.1's command-line program, and check every rule with FET's own code. A timetable shows which one made it.
 
 | On the page | Program | What it is |
 |---|---|---|
 | Faster FET (the default) | `fet-cl` | With `patches/fet-7.14.1`: the same timetables as the original for the same seeds, about 2.4 times as fast (`docs/status/fet-build.md`) |
 | Original FET | `fet-cl-original` | As published, with FET's own build options |
 | New search | `fet-cl-search` | Also with `patches/fet-7.14.1-search`: about 6.4 times as fast as the default in our tests, with other timetables (`docs/status/fet-search.md`) |
+| Rattle search (experimental, off) | `fet-cl-rattle` | FET's program with the search done by `fet-rattle-search`, our port in Rattle: the same timetables as New search, usually a little faster (`docs/status/rattle-engine.md`) |
 
 They stand side by side in `/usr/local/bin`. `FET_CL` gives the default one's path, and the others are looked for beside it.
+
+The fourth is only offered with `FET_RATTLE_ENGINE=true`, and only on an x86-64 processor with AVX2 (not on a Mac with an Apple chip). It is off because Rattle's
+makers call it a research preview, not security audited, and say it shouldn't be used for production. The proofs say that the search never crashes, not that its
+timetables are right; that rests on our comparisons with New search.
 
 ## Signing in
 

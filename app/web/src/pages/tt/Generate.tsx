@@ -64,7 +64,9 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   });
   // The engine this timetable last used, until another is picked. None while that is still loading, so that a quick click can't start the wrong one.
   const [picked, setPicked] = useState<EngineId | null>(null);
-  const engine = picked ?? (jobs.isPending ? null : (jobs.data?.[0]?.settings.engine ?? DEFAULT_ENGINE));
+  const offered = ENGINES.filter((e) => config.data?.engines?.includes(e.id) ?? !e.optional);
+  const lastUsed = jobs.data?.[0]?.settings.engine;
+  const engine = picked ?? (jobs.isPending || config.isPending ? null : offered.some((e) => e.id === lastUsed) ? lastUsed! : DEFAULT_ENGINE);
   // FET's settings for its files: as this timetable last used them, or as last saved in this browser, until changed here.
   const [pickedOutput, setPickedOutput] = useState<OutputSettings | null>(null);
   const output = pickedOutput ?? (jobs.data?.length ? (jobs.data[0].settings.output ?? {}) : lastOutput());
@@ -110,8 +112,8 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
           </fieldset>
           <fieldset className="mt-4" disabled={!canEdit}>
             <legend className="label">Engine</legend>
-            <div className="grid gap-2 lg:grid-cols-3">
-              {ENGINES.map((e) => (
+            <div className={clsx("grid gap-2", offered.length === 3 ? "lg:grid-cols-3" : "lg:grid-cols-2")}>
+              {offered.map((e) => (
                 <label
                   key={e.id}
                   className={clsx(
