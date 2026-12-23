@@ -191,6 +191,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U19 (`docs/status/U19.md`): one constraint for several teachers or students sets (edit addConstraintForEach), from FET's forum.
 - U20 (`docs/status/U20.md`): teachers' unavailable times marked "can't" or "would rather not" with reasons (src/edit/unavailable.ts), from FET's forum.
 - Term dates (`docs/status/term-dates.md`): terms, holidays and lesson times, and any week shown by date (src/calendar/calendar.ts), from FET's forum.
+- Printed pages (`docs/status/printing.md`): full sheets with the school's name, logo and notes (web/src/components/PrintedWeeks.tsx), from FET's forum.
 - Meeting finder (`docs/status/meeting-finder.md`): when chosen teachers are all free (src/edit/meeting.ts), from FET's forum.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.

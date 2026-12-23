@@ -203,7 +203,7 @@ export function GridPage() {
         <button type="button" className="btn-secondary" onClick={() => setCsv(true)}>
           <FileSpreadsheet className="size-4" /> CSV
         </button>
-        <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view })}`} relative="path">
+        <Link className="btn-secondary" to={`../print?${new URLSearchParams({ ...(jobId ? { job: jobId } : {}), view: view === "pupils" ? "students" : view, ...(dated && week ? { week } : {}) })}`} relative="path">
           <Printer className="size-4" /> Print all
         </Link>
       </div>

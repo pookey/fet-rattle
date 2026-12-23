@@ -12,6 +12,7 @@ export const CHANGES: { date: string; what: Change[] }[] = [
     date: "2026-12-23",
     what: [
       { text: "New: a button that fills in dates in the window for the days of the week", to: "dates" },
+      { text: "New: common questions from the forum, answered in plain words, as a page FET could use", to: "pick" },
       { text: "New: a crash in FET 7.14.1 in the Mornings-Afternoons mode, with a correction and test files", to: "two-consecutive" },
       { text: "New: a list to pick from, with patches that go on FET 7.14.1 one by one", to: "pick" },
       { text: "New: what we learned from writing FET's search in another language", to: "rattle" },

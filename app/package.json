@@ -83,6 +83,7 @@
     "check:several-browser": "tsx e2e/several.ts",
     "check:dates-browser": "tsx e2e/dates.ts",
     "check:wishes-browser": "tsx e2e/wishes.ts",
+    "check:print-browser": "tsx e2e/print.ts",
     "check:split-browser": "tsx e2e/splitquestion.ts",
     "check:csv-browser": "tsx e2e/csv.ts",
     "check:csv-import-browser": "tsx e2e/importcsv.ts",
@@ -95,6 +96,8 @@
     "check:w6": "tsx scripts/w6-check.ts",
     "check:w6-browser": "tsx e2e/w6.ts",
     "check:possible-browser": "tsx e2e/possible.ts",
+    "guide:fet": "tsx scripts/guide-fet.ts",
+    "check:help-browser": "tsx e2e/help.ts",
     "db:generate": "drizzle-kit generate"
   }
 }
