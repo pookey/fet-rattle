@@ -56,6 +56,7 @@ const DONE: { icon: ReactNode; title: string; items: string[] }[] = [
       "FET's settings for those files: HTML level, what each kind of timetable shows, which timetables are written, and the CSV files' format.",
       "Those files in any of FET's 38 languages, with FET's own translations. The app's screens are in English.",
       "Keep a generated timetable, every lesson locked in its place.",
+      "Compare two generated timetables: which lessons moved, changed room or lost their place, for everyone or for one teacher or class. FET has no such comparison.",
       "FET's generate multiple: several timetables one after another, each from its own random start, listed from the fewest soft conflicts to the most.",
     ],
   },

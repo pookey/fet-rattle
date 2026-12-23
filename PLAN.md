@@ -187,6 +187,7 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
 - U15 (`docs/status/U15.md`): FET's settings for its HTML timetables and other files, passed to fet-cl.
 - U16 (`docs/status/U16.md`): FET's questions when adding a split activity (second min days constraint, min half days).
 - U17 (`docs/status/U17.md`): FET's files in its 38 languages (fet-cl --language, its translations built with lrelease); results read back in any of them.
+- U18 (`docs/status/U18.md`): compare two generated timetables (src/edit/movedlessons.ts), from FET's forum.
 - Next: more ease of use (`U1.md`, "Next ideas"), and anything else that still says "not supported yet". W7 (hosting) is parked. The port's work (7b's verdicts, 5c, phase 4) can go on
   beside it, at a slower pace; `certify` is the first part the app will use.
 
