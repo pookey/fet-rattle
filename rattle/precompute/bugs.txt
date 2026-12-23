@@ -20,7 +20,7 @@ src/front.rt | add(&mut s, &lines[i]); | add(&mut s, &lines[i + 1]);
 src/dump.rt | item(out, weight(w)?); | item(out, w as u64);
 
 # Min hours daily.
-src/order.rt | let (Some(&max), Some(&w)) = (max_days.max.get(t), max_days.weight.get(t)) else { return Err(Stop::Internal(611)) }; | let (max, w) = (max_days.max[t], max_days.weight[t]);
+src/order.rt | let (Some(&max), Some(&w), Some(&most)) = (max_days.max.get(t), max_days.weight.get(t), real.get(t)) else { return Err(Stop::Internal(611)) }; | let (max, w, most) = (max_days.max[t], max_days.weight[t], real[t]);
 src/order.rt | if max < 0 || (max as u64) > (internal.days as u64) { | if (max as u64) > (internal.days as u64) {
 src/order.rt | .saturating_sub(max as u64).saturating_mul(internal.hours as u64); | .saturating_sub(max as u64) * (internal.hours as u64);
 

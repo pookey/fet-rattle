@@ -20,7 +20,7 @@ mod most;
 mod pairs;
 mod terms;
 
-pub use gaps::keep_early;
+pub use gaps::{Gaps, keep_early, keep_half_gaps};
 pub use terms::keep_term_hours;
 
 use generate_input::chosen as kinds;

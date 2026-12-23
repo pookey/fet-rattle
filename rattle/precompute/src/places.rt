@@ -4,7 +4,7 @@ use model::rules::Rules;
 use precompute_internal::log::Log;
 use precompute_internal::{Internal, Kept as Rule, Stop};
 use precompute_pairs::relations::places as sets_of;
-use precompute_places::{Buildings, Kept, Least, Limits, Off, TagLimit, TeacherRoom, buildings_of, changes, different_rooms, in_room, least, off, per_teacher, same_room, tags};
+use precompute_places::{Buildings, Kept, Least, Limits, Off, TagLimit, TeacherRoom, buildings_of, changes, different_rooms, in_room, least, off, per_teacher, real_changes, same_room, tags};
 use precompute_rooms::Rooms;
 use precompute_slots::{Item, for_rooms};
 use precompute_weeks::Interval;
@@ -26,6 +26,8 @@ pub struct Places {
     buildings: Buildings,
     /// Changes of building of students and teachers, then changes of room.
     changes: Vec<Limits>,
+    /// The same for real days.
+    real_changes: Vec<Limits>,
     /// The constraints about chosen slots of each room.
     slots: Vec<Vec<Item>>,
     kept: Kept,
@@ -47,11 +49,17 @@ pub fn places(rules: &Rules, internal: &Internal, shared: Shared, rooms: &Rooms,
             all.push(changes(internal, of_rooms, teachers, log)?);
         }
     }
+    let (group_rooms, teacher_rooms) = real_changes(internal, true, log)?;
+    let (group_buildings, teacher_buildings) = real_changes(internal, false, log)?;
+    let mut real = Vec::new();
+    for limits in [group_buildings, teacher_buildings, group_rooms, teacher_rooms] {
+        real.push(limits);
+    }
     let kept = per_teacher(internal, rooms.count, log)?;
     let buildings = buildings_of(rules)?;
     let least = least(rules, internal, &buildings, rooms, breaks, log)?;
     let in_room = in_room(internal, log)?;
-    Ok(Places { shared, buildings, changes: all, slots: for_rooms(internal, rooms.count)?, kept, in_room, off: off(internal), least })
+    Ok(Places { shared, buildings, changes: all, real_changes: real, slots: for_rooms(internal, rooms.count)?, kept, in_room, off: off(internal), least })
 }
 
 /// Whether there is any of these constraints, which needs version 13.
@@ -65,14 +73,26 @@ pub fn are_used(internal: &Internal) -> bool {
 }
 
 impl Places {
+    /// Whether there is a limit on changes in a real day.
+    pub fn have_real_changes(&self) -> bool {
+        for limits in &self.real_changes {
+            if limits.are_used() {
+                return true;
+            }
+        }
+        false
+    }
+
     /// For each teacher or subgroup 0 if there is a limit on its changes of building or room, else -1.
     pub fn needed(&self, teachers: bool) -> Vec<i32> {
         let mut out: Vec<i32> = Vec::new();
-        for i in 0..self.changes.len() {
-            if (i % 2 == 1) != teachers {
+        let both = [&self.changes, &self.real_changes];
+        for at in 0..8 {
+            if (at % 2 == 1) != teachers {
                 continue;
             }
-            let needed = self.changes[i].needed();
+            let Some(limits) = both[if at < 4 { 0 } else { 1 }].get(at % 4) else { continue };
+            let needed = limits.needed();
             if out.len() == 0 {
                 out = needed;
             } else {
@@ -84,6 +104,14 @@ impl Places {
             }
         }
         out
+    }
+}
+
+/// The limits on changes in a real day, and the most in some of its hours.
+pub fn write_real_changes(out: &mut Out, p: &Places) {
+    for limits in &p.real_changes {
+        ints(out, &limits.day);
+        write_intervals(out, &limits.within);
     }
 }
 

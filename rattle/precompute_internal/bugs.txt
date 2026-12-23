@@ -31,7 +31,7 @@ src/chosen.rt | let next = first.saturating_add(1); | let next = first - 1;
 src/tagged.rt | let next = first.saturating_add(1); | let next = first - 1;
 # 5m
 src/places.rt | int(c, first.saturating_add(1))? | int(c, first - 1)?
-src/places.rt | What::Interval => (Per::Interval(hour(c, first)?, hour(c, first.saturating_add(1))?), first.saturating_add(2)), | What::Interval => (Per::Interval(hour(c, first)?, hour(c, first - 1)?), first + 2),
+src/places.rt | (hour(c, first)?, hour(c, first.saturating_add(1))?) | (hour(c, first)?, hour(c, first - 1)?)
 # Virtual rooms
 src/real.rt | let number = digits((i as u64).saturating_add(1)); | let number = digits((i as u64 + 1) * rules.rooms.len() as u64);
 src/real.rt | let Some(found) = rules.rooms.get(r) else { return Err(Stop::Internal(832)) }; | let found = &rules.rooms[r];

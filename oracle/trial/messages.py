@@ -899,6 +899,23 @@ def real_tag_cases(c):
         tagged(activity(200 + i, 'T2', 'C2'), 'A0') for i in range(9)), in_halves(full).replace('MaxHoursDaily>', 'MaxHoursDailyRealDays>'), flags=re.S)
 
 
+def real_change_cases(c):
+    """The same for the single gaps of mornings, of afternoons and between them, and for the changes of building or room in a real day."""
+    wide = '<Interval_Start_Day>Morning</Interval_Start_Day><Interval_End_Day>Afternoon</Interval_End_Day>'
+    for name in ('slot-people-4', 'slot-people-weights-4'):
+        halves = in_halves(c[name])
+        halves = re.sub(r'<ConstraintTeachers?MaxSingleEarlyGaps>.*?</ConstraintTeachers?MaxSingleEarlyGaps>', '', halves, flags=re.S)
+        news = [halves.replace('MaxSingleEarlyGaps>', new + '>') for new in (
+            'MaxSingleEarlyMorningGaps', 'MaxSingleEarlyAfternoonGaps', 'MaxSingleGapsBetweenMorningAndAfternoon')]
+        for new, text in zip(('morning', 'afternoon', 'noon'), news):
+            c['last-%s-%s' % (name, new)] = text
+    for what in ('building', 'room'):
+        for w in (100, 95):
+            c['last-%s-day-%d' % (what, w)] = in_halves(c['place-%s-1-%d' % (what, w)]).replace('ChangesPerDay>', 'ChangesPerRealDay>')
+            c['last-%s-within-%d' % (what, w)] = in_halves(c['place-%s-2-%d' % (what, w)]).replace('ChangesPerDayInInterval>', 'ChangesPerRealDayInInterval>').replace(
+                '<Interval_Start_Hour>', wide + '<Interval_Start_Hour>')
+
+
 def kinds_of_halves(halves, acts, many, first, kinds):
     """The limits on mornings, afternoons and real days. Each has a function that writes its fields for a limit, a low limit and one that is often
     possible, and whether it is only for teachers."""
@@ -1101,6 +1118,7 @@ def cases():
     mode_cases(c)
     half_cases(c)
     real_tag_cases(c)
+    real_change_cases(c)
 
     def roomy(space, time=(), of=acts):
         return school(of, [basic_time()] + list(time), space=[basic_space()] + space, rooms=ROOMS)

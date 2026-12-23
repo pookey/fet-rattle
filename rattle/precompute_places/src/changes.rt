@@ -1,5 +1,5 @@
 //! How often teachers and students can change building or room.
-//! Original: `generate_pre.cpp`, `computeMaxBuildingChangesPerWeekForStudents` and the fifteen others with such names (lines 23478 to 24745).
+//! Original: `generate_pre.cpp`, `computeMaxBuildingChangesPerWeekForStudents` and the fifteen others with such names (lines 23300 to 24930).
 
 use crate::warn;
 use model::text::{Text, add, fill, text};
@@ -9,7 +9,7 @@ use precompute_internal::{Internal, Kept, Stop};
 use precompute_limits::FULL;
 use precompute_weeks::{Interval, count, none, places};
 
-/// The limits of each teacher or subgroup, -1 for none.
+/// The limits of each teacher or subgroup, -1 for none. Those for real days are apart: there `day` and `within` are about a real day.
 #[derive(Drop)]
 pub struct Limits {
     pub week: Vec<i32>,
@@ -34,6 +34,8 @@ fn message(c: &Changes) -> Text {
         Per::Week => (b"max ", b" per week"),
         Per::Day => (b"max ", b" per day"),
         Per::Interval(_, _) => (b"max ", b" per day in hourly interval"),
+        Per::RealDay => (b"max ", b" per real day"),
+        Per::RealInterval(_, _) => (b"max ", b" per real day in hourly interval"),
         Per::Gaps => (b"min gaps between ", b""),
     };
     let mut of = text(who);
@@ -67,15 +69,45 @@ impl Limits {
         out
     }
 
+    /// One step of the original.
+    fn add_all(&mut self, internal: &Internal, rooms: bool, teachers: bool, kind: usize, log: &mut Log) -> Result<(), Stop> {
+        let mut ok = true;
+        let n = self.within.len();
+        for used in &internal.space {
+            let Kept::Place(Place::Changes(c)) = &used.kept else { continue };
+            if c.rooms != rooms || c.teachers != teachers || step(c.per) != kind {
+                continue;
+            }
+            if used.weight as i64 != FULL {
+                ok = false;
+                warn(log, message(c));
+            }
+            for &i in &places(&c.who, n) {
+                self.add(i, c)?;
+            }
+        }
+        if ok { Ok(()) } else { Err(Stop::Refused) }
+    }
+
+    /// Whether there is any limit.
+    pub fn are_used(&self) -> bool {
+        for &needed in &self.needed() {
+            if needed >= 0 {
+                return true;
+            }
+        }
+        false
+    }
+
     fn add(&mut self, i: usize, c: &Changes) -> Result<(), Stop> {
         let limits = match c.per {
-            Per::Interval(start, end) => {
+            Per::Interval(start, end) | Per::RealInterval(start, end) => {
                 let Some(list) = self.within.get_mut(i) else { return Err(Stop::Internal(1801)) };
                 add_new(list, Interval { most: c.limit, start, end });
                 return Ok(());
             }
             Per::Week => &mut self.week,
-            Per::Day => &mut self.day,
+            Per::Day | Per::RealDay => &mut self.day,
             Per::Gaps => &mut self.gaps,
         };
         let Some(limit) = limits.get_mut(i) else { return Err(Stop::Internal(1802)) };
@@ -105,31 +137,26 @@ fn step(per: Per) -> usize {
         Per::Day => 1,
         Per::Interval(_, _) => 2,
         Per::Gaps => 3,
+        Per::RealDay => 4,
+        Per::RealInterval(_, _) => 5,
     }
 }
 
 /// Those of buildings or of rooms, for teachers or for students. The original has a step for each kind, and stops after the first with messages.
 pub fn changes(internal: &Internal, rooms: bool, teachers: bool, log: &mut Log) -> Result<Limits, Stop> {
-    let n = count(internal, teachers);
-    let mut out = Limits::none(n);
+    let mut out = Limits::none(count(internal, teachers));
     for kind in 0..4 {
-        let mut ok = true;
-        for used in &internal.space {
-            let Kept::Place(Place::Changes(c)) = &used.kept else { continue };
-            if c.rooms != rooms || c.teachers != teachers || step(c.per) != kind {
-                continue;
-            }
-            if used.weight as i64 != FULL {
-                ok = false;
-                warn(log, message(c));
-            }
-            for &i in &places(&c.who, n) {
-                out.add(i, c)?;
-            }
-        }
-        if !ok {
-            return Err(Stop::Refused);
-        }
+        out.add_all(internal, rooms, teachers, kind, log)?;
     }
     Ok(out)
+}
+
+/// The same for real days, of students and then of teachers. The original looks at the teachers first.
+pub fn real_changes(internal: &Internal, rooms: bool, log: &mut Log) -> Result<(Limits, Limits), Stop> {
+    let (mut students, mut teachers) = (Limits::none(count(internal, false)), Limits::none(count(internal, true)));
+    for kind in 4..6 {
+        teachers.add_all(internal, rooms, true, kind, log)?;
+        students.add_all(internal, rooms, false, kind, log)?;
+    }
+    Ok((students, teachers))
 }

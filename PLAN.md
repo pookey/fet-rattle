@@ -143,7 +143,8 @@ logged) agree on the golden cases and on the app's recorded jobs. A setting per 
   (`docs/status/5h.md`), then 21 types of relations between activities (`docs/status/5i.md`), 22 types of limits per day and week
   (`docs/status/5j.md`), 61 about activity tags and chosen time slots (`docs/status/5k.md`), and the rest of the official mode with virtual rooms
   (`docs/status/5m.md`), and the modes for block planning and for terms (`docs/status/5n.md`): it handles all of FET's examples in these three modes
-  as the original does. The other 136 are in the mode Mornings-Afternoons, whose first five parts are done (`docs/status/5o.md`, `5p.md`, `5q.md`, `5r.md`, `5s.md`).
+  as the original does. The other 136 are in the mode Mornings-Afternoons (`docs/status/5o.md` to `5t.md`), so it now handles all 357 types and every mode, and all 267
+  of FET's examples as the original does. Next: its speed on a quiet machine, against FET and the app's engine.
 - Paused: 7b, the prototype's second slice, which has no
   verdict builds or planted bugs yet and was not rebuilt by the lead (`docs/status/7b.md`, "Not done").
 - W0 and W1 done (`docs/status/W0-W1.md`): the app runs under Docker Compose, imports FET's examples, generates through the worker, and

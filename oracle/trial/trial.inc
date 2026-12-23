@@ -306,6 +306,21 @@ static bool trialHasHalfWeeks(){
 	return false;
 }
 
+// Whether there are limits on single gaps of mornings or afternoons, or on the changes of building or room in a real day.
+static bool trialHasSingle(){
+	for(int i=0; i<gt.rules.nInternalTeachers; i++)
+		if(maxBuildingChangesPerRealDayForTeachersMaxChanges[i]>=0 || maxRoomChangesPerRealDayForTeachersMaxChanges[i]>=0
+		 || maxBuildingChangesPerRealDayInIntervalForTeachersMaxChanges[i].count()+maxRoomChangesPerRealDayInIntervalForTeachersMaxChanges[i].count()>0)
+			return true;
+	for(int i=0; i<gt.rules.nInternalSubgroups; i++)
+		if(subgroupsMaxSingleEarlyMorningGapsMaxGaps[i]>=0 || subgroupsMaxSingleEarlyAfternoonGapsMaxGaps[i]>=0
+		 || subgroupsMaxSingleGapsBetweenMorningAndAfternoonMaxGaps[i]>=0
+		 || maxBuildingChangesPerRealDayForSubgroupsMaxChanges[i]>=0 || maxRoomChangesPerRealDayForSubgroupsMaxChanges[i]>=0
+		 || maxBuildingChangesPerRealDayInIntervalForStudentsMaxChanges[i].count()+maxRoomChangesPerRealDayInIntervalForStudentsMaxChanges[i].count()>0)
+			return true;
+	return false;
+}
+
 // Whether there are early beginnings, or least hours or days, of mornings, afternoons or real days.
 static bool trialHasLeast(){
 	for(int i=0; i<gt.rules.nInternalTeachers; i++)
@@ -526,13 +541,8 @@ static bool trialHasPlaces(){
 	return false;
 }
 
-static void trialChanges(FILE* f, int count, Matrix1D<int>& week, Matrix1D<int>& day, Matrix1D<int>& gaps, Matrix1D<QList<int>>& most, Matrix1D<QList<int>>& start,
- Matrix1D<QList<int>>& end){
-	for(Matrix1D<int>* limits : {&week, &day, &gaps}){
-		for(int p=0; p<count; p++)
-			std::fprintf(f, "%d ", (*limits)[p]);
-		std::fprintf(f, "\n");
-	}
+// How many intervals there are, which of them each person has, and then the most, the first hour and the hour after each.
+static void trialWithin(FILE* f, int count, Matrix1D<QList<int>>& most, Matrix1D<QList<int>>& start, Matrix1D<QList<int>>& end){
 	int next=0;
 	QList<QList<int>> of;
 	for(int p=0; p<count; p++){
@@ -550,6 +560,16 @@ static void trialChanges(FILE* f, int count, Matrix1D<int>& week, Matrix1D<int>&
 				std::fprintf(f, "%d ", x);
 		std::fprintf(f, "\n");
 	}
+}
+
+static void trialChanges(FILE* f, int count, Matrix1D<int>& week, Matrix1D<int>& day, Matrix1D<int>& gaps, Matrix1D<QList<int>>& most, Matrix1D<QList<int>>& start,
+ Matrix1D<QList<int>>& end){
+	for(Matrix1D<int>* limits : {&week, &day, &gaps}){
+		for(int p=0; p<count; p++)
+			std::fprintf(f, "%d ", (*limits)[p]);
+		std::fprintf(f, "\n");
+	}
+	trialWithin(f, count, most, start, end);
 }
 
 // How many sets of activities there are, the sets, and for each activity those that it is in.
@@ -981,7 +1001,12 @@ static void trialDump(Generate& gen){
 		 && c->type!=CONSTRAINT_STUDENTS_SET_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_SET_MIN_AFTERNOONS_PER_WEEK
 		 && c->type!=CONSTRAINT_STUDENTS_MORNINGS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR && c->type!=CONSTRAINT_STUDENTS_AFTERNOONS_EARLY_MAX_BEGINNINGS_AT_SECOND_HOUR
 		 && c->type!=CONSTRAINT_STUDENTS_MIN_HOURS_PER_MORNING && c->type!=CONSTRAINT_STUDENTS_MIN_HOURS_PER_AFTERNOON
-		 && c->type!=CONSTRAINT_STUDENTS_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MIN_AFTERNOONS_PER_WEEK)
+		 && c->type!=CONSTRAINT_STUDENTS_MIN_MORNINGS_PER_WEEK && c->type!=CONSTRAINT_STUDENTS_MIN_AFTERNOONS_PER_WEEK
+		 // Since 5t: the single gaps of mornings and afternoons, only in version 19.
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_SINGLE_EARLY_MORNING_GAPS && c->type!=CONSTRAINT_STUDENTS_MAX_SINGLE_EARLY_MORNING_GAPS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_SINGLE_EARLY_AFTERNOON_GAPS && c->type!=CONSTRAINT_STUDENTS_MAX_SINGLE_EARLY_AFTERNOON_GAPS
+		 && c->type!=CONSTRAINT_STUDENTS_SET_MAX_SINGLE_GAPS_BETWEEN_MORNING_AND_AFTERNOON
+		 && c->type!=CONSTRAINT_STUDENTS_MAX_SINGLE_GAPS_BETWEEN_MORNING_AND_AFTERNOON)
 			trialRefuse("a time constraint");
 	// Since 5m: all space constraints, of which the real days only exist in the other modes.
 	int n=r.nInternalActivities;
@@ -1075,7 +1100,9 @@ static void trialDump(Generate& gen){
 	// Version 16 is version 15 and then the limits that only the mode for mornings and afternoons has.
 	// Version 17 is version 16 and then the limits on real days, and on afternoons for their gaps and hours.
 	// Version 18 is version 17 and then early beginnings and the least hours and days of mornings, afternoons and real days.
-	bool least=r.mode==MORNINGS_AFTERNOONS && trialHasLeast();
+	// Version 19 is version 18 and then the single gaps of mornings and afternoons and the changes of building or room in real days.
+	bool single=r.mode==MORNINGS_AFTERNOONS && trialHasSingle();
+	bool least=single || (r.mode==MORNINGS_AFTERNOONS && trialHasLeast());
 	bool byRealDay=least || (r.mode==MORNINGS_AFTERNOONS && trialHasRealDays());
 	bool halved=byRealDay || (r.mode==MORNINGS_AFTERNOONS && trialHasHalfWeeks());
 	bool moded=r.mode!=OFFICIAL;
@@ -1104,7 +1131,7 @@ static void trialDump(Generate& gen){
 	FILE* f=std::fopen(path, "w");
 	if(f==nullptr)
 		trialRefuse("can't write the file");
-	std::fprintf(f, "%d\n%d %d %d %d %d\n", least ? 18 : byRealDay ? 17 : halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
+	std::fprintf(f, "%d\n%d %d %d %d %d\n", single ? 19 : least ? 18 : byRealDay ? 17 : halved ? 16 : moded ? 15 : real ? 14 : places ? 13 : chosen ? 12 : tags ? 11 : weeks ? 10 : relations ? 9 : ends ? 8 : more ? 7 : rooms ? 6 : linked ? 5 : studentsDays ? 4 : counted ? 3 : 2, r.nDaysPerWeek, r.nHoursPerDay, n, r.nInternalTeachers, r.nInternalSubgroups);
 	std::fprintf(f, "%lld %lld %lld %lld %lld %lld\n", (long long)gen.rng.s10, (long long)gen.rng.s11, (long long)gen.rng.s12,
 	 (long long)gen.rng.s20, (long long)gen.rng.s21, (long long)gen.rng.s22);
 	// Each column is written whole. A list is its length and then its numbers.
@@ -1619,6 +1646,25 @@ static void trialDump(Generate& gen){
 		column(subgroups, nullptr);
 		column(subgroups, &subgroupsMinMorningsPerWeekMinMornings);
 		column(subgroups, &subgroupsMinAfternoonsPerWeekMinAfternoons);
+	}
+	if(single){
+		// The single gaps of mornings, of afternoons and between them, and the changes in a real day, for subgroups and for teachers.
+		int teachers=r.nInternalTeachers, subgroups=r.nInternalSubgroups;
+		column(subgroups, &subgroupsMaxSingleEarlyMorningGapsMaxGaps);
+		column(subgroups, &subgroupsMaxSingleEarlyAfternoonGapsMaxGaps);
+		column(subgroups, &subgroupsMaxSingleGapsBetweenMorningAndAfternoonMaxGaps);
+		column(subgroups, &maxBuildingChangesPerRealDayForSubgroupsMaxChanges);
+		trialWithin(f, subgroups, maxBuildingChangesPerRealDayInIntervalForStudentsMaxChanges,
+		 maxBuildingChangesPerRealDayInIntervalForStudentsIntervalStart, maxBuildingChangesPerRealDayInIntervalForStudentsIntervalEnd);
+		column(teachers, &maxBuildingChangesPerRealDayForTeachersMaxChanges);
+		trialWithin(f, teachers, maxBuildingChangesPerRealDayInIntervalForTeachersMaxChanges,
+		 maxBuildingChangesPerRealDayInIntervalForTeachersIntervalStart, maxBuildingChangesPerRealDayInIntervalForTeachersIntervalEnd);
+		column(subgroups, &maxRoomChangesPerRealDayForSubgroupsMaxChanges);
+		trialWithin(f, subgroups, maxRoomChangesPerRealDayInIntervalForStudentsMaxChanges,
+		 maxRoomChangesPerRealDayInIntervalForStudentsIntervalStart, maxRoomChangesPerRealDayInIntervalForStudentsIntervalEnd);
+		column(teachers, &maxRoomChangesPerRealDayForTeachersMaxChanges);
+		trialWithin(f, teachers, maxRoomChangesPerRealDayInIntervalForTeachersMaxChanges,
+		 maxRoomChangesPerRealDayInIntervalForTeachersIntervalStart, maxRoomChangesPerRealDayInIntervalForTeachersIntervalEnd);
 	}
 	std::fclose(f);
 }

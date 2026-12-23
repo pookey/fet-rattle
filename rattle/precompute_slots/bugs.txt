@@ -7,3 +7,5 @@ src/table.rt | let Some(limit) = out.get_mut(i) else { return Err(Stop::Internal
 src/table.rt | let Some(own) = out.of.get_mut(a) else { return Err(Stop::Internal(1712)) }; | let own = &mut out.of[a];
 src/table.rt | let Some(own) = lists.get_mut(i) else { return Err(Stop::Internal(1715)) }; | let own = &mut lists[i];
 src/table.rt | let Some(list) = numbers.get(i) else { return Err(Stop::Internal(1717)) }; | let list = &numbers[i];
+# 5t
+src/table.rt | if limits[i] >= 0 && let Some(own) = out.get_mut(i) {\n                        *own = 0; | if limits[i] >= 0 {\n                        out[i] = 0;

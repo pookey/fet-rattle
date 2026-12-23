@@ -27,3 +27,7 @@ src/changes.rt | acts: Row::empty(p.sizes.acts + 1) | acts: Row::empty(p.sizes.a
 # 5s
 src/tags.rt | tags.time.get(k) == time && tags.label.get(k, t.act) | tags.time.get(k + 1) == time && tags.label.get(k, t.act)
 src/tags.rt | let morning = t.day - t.day % 2; | let morning = t.day - 1;
+# 5t
+src/changes.rt | let morning = t.day - t.day % 2;\n    if morning + 1 >= p.sizes.days {\n        return Err(Stop::Internal(73));\n    }\n | let morning = t.day - t.day % 2;\n
+src/changes.rt | limits, who, p.sizes.teachers + who)? { | limits, p.sizes.teachers + who, p.sizes.teachers + who)? {
+src/changes.rt | let limits = if buildings { &all.teacher_buildings } | let limits = if buildings { &all.group_buildings }

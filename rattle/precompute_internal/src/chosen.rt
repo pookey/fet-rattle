@@ -25,6 +25,10 @@ pub enum Rule {
     /// At most so many single gaps in the slots, or at the start of the days.
     SingleGaps,
     EarlyGaps,
+    /// The same at the start of the mornings or of the afternoons, or between a morning and its afternoon.
+    MorningGaps,
+    AfternoonGaps,
+    NoonGaps,
     /// At most so many of the activities at the same time, or in the slots so many of them used, tags or students.
     MaxTogether,
     MaxSlots,
@@ -82,7 +86,7 @@ enum Who {
     Rooms,
 }
 
-const TYPES: [(&[u8], Who, Rule); 40] = [
+const TYPES: [(&[u8], Who, Rule); 46] = [
     (b"MaxTotalActivitiesFromSetInSelectedTimeSlots", Who::Activities, Rule::MaxTotal),
     (b"ActivitiesMaxInATerm", Who::Activities, Rule::MaxInTerm),
     (b"ActivitiesMinInATerm", Who::Activities, Rule::MinInTerm),
@@ -111,6 +115,12 @@ const TYPES: [(&[u8], Who, Rule); 40] = [
     (b"TeachersMaxSingleEarlyGaps", Who::Teachers, Rule::EarlyGaps),
     (b"StudentsSetMaxSingleEarlyGaps", Who::Set, Rule::EarlyGaps),
     (b"StudentsMaxSingleEarlyGaps", Who::Students, Rule::EarlyGaps),
+    (b"StudentsSetMaxSingleEarlyMorningGaps", Who::Set, Rule::MorningGaps),
+    (b"StudentsMaxSingleEarlyMorningGaps", Who::Students, Rule::MorningGaps),
+    (b"StudentsSetMaxSingleEarlyAfternoonGaps", Who::Set, Rule::AfternoonGaps),
+    (b"StudentsMaxSingleEarlyAfternoonGaps", Who::Students, Rule::AfternoonGaps),
+    (b"StudentsSetMaxSingleGapsBetweenMorningAndAfternoon", Who::Set, Rule::NoonGaps),
+    (b"StudentsMaxSingleGapsBetweenMorningAndAfternoon", Who::Students, Rule::NoonGaps),
     (b"ActivitiesMaxSimultaneousInSelectedTimeSlots", Who::Activities, Rule::MaxTogether),
     (b"ActivitiesOccupyMaxTimeSlotsFromSelection", Who::Activities, Rule::MaxSlots),
     (b"ActivitiesMaxActivityTagsFromSetInSelectedTimeSlots", Who::Activities, Rule::MaxTags),
@@ -200,7 +210,7 @@ pub fn kept(rules: &Rules, known: &Known, internal: &Internal, c: &Constraint, l
     let next = first.saturating_add(1);
     let mut choice = Choice { rule, whose, limit: 0, others: Vec::new(), empty_allowed: false, sets: Vec::new(), tags: Vec::new() };
     let ok = match rule {
-        Rule::EarlyGaps => {
+        Rule::EarlyGaps | Rule::MorningGaps | Rule::AfternoonGaps | Rule::NoonGaps => {
             choice.limit = int(c, first)?;
             true
         }

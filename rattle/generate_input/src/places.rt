@@ -125,7 +125,7 @@ pub struct Places {
 }
 
 impl Changes {
-    fn none(count: usize) -> Changes
+    pub fn none(count: usize) -> Changes
         ensures { result.count ≡ count }
     {
         Changes { count, week: Row::new(count, ANY, NONE), day: Row::new(count, ANY, NONE), gaps: Row::new(count, ANY, NONE), within: Intervals::none(count) }
@@ -139,6 +139,15 @@ impl Changes {
         let gaps = from.limits(count, ANY)?;
         let within = Intervals::read(from, count)?;
         Ok(Changes { count, week, day, gaps, within })
+    }
+
+    /// Only those for a day and in some of its hours.
+    pub fn read_real(from: &mut Numbers, count: usize) -> Result<Changes, ReadError>
+        ensures { (changes : types.places-Changes) → result ≡ Ok changes → changes.count ≡ count }
+    {
+        let day = from.limits(count, ANY)?;
+        let within = Intervals::read(from, count)?;
+        Ok(Changes { count, week: Row::new(count, ANY, NONE), day, gaps: Row::new(count, ANY, NONE), within })
     }
 
     /// Whether the person has any limit.

@@ -22,6 +22,9 @@ pub enum Per {
     Day,
     /// Per day, but only those in the hours from one up to, but not with, another.
     Interval(usize, usize),
+    /// The same for a real day, which is a morning and its afternoon. The hours of the afternoon come after those of the morning.
+    RealDay,
+    RealInterval(usize, usize),
     /// Not how many, but the free hours that each needs.
     Gaps,
 }
@@ -112,18 +115,24 @@ enum What {
     Week,
     Day,
     Interval,
+    RealDay,
+    RealInterval,
     Gaps,
 }
 
 /// The names of the types are one of `WHOSE` and one of these.
-const CHANGES: [(&[u8], What, bool); 8] = [
+const CHANGES: [(&[u8], What, bool); 12] = [
     (b"MaxBuildingChangesPerWeek", What::Week, false),
     (b"MaxBuildingChangesPerDay", What::Day, false),
     (b"MaxBuildingChangesPerDayInInterval", What::Interval, false),
+    (b"MaxBuildingChangesPerRealDay", What::RealDay, false),
+    (b"MaxBuildingChangesPerRealDayInInterval", What::RealInterval, false),
     (b"MinGapsBetweenBuildingChanges", What::Gaps, false),
     (b"MaxRoomChangesPerWeek", What::Week, true),
     (b"MaxRoomChangesPerDay", What::Day, true),
     (b"MaxRoomChangesPerDayInInterval", What::Interval, true),
+    (b"MaxRoomChangesPerRealDay", What::RealDay, true),
+    (b"MaxRoomChangesPerRealDayInInterval", What::RealInterval, true),
     (b"MinGapsBetweenRoomChanges", What::Gaps, true),
 ];
 
@@ -274,7 +283,11 @@ fn kept_changes(
         What::Week => (Per::Week, first),
         What::Day => (Per::Day, first),
         What::Gaps => (Per::Gaps, first),
-        What::Interval => (Per::Interval(hour(c, first)?, hour(c, first.saturating_add(1))?), first.saturating_add(2)),
+        What::RealDay => (Per::RealDay, first),
+        What::Interval | What::RealInterval => {
+            let (start, end) = (hour(c, first)?, hour(c, first.saturating_add(1))?);
+            (if matches!(what, What::Interval) { Per::Interval(start, end) } else { Per::RealInterval(start, end) }, first.saturating_add(2))
+        }
     };
     let mut who = None;
     if one {

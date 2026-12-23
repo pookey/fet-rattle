@@ -28,7 +28,7 @@ impl Slotted {
         ensures { result.sizes ≡ p.now.sizes }
     {
         let chosen = &p.extra.chosen;
-        let (teachers, groups) = (chosen.about_teachers(false), chosen.about_groups(false));
+        let (teachers, groups) = (chosen.about_teachers(false), about_groups(p, false));
         let mut used = Row::empty(2);
         for act in 0..p.sizes.acts {
             let own = has_one(&chosen.of, act) || has_marked(&p.teachers_of, &teachers, act) || has_marked(&p.subgroups_of, &groups, act)
@@ -36,9 +36,22 @@ impl Slotted {
             used.push(flag(own));
         }
         let teacher_singles = singles(p, &p.teachers_of, p.sizes.teachers, &chosen.about_teachers(true));
-        let group_singles = singles(p, &p.subgroups_of, p.sizes.subgroups, &chosen.about_groups(true));
+        let group_singles = singles(p, &p.subgroups_of, p.sizes.subgroups, &about_groups(p, true));
         Slotted { sizes: p.sizes, used, teacher_singles, group_singles }
     }
+}
+
+/// As `Chosen::about_groups`, with the limits on the single gaps of mornings and afternoons.
+fn about_groups(p: &Problem, gaps_only: bool) -> Row
+    ensures { sized.RowOf result p.now.sizes.subgroups 2 }
+{
+    let mut marks = p.extra.chosen.about_groups(gaps_only);
+    for who in 0..p.sizes.subgroups {
+        if p.extra.real_changes.limits_gaps(who) {
+            marks.set(who, 1);
+        }
+    }
+    marks
 }
 
 fn has_term_limit(p: &Problem, act: usize) -> bool

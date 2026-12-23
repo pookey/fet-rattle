@@ -114,6 +114,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for &m in &d.max_days.max {
         counted = counted || m >= 0;
     }
+    // Version 19 is version 18 and then the single gaps of mornings and afternoons and the changes of building or room in real days.
     // Version 18 is version 17 and then early beginnings and the least hours and days of mornings, afternoons and real days.
     // Version 17 is version 16 and then the limits on real days, and on afternoons for their gaps and hours.
     // Version 16 is version 15 and then the limits that only the mode for mornings and afternoons has.
@@ -128,7 +129,8 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     // Version 7 is version 6 and then the gaps per day, the max hours continuously and the activities that follow each other.
     // Version 6 is version 5 and then the rooms. Version 5 is version 4 and then the links between activities. Version 4 is version 3 and then the students' max days per week.
     let min = &d.min_hours;
-    let least = d.teacher_least.are_used(&min.teacher_half, &min.teacher_min) || d.subgroup_least.are_used(&min.subgroup_half, &min.subgroup_min);
+    let single = d.chosen.have_halves() || d.places.have_real_changes();
+    let least = single || d.teacher_least.are_used(&min.teacher_half, &min.teacher_min) || d.subgroup_least.are_used(&min.subgroup_half, &min.subgroup_min);
     let by_real_day = least || d.teacher_real.are_used() || d.subgroup_real.are_used();
     let halved = by_real_day || d.teacher_halves.are_used() || d.subgroup_halves.are_used();
     let moded = halved || mode_number(d.mode) > 0;
@@ -147,7 +149,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
         students_days = students_days || m >= 0;
     }
     counted = counted || students_days;
-    num(&mut out, if least { 18 } else if by_real_day { 17 } else if halved { 16 } else if moded { 15 } else if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
+    num(&mut out, if single { 19 } else if least { 18 } else if by_real_day { 17 } else if halved { 16 } else if moded { 15 } else if real { 14 } else if housed { 13 } else if slotted { 12 } else if tagged { 11 } else if weeks { 10 } else if relations { 9 } else if ends { 8 } else if more { 7 } else if roomy { 6 } else if linked { 5 } else if students_days { 4 } else if counted { 3 } else { 2 });
     end(&mut out);
     let sizes = [d.days, d.hours, internal.activities.len(), d.teachers, d.subgroups];
     for i in 0..5 {
@@ -285,6 +287,10 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     if least {
         write_least(&mut out, &d.teacher_least, &min.teacher_half);
         write_least(&mut out, &d.subgroup_least, &min.subgroup_half);
+    }
+    if single {
+        slots::write_half_gaps(&mut out, &d.chosen);
+        places::write_real_changes(&mut out, &d.places);
     }
     if out.too_large {
         return Err(Stop::Internal(703));

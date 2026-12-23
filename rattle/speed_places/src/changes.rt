@@ -1,5 +1,6 @@
 //! The most changes of room or of building of students and teachers, in a day, in an interval of a day and in the week, and the least hours between
 //! two different rooms or buildings. Original: `checkRoomChanges` (line 5101) and `checkBuildingChanges` (line 4340).
+//! And the most changes in a real day and in an interval of one: `checkRoomChangesPerRealDay` (5650) and `checkBuildingChangesPerRealDay` (5465).
 
 ghost { use Rattle.generate_input.specs as given };
 ghost { use Rattle.speed_board.specs as speed };
@@ -18,13 +19,13 @@ pub fn keep_changes(p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut R
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
     ensures { found.new.bound ≡ found.old.bound }
 {
-    if !keep_kind(p, f, b, gone, found, rng, t, room, false)? {
+    if !keep_kind(p, f, b, gone, found, rng, t, room, false)? || !keep_real_days(p, f, b, gone, found, rng, t, room, false)? {
         return Ok(false);
     }
     if place_of(p, room, true) == NONE {
         return Ok(true);
     }
-    keep_kind(p, f, b, gone, found, rng, t, room, true)
+    Ok(keep_kind(p, f, b, gone, found, rng, t, room, true)? && keep_real_days(p, f, b, gone, found, rng, t, room, true)?)
 }
 
 fn keep_kind(
@@ -60,6 +61,31 @@ fn keep_kind(
     Ok(true)
 }
 
+/// The same for the limits on changes in a real day.
+fn keep_real_days(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, buildings: bool,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (room < p.now.extra.places.rooms) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    let all = &p.extra.real_changes;
+    let limits = if buildings { &all.group_buildings } else { &all.group_rooms };
+    for place in p.subgroups_of.start(t.act)..p.subgroups_of.end(t.act) {
+        let who = p.subgroups_of.get(place);
+        if !keep_real_day(p, f, b, gone, found, rng, t, room, buildings, limits, who, p.sizes.teachers + who)? {
+            return Ok(false);
+        }
+    }
+    let limits = if buildings { &all.teacher_buildings } else { &all.teacher_rooms };
+    for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
+        let who = p.teachers_of.get(place);
+        if !keep_real_day(p, f, b, gone, found, rng, t, room, buildings, limits, who, who)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// The number of a room or of its building, `NONE` for no room or no building.
 fn place_of(p: &Problem, room: usize, buildings: bool) -> usize
     ensures { result < given.any }
@@ -74,7 +100,7 @@ fn place_of(p: &Problem, room: usize, buildings: bool) -> usize
     if places.building.get(room) < places.buildings { places.building.get(room) } else { NONE }
 }
 
-/// Where somebody is, for each hour of a day or of the week, one day after the other.
+/// Where somebody is, for each hour of a day, a real day or the week, one after the other. Each `hours` of them start anew.
 #[derive(Drop)]
 struct Walk {
     hours: usize,
@@ -247,12 +273,8 @@ fn keep_person(
     if !limit(p, b, &mut walk, found, rng, t, 0, p.sizes.hours, limits.day.get(own))? {
         return Ok(false);
     }
-    let within = &limits.within;
-    for place in within.of.start(own)..within.of.end(own) {
-        let k = within.of.get(place);
-        if !limit(p, b, &mut walk, found, rng, t, within.start.get(k), within.end.get(k), within.most.get(k))? {
-            return Ok(false);
-        }
+    if !limit_within(p, b, &mut walk, found, rng, t, limits, own)? {
+        return Ok(false);
     }
     if limits.week.get(own) == NONE {
         return Ok(true);
@@ -262,4 +284,45 @@ fn keep_person(
         week.add_day(p, f, b, gone, found, t, room, buildings, who, day)?;
     }
     limit(p, b, &mut week, found, rng, t, 0, p.sizes.slots, limits.week.get(own))
+}
+
+/// The limits on some hours of a day, or of a real day.
+fn limit_within(
+    p: &Problem, b: &Board, walk: &mut Walk, found: &mut Row, rng: &mut Rng, t: Trial, limits: &Changes, own: usize,
+) -> Result<bool, Stop>
+    requires { (b.now.sizes ≡ p.now.sizes) × (walk.old.acts.bound ≡ p.now.sizes.acts + 1) × (found.old.bound ≡ p.now.sizes.acts) }
+    requires { own < limits.now.count }
+    ensures { (walk.new.acts.bound ≡ walk.old.acts.bound) × (found.new.bound ≡ found.old.bound) }
+{
+    let within = &limits.within;
+    for place in within.of.start(own)..within.of.end(own) {
+        let k = within.of.get(place);
+        if !limit(p, b, walk, found, rng, t, within.start.get(k), within.end.get(k), within.most.get(k))? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The limits of a person on a real day and on some of its hours. A change can be between the morning and the afternoon.
+fn keep_real_day(
+    p: &Problem, f: &Fixed, b: &Board, gone: &Row, found: &mut Row, rng: &mut Rng, t: Trial, room: usize, buildings: bool, limits: &Changes,
+    own: usize, who: usize,
+) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes gone.now found.old t × (own < limits.now.count) × (who < speed.people p.now.sizes) }
+    ensures { found.new.bound ≡ found.old.bound }
+{
+    if !limits.limits(own) {
+        return Ok(true);
+    }
+    let morning = t.day - t.day % 2;
+    if morning + 1 >= p.sizes.days {
+        return Err(Stop::Internal(73));
+    }
+    let mut walk = Walk::new(p);
+    walk.hours = p.sizes.hours.saturating_mul(2);
+    walk.add_day(p, f, b, gone, found, t, room, buildings, who, morning)?;
+    walk.add_day(p, f, b, gone, found, t, room, buildings, who, morning + 1)?;
+    let end = walk.hours;
+    Ok(limit(p, b, &mut walk, found, rng, t, 0, end, limits.day.get(own))? && limit_within(p, b, &mut walk, found, rng, t, limits, own)?)
 }

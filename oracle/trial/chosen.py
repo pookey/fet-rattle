@@ -4,7 +4,7 @@
 KIND is `pair`, `two` (only one of two slots, or of two sets of slots), `sets` (max sets of slots occupied), `gaps` (max single gaps in slots),
 `early` (max single early gaps), `together` (max simultaneous), `slots` (max slots occupied), `tags` (max activity tags), `students` (max total
 number of students), `fill` (min slots occupied) or `least` (min simultaneous). The first five are also for teachers and students. Without it, all
-are added. `free` takes the limits on gaps, hours and days away. Some of these schools have no timetable, which tests the search as well.
+are added. `noons` (max single gaps of mornings, of afternoons and between them) is only for schools with those. `free` takes the limits on gaps, hours and days away. Some of these schools have no timetable, which tests the search as well.
 """
 import re
 import sys
@@ -121,6 +121,17 @@ def early():
     people('MaxSingleEarlyGaps', lambda: number('Max_Single_Gaps', min(days, rnd.choice([0, 0, 1, 2]))))
 
 
+def noons():
+    """Only for a school with mornings and afternoons, and only for students."""
+    for name in ('EarlyMorningGaps', 'EarlyAfternoonGaps', 'GapsBetweenMorningAndAfternoon'):
+        if rnd.random() < 0.8:
+            if rnd.random() < 0.3:
+                s.add('StudentsMaxSingle' + name, '100', number('Max_Single_Gaps', rnd.choice([0, 1, 1, 2, 3])))
+            for who in s.classes:
+                if rnd.random() < 0.6:
+                    s.add('StudentsSetMaxSingle' + name, '100', '<Students>%s</Students>' % who + number('Max_Single_Gaps', rnd.choice([0, 0, 1, 1, 2])))
+
+
 def length(acts):
     return sum(int(a['Duration']) for a in acts)
 
@@ -185,5 +196,5 @@ def tags():
 KINDS = {'pair': pair, 'two': two, 'sets': sets, 'gaps': gaps, 'early': early, 'together': together, 'slots': fewer, 'tags': tags,
          'students': students, 'fill': fill, 'least': least}
 for kind in sys.argv[4:] or list(KINDS):
-    (KINDS.get(kind) or s.free)()
+    (KINDS.get(kind) or {'noons': noons, 'free': s.free}[kind])()
 s.write(sys.argv[2])

@@ -5,7 +5,7 @@ The rooms and space constraints that it had go. Each activity can have a few of 
 KIND is `houses` and `rooms` (changes of building and of room), `different` (max different rooms), `same` (same room if consecutive), `pair`, `two`
 and `sets` (chosen slots of rooms), `tags` (max activity tags in a room), `most` (max activities per teacher in a room), `own` (the same for one
 teacher and room), `off` (when a teacher can't use a room) or `least` (min activities in each building). Without it, all are added. `real_tags`
-is `tags` with limits for real days too, in the mode that has those. `free` takes the limits on gaps, hours and days away, and `pairs` gives some
+is `tags` with limits for real days too, in the mode that has those, and `real_houses` and `real_rooms` are the changes in a real day. `free` takes the limits on gaps, hours and days away, and `pairs` gives some
 activities a second teacher. Some of these schools have no timetable, which tests the search as well.
 """
 import re
@@ -85,6 +85,23 @@ def changes(what):
         people('Min%s' % 'GapsBetween%sChanges' % what, lambda: number('Min_Gaps_Between_%s_Changes' % what, rnd.choice([1, 1, 2])), each)
     if rnd.random() < 0.6:
         people('Max%sChangesPerDayInInterval' % what, lambda: interval() + number(day, rnd.choice([0, 0, 1, 2])), each)
+
+
+def real_changes(what):
+    def interval():
+        a, b = sorted(rnd.sample(range(2 * hours + 1), 2))
+        out = ''
+        for part, at in (('Start', a), ('End', b)):
+            half, hour = ('Morning', at) if at < hours else ('Afternoon', at - hours)
+            out += '<Interval_%s_Day>%s</Interval_%s_Day><Interval_%s_Hour>%s</Interval_%s_Hour>' % (
+                part, half, part, part, s.hours[hour] if hour < hours else '', part)
+        return out
+    day = 'Max_%s_Changes_Per_Day' % what
+    each = rnd.choice([0.2, 0.5])
+    if rnd.random() < 0.7:
+        people('Max%sChangesPerRealDay' % what, lambda: number(day, rnd.choice([0, 1, 1, 2, 3])), each)
+    if rnd.random() < 0.7:
+        people('Max%sChangesPerRealDayInInterval' % what, lambda: interval() + number(day, rnd.choice([0, 0, 1, 2])), each)
 
 
 def groups(name, inner, count, size):
@@ -194,7 +211,8 @@ KINDS = {
     'same': lambda: groups('SameRoomIfConsecutive', lambda: '', 12, (2, 14)),
     'pair': pair, 'two': two, 'sets': sets, 'tags': tagged, 'most': most, 'own': own, 'off': off, 'least': least,
 }
-REAL = {'real_tags': lambda: tagged(('Day', 'RealDay', 'Week'))}
+REAL = {'real_tags': lambda: tagged(('Day', 'RealDay', 'Week')), 'real_houses': lambda: real_changes('Building'),
+        'real_rooms': lambda: real_changes('Room')}
 if 'pairs' in kinds:
     second()
 if 'free' in kinds:
