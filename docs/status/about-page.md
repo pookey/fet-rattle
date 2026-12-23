@@ -19,4 +19,6 @@ downsides. Anyone can read it without signing in.
 - `e2e/public.ts`: opens signed out and signed in, no accessibility faults (axe) in light and dark. No sideways scrolling at 390 pixels.
 - Read against FET 7.14.0's `generate.cpp`: the levels, the call limit, the use of `triedRemovals`, and the limit of two activities a day. `oracle/cpsat/explain.py` was run again on EEBLJ-Diurno.
 
+- 2026-12-23: read again, with the Features page, against everything merged up to PR 74. All fifteen patches that go together were built as one (the README of `fet-7.14.1-features`).
+
 FET's developers haven't reviewed the page.

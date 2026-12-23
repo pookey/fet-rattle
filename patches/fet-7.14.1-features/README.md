@@ -5,7 +5,9 @@ its own pages, and prints from them.
 
     cd fet-7.14.1 && patch -p1 -F0 < PATH/TO/patches/fet-7.14.1-features/NAME.patch
 
-The four go on FET together. They were built and tested one at a time.
+The four go on FET together, in both orders that we tried (by name, and the reverse). Each was built and tested by itself. On 2026-12-23 all four, both patches of `fet-7.14.1-fixes` and the nine of
+`fet-7.14.1` were also applied to one copy (the nine first), and it built without warnings with CMake and Qt 6.12. Its command-line program gave the same timetables
+as FET on 10 examples, all that both solved in 6 seconds out of 17, and didn't crash in 26 runs of `two-consecutive-12-teachers.fet`. The windows weren't tried in that build.
 
 ## `fill-in-dates`
 **Why:** a user asked in the forum how to plan a year in which no two weeks are the same
