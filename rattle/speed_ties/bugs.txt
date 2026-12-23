@@ -26,3 +26,6 @@ src/either.rt | list.insert(other); | list.insert(other + 1);
 # 5n, the modes for block planning and terms
 src/relations.rt | second.saturating_sub(first + p.duration.get(act)) | second - (first + p.duration.get(act))
 src/relations.rt | first.saturating_sub(second + p.duration.get(other)) | first - (second + p.duration.get(other))
+# 5o, the mode for mornings and afternoons
+src/apart.rt | at < p.sizes.slots && count(p | count(p
+src/apart.rt | if at < p.sizes.slots { | if at < p.sizes.slots + 1 {

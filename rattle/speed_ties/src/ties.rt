@@ -25,6 +25,7 @@ enum Common {
 #[derive(Clone, Copy)]
 pub enum Tie {
     MaxDays,
+    MaxHalfDays,
     Span,
     MaxTerms,
     Gaps,
@@ -49,6 +50,7 @@ pub fn keep_tie(p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, tie: Tie, act:
     let (ties, runs, relations) = (&p.extra.ties, &p.extra.runs, &p.extra.relations);
     match tie {
         Tie::MaxDays => keep_near(p, f, b, rng, &relations.days, Far::Days, act, slot, found),
+        Tie::MaxHalfDays => keep_near(p, f, b, rng, &p.extra.modes.halves.near, Far::HalfDays, act, slot, found),
         Tie::Span => keep_near(p, f, b, rng, &relations.span, Far::Hours, act, slot, found),
         Tie::MaxTerms => keep_near(p, f, b, rng, &p.extra.modes.terms, Far::Terms, act, slot, found),
         Tie::MaxGaps => keep_near(p, f, b, rng, &p.extra.modes.gaps, Far::Gaps, act, slot, found),

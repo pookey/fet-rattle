@@ -4,7 +4,7 @@ src/clashes.rt | s.teacher_cells.get(p.teachers_of.get(place), day, hour);\n    
 src/clashes.rt | for hour in first..first + span {\n        if !clear_teachers | for hour in first..first + span + 1 {\n        if !clear_teachers
 src/days.rt | if slot < p.sizes.slots && !check_pair | if !check_pair
 src/days.rt | { other_day - day } else { day - other_day } | { day - other_day } else { other_day - day }
-src/days.rt | p.groups.start(group)..p.groups.end(group) | p.groups.start(group)..p.groups.end(group) + 1
+src/days.rt | p.apart.groups.start(group)..p.apart.groups.end(group) | p.apart.groups.start(group)..p.apart.groups.end(group) + 1
 # The search and the outer loop
 src/swap.rt | if !mine.sizes.same(&p.sizes) { | if mine.sizes.same(&p.sizes) {
 src/swap.rt | if levels.len() == 0 || !s.count_call() { | if !s.count_call() {

@@ -7,6 +7,7 @@ ghost { use Rattle.table.specs as sized };
 
 use crate::extra::Extra;
 use crate::fixed::fixed;
+use crate::pairs::Pairs;
 use crate::{Numbers, ReadError, Sizes};
 use rng::State;
 use table::{ANY, Lists, Row, Table2, Table3};
@@ -30,16 +31,8 @@ pub struct Problem {
     pub not_allowed: Table2,
     /// 1 for an activity with only one allowed slot, which is never moved: `fixedTimeActivity`.
     pub fixed: Row,
-    /// The activities of each constraint of minimum days: `minDaysListOfActivitiesFromThisConstraint`.
-    pub groups: Lists,
-    /// For each activity, the others that it has a minimum distance to: `minDaysListOfActivities`. The rows after it have an entry
-    /// for each of these.
-    pub pairs: Lists,
-    pub pair_days: Row,
-    pub pair_weight: Row,
-    /// 1 if they have to be consecutive when they are on the same day.
-    pub pair_joined: Row,
-    pub pair_group: Row,
+    /// The activities that should be on other days.
+    pub apart: Pairs,
     /// For each teacher: `teachersMaxGapsPerWeekPercentage`, `teachersMaxGapsPerWeekMaxGaps`, `nHoursPerTeacher` and
     /// `mustComputeTimetableTeacher`.
     pub gap_weight: Row,
@@ -55,38 +48,9 @@ pub struct Problem {
     pub extra: Extra,
     ghost for_acts: { specs.ActsFit sizes order duration teachers_of subgroups_of counted_of not_allowed },
     ghost for_fixed: { sized.RowOf fixed sizes.acts 2 },
-    ghost for_pairs: { specs.PairsFit sizes groups pairs pair_days pair_weight pair_joined pair_group },
     ghost for_teachers: { specs.TeachersFit sizes gap_weight gap_limit teacher_hours is_counted breaks teacher_off },
     ghost for_check: { sized.Table3Of subgroup_off sizes.subgroups sizes.days sizes.hours 2 },
-    ghost for_extra: { extra.sizes ≡ sizes },
-}
-
-/// The constraints of minimum days of a problem, read on their own for the same reason as `Last`.
-#[derive(Drop)]
-struct Pairs {
-    sizes: Sizes,
-    groups: Lists,
-    pairs: Lists,
-    days: Row,
-    weight: Row,
-    joined: Row,
-    group: Row,
-    ghost fits: { specs.PairsFit sizes groups pairs days weight joined group },
-}
-
-impl Pairs {
-    fn read(from: &mut Numbers, sizes: Sizes) -> Result<Pairs, ReadError>
-        ensures { (all : types.problem-Pairs) → result ≡ Ok all → all.sizes ≡ sizes }
-    {
-        let count = from.below(ANY)?;
-        let groups = from.lists(count, sizes.acts)?;
-        let pairs = from.lists(sizes.acts, sizes.acts)?;
-        let days = from.row(pairs.total(), ANY)?;
-        let weight = from.row(pairs.total(), ANY)?;
-        let joined = from.row(pairs.total(), 2)?;
-        let group = from.row(pairs.total(), count)?;
-        Ok(Pairs { sizes, groups, pairs, days, weight, joined, group })
-    }
+    ghost for_extra: { (extra.sizes ≡ sizes) × (apart.sizes ≡ sizes) },
 }
 
 /// The last tables of a problem, which are read on their own to keep the proofs small.
@@ -142,7 +106,7 @@ impl Problem {
         let teachers_of = from.lists(sizes.acts, sizes.teachers)?;
         let subgroups_of = from.lists(sizes.acts, sizes.subgroups)?;
         let counted_of = from.lists(sizes.acts, sizes.teachers)?;
-        let two = Pairs::read(from, sizes)?;
+        let apart = Pairs::read(from, sizes)?;
         let not_allowed = from.table2(sizes.acts, sizes.slots, ANY)?;
         let fixed = fixed(&sizes, &not_allowed);
         let last = Last::read(from, sizes, version)?;
@@ -150,8 +114,8 @@ impl Problem {
             return Err(ReadError::OtherFormat);
         }
         Ok(Problem {
-            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, fixed, groups: two.groups, pairs: two.pairs,
-            pair_days: two.days, pair_weight: two.weight, pair_joined: two.joined, pair_group: two.group, gap_weight: last.gap_weight, gap_limit: last.gap_limit, teacher_hours: last.teacher_hours,
+            sizes, seeds, order, duration, teachers_of, subgroups_of, counted_of, not_allowed, fixed, apart,
+            gap_weight: last.gap_weight, gap_limit: last.gap_limit, teacher_hours: last.teacher_hours,
             is_counted: last.is_counted, breaks: last.breaks, teacher_off: last.teacher_off, subgroup_off: last.subgroup_off, extra: last.extra,
         })
     }

@@ -15,6 +15,7 @@ use model::text::{Text, add};
 use precompute_daily::max_hours::Two;
 use precompute_internal::real::has_virtual;
 use precompute_internal::{Internal, Stop};
+use precompute_limits::Pair;
 use precompute_pairs::Link;
 use precompute_pairs::ends::Gap;
 use precompute_pairs::links::Links;
@@ -170,42 +171,7 @@ pub fn dump(internal: &Internal, d: &Dense, seeds: &[u64; 6]) -> Result<Out, Sto
     for of in &d.counted_of {
         list(&mut out, of);
     }
-    num(&mut out, d.min_groups.len() as u64);
-    end(&mut out);
-    for group in &d.min_groups {
-        list(&mut out, group);
-    }
-    for pairs in &d.min_pairs {
-        let mut others = Vec::new();
-        for p in pairs {
-            others.push(p.other);
-        }
-        list(&mut out, &others);
-    }
-    for pairs in &d.min_pairs {
-        for p in pairs {
-            int(&mut out, p.days);
-        }
-    }
-    end(&mut out);
-    for pairs in &d.min_pairs {
-        for p in pairs {
-            item(&mut out, weight(p.weight)?);
-        }
-    }
-    end(&mut out);
-    for pairs in &d.min_pairs {
-        for p in pairs {
-            item(&mut out, flag(p.consecutive));
-        }
-    }
-    end(&mut out);
-    for pairs in &d.min_pairs {
-        for p in pairs {
-            item(&mut out, p.group as u64);
-        }
-    }
-    end(&mut out);
+    write_pairs(&mut out, &d.min_groups, &d.min_pairs)?;
     for row in &d.not_allowed {
         for &w in row {
             item(&mut out, weight(w)?);
@@ -313,6 +279,47 @@ fn mode_number(mode: Mode) -> u64 {
     }
 }
 
+/// The activities of each constraint of minimum days, and each activity's pairs.
+fn write_pairs(out: &mut Out, groups: &Vec<Vec<usize>>, all: &Vec<Vec<Pair>>) -> Result<(), Stop> {
+    num(out, groups.len() as u64);
+    end(out);
+    for group in groups {
+        list(out, group);
+    }
+    for pairs in all {
+        let mut others = Vec::new();
+        for p in pairs {
+            others.push(p.other);
+        }
+        list(out, &others);
+    }
+    for pairs in all {
+        for p in pairs {
+            int(out, p.days);
+        }
+    }
+    end(out);
+    for pairs in all {
+        for p in pairs {
+            item(out, weight(p.weight)?);
+        }
+    }
+    end(out);
+    for pairs in all {
+        for p in pairs {
+            item(out, flag(p.consecutive));
+        }
+    }
+    end(out);
+    for pairs in all {
+        for p in pairs {
+            item(out, p.group as u64);
+        }
+    }
+    end(out);
+    Ok(())
+}
+
 /// The mode, the days of a term, the most hours of a term, and the limits on the terms or hours between activities.
 fn write_mode(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     num(out, mode_number(d.mode));
@@ -321,7 +328,13 @@ fn write_mode(out: &mut Out, d: &Dense) -> Result<(), Stop> {
     end(out);
     ints(out, &d.term_hours);
     write_gaps(out, &d.act_terms)?;
-    write_gaps(out, &d.act_most)
+    write_gaps(out, &d.act_most)?;
+    if d.halves {
+        ints(out, &d.both_halves);
+        write_pairs(out, &d.half_groups, &d.half_pairs)?;
+        write_gaps(out, &d.act_half_days)?;
+    }
+    Ok(())
 }
 
 /// Whether something needs version 8.

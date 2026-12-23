@@ -36,7 +36,6 @@ from Rattle.speed_limits.crate.given use
     max_hours-late_hours-given,
     min_hours-limit_group_min-given,
     min_hours-fill_days-given,
-    min_hours-fits-given,
     teacher_hours-limit_teacher_hours-given,
     teacher_hours-shorten-given,
     teacher_hours-limit_teacher_min-given,
@@ -45,9 +44,15 @@ from Rattle.speed_limits.crate.given use
     max_days-limit_teacher_days-given,
     max_days-limit_group_days-given,
     max_days-free_a_day-given,
-    max_days-empty_a_day-given,
     max_days-look_at-given,
-    max_days-impl-Week-take_day-given
+    max_days-impl-Week-take_day-given,
+    halves-limit_halves-given,
+    halves-keep_halves-given,
+    min_hours-count_days-given,
+    min_hours-count_real_days-given,
+    min_hours-add_early-given,
+    max_days-empty_a_day-given,
+    max_days-impl-Week-take_hours-given
 from Rattle.generate_input.specs use any
 from std.Path use ◌≡◌
 
@@ -146,11 +151,6 @@ min_hours-fill_days = record {
   loop-need = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
 }
 
-abbrev pub min_hours-fits {𝓁} : min_hours-fits-given {𝓁, _}
-min_hours-fits = record {
-  loop-day = λ now. ⊤;
-}
-
 abbrev pub teacher_hours-limit_teacher_hours {𝓁} : teacher_hours-limit_teacher_hours-given {𝓁, _}
 teacher_hours-limit_teacher_hours = record {
   loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
@@ -189,11 +189,6 @@ max_days-limit_group_days = record {
 abbrev pub max_days-free_a_day {𝓁} : max_days-free_a_day-given {𝓁, _}
 max_days-free_a_day = record {
   loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
-}
-
-abbrev pub max_days-empty_a_day {𝓁} : max_days-empty_a_day-given {𝓁, _}
-max_days-empty_a_day = record {
-  loop-day = λ now. (now.ties.bound ≡ any) × (now.week.old.sizes ≡ now.args.week.old.sizes);
 }
 
 abbrev pub max_days-look_at {𝓁} : max_days-look_at-given {𝓁, _}
@@ -238,3 +233,38 @@ runs-impl-Week-left_of_day = record { loop-i = λ now. ⊤; }
 
 abbrev pub week-impl-Week-tally {𝓁} : week-impl-Week-tally-given {𝓁, _}
 week-impl-Week-tally = record { loop-day = λ now. ⊤; }
+
+abbrev pub halves-limit_halves {𝓁} : halves-limit_halves-given {𝓁, _}
+halves-limit_halves = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub halves-keep_halves {𝓁} : halves-keep_halves-given {𝓁, _}
+halves-keep_halves = record {
+  loop-day = λ now. now.choice.sizes ≡ now.args.p.now.sizes;
+}
+
+abbrev pub min_hours-count_days {𝓁} : min_hours-count_days-given {𝓁, _}
+min_hours-count_days = record {
+  loop-day = λ now. ⊤;
+}
+
+abbrev pub min_hours-count_real_days {𝓁} : min_hours-count_real_days-given {𝓁, _}
+min_hours-count_real_days = record {
+  loop-real = λ now. ⊤;
+}
+
+abbrev pub min_hours-add_early {𝓁} : min_hours-add_early-given {𝓁, _}
+min_hours-add_early = record {
+  loop-late = λ now. ⊤;
+}
+
+abbrev pub max_days-empty_a_day {𝓁} : max_days-empty_a_day-given {𝓁, _}
+max_days-empty_a_day = record {
+  loop-day = λ now. now.choice.sizes ≡ now.args.p.now.sizes;
+}
+
+abbrev pub max_days-impl-Week-take_hours {𝓁} : max_days-impl-Week-take_hours-given {𝓁, _}
+max_days-impl-Week-take_hours = record {
+  loop-hour = λ now. now.self.old.sizes ≡ now.args.self.old.sizes;
+}

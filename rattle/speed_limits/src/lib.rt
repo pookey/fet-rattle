@@ -10,6 +10,7 @@
 #![never_panics]
 
 pub mod gaps;
+pub mod halves;
 pub mod max_days;
 pub mod max_hours;
 pub mod min_hours;

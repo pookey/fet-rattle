@@ -1,5 +1,5 @@
 //! Sets of activities with a limit on the days from each to the next one: `generate.cpp`, `randomSwap`, "care about max days between each pair of
-//! consecutive activities" (line 10895).
+//! consecutive activities" (line 10895). Those are real days in the mode for mornings and afternoons.
 
 use crate::Spare;
 use crate::rank::{claim, pick};
@@ -63,7 +63,7 @@ fn count_needed(p: &Problem, f: &Fixed, b: &Board, t: Trial, set: usize, spare: 
     requires { (set < length p.now.extra.relations.chains.sets.acts.ends) × (spare.old.sizes ≡ p.now.sizes) }
     ensures { spare.new.sizes ≡ spare.old.sizes }
 {
-    let chains = &p.extra.relations.chains;
+    let (chains, halves) = (&p.extra.relations.chains, &p.extra.modes.halves);
     let (acts, limit) = (&chains.sets.acts, chains.days.get(set));
     if limit == 0 {
         return Err(Stop::Internal(35));
@@ -74,17 +74,17 @@ fn count_needed(p: &Problem, f: &Fixed, b: &Board, t: Trial, set: usize, spare: 
         let act = acts.get(place);
         let at = b.times.get(act);
         if act == t.act {
-            busy |= 1 << t.day;
+            busy |= 1 << halves.real(t.day);
             count = count.saturating_add(1);
         } else if at < p.sizes.slots && !found.contains(act) {
-            busy |= 1 << f.day_of.get(at);
+            busy |= 1 << halves.real(f.day_of.get(at));
             count = count.saturating_add(1);
             if b.moved.get(act) == 0 {
                 spare.insert_sorted(act);
             }
         }
     }
-    Ok(count.saturating_add(count_between(busy, p.sizes.days, limit, chains.circle.get(set) == 1)))
+    Ok(count.saturating_add(count_between(busy, halves.real_days(), limit, chains.circle.get(set) == 1)))
 }
 
 /// How many more are needed so that there are at most `limit` days from each of the days in `busy` to the next. In a circle, also from the last day

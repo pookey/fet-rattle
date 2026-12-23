@@ -4,7 +4,7 @@ src/people.rt | subgroups.push(p.sizes.teachers + who); | subgroups.push(p.sizes
 src/people.rt | for i in 0..acts.len() { | for i in 0..acts.len() + 1 {
 src/fixed.rt | if sizes.hours > MOST || sizes.days > MOST { | if sizes.days > MOST {
 src/fixed.rt | let row = p.sizes.teachers + who; | let row = p.sizes.teachers + who + 1;
-src/limited.rt | for place in p.teachers_of.start(act)..p.teachers_of.end(act) { | for place in p.teachers_of.start(act)..p.teachers_of.end(act) + 1 {
+src/limited.rt | for place in p.teachers_of.start(act)..p.teachers_of.end(act) {\n            let who | for place in p.teachers_of.start(act)..p.teachers_of.end(act) + 1 {\n            let who
 src/limited.rt | some.push(flag(limits || relation || is_tied(p, act) || ends.get(act) != NEVER)); | some.push(2);
 src/masks.rt | let before = low.wrapping_sub(1);\n    let up_to_last | let before = low - 2;\n    let up_to_last
 # The days with a limit
@@ -63,3 +63,5 @@ src/board.rt | self.undo_reals.len().saturating_sub(self.most) | self.undo_reals
 src/board.rt | if place < self.undo_reals.len() { self.undo_reals.get(place) } else { NO_ROOM } | self.undo_reals.get(place)
 # 5n, the modes for block planning and terms
 src/slotted.rt | p.extra.modes.term_hours.get(p.teachers_of.get(place)) | p.extra.modes.term_hours.get(place)
+# 5o, the mode for mornings and afternoons
+src/limited.rt | if p.extra.modes.halves.both.get(p.teachers_of.get(place)) != NONE { | if p.extra.modes.halves.both.get(act) != NONE {

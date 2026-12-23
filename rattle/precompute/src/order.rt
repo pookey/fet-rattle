@@ -139,7 +139,7 @@ pub struct Order {
 
 pub fn initial_order(
     internal: &Internal, not_allowed: &Vec<Vec<i64>>, max_days: &MaxDays, students_days: &MaxDays, classes: &Classes,
-    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, rooms: &Rooms, log: &mut Log,
+    conflicts: &Vec<Vec<Link>>, pairs: &Vec<Vec<Pair>>, half: &Vec<Vec<Pair>>, rooms: &Rooms, log: &mut Log,
 ) -> Result<Order, Stop> {
     let slots = fixed::fixed_slots(internal, not_allowed)?;
     let mut keys = weights(internal, not_allowed, max_days, students_days, classes, conflicts, &slots, rooms)?;
@@ -170,7 +170,7 @@ pub fn initial_order(
         None => Vec::new(),
     };
     fixed::settle(internal, &slots, rooms, &mut keys)?;
-    let broken = fixed::broken(internal, &slots, pairs)?;
+    let broken = fixed::broken(internal, &slots, pairs, half)?;
     let ranks = fixed::ranks(&broken)?;
     let acts = match &internal.grouped {
         Some(_) => grouped::order(internal, &slots, rooms, &keys, &ranks, &fathers)?,

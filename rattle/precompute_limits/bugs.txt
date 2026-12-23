@@ -6,7 +6,7 @@ src/times.rt | if days == 0 {\n        return Err(Stop::Internal(421));\n    }\n
 src/times.rt | let Some(cell) = allowed.get_mut(place.saturating_add(day)) else { return Err(Stop::Internal(418)) }; | let cell = &mut allowed[place + day];
 src/hours.rt | slots = slots.saturating_add(1); | slots += 1;
 src/hours.rt | let Some(n) = hours.get_mut(s) else { return Err(Stop::Internal(506)) };\n            *n = n.saturating_add(act.duration); | let Some(n) = hours.get_mut(s) else { return Err(Stop::Internal(506)) };\n            *n += act.duration;
-src/hours.rt | let needed = na.saturating_sub(1).saturating_mul(*min as u64).saturating_add(1); | let needed = (na - 1) * (*min as u64) + 1;
+src/spread.rt | let needed = count.saturating_sub(1).saturating_mul(min.max(0) as u64).saturating_add(1); | let needed = (count - 1) * (min.max(0) as u64) + 1;
 src/students.rt | let (Some(w), Some(l)) = (weights.get_mut(s), limits.get_mut(s)) else { return Err(Stop::Internal(802)) };\n                raise(w, l, weight, limit); | raise(&mut weights[s], &mut limits[s], weight, limit);
 src/students.rt | if el >= 0 && (el as u64) > (internal.days as u64) { | if (el as u64) > (internal.days as u64) {
 src/students.rt | let Some(c) = counted.get_mut(s) else { return Err(Stop::Internal(805)) };\n                *c = true; | counted[s] = true;
@@ -19,10 +19,12 @@ src/days.rt | total = total.saturating_add(value); | total = total + value;
 src/hours.rt | if nd >= 0 && (n as u64) > (nd as u64).saturating_mul(internal.hours as u64) { | if nd >= 0 && (n as u64) > (nd as u64) * (internal.hours as u64) {
 src/hours.rt | if nd >= 0 && (n as u64) > | if (n as u64) >
 src/hours.rt |         if total < 0 {\n            return Err(Stop::Internal(529));\n        }\n | 
-src/hours.rt | if nd >= 0 && (nd as u64) < (days as u64) { | if (nd as u64) < (days as u64) {
+src/spread.rt | if nd >= 0 && (nd as u64) < (days as u64) { | if (nd as u64) < (days as u64) {
 # 5g
 src/gaps.rt | let (Some(l), Some(w)) = (limits.get_mut(t), weights.get_mut(t)) else { return Err(Stop::Internal(510)) }; | let (l, w) = (&mut limits[t], &mut weights[t]);
 src/gaps.rt | let Some(name) = internal.teacher_names.get(t) else { return Err(Stop::Internal(511)) }; | let name = &internal.teacher_names[t];
 src/hours.rt | let Some(&limit) = of.get(t) else { return Err(Stop::Internal(526)) }; | let limit = of[t];
 src/hours.rt | let (Some(&c), Some(b)) = (counted.get(t), busy.get_mut(t)) else { return Err(Stop::Internal(525)) }; | let (c, b) = (counted[t], &mut busy[t]);
 src/students.rt | let Some(&limit) = of.get(s) else { return Err(Stop::Internal(806)) }; | let limit = of[s];
+# 5o, the mode for mornings and afternoons
+src/spread.rt | count = count.saturating_add(1);\n        }\n        morning = any; | count += 1;\n        }\n        morning = any;

@@ -48,10 +48,13 @@ impl View {
             self.set_day(day, taken, stuck);
         }
         self.start(!p.extra.rooms.has_some(act) && f.limited.quiet.get(act) == 1);
-        for place in p.pairs.start(act)..p.pairs.end(act) {
-            let slot = b.times.get(p.pairs.get(place));
+        let pairs = &p.apart;
+        for place in pairs.of.start(act)..pairs.of.end(act) {
+            let slot = b.times.get(pairs.of.get(place));
             if slot < p.sizes.slots {
-                self.add_near(near_days(f.day_of.get(slot), p.pair_days.get(place)), p.pair_weight.get(place));
+                let (day, apart) = (f.day_of.get(slot), pairs.days.get(place));
+                let near = if p.extra.modes.halves.used { near_real_days(p, day, apart) } else { near_days(day, apart) };
+                self.add_near(near, pairs.weight.get(place));
             }
         }
     }
@@ -137,4 +140,16 @@ fn near_days(day: usize, apart: usize) -> u64
     let from = if day >= apart { day - apart + 1 } else { 0 };
     let to = if apart > 63 - day { 63 } else { day + apart };
     hours_from(from, to - from)
+}
+
+/// The half days that are less than `apart` real days from this one.
+fn near_real_days(p: &Problem, day: usize, apart: usize) -> u64 {
+    let halves = &p.extra.modes.halves;
+    let mut near: u64 = 0;
+    for other in 0..usize::min(p.sizes.days, 64) {
+        if halves.real(day).abs_diff(halves.real(other)) < apart {
+            near |= 1 << other;
+        }
+    }
+    near
 }

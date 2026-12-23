@@ -27,8 +27,6 @@ from Rattle.speed_search.crate.given use
     swap-impl-Work-keep_slot_kinds-given,
     swap-try_slots-given,
     swap-find_clashes-given,
-    swap-keep_apart-given,
-    swap-clear_day-given,
     swap-find_fallback-given,
     swap-make_room-given,
     run-search_all-given,
@@ -41,7 +39,8 @@ from Rattle.speed_search.crate.given use
     run-impl-Run-unplace_lost-given,
     run-is_in-given,
     swap-add_clashes_of_days-given,
-    view-hours_of_groups-given
+    view-hours_of_groups-given,
+    view-near_real_days-given
 from Rattle.generate_input.specs use any
 from Rattle.table.specs use RowOf
 from native.List use length
@@ -127,16 +126,6 @@ swap-find_clashes = record {
   loop-place-2 = λ now. now.found.old.bound ≡ now.args.found.old.bound;
 }
 
-abbrev pub swap-keep_apart {𝓁} : swap-keep_apart-given {𝓁, _}
-swap-keep_apart = record {
-  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
-}
-
-abbrev pub swap-clear_day {𝓁} : swap-clear_day-given {𝓁, _}
-swap-clear_day = record {
-  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
-}
-
 abbrev pub swap-find_fallback {𝓁} : swap-find_fallback-given {𝓁, _}
 swap-find_fallback = record {
   loop-i = λ now. now.ties.bound ≡ any;
@@ -218,4 +207,9 @@ abbrev pub view-hours_of_groups {𝓁} : view-hours_of_groups-given {𝓁, _}
 view-hours_of_groups = record {
   loop-place = λ now. ⊤;
   loop-day = λ now. ⊤;
+}
+
+abbrev pub view-near_real_days {𝓁} : view-near_real_days-given {𝓁, _}
+view-near_real_days = record {
+  loop-other = λ now. ⊤;
 }

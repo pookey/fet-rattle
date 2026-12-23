@@ -9,6 +9,7 @@
 pub mod days;
 pub mod gaps;
 pub mod hours;
+pub mod spread;
 pub mod students;
 pub mod times;
 

@@ -1,0 +1,59 @@
+//! What only the mode for mornings and afternoons has: there each two days of the week are the halves of a real day.
+//! Original: `morningsAfternoonsBehavior` in `teacher.h`, and in `generate_pre.cpp` `minHalfDaysListOf...` and `maxHalfDaysListOf...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::pairs::Pairs;
+use crate::relations::Limits;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+#[derive(Drop)]
+pub struct Halves {
+    pub sizes: Sizes,
+    /// Whether the week has halves.
+    pub used: bool,
+    /// For each teacher, on how many days they can work both in the morning and in the afternoon, or `NONE` for all.
+    pub both: Row,
+    /// Activities that should be some half days apart, and at most so many.
+    pub apart: Pairs,
+    pub near: Limits,
+    ghost for_teachers: { sized.RowOf both sizes.teachers specs.any },
+    ghost same: { (apart.sizes ≡ sizes) × (near.sizes ≡ sizes) },
+}
+
+impl Halves {
+    pub fn none(sizes: Sizes) -> Halves
+        ensures { result.sizes ≡ sizes }
+    {
+        Halves { sizes, used: false, both: Row::new(sizes.teachers, ANY, NONE), apart: Pairs::none(sizes), near: Limits::none(sizes) }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Halves, ReadError>
+        ensures { (halves : types.halves-Halves) → result ≡ Ok halves → halves.sizes ≡ sizes }
+    {
+        let both = from.limits(sizes.teachers, ANY)?;
+        let apart = Pairs::read(from, sizes)?;
+        let near = Limits::read(from, sizes)?;
+        if sizes.days % 2 != 0 {
+            return Err(ReadError::OtherFormat);
+        }
+        Ok(Halves { sizes, used: true, both, apart, near })
+    }
+
+    /// The day of the week that this one is, or is half of.
+    #[inline(always)]
+    pub fn real(&self, day: usize) -> usize
+        ensures { result ≤ day }
+    {
+        if self.used { day / 2 } else { day }
+    }
+
+    /// The days of the week, or the real ones.
+    pub fn real_days(&self) -> usize
+        ensures { result ≤ self.now.sizes.days }
+    {
+        if self.used { self.sizes.days / 2 } else { self.sizes.days }
+    }
+}

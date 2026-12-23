@@ -1,6 +1,6 @@
 //! Max hours daily, for teachers and for students, and activities longer than such a limit.
 //! Original: `generate_pre.cpp`, `computeTeachersMaxHoursDaily` (line 8025), `computeSubgroupsMaxHoursDaily` (3403) and
-//! `checkMaxHoursForActivityDuration` (6541), their parts for the Official mode. A teacher's days are chosen with max days per
+//! `checkMaxHoursForActivityDuration` (6541), without max real days per week. A teacher's days are chosen with max days per
 //! week; students' max days isn't ported, so every day is available to a subgroup. The part on
 //! activity tags has no constraint to check.
 
@@ -147,6 +147,14 @@ pub fn teachers(internal: &Internal, off: &Off, teacher_hours: &Vec<usize>, max_
         ok = apply(&mut two, &who, n, *limit, weight, &internal.teacher_names, T_TOO_MANY, log)? && ok;
     }
     ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, max_days, &internal.teacher_names, T_SLOTS, log)? && ok;
+    if internal.halves {
+        // Again with max real days per week (line 8309), which no constraint sets yet.
+        let mut any_days = Vec::new();
+        for _ in 0..n {
+            any_days.push(-1);
+        }
+        ok = check_slots(&two, &off.teacher_off, &off.breaks, teacher_hours, &any_days, &internal.teacher_names, T_SLOTS, log)? && ok;
+    }
     if !ok {
         return Err(Stop::Refused);
     }

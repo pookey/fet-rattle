@@ -9,8 +9,20 @@ use model::text::{Text, fill, same};
 use precompute_internal::log::{Log, skip_or_next};
 use precompute_internal::{Internal, Kept, Stop};
 
-/// For each activity, the pairs that it is in.
-pub fn min_days(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(Vec<Vec<usize>>, Vec<Vec<Pair>>), Stop> {
+/// The activities, the days and whether they must be consecutive, of a constraint of min days, or else of min half days.
+pub fn wanted(kept: &Kept, half: bool) -> Option<(&Vec<usize>, i32, bool)> {
+    match kept {
+        Kept::MinDays(acts, days, consecutive) if !half => Some((acts, *days, *consecutive)),
+        Kept::MinHalfDays(acts, days, consecutive) if half => Some((acts, *days, *consecutive)),
+        _ => None,
+    }
+}
+
+const SAME: &[u8] = b"Cannot optimize, because you have a constraint min days between activities with duplicate activities. The constraint is: %1. Please correct that.";
+const SAME_HALF: &[u8] = b"Cannot optimize, because you have a constraint min half days between activities with duplicate activities. The constraint is: %1. Please correct that.";
+
+/// For each activity, the pairs that it is in, of min days or else of min half days (line 16871).
+pub fn min_days(rules: &Rules, internal: &Internal, half: bool, log: &mut Log) -> Result<(Vec<Vec<usize>>, Vec<Vec<Pair>>), Stop> {
     let mut groups: Vec<Vec<usize>> = Vec::new();
     let mut pairs: Vec<Vec<Pair>> = Vec::new();
     for _ in 0..internal.activities.len() {
@@ -18,7 +30,7 @@ pub fn min_days(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(Ve
     }
     let mut ok = true;
     for used in &internal.time {
-        let Kept::MinDays(acts, days, consecutive) = &used.kept else { continue };
+        let Some((acts, days, consecutive)) = wanted(&used.kept, half) else { continue };
         let group = groups.len();
         groups.push(acts.clone());
         let mut told = false;
@@ -34,12 +46,12 @@ pub fn min_days(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(Ve
                         told = true;
                         let Some(c) = rules.time_constraints.get(used.source) else { return Err(Stop::Internal(402)) };
                         let description = model_describe::long(rules, c);
-                        let s = fill(b"Cannot optimize, because you have a constraint min days between activities with duplicate activities. The constraint is: %1. Please correct that.", &[&description]);
+                        let s = fill(if half { SAME_HALF } else { SAME }, &[&description]);
                         log.confirm(true, b"FET warning", s, skip_or_next());
                     }
                 }
                 let Some(list) = pairs.get_mut(a1) else { return Err(Stop::Internal(403)) };
-                list.push(Pair { other: a2, days: *days, weight: used.weight as i64, consecutive: *consecutive, group });
+                list.push(Pair { other: a2, days, weight: used.weight as i64, consecutive, group });
             }
         }
     }

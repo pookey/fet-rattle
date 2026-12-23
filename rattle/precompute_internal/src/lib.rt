@@ -33,7 +33,7 @@ pub use together::Relation;
 use log::Log;
 use model::names::Names;
 use model::number::digits;
-use model::rules::{Activity, Mode, Rules, StudentsSet};
+use model::rules::{Activity, Behaviour, Mode, Rules, StudentsSet};
 use model::text::{Text, add, fill, text};
 use students::Students;
 
@@ -73,6 +73,10 @@ pub struct Internal {
     pub teachers: usize,
     /// The teachers' names, in the file's order.
     pub teacher_names: Vec<Text>,
+    /// Whether each two days are the morning and the afternoon of one: the mode Mornings-Afternoons. `days` counts the halves.
+    pub halves: bool,
+    /// For each teacher, on how many days they can work in both halves, or -1 for all: `morningsAfternoonsBehavior`.
+    pub both_halves: Vec<i32>,
     pub students: Students,
     /// The activity tags, and their names in the file's order.
     pub tags: Names,
@@ -103,9 +107,6 @@ fn too_many(log: &mut Log, what: &[u8], limit: usize) -> Stop {
 
 /// `Rules::computeInternalStructure`, after the command line's check that some activity is active.
 pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
-    if let Mode::MorningsAfternoons = rules.mode {
-        return Err(Stop::NotSupported(text(b"the mode Mornings-Afternoons")));
-    }
     let students = students::compute(rules)?;
     if students.subgroups.len() > MAX_TOTAL_SUBGROUPS {
         return Err(too_many(log, b"You have too many total subgroups. You need to increase the variable MAX_TOTAL_SUBGROUPS (which is currently %1).", MAX_TOTAL_SUBGROUPS));
@@ -127,11 +128,17 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
     }
     let mut teachers = Names::new();
     let mut teacher_names = Vec::new();
+    let mut both_halves = Vec::new();
     for teacher in &rules.teachers {
         if !teachers.has(&teacher.entity.name) {
             teachers.add(&teacher.entity.name);
         }
         teacher_names.push(text(&teacher.entity.name));
+        both_halves.push(match teacher.behaviour {
+            Some(Behaviour::Exclusive) => 0,
+            Some(Behaviour::Exception(days)) => i32::from(days),
+            _ => -1,
+        });
     }
     let mut tags = Names::new();
     let mut tag_names = Vec::new();
@@ -158,6 +165,11 @@ pub fn compute(rules: &Rules, log: &mut Log) -> Result<Internal, Stop> {
         hours: rules.hours.len(),
         teachers: rules.teachers.len(),
         teacher_names,
+        halves: match rules.mode {
+            Mode::MorningsAfternoons => true,
+            _ => false,
+        },
+        both_halves,
         students,
         tags,
         tag_names,

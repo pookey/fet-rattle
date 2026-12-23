@@ -1,7 +1,7 @@
 //! Min hours daily, for teachers and for students.
-//! Original: `generate_pre.cpp`, `computeTeachersMinHoursDaily` (line 10049) and `computeSubgroupsMinHoursDaily` (6827), their
-//! parts for the Official mode; the other modes are refused before. In the Official mode index 0 of each array is a copy of
-//! index 1, so it is kept once here. The original's "two constraints" message can't come, since every weight is 100% by then.
+//! Original: `generate_pre.cpp`, `computeTeachersMinHoursDaily` (line 10049) and `computeSubgroupsMinHoursDaily` (6827), without
+//! the limits per morning and per afternoon. Without those index 0 of each array is a copy of index 1, so it is kept once here. The original's
+//! "two constraints" message can't come, since every weight is 100% by then.
 
 use precompute_limits::times::Off;
 use precompute_limits::FULL;
@@ -174,7 +174,8 @@ fn free_on(off: &Off, s: usize, day: usize) -> Result<u64, Stop> {
     Ok(free)
 }
 
-/// The last loop of `computeSubgroupsMinHoursDaily` for the Official mode (line 7259).
+/// The last loop of `computeSubgroupsMinHoursDaily` (line 7267). With mornings and afternoons the limit is per real day, and fewer things are
+/// checked (line 7347).
 fn check_subgroup(rules: &Rules, internal: &Internal, off: &Off, m: &MinHours, s: usize, hours: usize, log: &mut Log) -> Result<bool, Stop> {
     let (Some(&min), Some(&empty), Some(name)) = (m.subgroup_min.get(s), m.subgroup_empty.get(s), internal.students.subgroups.get(s))
     else { return Err(Stop::Internal(908)) };
@@ -182,10 +183,14 @@ fn check_subgroup(rules: &Rules, internal: &Internal, off: &Off, m: &MinHours, s
         return Ok(true);
     }
     let mut ok = true;
+    let days = if internal.halves { internal.days / 2 } else { internal.days };
     if !empty {
-        if (internal.days as u64).saturating_mul(min as u64) > hours as u64 {
+        if (days as u64).saturating_mul(min as u64) > hours as u64 {
             ok = false;
             log.confirm(true, b"FET warning", fill(FEW, &[name]), skip_or_next());
+        }
+        if internal.halves {
+            return Ok(ok);
         }
         for day in 0..internal.days {
             if (min as u64) > free_on(off, s, day)? {
@@ -199,7 +204,7 @@ fn check_subgroup(rules: &Rules, internal: &Internal, off: &Off, m: &MinHours, s
             ok = false;
             log.confirm(true, b"FET warning", fill(S_TOTAL, &[&write_int(min), name, &count(hours)]), skip_or_next());
         }
-        if min < 2 {
+        if min < 2 && !internal.halves {
             ok = false;
             log.confirm(true, b"FET warning", fill(AT_LEAST_TWO, &[&write_int(min), name]), skip_or_next());
         }

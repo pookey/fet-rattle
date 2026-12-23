@@ -29,7 +29,9 @@ from Rattle.speed_ties.crate.given use
     either-keep_either-given,
     either-keep_others-given,
     either-list_side-given,
-    either-claim_all-given
+    either-claim_all-given,
+    apart-keep_apart-given,
+    apart-clear_day-given
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -143,4 +145,14 @@ either-list_side = record {
 abbrev pub either-claim_all {𝓁} : either-claim_all-given {𝓁, _}
 either-claim_all = record {
   loop-i = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub apart-keep_apart {𝓁} : apart-keep_apart-given {𝓁, _}
+apart-keep_apart = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub apart-clear_day {𝓁} : apart-clear_day-given {𝓁, _}
+apart-clear_day = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
 }

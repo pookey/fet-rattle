@@ -1,0 +1,57 @@
+//! The least distance that activities should have, in days, or in half days in the mode for mornings and afternoons.
+//! Original, in `generate_pre.cpp`: `minDaysListOfActivitiesFromThisConstraint`, `minDaysListOfActivities`, `minDaysListOfMinDays`,
+//! `minDaysListOfWeightPercentages`, `minDaysListOfConsecutiveIfSameDay` and `minDaysListOfActivitiesFromTheSameConstraint`, and the same with
+//! `minHalfDays`.
+
+use crate::extra::empty_lists;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Lists, Row};
+
+#[derive(Drop)]
+pub struct Pairs {
+    pub sizes: Sizes,
+    /// The activities of each constraint.
+    pub groups: Lists,
+    /// For each activity, the others. The rows after it have an entry for each of these.
+    pub of: Lists,
+    pub days: Row,
+    pub weight: Row,
+    /// 1 if they have to be consecutive when they are on the same day.
+    pub joined: Row,
+    /// The constraint.
+    pub group: Row,
+    ghost fits: { specs.PairsFit sizes groups of days weight joined group },
+}
+
+impl Pairs {
+    pub fn none(sizes: Sizes) -> Pairs
+        ensures { result.sizes ≡ sizes }
+    {
+        let groups = empty_lists(1, sizes.acts);
+        let of = empty_lists(sizes.acts, sizes.acts);
+        let days = Row::new(of.total(), ANY, 0);
+        let weight = Row::new(of.total(), ANY, 0);
+        let joined = Row::new(of.total(), 2, 0);
+        let group = Row::new(of.total(), 1, 0);
+        Pairs { sizes, groups, of, days, weight, joined, group }
+    }
+
+    pub fn read(from: &mut Numbers, sizes: Sizes) -> Result<Pairs, ReadError>
+        ensures { (all : types.pairs-Pairs) → result ≡ Ok all → all.sizes ≡ sizes }
+    {
+        let count = from.below(ANY)?;
+        let groups = from.lists(count, sizes.acts)?;
+        let of = from.lists(sizes.acts, sizes.acts)?;
+        let days = from.row(of.total(), ANY)?;
+        let weight = from.row(of.total(), ANY)?;
+        let joined = from.row(of.total(), 2)?;
+        let group = from.row(of.total(), count)?;
+        Ok(Pairs { sizes, groups, of, days, weight, joined, group })
+    }
+
+    pub fn has_some(&self, act: usize) -> bool
+        requires { act < self.now.sizes.acts }
+    {
+        self.of.start(act) < self.of.end(act)
+    }
+}
