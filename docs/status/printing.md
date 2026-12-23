@@ -44,20 +44,11 @@ Code: `app/src/print/` (settings, week, logo), `web/src/components/PrintedWeeks.
 
 Nothing has been sent. FET prints in two ways:
 
-1. **Its HTML files**, opened in a browser. A few lines more in the stylesheet that `TimetableExport::writeStylesheetCss` writes make each
-   timetable fill its page, with no change to the engine:
-
-       @media print {
-         @page { margin: 10mm; }
-         p.back { display: none; }
-         table.odd_table, table.even_table { width: 100%; height: calc(100vh - 5em); table-layout: fixed; }
-         tr.foot { height: 1px; }
-       }
-
-   Tried by hand on FET's teachers' timetables for a made-up school of 14: still 15 pages of A4, each now filled. Only that file, upright, in
-   Chromium. A week too long for a page, a caption of many lines, and other browsers are untested. On wide paper FET's 12 hours didn't fit.
+1. **Its HTML files**, opened in a browser. `patches/fet-7.14.1-features/printed-timetables-fill-the-page.patch` adds a few lines to the stylesheet
+   that make each timetable fill its page, with no change to the engine. It is on the About page's list. The README beside it has what was
+   checked: 2,920 printouts in three browser engines, none with more pages than before.
 2. **Its Print dialog**, drawn by Qt. A heading field is a small change (`TimetablePrintForm::updateHtmlPrintString` builds the page's
    text), and a logo probably is. Filling the page is harder: Qt's text layout has no table height, so FET would have to try font sizes
    until one fits, as our pages do. Not tried.
 
-The first is the one to offer: it is small, and filling the page has been asked for at least four times.
+The first was the one to offer: it is small, and filling the page has been asked for at least four times.

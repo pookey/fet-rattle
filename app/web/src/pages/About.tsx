@@ -113,7 +113,7 @@ function PickList() {
       <Sub title="Corrections">
         <Picks of={FIXES} />
       </Sub>
-      <Sub title="Additions to its windows">
+      <Sub title="Small additions">
         <Picks of={FEATURES} />
       </Sub>
       <Sub title="Same timetables, less time">
