@@ -220,6 +220,17 @@ export const FEATURES: Pick[] = [
     files: ["patches/fet-7.14.1-features/README.md"],
   },
   {
+    id: "pick-free-periods",
+    title: "When is a chosen group of teachers free?",
+    what: "A dialog in the graphical program, under Timetable > View teachers. Select teachers and the duration of a meeting, and it shows when all of them are free, and otherwise who isn't. Somebody asked for it on the forum in 2017.",
+    gain: "Saves searching the page of teachers' free periods by eye. It gave the same answers as that page on the 117 examples that we compared.",
+    needs: "Works alone",
+    cost: "Nearly all of it is three new files. Its new texts need translating, except the kinds of free period, which are the page's own. We tried it on Linux, without a screen.",
+    patch: "patches/fet-7.14.1-features/common-free-periods-of-teachers.patch",
+    size: [432, 0],
+    files: ["patches/fet-7.14.1-features/README.md"],
+  },
+  {
     id: "pick-print",
     title: "Printed timetables that fill the page",
     what: "A few more lines in the stylesheet that FET writes. When someone prints the HTML timetables from a browser, each table stretches to the whole page, and the \"back to the top\" links are left out.",

@@ -9,6 +9,7 @@ import path from "node:path";
 import { openDb, type Db } from "../db/client.js";
 import { jobFiles, jobs, revisions, timetables } from "../db/schema.js";
 import type { EngineId } from "../engine/engines.js";
+import { chooses, generateChoosing, type Chosen } from "../engine/choosing.js";
 import { fileStem, generate, type Outcome } from "../engine/fetcl.js";
 import { startCheck, type Check } from "../engine/possible.js";
 import type { OutputSettings } from "../engine/fetoutput.js";
@@ -31,7 +32,7 @@ export const MAX_RESTARTS = 2;
  * back in the queue, instead of running on until it is killed. */
 let shuttingDown = false;
 
-type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings };
+type Settings = { timeLimitSeconds: number; fileName?: string; engine?: EngineId; restarts?: number; series?: Series; output?: OutputSettings; chooseTeachers?: boolean };
 
 export const INTERRUPTED = "The app restarted during this generation, and it had already started over as many times as it may. The best timetable found so far is kept.";
 export const LOST = "The generation was interrupted when its worker stopped, and again each time it started over. Start it again, or try a shorter time limit.";
@@ -191,37 +192,63 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
   if (!enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes)) return refuseLowDisk(db, job);
   const rev = db.select({ model: revisions.model }).from(revisions).where(and(eq(revisions.timetableId, job.timetableId), eq(revisions.number, job.revision))).get();
   if (!rev) throw new Error("the revision of this job is gone");
-  const model = rev.model as FetModel;
+  let model = rev.model as FetModel;
   const total = model.activities.filter((a) => a.active).length;
   const workDir = mkdtempSync(path.join(os.tmpdir(), "fet-job-"));
   let check: Check | null = null;
   const byPerson = () => db.select({ s: jobs.stopRequested }).from(jobs).where(eq(jobs.id, job.id)).get()?.s ?? true; // gone: its timetable was deleted
   const stopRequested = () => shuttingDown || byPerson();
   let placedSoFar = 0;
+  let go: { number: number; of: number } | null = null;
   const report = () => {
     const finding = check?.finding();
-    const progress = { placed: placedSoFar, total, at: Date.now(), ...(finding ? { finding } : check?.proved() ? { proved: true } : {}) };
+    const progress = { placed: placedSoFar, total, at: Date.now(), ...(go && go.number > 1 ? { go } : {}), ...(finding ? { finding } : check?.proved() ? { proved: true } : {}) };
     db.update(jobs).set({ progress }).where(eq(jobs.id, job.id)).run();
   };
   try {
     db.update(jobs).set({ progress: { placed: 0, total, at: Date.now() } }).where(eq(jobs.id, job.id)).run();
     const settings = job.settings as Settings;
-    const fet = writeFet(model);
-    check = startCheck({ fet, model, workDir, timeLimitSeconds: settings.timeLimitSeconds });
-    const res = await generate({
-      fet,
-      baseName: settings.fileName ? fileStem(settings.fileName) : BASE,
-      timeLimitSeconds: settings.timeLimitSeconds,
-      seeds: job.seeds as number[],
-      workDir,
-      engine: settings.engine,
-      output: settings.output,
-      onProgress: (placed) => {
-        placedSoFar = placed;
-        report();
-      },
-      shouldStop: stopRequested,
-    });
+    const run = (m: FetModel, dir: string, seconds: number) =>
+      generate({
+        fet: writeFet(m),
+        baseName: settings.fileName ? fileStem(settings.fileName) : BASE,
+        timeLimitSeconds: seconds,
+        seeds: job.seeds as number[],
+        workDir: dir,
+        engine: settings.engine,
+        output: settings.output,
+        onProgress: (placed) => {
+          placedSoFar = placed;
+          report();
+        },
+        shouldStop: stopRequested,
+      });
+    let chosen: Chosen | null = null;
+    if (settings.chooseTeachers && chooses(model)) {
+      chosen = await generateChoosing({
+        model,
+        limit: settings.timeLimitSeconds,
+        seed: (job.seeds as number[])[0] % 1_000_000_000,
+        workDir,
+        language: settings.output?.language as string | undefined,
+        run: async (g) => {
+          go = g;
+          placedSoFar = 0;
+          // The check looks at the timetable with these teachers, so what it proves is no reason to give up on others: only the last go has it.
+          if (g.number === g.of) check = startCheck({ fet: writeFet(g.model), model: g.model, workDir, timeLimitSeconds: g.seconds });
+          const res = await run(g.model, g.workDir, g.seconds);
+          return { res, placed: placedSoFar };
+        },
+        more: () => !stopRequested() && enoughDisk(config.db, config.minFreeBytes, config.minFreeTmpBytes),
+      });
+      model = chosen.model;
+      if (check && chosen.kept !== chosen.goes) {
+        // It is about teachers other than those of the timetable kept.
+        (check as Check).stop();
+        check = null;
+      }
+    } else check = startCheck({ fet: writeFet(model), model, workDir, timeLimitSeconds: settings.timeLimitSeconds });
+    const res = chosen?.res ?? (await run(model, workDir, settings.timeLimitSeconds));
     // Stopped because the worker is stopping, not by a person: start again with the next worker, while restarts remain. After
     // them, it is kept as stopped, with the best timetable found, as when a person stops it.
     const cut = shuttingDown && res.outcome === "interrupted" && !byPerson();
@@ -229,8 +256,8 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       console.log(`job ${job.id}: the worker is stopping; queued to start again`);
       return;
     }
-    const finding = await endCheck(check, res.outcome, stopRequested, report);
-    if (res.outcome === "solved" && check.finding()?.outcome === "impossible") {
+    const finding = check ? await endCheck(check, res.outcome, stopRequested, report) : null;
+    if (res.outcome === "solved" && check?.finding()?.outcome === "impossible") {
       // Both can't be right, and FET has the timetable to show for it.
       console.error(`job ${job.id}: the check called this timetable impossible, but FET solved it. Report this: ${JSON.stringify(check.finding()!.rules!.map((r) => r.type))}`);
     }
@@ -243,7 +270,7 @@ async function runJob(db: Db, job: typeof jobs.$inferSelect) {
       console.log(`job ${job.id}: FET's files were cut short for lack of room in the temporary folder`);
       error = TMP_FULL;
     } else try {
-      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model, settings.output?.language as string | undefined), ...(finding ? { finding } : {}) };
+      result = { ...readResult(res.outcome, res.timetableFolder, res.outDir, model, settings.output?.language as string | undefined), ...(finding ? { finding } : {}), ...(chosen ? { teachers: chosen.teachers, goes: chosen.goes } : {}) };
     } catch (e) {
       error = "The result files could not be read back: " + (e as Error).message;
     }

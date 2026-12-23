@@ -4,6 +4,7 @@
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { TYPES } from "../translator/schema.js";
 import type { Constraint, FetModel, StudentsSet } from "../translator/model.js";
+import { changeInOptions, readOptions } from "./teacherchoice.js";
 import removal from "./removal.json" with { type: "json" };
 
 type Rule = { must: [number, boolean][]; lists: [number, number][]; allLists: boolean };
@@ -95,8 +96,10 @@ export function removeTeacher(m: FetModel, name: string) {
   for (const a of m.activities) {
     const before = a.teachers.length;
     a.teachers = a.teachers.filter((t) => t !== name);
-    if (a.teachers.length < before && a.teachers.length === 0) ids.add(a.id);
+    // The app's own: a lesson that others on its list could take stays, to be shared out again (teacherchoice.ts).
+    if (a.teachers.length < before && a.teachers.length === 0 && !readOptions(a.comments)?.some((t) => t !== name)) ids.add(a.id);
   }
+  changeInOptions(m, name, null);
   removeActivities(m, ids);
   m.teachers = m.teachers.filter((t) => t.name !== name);
   updateConstraints(m);

@@ -16,6 +16,7 @@ import type { CsvKind } from "../../../../src/edit/importcsv-format";
 import { RedundantDialog, SpreadDialog } from "./SpreadTools";
 import { GenerationOrder } from "./GenerationOrder";
 import { TeacherTimesDialog } from "./TeacherTimes";
+import { readOptions } from "../../../../src/edit/teacherchoice";
 import { readTeacherTimes, WISH_MARK } from "../../../../src/edit/unavailable";
 
 const wishConstraints = (m: FetModel) => m.timeConstraints.filter((c) => c.type === "ActivitiesPreferredTimeSlots" && c.comments.split("\n")[0] === WISH_MARK);
@@ -676,7 +677,21 @@ function Section({ section, data, types }: { section: string; data: ModelRespons
           columns={[
             { label: "Id", value: (r) => <span className="tabular-nums">{r.id}</span>, text: (r) => String(r.id) },
             { label: "Subject", value: (r) => <Chips items={[r.subject]} tone />, text: (r) => r.subject },
-            { label: "Teachers", value: (r) => r.teachers.join(", ") },
+            {
+              label: "Teachers",
+              value: (r) => {
+                const list = readOptions(r.comments);
+                if (!list) return r.teachers.join(", ");
+                return r.teachers.length ? (
+                  <>
+                    {r.teachers.join(", ")} <span className="muted block text-xs">one of {list.length} possible</span>
+                  </>
+                ) : (
+                  <span className="muted">one of {list.join(", ")}</span>
+                );
+              },
+              text: (r) => [...r.teachers, ...(readOptions(r.comments) ?? [])].join(" "),
+            },
             { label: "Students", value: (r) => r.students.join(", ") },
             { label: "Tags", value: (r) => <Chips items={r.tags} />, text: (r) => r.tags.join(" ") },
             { label: "Lesson", value: (r) => (r.groupId === 0 ? <span className="muted">single</span> : lesson(r)), text: (r) => lesson(r) },

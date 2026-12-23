@@ -14,7 +14,7 @@ export interface Place {
   room: string;
 }
 
-export type Change = "moved" | "room" | "placed" | "unplaced" | "added" | "removed";
+export type Change = "moved" | "room" | "teacher" | "placed" | "unplaced" | "added" | "removed";
 
 export interface MovedLesson {
   activityId: number;
@@ -58,6 +58,8 @@ export function movedLessons(a: Side, b: Side): MovedLesson[] {
     else if (before && !after) change = "unplaced";
     else if (before && after && (placedA.get(act.id)!.day !== placedB.get(act.id)!.day || placedA.get(act.id)!.hour !== placedB.get(act.id)!.hour)) change = "moved";
     else if (before && after && before.room !== after.room) change = "room";
+    // The app may have chosen other teachers for each (teacherchoice.ts).
+    else if (before && after && actsA.get(act.id)!.teachers.join("\n") !== act.teachers.join("\n")) change = "teacher";
     if (change) out.push({ activityId: act.id, activity: act, change, before, after });
   }
   const inB = new Set(b.model.activities.filter((x) => x.active).map((x) => x.id));

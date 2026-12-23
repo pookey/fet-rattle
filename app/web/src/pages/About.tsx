@@ -603,6 +603,7 @@ function Reproduce() {
         rows={[
           ["The nine speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
           ["The correction for the crash, with test files", <Repo path="patches/fet-7.14.1-fixes/README.md" />],
+          ["The dialog for when a group of teachers is free", <Repo path="patches/fet-7.14.1-features/README.md" />],
           ["The patches that work alone", <Repo path="patches/fet-7.14.1-single/README.md" />],
           ["Checks and timings of the patches that work alone", <Repo path="docs/status/fet-single.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],

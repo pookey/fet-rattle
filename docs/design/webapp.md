@@ -191,6 +191,14 @@ the app makes every constraint's form from data); `/p/LINK` (a published timetab
   desktop screen; the published views also work on a phone.
 - Tests: Playwright against a real API and engine, with FET's examples and made-up data.
 
+## Choosing teachers
+- FET needs each activity's teachers before it starts. An activity may instead list several possible ones, as a line in its comments, so
+  the list survives in a `.fet` file. The app chooses exactly one of them, who becomes the activity's ordinary teacher.
+- The worker shares the lessons out first (`src/edit/teacherchoice.ts`), checking each teacher's and class's times, then FET places them.
+  If FET fails, the lessons it got stuck on go to somebody else and it runs again, inside the same time limit (`src/engine/choosing.ts`).
+- The teachers chosen are kept with the generation's result. The timetable's data changes only when somebody keeps that generation.
+- Sharing out is a search that can miss. When it does, nothing is wrong in the result: FET still checks every rule.
+
 ## Security and personal data
 - The failure that matters most is one organisation seeing another's data. SQLite has no row-level security, so the API is the only
   wall, and it is kept narrow: handlers never use the ORM directly, only a data layer whose every function takes an organisation that

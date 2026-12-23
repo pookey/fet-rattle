@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import { DEFAULT_ENGINE, ENGINES, engineName, type EngineId } from "../../../../src/engine/engines";
 import { MAX_TIMETABLES, seriesOrder } from "../../../../src/engine/series";
+import { LEAST_FOR_MORE } from "../../../../src/engine/choosing-times";
 import { api, type Job, type TimetableInfo } from "../../api";
 import { useConfig } from "../../App";
 import { HelpLink } from "../../components/HelpLink";
@@ -14,7 +15,7 @@ import { Clash, CheckNote } from "./Finding";
 import { FetOutputDialog, lastOutput, rememberOutput } from "./FetOutput";
 import { languageName } from "../../../../src/engine/fetlang";
 import type { OutputSettings } from "../../../../src/engine/fetoutput";
-import { Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
+import { ChosenTeachers, Difficult, JobActions, Messages, SoftConflicts } from "./JobResult";
 
 const LIMITS = [
   { s: 30, label: "30 seconds" },
@@ -73,8 +74,9 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
   const output = pickedOutput ?? (jobs.data?.length ? (jobs.data[0].settings.output ?? {}) : lastOutput());
   const [outputOpen, setOutputOpen] = useState(false);
   const outputChanges = Object.keys(output).length;
+  const [chooseTeachers, setChooseTeachers] = useState(true);
   const start = useMutation({
-    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined, count, output }),
+    mutationFn: () => api.post<{ id: string }>(`/orgs/${org}/timetables/${tt}/jobs`, { timeLimitSeconds: limit, engine: engine ?? undefined, count, output, chooseTeachers }),
     onSuccess: (r) => {
       setSelected(r.id);
       return qc.invalidateQueries({ queryKey: ["jobs", org, tt] });
@@ -180,6 +182,24 @@ export function GeneratePage({ info }: { info: TimetableInfo }) {
               </span>
             </div>
           </fieldset>
+          {info.choices.total > 0 && (
+            <fieldset className="mt-4" disabled={!canEdit}>
+              <legend className="label">Teachers</legend>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-0.5" checked={chooseTeachers} onChange={(e) => setChooseTeachers(e.target.checked)} aria-describedby="choose-help" />
+                <span>
+                  Let the app choose from the possible teachers
+                  <span id="choose-help" className="muted block text-xs">
+                    {info.choices.without > 0
+                      ? `${info.choices.without.toLocaleString()} of the ${info.choices.total.toLocaleString()} activities with several possible teachers ${info.choices.without === 1 ? "has" : "have"} none yet. ${chooseTeachers ? "The app chooses first, and" : "They are placed without a teacher unless you tick this."}`
+                      : `${info.choices.total.toLocaleString()} ${info.choices.total === 1 ? "activity has" : "activities have"} several possible teachers.`}
+                    {chooseTeachers && (info.choices.without > 0 ? " if they don't fit, it tries others" : " If the ones chosen don't fit, the app tries others")}
+                    {chooseTeachers && (limit >= LEAST_FOR_MORE ? ", up to three goes within the time limit." : ", given a time limit of 20 seconds or more.")}
+                  </span>
+                </span>
+              </label>
+            </fieldset>
+          )}
           <div className="mt-5 flex items-center gap-3">
             <button className="btn-primary" disabled={!canEdit || !engine || start.isPending || !!active || info.summary.activities === 0 || !countOk} onClick={() => start.mutate()}>
               {start.isPending ? <Spinner className="size-4 text-white" /> : <Play className="size-4" />} {count > 1 && countOk ? `Generate ${count} timetables` : "Start generating"}
@@ -347,6 +367,11 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
           <div className="mt-2 h-2.5 overflow-hidden rounded-full bg-slate-100 dark:bg-slate-800" role="progressbar" aria-label="Activities placed" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
             <div className="h-full rounded-full bg-accent-600 transition-all duration-700" style={{ width: `${pct}%` }} />
           </div>
+          {p?.go && (
+            <p className="mt-2 text-sm">
+              The lessons didn't fit with the teachers chosen at first, so others are being tried ({p.go.number} of {p.go.of}).
+            </p>
+          )}
           <p className="muted mt-2 text-xs">FET goes back and forth as it searches, so this number can fall as well as rise. Stopping keeps the best timetable found so far.</p>
           {p?.finding && <Clash job={j} finding={p.finding} running />}
           {p?.proved && <p className="mt-3 text-sm">This timetable looks impossible. Working out which rules clash…</p>}
@@ -385,6 +410,7 @@ function JobCard({ id, canEdit }: { id: string; canEdit: boolean }) {
             </p>
           )}
           {j.result?.finding && <CheckNote finding={j.result.finding} />}
+          <ChosenTeachers job={j} />
           <Difficult job={j} />
           <SoftConflicts job={j} />
           <div className="flex flex-wrap gap-2">

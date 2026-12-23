@@ -4,13 +4,13 @@
 import { Link } from "react-router";
 import type { Finding, Job } from "../../api";
 import { Alert } from "../../components/ui";
-import { useModelAt } from "../../useTimetable";
+import { useJobModel } from "../../useTimetable";
 import { ActivityItem } from "./JobResult";
 
 const SHOWN = 12;
 
 export function Clash({ job, finding, running }: { job: Job; finding: Finding; running?: boolean }) {
-  const model = useModelAt(job.revision);
+  const model = useJobModel(job);
   if (finding.outcome !== "impossible") return null;
   const rules = finding.rules ?? [];
   const ids = finding.activities ?? [];

@@ -9,7 +9,7 @@ import { Link, useSearchParams } from "react-router";
 import { bestTimes, meetingTimes, rulesFor, teachersOf, timeName, withoutTime, type MeetingTime, type Person } from "../../../../src/edit/meeting";
 import { api, type FetModel, type Job } from "../../api";
 import { Alert, EmptyState, plural, Spinner } from "../../components/ui";
-import { activityLine, useModel, useModelAt, useTimetableIds } from "../../useTimetable";
+import { activityLine, useJobModel, useModel, useTimetableIds } from "../../useTimetable";
 import { locksOf, placementsOfFile, withMoves } from "./Grid";
 
 const HAS_TIMETABLE = new Set(["solved", "timed out", "interrupted"]);
@@ -52,7 +52,7 @@ export function MeetingPage() {
   const source = params.get("job") ?? usable[0]?.id ?? (fromFile.length ? "file" : undefined);
   const jobId = source !== "file" ? source : undefined;
   const job = useQuery({ queryKey: ["job", org, jobId], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${jobId}`), enabled: !!jobId });
-  const atJob = useModelAt(jobId ? job.data?.revision : undefined);
+  const atJob = useJobModel(jobId ? job.data : undefined);
   const model = jobId ? atJob.data?.model : head.data?.model;
   const latest = head.data?.model;
   const { placements, moved } = useMemo(

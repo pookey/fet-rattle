@@ -9,7 +9,7 @@ import { api, type FetModel, type Job, type Placement, type PupilsResponse } fro
 import { CsvDialog } from "../../components/CsvDialog";
 import { useDatedWeeks, weekAt, WeekPicker } from "../../components/DatedWeeks";
 import { EmptyState, Spinner } from "../../components/ui";
-import { useModel, useModelAt, useTimetableIds, useTimetableInfo } from "../../useTimetable";
+import { useJobModel, useModel, useTimetableIds, useTimetableInfo } from "../../useTimetable";
 import { WeekGrid, type View, type WeekActions } from "../../components/WeekGrid";
 import { useCanEdit, useEdit } from "../../edit";
 import { LessonDialog } from "./Lesson";
@@ -84,7 +84,7 @@ export function GridPage() {
   const jobId = source && source !== "file" ? source : undefined;
   const job = useQuery({ queryKey: ["job", org, jobId], queryFn: () => api.get<Job>(`/orgs/${org}/jobs/${jobId}`), enabled: !!jobId });
   // A generation's placements go with the revision it ran on, which may be older than the latest.
-  const atJob = useModelAt(jobId ? job.data?.revision : undefined);
+  const atJob = useJobModel(jobId ? job.data : undefined);
   const model = jobId ? atJob : head;
   const generated = source === "file" ? fromFile : (job.data?.result?.placements ?? []);
   const [q, setQ] = useState("");

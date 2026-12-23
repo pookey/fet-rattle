@@ -8,6 +8,7 @@ import { api, type ConstraintTypeInfo, type FetModel, type FieldInfo } from "./a
 import { HelpLink } from "./components/HelpLink";
 import { Alert, Modal, Spinner } from "./components/ui";
 import { useTimetableIds, useTimetableInfo } from "./useTimetable";
+import { plainComments, readOptions } from "../../src/edit/teacherchoice";
 import { evalLimit } from "../../src/translator/limit";
 import type { Edit } from "../../src/edit/index";
 import { needsIn } from "../../src/needs/catalog";
@@ -217,9 +218,14 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
   const [second, setSecond] = useState(true);
   const [secondWeight, setSecondWeight] = useState(95);
   const [comments, setComments] = useState("");
+  // The app's own: the teachers picked are the possible ones, and the app chooses one of them (src/edit/teacherchoice.ts).
+  const [choose, setChoose] = useState(false);
+  const now = a?.teachers ?? [];
   useEffect(() => {
     if (!open) return;
-    setTeachers(a?.teachers ?? (preset?.teacher ? [preset.teacher] : []));
+    const options = group.map((x) => readOptions(x.comments)).find((x) => x);
+    setChoose(!!options);
+    setTeachers(options ?? a?.teachers ?? (preset?.teacher ? [preset.teacher] : []));
     setSubject(a?.subject ?? preset?.subject ?? model.subjects[0]?.name ?? "");
     setTags(a?.tags ?? []);
     setStudents(a?.students ?? (preset?.students ? [preset.students] : []));
@@ -230,14 +236,14 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
     setHalf(false);
     setSecond(true);
     setSecondWeight(95);
-    setComments(a?.comments ?? "");
+    setComments(plainComments(a?.comments ?? ""));
   }, [open, id]);
   const ma = model.mode === "Mornings_Afternoons";
   const mostDays = Math.max(0, ma && !half ? Math.trunc(model.days.length / 2) - 1 : model.days.length - 1);
   const asksSecond = minDays > 1 && weight < 100;
   const secondApart = `${minDays - 1} ${half ? (minDays - 1 === 1 ? "half day" : "half days") : minDays - 1 === 1 ? "day" : "days"}`;
   const setCount = (n: number) => setParts(Array.from({ length: Math.min(50, Math.max(1, n)) }, (_, i) => parts[i] ?? { duration: parts[parts.length - 1]?.duration ?? 1, active: true }));
-  const data = { teachers, subject, tags, students, duration: parts[0]?.duration ?? 1, active: parts[0]?.active ?? true, comments };
+  const data = { teachers: choose ? now : teachers, options: choose ? teachers : [], subject, tags, students, duration: parts[0]?.duration ?? 1, active: parts[0]?.active ?? true, comments };
   const total = parts.reduce((t, p) => t + p.duration, 0);
   const split = parts.length > 1;
   return (
@@ -249,7 +255,9 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
       edit={() =>
         !subject
           ? "Choose a subject"
-          : a
+          : choose && teachers.length < 2
+            ? "Choose at least two possible teachers, or untick the box under them"
+            : a
             ? { op: "changeActivity", id: a.id, activity: data, parts }
             : { op: "addActivity", activity: data, split: split ? { parts, minDays, weight, consecutive, ...(half ? { half } : {}), ...(asksSecond && second ? { second: secondWeight } : {}) } : undefined }
       }
@@ -342,7 +350,16 @@ export function ActivityDialog({ open, onOpenChange, model, id, preset }: {
             )}
           </fieldset>
         )}
-        <MultiPick id="act-teachers" label="Teachers" options={model.teachers.map((t) => t.name)} value={teachers} onChange={setTeachers} />
+        <div>
+          <MultiPick id="act-teachers" label={choose ? "Possible teachers" : "Teachers"} options={model.teachers.map((t) => t.name)} value={teachers} onChange={setTeachers} />
+          <label className="mt-2 flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-0.5" checked={choose} onChange={(e) => setChoose(e.target.checked)} />
+            <span>
+              Only one of them takes it, and the app chooses who
+              {choose && a && <span className="muted block text-xs">{now.length ? `Now: ${now.join(", ")}` : "Not chosen yet"}</span>}
+            </span>
+          </label>
+        </div>
         <MultiPick id="act-students" label="Students" options={model.studentsSets.map((s) => s.name)} value={students} onChange={setStudents} />
         <MultiPick id="act-tags" label="Activity tags" options={model.activityTags.map((t) => t.name)} value={tags} onChange={setTags} />
         <TextField id="act-comments" label="Comments" value={comments} onChange={setComments} multiline />
