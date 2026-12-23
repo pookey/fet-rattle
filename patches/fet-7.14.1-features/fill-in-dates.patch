@@ -1,0 +1,390 @@
+Days window: a "Fill in dates" button, for a timetable of real dates
+
+Derived from FET 7.14.1 by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
+For FET 7.14.1 as it is, without the other patches. README.md explains it.
+
+--- a/src/interface/CMakeLists.txt
++++ b/src/interface/CMakeLists.txt
+@@ -114,6 +114,7 @@
+     modifyactivityform_template.ui
+     modifybuildingform.cpp modifybuildingform.h
+     modifybuildingform_template.ui
++    filldayswithdatesform.cpp filldayswithdatesform.h
+     modifydayform.cpp modifydayform.h
+     modifydayform_template.ui
+     modifygroupactivitiesininitialorderitemform.cpp modifygroupactivitiesininitialorderitemform.h
+--- a/src/interface/daysform.cpp
++++ b/src/interface/daysform.cpp
+@@ -21,6 +21,7 @@
+ #include "lockunlock.h"
+ 
+ #include "daysform.h"
++#include "filldayswithdatesform.h"
+ #include "modifydayform.h"
+ #include "modifyrealdayform.h"
+ 
+@@ -38,6 +39,9 @@
+ 
+ #include <QInputDialog>
+ 
++#include <QDate>
++#include <QLocale>
++
+ #include <QHash>
+ 
+ extern Timetable gt;
+@@ -56,6 +60,9 @@
+ 		modifyRealDayPushButton->setEnabled(false);
+ 	}
+ 
++	if(gt.rules.mode==BLOCK_PLANNING) //the days are teachers
++		fillInDatesPushButton->setEnabled(false);
++
+ 	okPushButton->setDefault(true);
+ 
+ 	daysListWidget->setSelectionMode(QAbstractItemView::SingleSelection);
+@@ -68,6 +75,7 @@
+ 	connect(modifyDayPushButton, &QPushButton::clicked, this, &DaysForm::modifyDay);
+ 	connect(modifyRealDayPushButton, &QPushButton::clicked, this, &DaysForm::modifyRealDay);
+ 	connect(removeDayPushButton, &QPushButton::clicked, this, &DaysForm::removeDay);
++	connect(fillInDatesPushButton, &QPushButton::clicked, this, &DaysForm::fillInDates);
+ 	
+ 	if(SHORTCUT_PLUS){
+ 		QShortcut* addShortcut=new QShortcut(QKeySequence(Qt::Key_Plus), this);
+@@ -269,6 +277,44 @@
+ 	}
+ }
+ 
++void DaysForm::fillInDates()
++{
++	const bool halves=(gt.rules.mode==MORNINGS_AFTERNOONS); //each date is a real day, with a morning and an afternoon
++	
++	FillDaysWithDatesForm form(this, halves ? MAX_DAYS_PER_WEEK/2 : MAX_DAYS_PER_WEEK);
++	if(form.exec()!=QDialog::Accepted)
++		return;
++	
++	//This also changes the number of items in the lists of days and of real days.
++	nDaysSpinBox->setValue(halves ? 2*form.dates.count() : form.dates.count());
++	
++	QLocale loc(FET_LANGUAGE_WITH_LOCALE);
++	for(int i=0; i<daysListWidget->count(); i++){
++		const QDate& date=form.dates.at(halves ? i/2 : i);
++		QString name=date.toString(Qt::ISODate);
++		QString longName=loc.toString(date, QLocale::LongFormat);
++		if(halves){
++			if(i%2==0){
++				realNamesForRealDays[i/2]=name;
++				realLongNamesForRealDays[i/2]=longName;
++				realDaysListWidget->item(i/2)->setText(tr("%1. N: %2, LN: %3", "%1 is the real day index, %2 is the (short) real day name, %3 is the long real day name")
++				 .arg(i/2+1).arg(name).arg(longName));
++				name=tr("%1 M", "%1 is a date, M means morning").arg(name);
++				longName=tr("%1, morning", "%1 is a date").arg(longName);
++			}
++			else{
++				name=tr("%1 A", "%1 is a date, A means afternoon").arg(name);
++				longName=tr("%1, afternoon", "%1 is a date").arg(longName);
++			}
++		}
++		realNamesForDays[i]=name;
++		realLongNamesForDays[i]=longName;
++		daysListWidget->item(i)->setText(tr("%1. N: %2, LN: %3", "%1 is the day index, %2 is the (short) day name, %3 is the long day name")
++		 .arg(i+1).arg(name).arg(longName));
++	}
++	daysListWidget->setCurrentRow(0);
++}
++
+ void DaysForm::numberOfDaysChanged()
+ {
+ 	int nv=nDaysSpinBox->value();
+--- a/src/interface/daysform.h
++++ b/src/interface/daysform.h
+@@ -41,6 +41,7 @@
+ 	void insertDay();
+ 	void modifyDay();
+ 	void removeDay();
++	void fillInDates();
+ 
+ 	void numberOfRealDaysChanged();
+ 	void modifyRealDay();
+--- a/src/interface/daysform_template.ui
++++ b/src/interface/daysform_template.ui
+@@ -111,6 +111,13 @@
+        </item>
+       </layout>
+      </item>
++     <item>
++      <widget class="QPushButton" name="fillInDatesPushButton">
++       <property name="text">
++        <string>Fill in dates</string>
++       </property>
++      </widget>
++     </item>
+     </layout>
+    </item>
+    <item row="0" column="1">
+@@ -130,6 +137,7 @@
+   <tabstop>insertDayPushButton</tabstop>
+   <tabstop>modifyDayPushButton</tabstop>
+   <tabstop>removeDayPushButton</tabstop>
++  <tabstop>fillInDatesPushButton</tabstop>
+   <tabstop>modifyRealDayPushButton</tabstop>
+   <tabstop>okPushButton</tabstop>
+   <tabstop>cancelPushButton</tabstop>
+--- a/src/interface/filldayswithdatesform.cpp
++++ b/src/interface/filldayswithdatesform.cpp
+@@ -0,0 +1,175 @@
++//
++//
++// Description: This file is part of FET
++//
++//
++// Not part of the official FET: a patch for FET 7.14.1, derived from daysform.cpp and modifydayform.cpp by Liviu Lalescu
++// Made with an AI assistant (Claude) for the project Timetabler
++//
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#include "timetable_defs.h"
++
++#include "filldayswithdatesform.h"
++
++#include "utilities.h"
++
++#include <QCheckBox>
++#include <QDateEdit>
++#include <QDialogButtonBox>
++#include <QFormLayout>
++#include <QHBoxLayout>
++#include <QLabel>
++#include <QLocale>
++#include <QMessageBox>
++#include <QPair>
++#include <QPlainTextEdit>
++#include <QRegularExpression>
++#include <QStringList>
++#include <QVBoxLayout>
++
++FillDaysWithDatesForm::FillDaysWithDatesForm(QWidget* parent, int _maxDates): QDialog(parent)
++{
++	setWindowTitle(tr("Fill in dates", "The title of the dialog to replace the days by dates"));
++	
++	maxDates=_maxDates;
++	
++	QLabel* infoLabel=new QLabel(tr("The days in the list will be replaced by dates. The name of each day will be the date, like %1, and the long name will be the date"
++	 " with its weekday, in your language.").arg(QDate::currentDate().toString(Qt::ISODate)));
++	infoLabel->setWordWrap(true);
++	
++	firstDateEdit=new QDateEdit(QDate::currentDate());
++	lastDateEdit=new QDateEdit(QDate::currentDate().addDays(6));
++	for(QDateEdit* de : {firstDateEdit, lastDateEdit}){
++		de->setDisplayFormat("yyyy-MM-dd"); //as in the list of days off
++		de->setCalendarPopup(true);
++		connect(de, &QDateEdit::dateChanged, this, &FillDaysWithDatesForm::updateCount);
++	}
++	
++	QLocale loc(FET_LANGUAGE_WITH_LOCALE);
++	QHBoxLayout* weekdaysLayout=new QHBoxLayout();
++	for(int i=0; i<7; i++){
++		weekdayCheckBoxes[i]=new QCheckBox(loc.standaloneDayName(i+1, QLocale::ShortFormat));
++		weekdayCheckBoxes[i]->setChecked(i<5);
++		weekdaysLayout->addWidget(weekdayCheckBoxes[i]);
++		connect(weekdayCheckBoxes[i], &QCheckBox::toggled, this, &FillDaysWithDatesForm::updateCount);
++	}
++	
++	daysOffPlainTextEdit=new QPlainTextEdit();
++	daysOffPlainTextEdit->setPlaceholderText("2027-02-08 2027-02-12\n2027-05-03");
++	daysOffPlainTextEdit->setTabChangesFocus(true);
++	connect(daysOffPlainTextEdit, &QPlainTextEdit::textChanged, this, &FillDaysWithDatesForm::updateCount);
++	
++	QLabel* daysOffLabel=new QLabel(tr("Days off, one on each line: a date like 2027-05-03, or the first and the last date of a holiday, separated by a space."));
++	daysOffLabel->setWordWrap(true);
++	daysOffLabel->setBuddy(daysOffPlainTextEdit);
++	
++	countLabel=new QLabel();
++	countLabel->setWordWrap(true);
++	
++	QDialogButtonBox* buttonBox=new QDialogButtonBox(QDialogButtonBox::Ok|QDialogButtonBox::Cancel);
++	connect(buttonBox, &QDialogButtonBox::accepted, this, &FillDaysWithDatesForm::ok);
++	connect(buttonBox, &QDialogButtonBox::rejected, this, &FillDaysWithDatesForm::reject);
++	
++	QFormLayout* formLayout=new QFormLayout();
++	formLayout->addRow(tr("First date:"), firstDateEdit);
++	formLayout->addRow(tr("Last date:"), lastDateEdit);
++	formLayout->addRow(tr("Weekdays:"), weekdaysLayout);
++	
++	QVBoxLayout* mainLayout=new QVBoxLayout(this);
++	mainLayout->addWidget(infoLabel);
++	mainLayout->addLayout(formLayout);
++	mainLayout->addWidget(daysOffLabel);
++	mainLayout->addWidget(daysOffPlainTextEdit);
++	mainLayout->addWidget(countLabel);
++	mainLayout->addWidget(buttonBox);
++	
++	centerWidgetOnScreenAndOtherThings(this);
++	restoreFETDialogGeometry(this);
++	
++	updateCount();
++}
++
++FillDaysWithDatesForm::~FillDaysWithDatesForm()
++{
++	saveFETDialogGeometry(this);
++}
++
++QList<QDate> FillDaysWithDatesForm::computeDates(QString& error) const
++{
++	QList<QDate> result;
++	error=QString("");
++	
++	const QDate first=firstDateEdit->date();
++	const QDate last=lastDateEdit->date();
++	if(last<first){
++		error=tr("The last date is before the first date.");
++		return result;
++	}
++	
++	QList<QPair<QDate, QDate>> daysOff;
++	const QStringList lines=daysOffPlainTextEdit->toPlainText().split('\n');
++	for(const QString& line : lines){
++		const QString s=line.simplified();
++		if(s.isEmpty())
++			continue;
++		//Anything else than one or two dates is refused, so that a mistyped date is not passed over.
++		static const QRegularExpression oneOrTwoDates("^(\\d{4}-\\d{2}-\\d{2})(?: (\\d{4}-\\d{2}-\\d{2}))?$");
++		const QRegularExpressionMatch match=oneOrTwoDates.match(s);
++		const QDate from=QDate::fromString(match.captured(1), Qt::ISODate);
++		const QDate to=match.captured(2).isEmpty() ? from : QDate::fromString(match.captured(2), Qt::ISODate);
++		if(!match.hasMatch() || !from.isValid() || !to.isValid() || to<from){
++			error=tr("This line of the days off is not a date, or two dates in order: %1").arg(s);
++			return result;
++		}
++		daysOff.append(qMakePair(from, to));
++	}
++	
++	for(QDate d=first; d<=last; d=d.addDays(1)){
++		if(!weekdayCheckBoxes[d.dayOfWeek()-1]->isChecked())
++			continue;
++		bool off=false;
++		for(const QPair<QDate, QDate>& p : std::as_const(daysOff))
++			if(p.first<=d && d<=p.second){
++				off=true;
++				break;
++			}
++		if(off)
++			continue;
++		if(result.count()==maxDates){
++			error=tr("There are more than %1 dates, which is the maximum.").arg(maxDates);
++			result.clear();
++			return result;
++		}
++		result.append(d);
++	}
++	if(result.isEmpty())
++		error=tr("There are no dates left.");
++	
++	return result;
++}
++
++void FillDaysWithDatesForm::updateCount()
++{
++	QString error;
++	const int n=computeDates(error).count();
++	countLabel->setText(error.isEmpty() ? tr("Number of dates: %1").arg(n) : error);
++}
++
++void FillDaysWithDatesForm::ok()
++{
++	QString error;
++	dates=computeDates(error);
++	if(!error.isEmpty()){
++		QMessageBox::warning(this, tr("FET information"), error);
++		return;
++	}
++	
++	this->accept();
++}
+--- a/src/interface/filldayswithdatesform.h
++++ b/src/interface/filldayswithdatesform.h
+@@ -0,0 +1,59 @@
++//
++//
++// Description: This file is part of FET
++//
++//
++// Not part of the official FET: a patch for FET 7.14.1, derived from daysform.cpp and modifydayform.cpp by Liviu Lalescu
++// Made with an AI assistant (Claude) for the project Timetabler
++//
++/***************************************************************************
++ *                                                                         *
++ *   This program is free software: you can redistribute it and/or modify  *
++ *   it under the terms of the GNU Affero General Public License as        *
++ *   published by the Free Software Foundation, version 3 of the License.  *
++ *                                                                         *
++ ***************************************************************************/
++
++#ifndef FILLDAYSWITHDATESFORM_H
++#define FILLDAYSWITHDATESFORM_H
++
++#include <QDialog>
++#include <QDate>
++#include <QList>
++#include <QString>
++
++class QCheckBox;
++class QDateEdit;
++class QLabel;
++class QPlainTextEdit;
++class QWidget;
++
++//Asks for a first and a last date, the weekdays with activities and the days off, and gives the dates that remain.
++class FillDaysWithDatesForm : public QDialog
++{
++	Q_OBJECT
++public:
++	FillDaysWithDatesForm(QWidget* parent, int _maxDates);
++
++	~FillDaysWithDatesForm();
++	
++	QList<QDate> dates; //in order, at least one and at most maxDates, after the dialog is accepted
++	
++public Q_SLOTS:
++	void updateCount();
++	void ok();
++
++private:
++	int maxDates;
++
++	QDateEdit* firstDateEdit;
++	QDateEdit* lastDateEdit;
++	QCheckBox* weekdayCheckBoxes[7]; //Monday to Sunday
++	QPlainTextEdit* daysOffPlainTextEdit;
++	QLabel* countLabel;
++	
++	//The dates chosen now. If something is wrong, error says what, and the list is empty.
++	QList<QDate> computeDates(QString& error) const;
++};
++
++#endif
+--- a/src/src.pro
++++ b/src/src.pro
+@@ -72,6 +72,7 @@
+ 	interface/messageboxesinterface.cpp \
+ 	interface/modifyactivityform.cpp \
+ 	interface/modifybuildingform.cpp \
++	interface/filldayswithdatesform.cpp \
+ 	interface/modifydayform.cpp \
+ 	interface/modifygroupactivitiesininitialorderitemform.cpp \
+ 	interface/modifyhourform.cpp \
+@@ -198,6 +199,7 @@
+ 	interface/longtextmessagebox.h \
+ 	interface/modifyactivityform.h \
+ 	interface/modifybuildingform.h \
++	interface/filldayswithdatesform.h \
+ 	interface/modifydayform.h \
+ 	interface/modifygroupactivitiesininitialorderitemform.h \
+ 	interface/modifyhourform.h \

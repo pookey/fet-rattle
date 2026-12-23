@@ -45,7 +45,7 @@ So when a result looks silly, ask which rule would forbid it, and add that rule.
 - a limit on the hours a teacher spends with one class in a day
 
 In FET: Data > Time constraints.
-In Timetabler: Time constraints > Add.
+In Timetabler: Find a rule. Say in your own words what should never happen, and it opens the rule for it.
 Forum: 6945, 6704
 
 ## Students

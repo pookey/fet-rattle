@@ -11,7 +11,7 @@ const shots = shotsAt > 0 ? process.argv[shotsAt + 1] : null;
 const PAGES = [
   { path: "/features", heading: "Features", must: ["What works now", "Not done yet", "Languages"] },
   { path: "/help", heading: "Help", must: ["Starting out", "Students", "Rooms", "Generating", "FET says the timetable is impossible. What now?"] },
-  { path: "/about", heading: "About", must: ["Pick what is useful to FET", "A crash in FET 7.14.1", "Changelog", "Faster, with the same timetables", "A changed search, with other timetables", "Where it is worse", "Explaining an impossible timetable"] },
+  { path: "/about", heading: "About", must: ["Pick what is useful to FET", "A crash in FET 7.14.1", "Filling in dates", "Changelog", "Faster, with the same timetables", "A changed search, with other timetables", "Where it is worse", "Explaining an impossible timetable"] },
 ];
 const problems: string[] = [];
 const errors: string[] = [];

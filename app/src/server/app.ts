@@ -840,10 +840,14 @@ function csv(rows: string[][]): string {
   return "\uFEFF" + rows.map((r) => r.map((v) => field(String(v ?? ""))).join(",")).join("\r\n") + "\r\n";
 }
 
-/** A type's label without the placeholders that a few of FET's descriptions start with ("Activity with id={a0} ({A0})"): then the
- * name in words, such as "Activity preferred starting time". */
+/** Kinds whose description in FET is another kind's: "activities max activity tags from set in selected time slots" says
+ * "Activities occupy max time slots from selection" (timeconstraint.cpp 82992 in 7.14.1), copied from that one. */
+const WRONG_DESCRIPTION = new Set(["ActivitiesMaxActivityTagsFromSetInSelectedTimeSlots"]);
+
+/** A type's label, or its name in words, such as "Activity preferred starting time", where FET's description starts with
+ * placeholders ("Activity with id={a0} ({A0})") or only with "Activities with:", which eight kinds share. */
 function plainLabel(name: string, label: string) {
-  if (!label.includes("{")) return label;
+  if (!label.includes("{") && !label.endsWith(":") && !WRONG_DESCRIPTION.has(name)) return label;
   const words = name.replace(/([a-z])([A-Z])/g, "$1 $2").toLowerCase();
   return words[0].toUpperCase() + words.slice(1);
 }

@@ -8,7 +8,7 @@
   from a failed generation, and from a constraint's weight. The app's header has a Help link.
 - **`docs/guide/fet-questions.html` is an edition for FET:** the same answers with FET's menus and without the app. One page with no scripts.
   Write it again with `npm run guide:fet` after changing the text. It has not been sent to FET's authors.
-- It doesn't cover "which constraint do I use for X".
+- "Which constraint do I use for X" is the Find a rule page (`find-rule.md`).
 
 ## How the questions were chosen
 The titles of 1,478 threads on the forum's "Get Help", "Tips and Tricks" and "Get Help on Your Input File" boards, then the first page of 343 of them: all

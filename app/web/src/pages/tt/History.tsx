@@ -41,6 +41,10 @@ export function describeEdit(e: Revision["edit"]): string {
       return `Added a ${e.space ? "space" : "time"} constraint`;
     case "teacherTimes":
       return `Changed the unavailable times of ${s("teacher")}`;
+    case "keepApart":
+      return `Kept ${(e.teachers as string[]).join(" and ")} from working at the same time`;
+    case "oneShift":
+      return `Gave ${(e.teachers as string[]).length === 1 ? (e.teachers as string[])[0] : `${(e.teachers as string[]).length} teachers`} one shift a day at most`;
     case "allWishes":
       return e.active ? "Turned on every teacher's wishes" : "Turned off every teacher's wishes";
     case "teacherOptions": {

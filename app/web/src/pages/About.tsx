@@ -6,7 +6,7 @@ import { PublicPage } from "../components/PublicPage";
 import { CHANGES, day } from "./about-fet/changes";
 import { EXCERPTS } from "./about-fet/excerpts";
 import { A, DataTable, Diff, FlowDiagram, LevelsDiagram, List, Repo, Section, SpeedChart, Sub } from "./about-fet/parts";
-import { CHECKS, FIXES, OTHER, SAME, TOOLS } from "./about-fet/pick";
+import { CHECKS, FEATURES, FIXES, OTHER, SAME, TOOLS } from "./about-fet/pick";
 import { Picks } from "./about-fet/picks";
 import { IN_THE_APP } from "./about-fet/status";
 import { HARD, OPTIONS, SEARCH, SECONDS, VERSIONS } from "./about-fet/timings";
@@ -14,6 +14,7 @@ import { HARD, OPTIONS, SEARCH, SECONDS, VERSIONS } from "./about-fet/timings";
 const CONTENTS = [
   ["pick", "Pick what is useful to FET"],
   ["two-consecutive", "A crash in FET 7.14.1"],
+  ["dates", "Filling in dates"],
   ["app", "How the app uses FET"],
   ["timing", "How much time it saves"],
   ["faster", "Faster, with the same timetables"],
@@ -35,6 +36,7 @@ export function About() {
         <Intro />
         <PickList />
         <TwoConsecutive />
+        <FillInDates />
         <HowTheAppUsesFet />
         <Timing />
         <SameTimetables />
@@ -108,8 +110,11 @@ function PickList() {
           </li>
         </ol>
       </div>
-      <Sub title="A correction">
+      <Sub title="Corrections">
         <Picks of={FIXES} />
+      </Sub>
+      <Sub title="An addition to a window">
+        <Picks of={FEATURES} />
       </Sub>
       <Sub title="Same timetables, less time">
         <p>For the same seeds, FET makes the same choices, draws the same random numbers and writes the same timetable.</p>
@@ -164,6 +169,29 @@ function TwoConsecutive() {
       </pre>
       <p>
         We tested only the command-line program on Linux. Our other patches keep the mistake, because their timetables have to stay the same as FET's. More in <Repo path="patches/fet-7.14.1-fixes/README.md">the notes with the patch</Repo>.
+      </p>
+    </Section>
+  );
+}
+
+function FillInDates() {
+  return (
+    <Section id="dates" title="Filling in dates">
+      <p>
+        <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=6855.0">A user asked in the forum</A> how to plan a year in which no two weeks are the same. FET can already do it, with one day for each date and up to 1,000 days, but each date has to be typed in. The patch adds a button, "Fill in dates", to the window for the
+        days of the week.
+      </p>
+      <List>
+        <li>It asks for the first and the last date, the weekdays, and the days off, one date or one holiday on each line.</li>
+        <li>Each day gets the date as its name, such as 2027-01-05, and as its long name the date with its weekday in FET's language.</li>
+        <li>In the Mornings-Afternoons mode, each date becomes one real day with a morning and an afternoon. In the Block planning mode, where the days are teachers, the button is off.</li>
+        <li>Nothing is kept until OK is pressed in the window for the days, which then checks and repairs the constraints as it always has.</li>
+      </List>
+      <p>
+        <strong className="font-semibold">Mind:</strong> constraints stay with the place of a day, not with its name. A teacher who was not available on the first day of the week isn't available on the first date, and not on every Monday. So fill in the dates first, and the constraints after.
+      </p>
+      <p>
+        The app itself does something else: it keeps one repeating week and shows it on the dates of the terms, without telling FET. More in <Repo path="patches/fet-7.14.1-features/README.md">the notes with the patch</Repo>.
       </p>
     </Section>
   );
