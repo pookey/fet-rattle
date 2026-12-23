@@ -1,6 +1,7 @@
 //! The most single gaps of a teacher or a subgroup in some slots of the week, or at the start of the days.
 //! Original: `generate.cpp`, `randomSwap`, "students (set) max single gaps in selected time slots" (line 25424) and "max single early gaps" (25246), and
-//! the same for teachers (36825 and after).
+//! the same for teachers (36825 and after). In the mode for mornings and afternoons also "max single early morning gaps" (25606), "max single early
+//! afternoon gaps" (25784) and "max single gaps between morning and afternoon" (25962).
 
 ghost { use Rattle.table.types as tables };
 
@@ -14,6 +15,17 @@ use speed_board::{Board, Fixed, Trial};
 use speed_limits::Week;
 use speed_ties::pick;
 use table::{ANY, Row};
+
+/// Which gaps count: those in the first hour of a day, of a morning or of an afternoon, those between a morning and its afternoon, or those in the
+/// slots of a constraint.
+#[derive(Clone, Copy)]
+pub enum Gaps {
+    Early,
+    Mornings,
+    Afternoons,
+    Noons,
+    Slots(usize),
+}
 
 /// The gaps of a person's week, and its hours with an activity.
 #[derive(Clone, Copy)]
@@ -37,7 +49,7 @@ fn keep_early_teachers(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: 
     for place in p.teachers_of.start(t.act)..p.teachers_of.end(t.act) {
         let who = p.teachers_of.get(place);
         let most = p.extra.chosen.teacher_early.get(who);
-        if most != NONE && !keep(p, f, b, week, rng, t, who, None, most)? {
+        if most != NONE && !keep(p, f, b, week, rng, t, who, Gaps::Early, most)? {
             return Ok(false);
         }
     }
@@ -51,7 +63,29 @@ fn keep_early_groups(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &m
     for place in p.subgroups_of.start(t.act)..p.subgroups_of.end(t.act) {
         let who = p.subgroups_of.get(place);
         let most = p.extra.chosen.group_early.get(who);
-        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, None, most)? {
+        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, Gaps::Early, most)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// The limits of the activity's subgroups on the gaps of mornings, of afternoons, or between them.
+pub fn keep_half_gaps(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, gaps: Gaps) -> Result<bool, Stop>
+    requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
+    ensures { week.new.sizes ≡ week.old.sizes }
+{
+    let changes = &p.extra.real_changes;
+    let limits = match gaps {
+        Gaps::Mornings => &changes.mornings,
+        Gaps::Afternoons => &changes.afternoons,
+        Gaps::Noons => &changes.noons,
+        Gaps::Early | Gaps::Slots(_) => return Ok(true),
+    };
+    for place in p.subgroups_of.start(t.act)..p.subgroups_of.end(t.act) {
+        let who = p.subgroups_of.get(place);
+        let most = limits.get(who);
+        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, gaps, most)? {
             return Ok(false);
         }
     }
@@ -65,25 +99,25 @@ pub fn keep_single(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     let most = p.extra.chosen.limit.get(k);
-    keep(p, f, b, week, rng, t, who, Some(k), most)
+    keep(p, f, b, week, rng, t, who, Gaps::Slots(k), most)
 }
 
-/// The gaps are those in the slots of the constraint `chosen`, or else those in the first hour of a day. Those above the limit need as many hours that still have no place, in activities of one hour. While there are fewer, one of the person's
+/// The gaps above the limit need as many hours that still have no place, in activities of one hour. While there are fewer, one of the person's
 /// activities goes. If only the short activities are too few, it is one next to a gap as the week was at first.
-fn keep(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, chosen: Option<usize>, most: usize) -> Result<bool, Stop>
+fn keep(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Trial, who: usize, gaps: Gaps, most: usize) -> Result<bool, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
     requires { who < specs.people p.now.sizes }
-    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    requires { (k : ℕ) → gaps ≡ types.gaps-Gaps.Slots k → k < p.now.extra.chosen.count }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     let all = if who < p.sizes.teachers { p.teacher_hours.get(who) } else { p.extra.students.hours.get(who - p.sizes.teachers) };
     let mut singles = count_singles(p, f, b, &week.found, t, who);
-    let mut count = look_at(p, f, b, week, t, who, chosen)?;
+    let mut count = look_at(p, f, b, week, t, who, gaps)?;
     let enough = all.saturating_add(most) >= count.gaps.saturating_add(count.busy);
     if enough && singles.saturating_add(most) >= count.gaps {
         return Ok(true);
     }
-    let mut list = candidates(p, f, b, week, t, who, chosen, enough)?;
+    let mut list = candidates(p, f, b, week, t, who, gaps, enough)?;
     let mut ties = Row::empty(ANY);
     while all.saturating_add(most) < count.gaps.saturating_add(count.busy) || singles.saturating_add(most) < count.gaps {
         if list.len() == 0 {
@@ -97,7 +131,7 @@ fn keep(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, rng: &mut Rng, t: Tr
             singles = singles.saturating_add(1);
         }
         list = without(&list, gone);
-        count = look_at(p, f, b, week, t, who, chosen)?;
+        count = look_at(p, f, b, week, t, who, gaps)?;
     }
     Ok(true)
 }
@@ -119,10 +153,10 @@ fn count_singles(p: &Problem, f: &Fixed, b: &Board, found: &Row, t: Trial, who: 
 }
 
 /// Counts the week with the activity where it is tried and without what goes.
-fn look_at(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, chosen: Option<usize>) -> Result<Count, Stop>
+fn look_at(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: usize, gaps: Gaps) -> Result<Count, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.old.sizes t.act t.day }
     requires { who < specs.people p.now.sizes }
-    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    requires { (k : ℕ) → gaps ≡ types.gaps-Gaps.Slots k → k < p.now.extra.chosen.count }
     ensures { week.new.sizes ≡ week.old.sizes }
 {
     week.plan(f, b, t, who);
@@ -130,19 +164,74 @@ fn look_at(p: &Problem, f: &Fixed, b: &Board, week: &mut Week, t: Trial, who: us
     let mut count = Count { gaps: 0, busy: 0 };
     for day in 0..p.sizes.days {
         let busy = week.busy_on(day);
-        let (gaps, _) = gaps_on(p, f, chosen, day, busy, f.idle.get(who, day));
-        count.gaps = count.gaps.saturating_add(gaps);
+        count.gaps = count.gaps.saturating_add(gaps_on(p, f, week, who, gaps, day).0);
         count.busy = count.busy.saturating_add(busy.count_ones() as usize);
     }
     Ok(count)
 }
 
 /// How many gaps a day has that are counted, and which hours are next to them. The original takes a gap at the start away with what is after it.
-fn gaps_on(p: &Problem, f: &Fixed, chosen: Option<usize>, day: usize, busy: u64, open: u64) -> (usize, u64)
-    requires { (f.now.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) }
-    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+fn gaps_on(p: &Problem, f: &Fixed, week: &Week, who: usize, gaps: Gaps, day: usize) -> (usize, u64)
+    requires { (f.now.sizes ≡ p.now.sizes) × (week.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+    requires { (k : ℕ) → gaps ≡ types.gaps-Gaps.Slots k → k < p.now.extra.chosen.count }
 {
-    let Some(k) = chosen else { return early_gap(busy, open) };
+    let (busy, open) = (week.busy_on(day), f.idle.get(who, day));
+    match gaps {
+        Gaps::Slots(k) => gaps_in(p, f, k, day, busy, open),
+        Gaps::Early => early_gap(busy, open),
+        Gaps::Mornings => if day % 2 == 0 { early_gap(busy, open) } else { (0, 0) },
+        Gaps::Afternoons => if day % 2 == 1 { early_gap(busy, open) } else { (0, 0) },
+        Gaps::Noons => noon_gap(p, f, week, who, day),
+    }
+}
+
+/// The gap between a morning and its afternoon, for one of the two. It counts for the morning.
+fn noon_gap(p: &Problem, f: &Fixed, week: &Week, who: usize, day: usize) -> (usize, u64)
+    requires { (f.now.sizes ≡ p.now.sizes) × (week.now.sizes ≡ p.now.sizes) × (who < specs.people p.now.sizes) × (day < p.now.sizes.days) }
+{
+    let is_morning = day % 2 == 0;
+    let other = if is_morning { day + 1 } else { day - 1 };
+    if other >= p.sizes.days {
+        return (0, 0);
+    }
+    let (here, there) = ((week.busy_on(day), f.idle.get(who, day)), (week.busy_on(other), f.idle.get(who, other)));
+    let (morning, afternoon) = if is_morning { (here, there) } else { (there, here) };
+    match beside_noon(morning, afternoon) {
+        None => (0, 0),
+        Some((before, after)) => if is_morning { (1, before) } else { (0, after) },
+    }
+}
+
+/// If exactly one of the last open hour of a morning and the first one of its afternoon is free, and what is beyond it isn't: the hours before and
+/// after that gap. Each half is the busy hours and the open ones.
+fn beside_noon(morning: (u64, u64), afternoon: (u64, u64)) -> Option<(u64, u64)> {
+    let last = highest(morning.1);
+    let first = lowest(afternoon.1);
+    if last == 0 || first == 0 {
+        return None;
+    }
+    let (morning_busy, afternoon_busy) = (morning.0 & last != 0, afternoon.0 & first != 0);
+    if morning_busy == afternoon_busy {
+        return None;
+    }
+    let before = if morning_busy { last } else { highest(morning.1 & !last) };
+    let after = if morning_busy { lowest(afternoon.1 & !first) } else { first };
+    if morning.0 & before != 0 && afternoon.0 & after != 0 { Some((before, after)) } else { None }
+}
+
+/// The first of some hours, and the last.
+fn lowest(hours: u64) -> u64 {
+    hours & hours.wrapping_neg()
+}
+
+fn highest(hours: u64) -> u64 {
+    if hours == 0 { 0 } else { 1 << (63 - (hours.leading_zeros() & 63)) }
+}
+
+/// The gaps in the slots of constraint `k`.
+fn gaps_in(p: &Problem, f: &Fixed, k: usize, day: usize, busy: u64, open: u64) -> (usize, u64)
+    requires { (f.now.sizes ≡ p.now.sizes) × (day < p.now.sizes.days) × (k < p.now.extra.chosen.count) }
+{
     let slots = &p.extra.chosen.slots;
     let mut gaps: usize = 0;
     let mut near = 0;
@@ -180,21 +269,21 @@ fn around(open: u64, hour: usize) -> u64 {
 /// Whether the first open hour is free and the second isn't.
 fn early_gap(busy: u64, open: u64) -> (usize, u64) {
     let later = open & open.wrapping_sub(1);
-    let second = later & later.wrapping_neg();
+    let second = lowest(later);
     if open & !later & busy == 0 && second & busy != 0 { (1, second) } else { (0, 0) }
 }
 
 /// The person's activities that can go, in order, or only those next to a gap.
-fn candidates(p: &Problem, f: &Fixed, b: &Board, week: &Week, t: Trial, who: usize, chosen: Option<usize>, near_only: bool) -> Result<Row, Stop>
+fn candidates(p: &Problem, f: &Fixed, b: &Board, week: &Week, t: Trial, who: usize, gaps: Gaps, near_only: bool) -> Result<Row, Stop>
     requires { specs.Ready p.now.sizes f.now.sizes b.now.sizes week.now.sizes t.act t.day }
     requires { who < specs.people p.now.sizes }
-    requires { (k : ℕ) → chosen ≡ Some k → k < p.now.extra.chosen.count }
+    requires { (k : ℕ) → gaps ≡ types.gaps-Gaps.Slots k → k < p.now.extra.chosen.count }
     ensures { (list : tables.row-Row) → result ≡ Ok list → list.bound ≡ p.now.sizes.acts }
 {
     let mut list = Row::empty(p.sizes.acts);
     for day in 0..p.sizes.days {
         let busy = week.busy_on(day);
-        let hours = if near_only { gaps_on(p, f, chosen, day, busy, f.idle.get(who, day)).1 } else { busy };
+        let hours = if near_only { gaps_on(p, f, week, who, gaps, day).1 } else { busy };
         add_movable(p, f, b, who, day, hours & !t.on(day), &mut list)?;
     }
     sort(&mut list);

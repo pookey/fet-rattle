@@ -20,8 +20,11 @@ def ported():
     names = set(re.findall(r'b"([A-Z][A-Za-z]+)"', source))
     # Those on changes of room or building are put together from two parts, see `WHOSE` and `CHANGES` in places.rt.
     whose = ('Teacher', 'Teachers', 'StudentsSet', 'Students')
-    changes = {w + n for w in whose for n in names if n.endswith(('Changes', 'ChangesPerDay', 'ChangesPerWeek', 'ChangesPerDayInInterval'))}
-    return names | changes | {'BasicCompulsorySpace', '(virtual rooms)'}
+    changes = {w + n for w in whose for n in names if n.endswith(('Changes', 'ChangesPerDay', 'ChangesPerWeek', 'ChangesPerDayInInterval', 'ChangesPerRealDay', 'ChangesPerRealDayInInterval'))}
+    # Names that only old files have, which the reader turns into others.
+    table = (ROOT / 'rattle/xml_table/src/elements.rt').read_text(encoding='utf-8')
+    old = set(re.findall(r'b"Constraint([A-Za-z0-9]+)"[^\n]*(?:will be converted)', table))
+    return names | changes | old | {'BasicCompulsorySpace', '(virtual rooms)'}
 
 
 def main():
@@ -34,8 +37,6 @@ def main():
         old = re.search(r'<fet version="[\d.]+-?([a-z]+)', text)
         name = mode.group(1) if mode else old.group(1) if old else 'Official'
         modes[name] += 1
-        if name != 'Official':
-            continue
         used = {kind for kind, body in re.findall(r'<Constraint(\w+)>(.*?)</Constraint\1>', text, re.S) if '<Active>false</Active>' not in body}
         if '<Virtual>true</Virtual>' in text:
             used.add('(virtual rooms)')

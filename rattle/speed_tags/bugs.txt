@@ -7,7 +7,6 @@ src/changes.rt | p.sizes.teachers + group | p.sizes.teachers + p.sizes.subgroups
 src/changes.rt | changes = changes.saturating_add(count_day(p, f, b, t, who, day, hours)?); | changes += count_day(p, f, b, t, who, day, hours)?;
 src/changes.rt | if act < p.sizes.acts && p.extra.tags.of.start(act) | if p.extra.tags.of.start(act)
 src/gaps.rt | if after { 63 - last } else { first } | if after { 64 } else { first }
-src/gaps.rt | if act < p.sizes.acts && p.extra | if p.extra
 src/sets.rt | if limit.b >= p.extra.tags.set_count {\n        return Err(Stop::Internal(43));\n    }\n | 
 src/sets.rt | tags = tags.saturating_add(1); | tags += 1;
 src/min.rt | while at > 0 && at < list.len() && list.get(at) | while at < list.len() && list.get(at)

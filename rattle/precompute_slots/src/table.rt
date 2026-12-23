@@ -33,6 +33,10 @@ pub struct Chosen {
     /// `teachersMaxSingleEarlyGapsMaxGaps` and `subgroupsMaxSingleEarlyGapsMaxGaps`, -1 for no limit.
     pub teacher_early: Vec<i32>,
     pub subgroup_early: Vec<i32>,
+    /// `subgroupsMaxSingleEarlyMorningGapsMaxGaps`, `...EarlyAfternoonGapsMaxGaps` and `...GapsBetweenMorningAndAfternoonMaxGaps`.
+    pub subgroup_mornings: Vec<i32>,
+    pub subgroup_afternoons: Vec<i32>,
+    pub subgroup_noons: Vec<i32>,
 }
 
 /// The kinds, in the order in which `randomSwap` looks at them.
@@ -78,11 +82,32 @@ impl Chosen {
         false
     }
 
+    /// Whether there is a limit on the single gaps of mornings or of afternoons.
+    pub fn have_halves(&self) -> bool {
+        for limits in [&self.subgroup_mornings, &self.subgroup_afternoons, &self.subgroup_noons] {
+            for &limit in limits {
+                if limit >= 0 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     /// For each teacher or subgroup 0 if there is a limit on single gaps, else -1: these need the timetable (`mustComputeTimetable...`).
     pub fn needed(&self, teachers: bool) -> Result<Vec<i32>, Stop> {
         let mut out = Vec::new();
         for &limit in if teachers { &self.teacher_early } else { &self.subgroup_early } {
             out.push(if limit >= 0 { 0 } else { -1 });
+        }
+        if !teachers {
+            for limits in [&self.subgroup_mornings, &self.subgroup_afternoons, &self.subgroup_noons] {
+                for i in 0..limits.len() {
+                    if limits[i] >= 0 && let Some(own) = out.get_mut(i) {
+                        *own = 0;
+                    }
+                }
+            }
         }
         for item in &self.items {
             if item.kind == if teachers { 10 } else { 7 } {
@@ -95,7 +120,15 @@ impl Chosen {
 }
 
 pub fn chosen(internal: &Internal) -> Result<Chosen, Stop> {
-    let mut out = Chosen { items: Vec::new(), of: Vec::new(), teacher_early: early(internal, true)?, subgroup_early: early(internal, false)? };
+    let mut out = Chosen {
+        items: Vec::new(),
+        of: Vec::new(),
+        teacher_early: early(internal, true, Rule::EarlyGaps)?,
+        subgroup_early: early(internal, false, Rule::EarlyGaps)?,
+        subgroup_mornings: early(internal, false, Rule::MorningGaps)?,
+        subgroup_afternoons: early(internal, false, Rule::AfternoonGaps)?,
+        subgroup_noons: early(internal, false, Rule::NoonGaps)?,
+    };
     for _ in 0..internal.activities.len() {
         out.of.push(Vec::new());
     }
@@ -118,14 +151,14 @@ fn who(choice: &Choice) -> Option<(&Option<(Text, Vec<usize>)>, bool)> {
     }
 }
 
-/// The least limit on early single gaps of each person.
-fn early(internal: &Internal, teachers: bool) -> Result<Vec<i32>, Stop> {
+/// The least limit of each person on early single gaps, or on one of the other kinds without slots.
+fn early(internal: &Internal, teachers: bool, rule: Rule) -> Result<Vec<i32>, Stop> {
     let n = count(internal, teachers);
     let mut out = precompute_weeks::none(n);
     for used in &internal.time {
         let Kept::Chosen(choice) = &used.kept else { continue };
         let Some((who, of_teachers)) = who(choice) else { continue };
-        if of_teachers != teachers || !is_rule(choice.rule, Rule::EarlyGaps) {
+        if of_teachers != teachers || !is_rule(choice.rule, rule) {
             continue;
         }
         for i in places(who, n) {

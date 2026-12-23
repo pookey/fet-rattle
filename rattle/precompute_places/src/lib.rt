@@ -12,7 +12,7 @@ mod shared;
 mod teachers;
 
 pub use buildings::{Buildings, Least, buildings_of, least};
-pub use changes::{Limits, changes};
+pub use changes::{Limits, changes, real_changes};
 pub use shared::{TagLimit, different_rooms, same_room, tags};
 pub use teachers::{Kept, Off, TeacherRoom, in_room, off, per_teacher};
 

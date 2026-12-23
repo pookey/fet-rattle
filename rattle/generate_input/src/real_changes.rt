@@ -1,0 +1,75 @@
+//! What version 19 of the input adds: the most single gaps at the start of the mornings, at the start of the afternoons and between the two, and the
+//! most changes of building or room in a real day. All are at 100%.
+//! Original, in `generate_pre.cpp`: `subgroupsMaxSingleEarlyMorningGapsMaxGaps`, `...EarlyAfternoonGapsMaxGaps`,
+//! `...GapsBetweenMorningAndAfternoonMaxGaps`, `max...ChangesPerRealDayFor...MaxChanges` and `max...ChangesPerRealDayInIntervalFor...`.
+
+ghost { use Rattle.table.specs as sized };
+
+use crate::extra::NONE;
+use crate::places::Changes;
+use crate::{Numbers, ReadError, Sizes};
+use table::{ANY, Row};
+
+#[derive(Drop)]
+pub struct RealChanges {
+    pub sizes: Sizes,
+    /// The most single gaps of each subgroup, `NONE` for no limit.
+    pub mornings: Row,
+    pub afternoons: Row,
+    pub noons: Row,
+    /// The most changes, where `day` and `within` are about a real day and the hours of an afternoon come after those of its morning.
+    pub group_buildings: Changes,
+    pub teacher_buildings: Changes,
+    pub group_rooms: Changes,
+    pub teacher_rooms: Changes,
+    ghost gaps: {
+        sized.RowOf mornings sizes.subgroups specs.any × sized.RowOf afternoons sizes.subgroups specs.any
+        × sized.RowOf noons sizes.subgroups specs.any
+    },
+    ghost counts: {
+        (group_buildings.count ≡ sizes.subgroups) × (teacher_buildings.count ≡ sizes.teachers)
+        × (group_rooms.count ≡ sizes.subgroups) × (teacher_rooms.count ≡ sizes.teachers)
+    },
+}
+
+impl RealChanges {
+    pub fn none(sizes: Sizes) -> RealChanges
+        ensures { result.sizes ≡ sizes }
+    {
+        let (s, t) = (sizes.subgroups, sizes.teachers);
+        RealChanges {
+            sizes,
+            mornings: Row::new(s, ANY, NONE),
+            afternoons: Row::new(s, ANY, NONE),
+            noons: Row::new(s, ANY, NONE),
+            group_buildings: Changes::none(s),
+            teacher_buildings: Changes::none(t),
+            group_rooms: Changes::none(s),
+            teacher_rooms: Changes::none(t),
+        }
+    }
+
+    /// None in a version before 19.
+    pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<RealChanges, ReadError>
+        ensures { (changes : types.real_changes-RealChanges) → result ≡ Ok changes → changes.sizes ≡ sizes }
+    {
+        if version < 19 {
+            return Ok(RealChanges::none(sizes));
+        }
+        let mornings = from.limits(sizes.subgroups, ANY)?;
+        let afternoons = from.limits(sizes.subgroups, ANY)?;
+        let noons = from.limits(sizes.subgroups, ANY)?;
+        let group_buildings = Changes::read_real(from, sizes.subgroups)?;
+        let teacher_buildings = Changes::read_real(from, sizes.teachers)?;
+        let group_rooms = Changes::read_real(from, sizes.subgroups)?;
+        let teacher_rooms = Changes::read_real(from, sizes.teachers)?;
+        Ok(RealChanges { sizes, mornings, afternoons, noons, group_buildings, teacher_buildings, group_rooms, teacher_rooms })
+    }
+
+    /// Whether the subgroup has a limit on single gaps.
+    pub fn limits_gaps(&self, who: usize) -> bool
+        requires { who < self.now.sizes.subgroups }
+    {
+        self.mornings.get(who) != NONE || self.afternoons.get(who) != NONE || self.noons.get(who) != NONE
+    }
+}

@@ -145,6 +145,9 @@ fn number_of(rule: Rule) -> usize {
         Rule::MinInTerm => 13,
         Rule::MaxTerms => 14,
         Rule::SameSections => 15,
+        Rule::MorningGaps => 16,
+        Rule::AfternoonGaps => 17,
+        Rule::NoonGaps => 18,
     }
 }
 
@@ -179,6 +182,9 @@ fn under(choice: &Choice) -> Text {
         Rule::MaxSets if many => (THERE_IS, b" occupy max sets of time slots from selection"),
         Rule::MaxSets => (THERE_IS, b" occupies max sets of time slots from selection"),
         Rule::EarlyGaps => (EARLY, b" max single early gaps"),
+        Rule::MorningGaps => (EARLY, b" max single early morning gaps"),
+        Rule::AfternoonGaps => (EARLY, b" max single early afternoon gaps"),
+        Rule::NoonGaps => (EARLY, b" max single gaps between morning and afternoon"),
         Rule::SingleGaps => return gaps_under(choice, who, name),
         Rule::MaxTogether => (YOU_HAVE, b" max simultaneous in selected time slots"),
         Rule::MaxSlots => (YOU_HAVE, b" occupy max time slots from selection"),
@@ -193,8 +199,8 @@ fn under(choice: &Choice) -> Text {
         Rule::SameSections => return fill(YOU_HAVE, &[b"two sets of activities have the same sections"]),
     };
     let mut of = model::text::text(who);
-    // Only this message about a set of students has its name.
-    if let (Rule::EarlyGaps, Whose::Students(Some(_))) = (choice.rule, &choice.whose) {
+    // Only these messages about a set of students have its name.
+    if let (Rule::EarlyGaps | Rule::MorningGaps | Rule::AfternoonGaps | Rule::NoonGaps, Whose::Students(Some(_))) = (choice.rule, &choice.whose) {
         add(&mut of, b" ");
         add(&mut of, &name);
     }

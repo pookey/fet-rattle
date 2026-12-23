@@ -29,7 +29,7 @@ use speed_ties::ends::{End, keep_end};
 use speed_ties::three::keep_three;
 use speed_ties::ties::{Tie, keep_tie};
 use speed_ties::{Rank, WORST, claim};
-use speed_slots::{keep_early, keep_slots, keep_term_hours};
+use speed_slots::{Gaps, keep_early, keep_half_gaps, keep_slots, keep_term_hours};
 use speed_tags::{Per, Rule as Tags, keep_tags};
 use speed_weeks::{HalfRule, Rule, break_threes, keep_half_week, keep_week};
 use table::{ANY, Lists, Row};
@@ -510,7 +510,18 @@ impl Work {
             return Ok(false);
         }
         let kind = if teachers { slots::TEACHER_GAPS } else { slots::GROUP_GAPS };
-        self.keep_slot_kinds(p, f, b, rng, t, kind, kind)
+        Ok(self.keep_slot_kinds(p, f, b, rng, t, kind, kind)? && (teachers || self.keep_half_gaps(p, f, b, rng, t)?))
+    }
+
+    /// The subgroups' limits on the single gaps of mornings, of afternoons and between them.
+    fn keep_half_gaps(&mut self, p: &Problem, f: &Fixed, b: &Board, rng: &mut Rng, t: Trial) -> Result<bool, Stop>
+        requires { specs.Agree p.now.sizes f.now.sizes b.now.sizes × (self.old.sizes ≡ p.now.sizes) }
+        requires { (t.act < p.now.sizes.acts) × (t.day < p.now.sizes.days) }
+        ensures { self.new.sizes ≡ self.old.sizes }
+    {
+        Ok(keep_half_gaps(p, f, b, &mut self.week, rng, t, Gaps::Mornings)? && !self.is_useless(b)
+            && keep_half_gaps(p, f, b, &mut self.week, rng, t, Gaps::Afternoons)? && !self.is_useless(b)
+            && keep_half_gaps(p, f, b, &mut self.week, rng, t, Gaps::Noons)? && !self.is_useless(b))
     }
 
     /// The constraints of version 12, one kind after the other.

@@ -3,7 +3,7 @@
 //! version 6 the rooms of `rooms.rt`, version 7 the runs of `runs.rt`, and version 8 the ends of `ends.rt`, version 9 the relations of `relations.rt`, version 10 the weeks of `weeks.rt`, version 11 the
 //! tags of `tags.rt`, version 12 the chosen slots of `chosen.rt`, version 13 the rooms and buildings of `places.rt`, and version 14
 //! the virtual rooms of `reals.rt`, version 15 the modes of `modes.rt`, version 16 the limits of `half_weeks.rt`,
-//! version 17 those of `real_weeks.rt`, and version 18 those of `least.rt`.
+//! version 17 those of `real_weeks.rt`, version 18 those of `least.rt`, and version 19 those of `real_changes.rt`.
 //! `oracle/trial/trial.inc` writes them after version 2's lines; `precompute/src/dump.rt` writes the same. A limit of -1 in the file,
 //! for none, is `NONE` here.
 
@@ -13,6 +13,7 @@ use crate::ends::Ends;
 use crate::links::Ties;
 use crate::half_weeks::HalfWeeks;
 use crate::least::LeastWeeks;
+use crate::real_changes::RealChanges;
 use crate::real_weeks::RealWeeks;
 use crate::modes::Modes;
 use crate::places::Places;
@@ -51,11 +52,13 @@ pub struct Extra {
     pub half_weeks: HalfWeeks,
     pub real_weeks: RealWeeks,
     pub least: LeastWeeks,
+    pub real_changes: RealChanges,
     /// The version of the input, which says what there can be in it.
     pub version: usize,
     ghost same: { (students.sizes ≡ sizes) × (min.sizes ≡ sizes) × (max.sizes ≡ sizes) × (days.sizes ≡ sizes) × (student_days.sizes ≡ sizes) × (ties.sizes ≡ sizes) × (rooms.sizes ≡ sizes) × (runs.sizes ≡ sizes) },
     ghost same_ends: { (ends.sizes ≡ sizes) × (relations.sizes ≡ sizes) × (weeks.sizes ≡ sizes) × (tags.sizes ≡ sizes) × (chosen.sizes ≡ sizes) × (places.sizes ≡ sizes) × (reals.sizes ≡ sizes) × (modes.sizes ≡ sizes) × (half_weeks.sizes ≡ sizes) },
     ghost same_weeks: { (real_weeks.sizes ≡ sizes) × (least.sizes ≡ sizes) },
+    ghost same_changes: { real_changes.sizes ≡ sizes },
 }
 
 /// For each subgroup: `subgroupsMaxGapsPerWeekPercentage` and `...MaxGaps`, `subgroupsEarlyMaxBeginningsAtSecondHourPercentage`
@@ -159,13 +162,15 @@ impl Extra {
             half_weeks: HalfWeeks::none(sizes),
             real_weeks: RealWeeks::none(sizes),
             least: LeastWeeks::none(sizes),
+            real_changes: RealChanges::none(sizes),
             version: 2,
         })
     }
 
     /// The lines after version 2's, in the order that `trial.inc` writes them; the students' max days since version 4, the ties since 5, the rooms since 6, the
     /// runs since 7, the ends since 8, the relations since 9, the weeks since 10, the tags since 11, the chosen slots since 12, the places since 13,
-    /// the virtual rooms since 14, the modes since 15, the half weeks since 16, the real days since 17, the least hours and days since 18.
+    /// the virtual rooms since 14, the modes since 15, the half weeks since 16, the real days since 17, the least hours and days since 18,
+    /// the single gaps of half days and the changes in real days since 19.
     pub fn read(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<Extra, ReadError>
         ensures { (extra : types.extra-Extra) → result ≡ Ok extra → extra.sizes ≡ sizes }
     {
@@ -182,9 +187,7 @@ impl Extra {
         let runs = if version >= 7 { Runs::read(from, sizes)? } else { Runs::none(sizes) };
         let ends = if version >= 8 { Ends::read(from, sizes)? } else { Ends::none(sizes) };
         let relations = if version >= 9 { Relations::read(from, sizes)? } else { Relations::none(sizes) };
-        let weeks = if version >= 10 { Weeks::read(from, sizes)? } else { Weeks::none(sizes) };
-        let tags = if version >= 11 { Tags::read(from, sizes)? } else { Tags::none(sizes) };
-        let chosen = if version >= 12 { Chosen::read(from, sizes)? } else { Chosen::none(sizes) };
+        let (weeks, tags, chosen) = read_weeks(from, sizes, version)?;
         let places = if version >= 13 { Places::read(from, sizes, rooms.count)? } else { no_places(sizes)? };
         let mut reals = Reals::none(sizes);
         if version >= 14 {
@@ -193,11 +196,33 @@ impl Extra {
             rooms.fix(fixed);
         }
         let modes = Modes::read(from, sizes, version)?;
-        let half_weeks = HalfWeeks::read(from, sizes, version)?;
-        let real_weeks = RealWeeks::read(from, sizes, version)?;
-        let least = LeastWeeks::read(from, sizes, version)?;
-        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, places, reals, modes, half_weeks, real_weeks, least, version })
+        let (half_weeks, real_weeks, least, real_changes) = read_halves(from, sizes, version)?;
+        Ok(Extra { sizes, students, min, max, days, student_days, ties, rooms, runs, ends, relations, weeks, tags, chosen, places, reals, modes, half_weeks, real_weeks, least, real_changes, version })
     }
+}
+
+/// What versions 10 to 12 add.
+fn read_weeks(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<(Weeks, Tags, Chosen), ReadError>
+    ensures { (all : _) → result ≡ Ok all → (all.0.sizes ≡ sizes) × (all.1.sizes ≡ sizes) × (all.2.sizes ≡ sizes) }
+{
+    let weeks = if version >= 10 { Weeks::read(from, sizes)? } else { Weeks::none(sizes) };
+    let tags = if version >= 11 { Tags::read(from, sizes)? } else { Tags::none(sizes) };
+    let chosen = if version >= 12 { Chosen::read(from, sizes)? } else { Chosen::none(sizes) };
+    Ok((weeks, tags, chosen))
+}
+
+/// What only the mode for mornings and afternoons has.
+fn read_halves(from: &mut Numbers, sizes: Sizes, version: usize) -> Result<(HalfWeeks, RealWeeks, LeastWeeks, RealChanges), ReadError>
+    ensures {
+        (all : _) → result ≡ Ok all
+        → (all.0.sizes ≡ sizes) × (all.1.sizes ≡ sizes) × (all.2.sizes ≡ sizes) × (all.3.sizes ≡ sizes)
+    }
+{
+    let half_weeks = HalfWeeks::read(from, sizes, version)?;
+    let real_weeks = RealWeeks::read(from, sizes, version)?;
+    let least = LeastWeeks::read(from, sizes, version)?;
+    let real_changes = RealChanges::read(from, sizes, version)?;
+    Ok((half_weeks, real_weeks, least, real_changes))
 }
 
 fn no_places(sizes: Sizes) -> Result<Places, ReadError>

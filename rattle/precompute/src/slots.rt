@@ -13,6 +13,9 @@ pub fn check_gaps(rules: &Rules, internal: &Internal, log: &mut Log) -> Result<(
         check(rules, internal, Rule::EarlyGaps, side, log)?;
         check(rules, internal, Rule::SingleGaps, side, log)?;
     }
+    for rule in [Rule::MorningGaps, Rule::AfternoonGaps, Rule::NoonGaps] {
+        check(rules, internal, rule, Side::Students, log)?;
+    }
     Ok(())
 }
 
@@ -79,6 +82,13 @@ pub fn write_chosen(out: &mut Out, chosen: &Chosen) {
     }
     ints(out, &chosen.teacher_early);
     ints(out, &chosen.subgroup_early);
+}
+
+/// The limits on single gaps of mornings, of afternoons and between them.
+pub fn write_half_gaps(out: &mut Out, chosen: &Chosen) {
+    for limits in [&chosen.subgroup_mornings, &chosen.subgroup_afternoons, &chosen.subgroup_noons] {
+        ints(out, limits);
+    }
 }
 
 fn number(one: &Item, column: usize) -> u64 {

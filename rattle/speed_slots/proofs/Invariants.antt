@@ -30,7 +30,6 @@ from Rattle.speed_slots.crate.given use
     gaps-keep-given,
     gaps-count_singles-given,
     gaps-look_at-given,
-    gaps-gaps_on-given,
     gaps-around-given,
     gaps-candidates-given,
     gaps-add_movable-given,
@@ -66,7 +65,9 @@ from Rattle.speed_slots.crate.given use
     terms-keep_term_hours-given,
     terms-keep_hours_of-given,
     terms-count_hours-given,
-    terms-count_day-given
+    terms-count_day-given,
+    gaps-keep_half_gaps-given,
+    gaps-gaps_in-given
 from std.Path use ◌≡◌
 
 abbrev pub keep_slots {𝓁} : keep_slots-given {𝓁, _}
@@ -190,11 +191,6 @@ gaps-count_singles = record {
 abbrev pub gaps-look_at {𝓁} : gaps-look_at-given {𝓁, _}
 gaps-look_at = record {
   loop-day = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
-}
-
-abbrev pub gaps-gaps_on {𝓁} : gaps-gaps_on-given {𝓁, _}
-gaps-gaps_on = record {
-  loop-place = λ now. ⊤;
 }
 
 abbrev pub gaps-around {𝓁} : gaps-around-given {𝓁, _}
@@ -376,4 +372,14 @@ terms-count_hours = record {
 abbrev pub terms-count_day {𝓁} : terms-count_day-given {𝓁, _}
 terms-count_day = record {
   loop-i = λ now. now.list.old.bound ≡ now.args.list.old.bound;
+}
+
+abbrev pub gaps-keep_half_gaps {𝓁} : gaps-keep_half_gaps-given {𝓁, _}
+gaps-keep_half_gaps = record {
+  loop-place = λ now. now.week.old.sizes ≡ now.args.week.old.sizes;
+}
+
+abbrev pub gaps-gaps_in {𝓁} : gaps-gaps_in-given {𝓁, _}
+gaps-gaps_in = record {
+  loop-place = λ now. ⊤;
 }

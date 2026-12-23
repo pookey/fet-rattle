@@ -13,7 +13,6 @@ from Rattle.speed_places.crate.given use
     changes-impl-Walk-list-given,
     changes-limit-given,
     changes-keep_gap-given,
-    changes-keep_person-given,
     groups-impl-Groups-has-given,
     groups-impl-Groups-list-given,
     groups-impl-Groups-empty_one-given,
@@ -49,7 +48,10 @@ from Rattle.speed_places.crate.given use
     teachers-keep_one_room-given,
     together-limit_rooms-given,
     together-limit_set-given,
-    together-keep_same-given
+    together-keep_same-given,
+    changes-keep_real_days-given,
+    changes-limit_within-given,
+    changes-keep_person-given
 from native.List use length
 from std.Path use ◌≡◌
 
@@ -87,12 +89,6 @@ changes-limit = record {
 abbrev pub changes-keep_gap {𝓁} : changes-keep_gap-given {𝓁, _}
 changes-keep_gap = record {
   loop-hour = λ now. (now.walk.old.acts.bound ≡ now.args.walk.old.acts.bound) × (now.found.old.bound ≡ now.args.found.old.bound);
-}
-
-abbrev pub changes-keep_person {𝓁} : changes-keep_person-given {𝓁, _}
-changes-keep_person = record {
-  loop-place = λ now. (now.found.old.bound ≡ now.args.found.old.bound) × (now.walk.acts.bound ≡ now.p.now.sizes.acts + 1);
-  loop-day = λ now. now.week.acts.bound ≡ now.p.now.sizes.acts + 1;
 }
 
 abbrev pub groups-impl-Groups-has {𝓁} : groups-impl-Groups-has-given {𝓁, _}
@@ -279,4 +275,20 @@ abbrev pub together-keep_same {𝓁} : together-keep_same-given {𝓁, _}
 together-keep_same = record {
   loop-own = λ now. now.found.old.bound ≡ now.args.found.old.bound;
   loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub changes-keep_real_days {𝓁} : changes-keep_real_days-given {𝓁, _}
+changes-keep_real_days = record {
+  loop-place = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+  loop-place-2 = λ now. now.found.old.bound ≡ now.args.found.old.bound;
+}
+
+abbrev pub changes-limit_within {𝓁} : changes-limit_within-given {𝓁, _}
+changes-limit_within = record {
+  loop-place = λ now. (now.walk.old.acts.bound ≡ now.args.walk.old.acts.bound) × (now.found.old.bound ≡ now.args.found.old.bound);
+}
+
+abbrev pub changes-keep_person {𝓁} : changes-keep_person-given {𝓁, _}
+changes-keep_person = record {
+  loop-day = λ now. now.week.acts.bound ≡ now.p.now.sizes.acts + 1;
 }

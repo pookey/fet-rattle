@@ -12,5 +12,5 @@ src/runs.rt | if next < week.sizes.days { | if next <= week.sizes.days {
 src/hours.rt | for other in 0..week.sizes.days / 2 {\n        if other != real {\n            let (hours, gaps) = count(week, halves(week.sizes.days, other)?, room.firsts); | for other in 0..week.sizes.days {\n        if other != real {\n            let (hours, gaps) = count(week, Halves { morning: other, afternoon: other + 1 }, room.firsts);
 src/gaps.rt | let group = who - p.sizes.teachers; | let group = who;
 src/afternoons.rt | for day in 0..week.sizes.days {\n        if day % 2 == 1 && has | for day in 0..week.sizes.days + 1 {\n        if day % 2 == 1 && has
-src/span.rt | rules_of(p, who - p.sizes.teachers, max) | rules_of(p, who, max)
+src/span.rt | rules_of(p, group, max) | rules_of(p, who, max)
 src/span.rt |     if need > hours {\n        return Ok(false);\n    }\n | 

@@ -114,3 +114,8 @@ src/least.rt | early_mornings: Row::new(count, ANY, NONE), | early_mornings: Row
 # 5s
 src/places.rt | let time = from.row(count, 3)?; | let time = from.row(count, 4)?;
 src/places.rt | let limit = from.row(count, ANY)?;\n        let label | let limit = from.row(rooms, ANY)?;\n        let label
+# 5t
+src/real_changes.rt | let noons = from.limits(sizes.subgroups, ANY)?; | let noons = from.limits(sizes.teachers, ANY)?;
+src/real_changes.rt | let teacher_rooms = Changes::read_real(from, sizes.teachers)?; | let teacher_rooms = Changes::read_real(from, sizes.subgroups)?;
+src/real_changes.rt | afternoons: Row::new(s, ANY, NONE), | afternoons: Row::new(t, ANY, NONE),
+src/extra.rt | let real_changes = RealChanges::read(from, sizes, version)?; | let real_changes = RealChanges::none(Sizes { days: 0, ..sizes });

@@ -29,3 +29,10 @@ src/terms.rt | slot < p.sizes.slots && p.extra | p.extra
 src/terms.rt | if used <= p.extra.chosen.limit.get(k) { | if used <= p.extra.chosen.limit.get(k + 1) {
 src/terms.rt | hours = hours.saturating_add(p.duration.get(act)); | hours = hours + p.duration.get(act);
 src/terms.rt | needed = needed.saturating_add(limit.max(count)); | needed = needed + limit.max(count);
+# 5t
+src/gaps.rt | let other = if is_morning { day + 1 } else { day - 1 };\n    if other >= p.sizes.days {\n        return (0, 0);\n    }\n | let other = if is_morning { day + 1 } else { day - 1 };\n
+src/gaps.rt | let other = if is_morning { day + 1 } else { day - 1 }; | let other = if is_morning { day + 1 } else { day - 2 };
+src/gaps.rt | if hours == 0 { 0 } else { 1 << (63 - (hours.leading_zeros() & 63)) } | 1 << (63 - hours.leading_zeros())
+src/gaps.rt | let most = limits.get(who);\n        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, gaps | let most = limits.get(who + 1);\n        if most != NONE && !keep(p, f, b, week, rng, t, p.sizes.teachers + who, gaps
+src/gaps.rt | rng, t, p.sizes.teachers + who, gaps, most) | rng, t, p.sizes.teachers + who + 1, gaps, most)
+src/gaps.rt | Gaps::Slots(k) => gaps_in(p, f, k, day | Gaps::Slots(k) => gaps_in(p, f, k + 1, day
