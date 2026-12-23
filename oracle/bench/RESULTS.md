@@ -4,6 +4,43 @@ Measured with FET 7.14.0, whose search code is the same in 7.14.1. Its source is
 build's, so 1.10 means that stock takes 1.10 times as long. Made with `bench.sh`; `bench.py --help` says how it measures.
 The profile-guided builds were trained on eight example schools that are not among the timed ones.
 
+**Read the next section first.** The later ones are older and are about speed patches 0001 to 0005 and FET 7.14.0.
+
+## 2026-12-22, EC2: every version, FET 7.14.1
+`oracle/bench/all_timings.sh` on an m7a.4xlarge used for nothing else (AMD EPYC 9R14, 16 processors, 1 thread per core), 8 timed runs at once. "posted" is patches 0001 to 0005
+with stock's options, as posted on FET's forum; "patched" is all nine.
+
+16 schools (quick and long), 2 seeds, 3 repeats. Every output file the same as stock's:
+
+| Build | Speedup | 95% interval | 60 s becomes | Peak MB |
+|---|---|---|---|---|
+| stock again (noise) | 1.00 | 1.00 - 1.00 | 60 s | 47 |
+| `clang-pgo-lto` | 1.17 | 1.17 - 1.18 | 51 s | 47 |
+| `posted` | 1.55 | 1.53 - 1.57 | 39 s | 51 |
+| `posted-clang-pgo-lto` (the app until now) | 1.87 | 1.84 - 1.89 | 32 s | 47 |
+| `patched` | 2.07 | 2.02 - 2.12 | 29 s | 51 |
+| **`patched-clang-pgo-lto`** (the app's Faster FET) | **2.42** | 2.34 - 2.49 | 25 s | 48 |
+
+By school the last one gains from 1.37 (Egypt, Dakahlia) to 3.63 (Namibia, ConcordiaY2016T2a).
+
+All 86 solved golden cases that take a second or more and are not in the profile, 2 seeds, 3 repeats, 9 of 516 rounds left out because they timed out: `posted` 1.55,
+`posted-clang-pgo-lto` 1.88, `patched-clang-pgo-lto` 2.39, from 0.95 to 4.42 by file. Every output file the same. One file is slower than stock: the exams file `test_13_03_26`, by 5% with
+both Clang builds (`posted` 1.28). `IBDP-School-2016` gains nothing.
+
+Other options, 9 quick schools, 2 seeds, 5 repeats: `gcc-pgo-lto` 1.12, `clang-pgo-lto` 1.18, with x86-64-v3 1.18; stock with mimalloc 1.01, jemalloc 1.00, 2 MB pages 1.02.
+
+The changed search (`search compare`, CPU time per timetable found, 12 runs at once, limit 100 s), 57 schools, 5 seeds:
+
+| Build | Speedup against `patched-clang-pgo-lto` | 95% interval | Solved | Soft conflicts |
+|---|---|---|---|---|
+| `patched-clang-pgo-lto` | 1.00 | | 250 of 285 | 1.000 |
+| `stock` | 0.38 | 0.35 - 0.40 | 222 of 285 | 1.002 |
+| `search-1-clang-pgo-lto` (search patch 0001 alone) | 2.25 | 2.05 - 2.61 | 283 of 285 | 1.002 |
+| New search on speed patches 0001 to 0005 (the app until now) | 5.32 | 4.85 - 6.31 | 281 of 285 | 1.035 |
+| **`search-clang-pgo-lto`** (the app's New search) | **6.43** | 5.78 - 7.58 | 283 of 285 | 1.034 |
+
+The 50 hard schools, one seed: solved by stock 2, `patched-clang-pgo-lto` 6, `search-clang-pgo-lto` 40. `search check`: 539 timetables of `search-clang-pgo-lto`, 0 wrong.
+
 ## 2026-12-22, Mac mini
 Apple M4, Docker under OrbStack (arm64, 10 CPUs), 2 runs at a time. One core was busy with something else throughout; stock against
 itself still agrees within 0.5%, so this is the measurement to trust. 9 quick schools, 2 seeds, 5 repeats. Same image and compilers as below.

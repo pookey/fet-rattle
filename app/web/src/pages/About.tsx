@@ -1,14 +1,16 @@
 // /about: what this project changed in FET, for FET's developers. Visible without signing in.
-// Its figures come from oracle/bench/RESULTS.md and docs/status/{fet-speed,fet-build,fet-search,solver-research,impossible}.md: change them there first.
+// The speed figures come from about-fet/timings.ts, which oracle/bench/about_figures.py writes. The others come from oracle/bench/RESULTS.md and docs/status/{fet-speed,fet-build,fet-search,solver-research,impossible}.md: change them there first.
 // Part of the FET web app. Derived from FET by Liviu Lalescu, Volker Dirr and contributors. AGPL-3.0.
 import { useEffect } from "react";
 import { PublicPage } from "../components/PublicPage";
 import { EXCERPTS } from "./about-fet/excerpts";
 import { A, DataTable, Diff, FlowDiagram, LevelsDiagram, List, Repo, Section, SpeedChart, Sub } from "./about-fet/parts";
 import { IN_THE_APP } from "./about-fet/status";
+import { HARD, OPTIONS, SEARCH, SECONDS, VERSIONS } from "./about-fet/timings";
 
 const CONTENTS = [
   ["app", "How the app uses FET"],
+  ["timing", "How much time it saves"],
   ["faster", "Faster, with the same timetables"],
   ["search", "A changed search, with other timetables"],
   ["impossible", "Explaining an impossible timetable"],
@@ -25,6 +27,7 @@ export function About() {
       <div className="max-w-4xl space-y-10 leading-relaxed">
         <Intro />
         <HowTheAppUsesFet />
+        <Timing />
         <SameTimetables />
         <ChangedSearch />
         <Impossible />
@@ -50,12 +53,13 @@ function Intro() {
         head={["Version", "What is different", "Timetable for the same seeds", "Speed", "In the app"]}
         rows={[
           ["Original FET", "Nothing", "FET's", "1", IN_THE_APP.newSearch ? "Yes, as a choice" : "Used for tests"],
-          ["Faster FET", "Five patches, and a build guided by a profile", "Identical", "2.04 times the original", IN_THE_APP.newSearch ? "Yes, by default" : "Yes"],
-          ["New search", "Two more patches, which change the search", "Different, under the same constraints", "6.7 times Faster FET", IN_THE_APP.newSearch ? "Yes, as a choice" : <Repo path="pull/14">Not yet (pull request 14)</Repo>],
+          ["Faster FET", "Nine patches, and a better build", "Identical", `${times(NINE.speed)} times the original`, IN_THE_APP.newSearch ? "Yes, by default" : "Yes"],
+          ["New search", "Two more patches, which change the search", "Different, under the same constraints", `${times(SEARCH["search-clang-pgo-lto"].speed)} times Faster FET`, IN_THE_APP.newSearch ? "Yes, as a choice" : <Repo path="pull/14">Not yet (pull request 14)</Repo>],
         ]}
       />
-      <p className="muted text-sm">The two speeds come from different machines and different files, so they can't be multiplied. Both are averages, and both vary a lot from file to file. We measured them with FET 7.14.0. Its generator (<code>generate.cpp</code> and{" "}
-        <code>generate.h</code>) is the same in 7.14.1.</p>
+      <p className="muted text-sm">
+        Both speeds are averages from the same machine, but from different files, and they vary a lot from file to file. <A href="#timing">The seconds for each file are below.</A>
+      </p>
       <nav aria-label="On this page">
         <h2 className="font-semibold">On this page</h2>
         <ul className="mt-2 space-y-1">
@@ -84,26 +88,108 @@ function HowTheAppUsesFet() {
   );
 }
 
+const NINE = VERSIONS["patched-clang-pgo-lto"];
+const times = (x: number) => x.toFixed(x < 10 ? 2 : 1).replace(/(\.\d)0$/, "$1");
+const saved = (speed: number) => `${Math.round(100 * (1 - 1 / speed))}%`;
+const sixty = (speed: number) => `${Math.round(60 / speed)} s`;
+const seconds = (x: number) => (x < 10 ? x.toFixed(1) : Math.round(x).toLocaleString("en-GB"));
+const range = (v: { low: number | null; high: number | null }) => (v.low === null || v.high === null ? "" : ` (${v.low.toFixed(2)} to ${v.high.toFixed(2)})`);
+
+const bar = (v: { speed: number; low: number | null; high: number | null }) => ({ value: v.speed, low: v.low ?? v.speed, high: v.high ?? v.speed });
+
+function Timing() {
+  const gains = SECONDS.map((f) => f[1] / f[4]).sort((a, b) => a - b);
+  const posted = SECONDS.map((f) => f[1] / f[2]).sort((a, b) => a - b);
+  const total = (k: 1 | 2 | 3 | 4) => SECONDS.reduce((n, f) => n + f[k], 0);
+  const row = (name: string, note: string, v: { speed: number; low: number | null; high: number | null }) => [
+    <>
+      {name}
+      <span className="muted block font-normal">{note}</span>
+    </>,
+    times(v.speed) + range(v),
+    sixty(v.speed),
+    saved(v.speed),
+  ];
+  const file = ([name, a, b, c, d]: (typeof SECONDS)[number]) => [<span className="[overflow-wrap:anywhere]">{name.split("/").flatMap((part, i) => (i ? ["/", <wbr key={i} />, part] : [part]))}</span>, seconds(a), seconds(b), seconds(c), seconds(d), saved(a / d)];
+  const FILE_HEAD = ["File in FET's examples", "Original", "Five patches", "Five, better build", "Nine, better build", "Time saved"];
+  return (
+    <Section id="timing" title="How much time it saves">
+      <p>
+        "Twice as fast" on this page means that the same work takes half the time: the original's time divided by the new time is 2. A speed of 1.5 turns 60 seconds into 40, which saves 33%. The program does the same search and finds the same timetable. It
+        only spends less time on each step.
+      </p>
+      <DataTable
+        caption="Every version that makes the original's timetables, on 16 of FET's examples"
+        head={["Version", "Speed (95% interval)", "60 s becomes", "Time saved"]}
+        rows={[
+          row("Original FET", "GCC, FET's own build options", VERSIONS.stock),
+          row("Better build only", "Clang, no patches", VERSIONS["clang-pgo-lto"]),
+          row("Patches 1 to 5", "As posted on the FET forum, FET's build options", VERSIONS.posted),
+          row("Patches 1 to 5, better build", "Faster FET in the app before patches 6 to 9", VERSIONS["posted-clang-pgo-lto"]),
+          row("All nine patches", "FET's build options", VERSIONS.patched),
+          row("All nine patches, better build", "Faster FET", NINE),
+        ]}
+      />
+      <p className="muted text-sm">
+        Timing the original against a copy of itself gave {VERSIONS["stock-again"].speed.toFixed(2)}, so chance plays almost no part in these averages. The interval tells how sure the average is, not how much files differ.
+      </p>
+      <p>
+        <strong className="font-semibold">Files differ a lot.</strong> We also timed {SECONDS.length} files, all those that the original solved in our tests, that take a second or more, and that the better build doesn't learn from. With all nine patches and the better build, the speed runs from {times(gains[0])} to {times(gains[gains.length - 1])}, and half the
+        files reach {times(gains[gains.length >> 1])} or more. With the five posted patches alone it runs from {times(posted[0])} to {times(posted[posted.length - 1])}, and half reach {times(posted[posted.length >> 1])}. The better build doesn't suit every file: the exam file <code>test_13_03_26</code> takes 5% longer with it than the original does, though
+        the five patches alone make it 1.28 times as fast. All the files together took the
+        original {seconds(total(1))} seconds, the five patches {seconds(total(2))}, and Faster FET {seconds(total(4))}.
+      </p>
+      <DataTable numbers caption="Seconds to find the same timetable, for the 16 files of the table above" head={FILE_HEAD} rows={SECONDS.filter((f) => f[5]).map(file)} />
+      <details className="card p-4">
+        <summary className="cursor-pointer font-medium">The other {SECONDS.filter((f) => !f[5]).length} files</summary>
+        <div className="mt-4">
+          <DataTable numbers caption="Seconds to find the same timetable" head={FILE_HEAD} rows={SECONDS.filter((f) => !f[5]).map(file)} />
+        </div>
+      </details>
+      <Sub title="How we measured">
+        <List>
+          <li>An Amazon EC2 server that did nothing else (m7a.4xlarge: AMD EPYC 9R14, 16 processors), with 8 runs at a time. Ubuntu 26.04 in Docker, Qt 6.10.2, GCC 15.2 and Clang 21.1. 22 December 2026.</li>
+          <li>
+            Every version is <code>fet-cl</code> 7.14.1 with one thread. The clock is processor time for the whole program: reading the file, the search, and writing the timetables. It is typically within 0.2% of the time on a clock, and was never more than 9% away.
+          </li>
+          <li>
+            The versions ran in turn on the same processor, each with the same seeds, and the original ran again every time. We timed every file with 2 sets of seeds, 3 times each. The seconds shown are for
+            the first set, the middle one of its three runs. Three files count with the first set only, because the original or another version ran out of time (10 minutes) with the second.
+          </li>
+          <li>Speeds are geometric averages over the files, so every file counts the same, however long it takes.</li>
+          <li>Every run wrote exactly the same output files as the original.</li>
+          <li>The better build learns from eight of FET's examples. None of them is among the timed files.</li>
+          <li>
+            The gain doesn't depend on luck, but the time does: with other seeds, the same file can take the original many times as long or as short. Compare versions with the same seeds.
+          </li>
+        </List>
+      </Sub>
+    </Section>
+  );
+}
+
 function SameTimetables() {
   return (
     <Section id="faster" title="Faster, with the same timetables">
       <p>
-        Five patches to <code>generate.cpp</code> and <code>generate.h</code> make each step of the search cheaper. For the same seeds FET places the same activities, draws the same random numbers and writes the same files. We posted a version for FET
-        7.14.1 on <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7061.0">the FET forum</A>.
+        Nine patches, almost all to <code>generate.cpp</code> and <code>generate.h</code>, make each step of the search cheaper. For the same seeds FET places the same activities, draws the same random numbers and writes the same files. We posted the first five, for
+        FET 7.14.1, on <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7061.0">the FET forum</A>.
       </p>
       <SpeedChart
-        title="Speed compared with FET 7.14.0 built with its own options"
+        title="Speed compared with FET 7.14.1 built with its own options"
         rows={[
-          { name: "Original FET, measured again", value: 1, low: 1, high: 1.01 },
-          { name: "Better build, no patches", value: 1.27, low: 1.26, high: 1.28 },
-          { name: "Patches, FET's build options", value: 1.5, low: 1.48, high: 1.52 },
-          { name: "Patches and better build", value: 2.04, low: 1.98, high: 2.1 },
+          { name: "Better build, no patches", ...bar(VERSIONS["clang-pgo-lto"]) },
+          { name: "Patches 1 to 5", ...bar(VERSIONS.posted) },
+          { name: "Patches 1 to 5, better build", ...bar(VERSIONS["posted-clang-pgo-lto"]) },
+          { name: "All nine patches", ...bar(VERSIONS.patched) },
+          { name: "All nine patches, better build", ...bar(NINE) },
         ]}
-        note="CPU time of the whole program, with 95% intervals. Apple M4, Linux in Docker, 9 of FET's examples, 2 sets of seeds, 5 repeats, 22 December 2026. With patches and better build together, the gain runs from 1.35 to 2.88 times by file."
+        note={
+          <>
+            Averages over 16 files, with 95% intervals. <A href="#timing">How we measured, and the seconds for each file.</A> The original used up to {VERSIONS.stock.mb} MB of memory, and Faster FET {NINE.mb} MB.
+          </>
+        }
       />
-      <p>
-        On a cloud machine (Xeon, 2.1 GHz) the patches alone gave 1.58 times on nine quick files and 1.55 times on seven long ones. The smallest gain there was 1.23 times and the largest 2.13. Peak memory rose by about 4 MB.
-      </p>
 
       <Sub title="1. Check only who has each constraint">
         <p>
@@ -142,10 +228,39 @@ function SameTimetables() {
         <Diff of={EXCERPTS.loops} title="Two of the places." />
       </Sub>
 
+      <Sub title="6. Keep each person's week as bits">
+        <p>
+          The basic clash check read the timetable of every teacher and subgroup, for one slot after another. Each person's week is now also kept as bits, one per slot: where they are busy, and where the activity there can't be moved. Putting those of the
+          activity's people together tells, for all slots at once, which are impossible and which are free. The hours and gaps of a day are counted from one word of bits. Slots with a "not allowed" weight below 100% still take FET's own path, because
+          they draw a random number.
+        </p>
+        <Diff of={EXCERPTS.bits} title="Skipping impossible slots, and putting the people together." />
+      </Sub>
+
+      <Sub title="7. Pass by whole groups of checks">
+        <p>
+          Most activities have few constraints, but each slot still passed by all hundred checks. The patch divides them into eight groups and works out once which groups an activity needs. This one costs maintenance: a new check inside a group has to be
+          added to its list, or it is skipped. The patch's notes say how.
+        </p>
+        <Diff of={EXCERPTS.parts} title="At the start of one of the groups." />
+      </Sub>
+
+      <Sub title="8. Cheaper random numbers and sorting">
+        <p>
+          <code>MRG32k3a</code> gives the same numbers without its two divisions. From level 5 on, <code>randomSwap</code> uses only the best slot, so the patch looks for that one instead of sorting them all. If nothing after the min days check can draw a
+          random number for the activity, a slot is dropped as soon as it can't be the best.
+        </p>
+        <Diff of={EXCERPTS.early} title="Dropping a slot." />
+      </Sub>
+
+      <Sub title="9. Teachers in common">
+        <p>With a limit on the activities per teacher in a room, two activities' sets of teachers are now compared as bits. Only files with that constraint gain, such as exam timetables.</p>
+      </Sub>
+
       <Sub title="The better build">
         <p>
-          The last step changes no code. Clang compiles FET with link-time optimisation, guided by a profile from eight of FET's examples, none of which is among the timed files. GCC does almost as well (1.25 times, against Clang's 1.27). Newer processor
-          instructions, other memory allocators and 2 MB pages gave nothing we could measure.
+          The last step changes no code. Clang compiles FET with link-time optimisation, guided by a profile from eight of FET's examples, none of which is among the timed files. On nine quick files this gave {times(OPTIONS["clang-pgo-lto"].speed)} times the speed, and the same
+          with GCC {times(OPTIONS["gcc-pgo-lto"].speed)}. Instructions of newer processors added nothing, other memory allocators 1% at most, and 2 MB pages 2%.
         </p>
       </Sub>
 
@@ -161,7 +276,11 @@ function SameTimetables() {
             ["Two bugs planted on purpose", "Both noticed"],
           ]}
         />
-        <p>We made these checks with FET 7.14.0. With 7.14.1 we repeated the first two on x86-64, with the same results.</p>
+        <p>The table is for the first five patches and FET 7.14.0. With all nine and FET 7.14.1 we repeated the first two on x86-64, with the same results, and compared 216 generated and small files, all identical.</p>
+        <p>
+          The step-by-step check found a mistake in the first version of patch 8, now corrected: in one example it drew random numbers that FET doesn't draw. For patch 7 we also left out each condition in turn. The tests noticed 78 of 138, so we compared the
+          whole list with FET's code as well.
+        </p>
         <p>
           The two examples left out are <code>ACHILES-MANHA</code>, which FET refuses, and <code>EEBLJ-Diurno</code>, where one step didn't finish within 60 seconds. The second <A href="#eeblj">turned out to be impossible</A>.
         </p>
@@ -174,7 +293,7 @@ function SameTimetables() {
           </li>
           <li>With a time limit, the patched program gets further before it stops, so an unfinished timetable differs.</li>
           <li>
-            If a new version of FET changes the condition at the top of a check's loop, <code>computeListsToCheck()</code> needs the same change. New constraints work without being added to it.
+            If a new version of FET changes the condition at the top of a check's loop, <code>computeListsToCheck()</code> needs the same change. New constraints work without being added to it, except inside the groups of patch 7.
           </li>
           <li>We tested only the command-line program, on Linux.</li>
         </List>
@@ -182,6 +301,13 @@ function SameTimetables() {
     </Section>
   );
 }
+
+const searchRow = (name: string, v: { speed: number; low: number; high: number; solved: number; runs: number; soft: number }) => [
+  name,
+  times(v.speed) + range(v),
+  `${v.solved} of ${v.runs}`,
+  v.soft === 1 ? "The same" : `${Math.abs(v.soft - 1) < 0.005 ? "Under 1" : Math.abs(Math.round(100 * (v.soft - 1)))}% ${v.soft > 1 ? "more" : "fewer"}`,
+];
 
 function ChangedSearch() {
   return (
@@ -212,23 +338,23 @@ function ChangedSearch() {
 
       <Sub title="Results">
         <DataTable
-          caption="CPU time per timetable found, including runs that gave up"
-          head={["Files and limit", "Compared with", "Speedup (95% interval)", "Runs solved", "Soft conflicts"]}
+          caption="57 files, 5 seeds each, at most 100 s: processor time per timetable found, including runs that gave up"
+          head={["Version", "Speed against Faster FET (95% interval)", "Runs solved", "Soft conflicts against Faster FET"]}
           rows={[
-            ["Patch 1 alone: 57 files, 5 seeds, 100 s", "Speed patches", "2.3 (2.1 to 2.7)", "263 of 281, was 225 of 282", "1% more"],
-            ["Both: 57 files, 5 seeds, 100 s", "Speed patches", "7.9 (7.0 to 9.6)", "275 of 281, was 225 of 282", "4% more"],
-            ["Both: 15 of those files, 4 seeds, 60 s", "Faster FET, same build", "6.7 (5.6 to 8.2)", "60 of 60, was 58 of 60", "2% more"],
+            searchRow("Faster FET", SEARCH["patched-clang-pgo-lto"]),
+            searchRow("Original FET", SEARCH.stock),
+            searchRow("With search patch 1", SEARCH["search-1-clang-pgo-lto"]),
+            searchRow("With both: New search", SEARCH["search-clang-pgo-lto"]),
           ]}
         />
         <p className="muted text-sm">
-          Cloud machine with 4 virtual processors, 22 December 2026, where one run varies by 10 to 20%. We haven't repeated this on a quieter machine. The first two rows used a prototype with the same settings. The final patches gave the same timetable and
-          random-number state in all 60 runs we compared.
+          The same machine as <A href="#timing">above</A>, with 12 runs at a time. All but the original have the better build. A file that a version never solves counts as half solved.
         </p>
         <p>
-          Of the 50 hardest examples, both patches solved 34 within 100 seconds, with one seed each. The original hadn't solved 43 of those 50 in 60 seconds. The other 16 stay unsolved, and some may have no solution.
+          Of the 50 hardest examples, New search solved {HARD["search-clang-pgo-lto"].solved} within 100 seconds, Faster FET {HARD["patched-clang-pgo-lto"].solved} and the original {HARD.stock.solved}, with one seed each. Some of the rest may have no solution.
         </p>
         <p>
-          To check the timetables, a separate script looked for double-booked teachers, subgroups and rooms in 303 of them. We then gave each one back to the original FET with every time and room fixed. Both accepted all 303, and both refused every copy in
+          To check the timetables, a separate script looked for double-booked teachers, subgroups and rooms in 539 of them. We then gave each one back to the original FET with every time and room fixed. Both accepted all 539, and both refused every copy in
           which we planted a clash.
         </p>
       </Sub>
@@ -236,11 +362,13 @@ function ChangedSearch() {
       <Sub title="Where it is worse">
         <List>
           <li>
-            <strong className="font-semibold">Soft constraints:</strong> constraints below 100% are broken slightly more often, 2 to 4% more in total. Over 42 files there were more soft conflicts in 18, fewer in 12 and the same in 12.
+            <strong className="font-semibold">Soft constraints:</strong> constraints below 100% are broken slightly more often, 3% more in total over the 57 files.
           </li>
           <li>
-            <strong className="font-semibold">Some files gain nothing or lose:</strong> <code>terms-example-3</code> took 23 s instead of 18 s with Faster FET. <code>Hama/2019/High-school</code> took 63 s with both patches and 45 s with the first alone.{" "}
-            <code>GSSS-FET-v1</code> was solved in 2 of 5 runs by every version.
+            <strong className="font-semibold">Some files gain nothing or lose:</strong> <code>GSSS-FET-v1</code> took 117 s per timetable, and 111 s with Faster FET. It was the only one of the 57 that was slower, and with five seeds that may be luck.
+          </li>
+          <li>
+            <strong className="font-semibold">Patch 2 doesn't always help:</strong> on <code>GSSS-FET-v1</code>, <code>terms-example-3</code> and <code>Hama/2019/High-school</code>, search patch 1 alone was faster than both together.
           </li>
           <li>
             <strong className="font-semibold">Overlap in the test files:</strong> several of the measured files come from a school that also has a file among the 14 used for tuning.
@@ -325,7 +453,7 @@ function Reproduce() {
         caption="Where to find it"
         head={["What", "Where"]}
         rows={[
-          ["The five speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
+          ["The nine speed patches, with notes for each", <Repo path="patches/fet-7.14.1/README.md" />],
           ["Checks of the speed patches", <Repo path="docs/status/fet-speed.md" />],
           ["All measurements of builds", <Repo path="oracle/bench/RESULTS.md" />],
           ["The two search patches", IN_THE_APP.newSearch ? <Repo path="patches/fet-7.14.1-search/README.md" /> : <Repo path="pull/14">Pull request 14</Repo>],
@@ -340,6 +468,10 @@ function Reproduce() {
 oracle/bench/bench.sh run time --candidate patched
 oracle/bench/bench.sh run check --candidate patched --timelimit 900
 oracle/bench/bench.sh same --seconds 1`}
+      </pre>
+      <p>This measures every speed on this page again, in about two hours on 16 processors:</p>
+      <pre tabIndex={0} aria-label="Command for the timings" className="card overflow-x-auto p-4 font-mono text-xs leading-5">
+        oracle/bench/all_timings.sh
       </pre>
       <p>
         If something here is wrong or unfair to FET, please say so in <A href="https://lalescu.ro/liviu/fet/forum/index.php?topic=7061.0">the forum topic</A>, and we'll correct it.

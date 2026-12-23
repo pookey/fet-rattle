@@ -1,7 +1,8 @@
 # A smarter search for fet-cl
 
 The two patches in `patches/fet-7.14.1-search/` find a timetable about **6.7 times as fast** as the engine the app runs today, and solve
-many examples that it doesn't solve in the same time. In the app they are the engine "New search", which the user can choose; the default stays the one with the same results as stock (`app/README.md`, "Engines"). They give other timetables than stock FET for the same seeds.
+many examples that it doesn't solve in the same time. Measured again on a quiet machine, with speed patches 0006 to 0009 in both: 6.4 times, and about 17 times stock
+(`oracle/bench/RESULTS.md`). In the app they are the engine "New search", which the user can choose; the default stays the one with the same results as stock (`app/README.md`, "Engines"). They give other timetables than stock FET for the same seeds.
 
 ## How FET searches, and what was wasted
 FET is not brute force. It places activities one by one, the hardest first. If no slot is free it takes one and moves the activities in the way,

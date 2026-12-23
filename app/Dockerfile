@@ -34,8 +34,8 @@ COPY --from=fet-source /fet/translations /src
 RUN mkdir /qm && for f in /src/fet_*.ts; do /usr/lib/qt6/bin/lrelease -silent "$f" -qm "/qm/$(basename "$f" .ts).qm"; done && ls /qm | wc -l
 
 # ---- the two faster engines, built with Clang guided by a profile of real runs. They train here, so the profile suits this
-# processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.1: the same results as the original, about twice
-# as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.1-search: other results, faster still
+# processor. fet-cl, the app's default, has the speed patches of patches/fet-7.14.1: the same results as the original, about 2.4
+# times as fast (oracle/bench/RESULTS.md). fet-cl-search also has patches/fet-7.14.1-search: other results, faster still
 # (docs/status/fet-search.md).
 FROM ubuntu:26.04 AS engine-fast
 RUN apt-get update && apt-get install -y --no-install-recommends build-essential cmake ninja-build qt6-base-dev clang libclang-rt-dev lld llvm && rm -rf /var/lib/apt/lists/*

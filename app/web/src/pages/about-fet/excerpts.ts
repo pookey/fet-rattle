@@ -113,11 +113,44 @@ export const EXCERPTS = {
 +
 +				ShortList<int> removableActs;`,
   },
+  bits: {
+    patch: "patches/fet-7.14.1/0006-weeks-and-days-as-bits.patch",
+    code: `+		if(useWeekBits && bitOf(&impossibleNow[0], newtime)){
++			nConflActivities[newtime]=MAX_ACTIVITIES;
++			continue;
++		}
+…
++	for(int p : std::as_const(peopleToCheck[ai])){
++		const quint64* const pImmovable=weekImmovable[p];
++		const quint64* const pBusy=weekBusy[p];
++		for(int i=0; i<weekWords; i++){
++			immovable[i]|=pImmovable[i];
++			busy[i]|=pBusy[i];
++		}
++	}`,
+  },
+  parts: {
+    patch: "patches/fet-7.14.1/0007-pass-by-the-checks-that-an-activity-does-not-have.patch",
+    code: `+		if(!hasChecks(ai, CHECKS_STUDENTS_DAYS)) //speed patch
++			goto after_students_days_checks;`,
+  },
+  early: {
+    patch: "patches/fet-7.14.1/0008-cheaper-random-numbers-and-sorting-and-leave-useless-slots-early.patch",
+    code: `+		if(mayStopEarly){ //speed patch
++			if(nConflActivities[newtime]>=fewestConflicts || (fewestConflicts<=1 && useWeekBits && bitOf(&busyNow[0], newtime))){
++				nConflActivities[newtime]=MAX_ACTIVITIES;
++				continue;
++			}
++			if(onlyBestSlot)
++				fewestConflicts=nConflActivities[newtime];
++		}`,
+  },
   useless: {
     patch: "patches/fet-7.14.1-search/0001-stop-evaluating-a-slot-that-cannot-be-chosen.patch",
     code: `+	int leastConflicts=INF; //of the slots evaluated so far
-+	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
+…
 +	const bool onlyBestSlot=(level>=LEVEL_ONLY_BEST_SLOT); //only the slot with the fewest conflicts is tried, and the first of equals
++	const bool onlyFreeSlot=(level>0 && (level==level_limit-1 || ncallsrandomswap>=limitcallsrandomswap)); //nothing can be displaced from here, see the end of this function
 …
 +		auto slotIsUseless=[&]()->bool{
 +			if(onlyFreeSlot)
@@ -135,11 +168,11 @@ export const EXCERPTS = {
   },
   learn: {
     patch: "patches/fet-7.14.1-search/0002-learn-which-activities-are-hard-to-place-again.patch",
-    code: `-const int LEVEL_ONLY_BEST_SLOT=5; //from this level on, only the best slot is tried. 7 might also be used? This is a value found practically.
-+const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
-…
-+const double FAILURE_COST=20.0;
+    code: `+const double FAILURE_COST=20.0;
 +const double FAILURE_RATE_CHANGE=0.02; //how much one more success or failure changes that rate
+…
+-const int LEVEL_ONLY_BEST_SLOT=5; //speed patch: a name for the number at the end of randomSwap: from this level on, only the best slot is tried
++const int LEVEL_ONLY_BEST_SLOT=1; //from this level on, only the best slot is tried (FET has 5)
 …
 -	limitcallsrandomswap=2*gt.rules.nInternalActivities; //Value found practically
 +	limitcallsrandomswap=std::max(1, int(0.7*gt.rules.nInternalActivities)); //search patch: FET has 2*

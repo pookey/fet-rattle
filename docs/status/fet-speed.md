@@ -1,10 +1,35 @@
 # Faster fet-cl by source patches
 
-Stock `fet-cl` 7.14.0 runs about **1.55 times as fast** with the five patches in `patches/fet-7.14.1/`, and makes exactly the same search.
-The figures below are for 7.14.0. The search code is the same in 7.14.1, which the patches are now for: `docs/status/fet-7.14.1.md`.
-That is source changes alone, with stock's compiler options. Nothing uses them yet: `app/Dockerfile` still builds the unmodified program.
+The nine patches in `patches/fet-7.14.1/` make FET **2.07 times as fast** and leave its search exactly the same. Built as the app builds them
+(`docs/status/fet-build.md`) they give **2.42**: 60 seconds become 25. The first five alone, as posted on FET's forum, give 1.55 and 1.87.
+All figures: `oracle/bench/RESULTS.md`. Patches 0006 to 0009 came later. They bring over the data layout that made the Rattle trial fast
+(`docs/status/rattle-speed.md`): a person's week, and each day, as bits.
 
-## Speed
+## Patches 0006 to 0009
+| Check, with all nine patches and FET 7.14.1 on x86-64 | Result |
+|---|---|
+| `bench.sh same`: the whole search, step by step, on all of FET's examples | 265 the same, 0 different, 2 left out as before |
+| `bench.sh same` on 400 files of `random_cases.py` (seeds 21 and 22) and `oracle/cases` | 216 the same, 0 different, 241 left out |
+| `bench.sh run check --candidate patched patched-clang-pgo-lto`: every output file of the 262 solved golden cases | 524 of 524 runs the same |
+| `all_timings.sh`: the timed runs of 86 and 16 files, two sets of seeds | every output file the same |
+| "New search", refitted, against "New search" before, with other seeds | 285 files the same, 0 different, 39 too slow to compare |
+
+- **What the checks found.** The first version of 0008 gave another search on one example (`Spain/3-school/primaria`): in a slot with a "not allowed" weight below 100%, it
+  went on to the min days check, and so drew random numbers, where FET stops at an activity that can't be moved. The 9 quick cases had not shown it.
+- **Planted bugs**: all 6 aimed at the new code are noticed by `same` (bits of immovable activities not removed, the mistake above, only the first hour of a long activity
+  looked at, any two activities taken to share a teacher, rooms forgotten when a slot is dropped, an old day's bits kept).
+- **0007's list of conditions** has 138. Each was switched off in turn where a test file needs it: 78 of 124 changed a search. For the other 46 no file
+  reaches a point where that check decides something, and 14 have no file. So the whole list was also compared with each check's own condition in `randomSwap`, by a
+  script and by reading: none is missing. Tests alone would not show a mistake there.
+- **One file is slower than stock** with the Clang build: the exams file `test_13_03_26`, by 5%. With stock's options the first five patches make it 1.28 times as fast, so it is probably the build.
+
+The rest of this file is about patches 0001 to 0005 alone, measured before.
+
+## Patches 0001 to 0005
+Stock `fet-cl` 7.14.0 runs about **1.55 times as fast** with these five, with stock's compiler options.
+The figures below are for 7.14.0. The search code is the same in 7.14.1, which the patches are now for: `docs/status/fet-7.14.1.md`.
+
+### Speed
 `oracle/bench/bench.sh run time --candidate patched` on a 4-CPU cloud container (Xeon 2.1 GHz), 2026-12-22. CPU time of the whole program,
 each run paired with stock's on the same CPU, two CPUs in use. A figure of 1.5 means that stock takes 1.5 times as long.
 
@@ -15,7 +40,7 @@ each run paired with stock's on the same CPU, two CPUs in use. A figure of 1.5 m
 
 The gain depends on the timetable. The least is 1.23 (Egypt, Dakahlia) and 1.24 (exams, Benahmed8), the most 1.86 (terms example) and 2.13 (farabi432).
 
-## Checks that the results are the same
+### Checks that the results are the same
 | Check | Result |
 |---|---|
 | `bench.sh run check --candidate patched --timelimit 900`: every output file of every solved golden case | 262 of 262 the same |
@@ -41,7 +66,8 @@ they are impossible.
 ## Where the time goes
 - In stock, choosing rooms took 20 to 83% in four profiled cases. The rest is spread thinly over about a hundred checks in `randomSwap`, for every time slot.
 - What is left can't be shortened much without changing the search: ordering the slots (7 to 19%) and drawing random numbers (2 to 7%) have to happen
-  in the same way and number.
+  in the same way and number. (0008 later found cheaper ways to do both.) After 0009 the rest is spread out: the clash check 6 to 16%, putting an activity into the
+  tables and taking it out 8 to 11%, then rooms and random numbers.
 
 ## Ideas that would change the search
 Since tried: `docs/status/fet-search.md`. Idea 1 is done in part already in 7.14.0, which stops at a slot without conflicts.
@@ -55,6 +81,6 @@ Each gives other timetables for the same seeds, so they need many seeds per case
 
 ## For the next agent
 - Build tuning (compiler options, profile-guided builds) is separate work, and combines with these patches: apply them first, since a profile depends on the source.
-- To use them in the web app, apply the patches in `app/Dockerfile` after unpacking FET, and correct the places that call the engine unmodified.
-  The app has to offer the patched source, because of the AGPL.
+- The app applies every patch in the folder (`app/Dockerfile`). Its About page quotes some of them (`app/test/about.test.ts` checks the quotes), and takes its speeds from
+  `oracle/bench/all_timings.sh` through `oracle/bench/about_figures.py`.
 - After changing a patch or moving to a newer FET: `bench.sh build stock patched stock-trace patched-trace`, then the first, third and fourth checks above.
