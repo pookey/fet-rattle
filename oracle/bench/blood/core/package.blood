@@ -1,0 +1,6 @@
+Package {
+    name: "core"
+    version: "0.1.0"
+    entry: "cli.main"
+    ffi: Ffi { symbols: ["solve"] }
+}

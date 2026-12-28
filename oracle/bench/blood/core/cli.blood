@@ -1,0 +1,20 @@
+namespace cli
+
+pub fn main() needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError, std.Malformed, std.Overflow } {
+    let args = std.os.args()
+    let data = std.sys.Fs.read(args[0])?
+    let rounds = std.num.parse_u64(args[1])?
+    let tries = std.num.parse_u64(args[2])?
+    let (p, rng) = core.read(data)
+    let start = std.perf.now_ns()
+    let f = core.generate(p, move rng, rounds, tries)
+    let ns = std.perf.now_ns() - start
+    let r = f.rng
+    let out = if f.stuck_at != std.u64.MAX { "no time for activity ${f.stuck_at}\n" } else if !f.placed { "too long\n${r.a} ${r.b} ${r.c} ${r.d} ${r.e} ${r.f}\n" } else { "placed\n${f.rounds} ${f.calls} ${f.moves}\n${r.a} ${r.b} ${r.c} ${r.d} ${r.e} ${r.f}\n" }
+    if f.placed {
+        for t in f.times { out.push("$t ") }
+        out.push("\n")
+    }
+    std.sys.Stdio.write_out(out)?
+    std.sys.Stdio.eprintln("$ns ${f.digest()}")
+}
