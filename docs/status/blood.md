@@ -30,10 +30,26 @@ a whole engine in Blood would probably be slower than it.
 | 8 examples | 2203 | 4284 | 2856 |
 
 - C++ in the browser takes 1.2 times as long as natively.
-- Blood checks each sum for overflow. WebAssembly has no cheap way to do that, so it costs a third of the time there. `@overflow(wrap)` on each function turns it off.
-  Blood still checks indices, which C++ doesn't.
+- Most of Blood's extra time goes to overflow checks, which `@overflow(wrap)` on each function turns off. See below.
 - Three searches at once, each in its own web worker, were as fast as one alone (4 processors).
 - The module is about 50 KB in both languages.
+
+### Why Blood is slower there
+Two of the examples in Node, total ms, best of 3. All of these gave the same result.
+
+| variant | ms |
+|---|---|
+| C++ | 660 |
+| C++ with index checks | 757 |
+| C++ with index and overflow checks | 894 |
+| Blood, no overflow checks (it still checks indices) | 901 |
+| Blood, overflow checks for all but 43 multiplications | 1042 |
+| Blood | 1391 |
+
+- About half of the gap is overflow checks on multiplications. Blood's indices are 64-bit numbers. A processor says itself whether such a product was too large, but
+  WebAssembly can't, so the compiler calls a function that works out all 128 bits (seen in the module). The C++ uses 32-bit indices, whose checks are cheap.
+- About a fifth is the checks on the other multiplications, additions and subtractions.
+- The last third is left without overflow checks. Index checks cost the C++ 97 ms, which would be less than half of that. The rest wasn't traced; 64-bit indices may be a part.
 
 ## What it means for solving in the browser
 - The way to try first is the app's own engine, FET's C++ with our patches, built with Emscripten. FET's command-line program needs only Qt Core, and Qt
