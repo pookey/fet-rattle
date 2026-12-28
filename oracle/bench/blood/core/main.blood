@@ -1,0 +1,795 @@
+/// The core of FET's search in Blood: basic clashes, times not available, minimum days between activities and teachers' gaps.
+/// Derived from FET by Liviu Lalescu, Volker Dirr and contributors, AGPL-3.0 (src/engine/generate.cpp).
+namespace core
+
+const LEVELS: u64 = 14
+const ALWAYS: u64 = 4294967295
+const BEST_ONLY: u64 = 5
+const NONE: u64 = 0xffff_ffff_ffff_ffff
+const M1: u64 = 4294967087
+const M2: u64 = 4294944443
+
+pub struct Lists { ends: Vec<u32>, items: Vec<u32> }
+
+@inline(always)
+pub fn Lists.from(l: Lists, i: u64) -> u64 { l.ends[i].to_u64() }
+
+@inline(always)
+pub fn Lists.to(l: Lists, i: u64) -> u64 { l.ends[i + 1].to_u64() }
+
+@inline(always)
+pub fn Lists.at(l: Lists, q: u64) -> u64 { l.items[q].to_u64() }
+
+pub struct Rng { a: u64, b: u64, c: u64, d: u64, e: u64, f: u64 }
+
+@inline
+pub fn Rng.draw(mut r: Rng) -> u64 {
+    let x = (1403580 * r.b + 810728 * (M1 - r.a)) % M1
+    let y = (527612 * r.f + 1370589 * (M2 - r.d)) % M2
+    r.a = r.b
+    r.b = r.c
+    r.c = x
+    r.d = r.e
+    r.e = r.f
+    r.f = y
+    if x < y { x + M1 - y } else { x - y }
+}
+
+@inline
+pub fn Rng.below(mut r: Rng, k: u64) -> u64 { r.draw() * k / M1 }
+
+@inline
+pub fn Rng.skip(mut r: Rng, w: u64) -> bool {
+    if w == 0 { return true }
+    if w == ALWAYS { return false }
+    w - 1 <= r.draw()
+}
+
+/// The school, which never changes.
+pub struct Problem {
+    days: u64
+    hours: u64
+    slots: u64
+    acts: u64
+    teachers: u64
+    subgroups: u64
+    people: u64
+    order: Vec<u32>
+    duration: Vec<u32>
+    teachers_of: Lists
+    groups: Lists
+    pairs: Lists
+    pair_days: Vec<u32>
+    pair_weight: Vec<u32>
+    pair_joined: Vec<u32>
+    pair_group: Vec<u32>
+    not_allowed: Vec<u32>
+    gap_weight: Vec<u32>
+    gap_limit: Vec<u32>
+    teacher_hours: Vec<u32>
+    everyone: Lists
+    subs: Lists
+    never: Vec<u64>
+    maybe: Vec<u64>
+    idle: Vec<u64>
+    day_of: Vec<u32>
+    hour_of: Vec<u32>
+}
+
+/// Where every activity is, and the timetables that follow from it.
+pub struct Board {
+    times: Vec<u32>
+    moved: Vec<u32>
+    tried: Vec<u32>
+    ranks: Vec<u32>
+    cells: Vec<u32>
+    busy: Vec<u64>
+    stuck: Vec<u64>
+    costs: Vec<u32>
+    week: Vec<u32>
+    undo_acts: Vec<u32>
+    undo_times: Vec<u32>
+    limit: u64
+    calls: u64
+    all_calls: u64
+    all_moves: u64
+}
+
+/// Space that is used again and again.
+pub struct Work {
+    rng: Rng
+    perm: Vec<u32>
+    found: Vec<u32>
+    taken: Vec<u64>
+    held: Vec<u64>
+    near: u64
+    draws: u64
+    quiet: bool
+    enough: u64
+    fallback: u64
+    tries: u64
+    wdays: Vec<u64>
+    wcosts: Vec<u32>
+    total: u64
+    choices: Vec<u32>
+    ties: Vec<u32>
+}
+
+pub struct Level { order: Vec<u32>, spare: Vec<u32>, conflicts: Vec<u32>, starts: Vec<u32>, ends: Vec<u32> }
+
+pub struct NoTime { act: u64 }
+
+@inline(always)
+priv fn hours_from(first: u64, span: u64) -> u64 { ((1u64 << span) - 1) << first }
+
+@inline(always)
+priv fn has(mask: u64, bit: u64) -> bool { (mask >> bit) & 1 == 1 }
+
+@inline(always)
+priv fn bits_of(p: Problem, act: u64, slot: u64) -> u64 { hours_from(p.hour_of[slot].to_u64(), p.duration[act].to_u64()) }
+
+/// The hours in `busy`, and those of `idle` between them.
+@inline(always)
+priv fn cost(busy: u64, idle: u64) -> u64 {
+    if busy == 0 { return 0 }
+    let below = busy.wrapping_sub(1) & ~busy
+    let up = NONE >> busy.leading_zeros()
+    ((busy | idle) & up & ~below).popcount()
+}
+
+@inline
+priv fn insert(mut found: Vec<u32>, act: u32) {
+    for x in found {
+        if x == act { return }
+    }
+    found.push(act)
+}
+
+@inline
+priv fn claim(b: Board, mut found: Vec<u32>, act: u32) -> bool {
+    if b.moved[act.to_u64()] != 0 { return false }
+    insert(mut found, act)
+    true
+}
+
+priv fn write(p: Problem, mut b: Board, act: u64, slot: u64, there: bool) {
+    let value = if there { act.to_u32() } else { p.acts.to_u32() }
+    let day = p.day_of[slot].to_u64()
+    let bits = bits_of(p, act, slot)
+    let from = p.everyone.from(act)
+    let to = p.everyone.to(act)
+    let at = slot * p.people
+    for k in 0..p.duration[act].to_u64() {
+        for q in from..to { b.cells[at + p.everyone.at(q)] = value }
+        at += p.days * p.people
+    }
+    let taken = if there { bits } else { 0 }
+    let held = if there && b.moved[act] != 0 { bits } else { 0 }
+    for q in from..to {
+        let who = p.everyone.at(q)
+        let i = who * p.days + day
+        b.busy[i] = b.busy[i] & ~bits | taken
+        b.stuck[i] = b.stuck[i] & ~bits | held
+        if who < p.teachers {
+            let n = cost(b.busy[i], p.idle[i]).to_u32()
+            b.week[who] = b.week[who] - b.costs[i] + n
+            b.costs[i] = n
+        }
+    }
+}
+
+priv fn set_moved(p: Problem, mut b: Board, act: u64, value: u32) {
+    if b.moved[act] == value { return }
+    b.moved[act] = value
+    let slot = b.times[act].to_u64()
+    if slot >= p.slots { return }
+    let day = p.day_of[slot].to_u64()
+    let bits = bits_of(p, act, slot)
+    let held = if value != 0 { bits } else { 0 }
+    for q in p.everyone.from(act)..p.everyone.to(act) {
+        let i = p.everyone.at(q) * p.days + day
+        b.stuck[i] = b.stuck[i] & ~bits | held
+    }
+}
+
+priv fn shift(p: Problem, mut b: Board, act: u64, to: u64) {
+    let from = b.times[act].to_u64()
+    if from == to { return }
+    if from < p.slots { write(p, mut b, act, from, false) }
+    b.times[act] = to.to_u32()
+    if to < p.slots { write(p, mut b, act, to, true) }
+}
+
+priv fn place(p: Problem, mut b: Board, act: u64, to: u64) {
+    b.undo_acts.push(act.to_u32())
+    b.undo_times.push(b.times[act])
+    b.all_moves += 1
+    shift(p, mut b, act, to)
+}
+
+priv fn undo_to(p: Problem, mut b: Board, left: u64, keep: u64) {
+    while b.undo_acts.len() > left {
+        let last = b.undo_acts.len() - 1
+        let act = b.undo_acts[last].to_u64()
+        let slot = b.undo_times[last].to_u64()
+        b.undo_acts.truncate(last)
+        b.undo_times.truncate(last)
+        b.all_moves += 1
+        if act != keep { set_moved(p, mut b, act, 0) }
+        shift(p, mut b, act, slot)
+    }
+}
+
+@inline
+priv fn recount(p: Problem, mut w: Work, who: u64, day: u64) {
+    let n = cost(w.wdays[day], p.idle[who * p.days + day]).to_u32()
+    w.total = w.total + n.to_u64() - w.wcosts[day].to_u64()
+    w.wcosts[day] = n
+}
+
+priv fn load_week(p: Problem, b: Board, mut w: Work, day: u64, bits: u64, who: u64) {
+    w.total = 0
+    for d in 0..p.days {
+        w.wdays[d] = b.busy[who * p.days + d] | if d == day { bits } else { 0 }
+        w.wcosts[d] = b.costs[who * p.days + d]
+        w.total += w.wcosts[d].to_u64()
+    }
+    recount(p, mut w, who, day)
+    for i in 0..w.found.len() {
+        let gone = w.found[i]
+        let slot = b.times[gone.to_u64()].to_u64()
+        if slot < p.slots && b.cells[slot * p.people + who] == gone {
+            let d = p.day_of[slot].to_u64()
+            w.wdays[d] = w.wdays[d] & ~bits_of(p, gone.to_u64(), slot)
+            recount(p, mut w, who, d)
+            w.wdays[day] = w.wdays[day] | bits
+        }
+    }
+    recount(p, mut w, who, day)
+}
+
+/// The first and the last activity of each day that can go.
+priv fn list_ends(p: Problem, b: Board, mut w: Work, day: u64, bits: u64, who: u64) {
+    w.choices.clear()
+    let none = p.acts.to_u32()
+    for d in 0..p.days {
+        let busy = w.wdays[d]
+        if busy != 0 {
+            let tried = if d == day { bits } else { 0 }
+            let first = busy.trailing_zeros()
+            let last = 63 - busy.leading_zeros()
+            let before = none
+            if !has(tried, first) {
+                let one = b.cells[(d + first * p.days) * p.people + who]
+                if one < none && b.moved[one.to_u64()] == 0 {
+                    w.choices.push(one)
+                    before = one
+                }
+            }
+            if !has(tried, last) {
+                let one = b.cells[(d + last * p.days) * p.people + who]
+                if one < none && one != before && b.moved[one.to_u64()] == 0 { w.choices.push(one) }
+            }
+        }
+    }
+}
+
+priv fn pick_end(p: Problem, b: Board, mut w: Work, level: u64) -> u32 {
+    if level > 0 { return w.choices[w.rng.below(w.choices.len())] }
+    let least = std.u32.MAX
+    w.ties.clear()
+    for i in 0..w.choices.len() {
+        let act = w.choices[i].to_u64()
+        let removed = b.tried[act * p.slots + b.times[act].to_u64()]
+        if removed <= least {
+            if removed < least { w.ties.clear() }
+            least = removed
+            w.ties.push(i.to_u32())
+        }
+    }
+    w.choices[w.ties[w.rng.below(w.ties.len())].to_u64()]
+}
+
+priv fn thin_out(p: Problem, b: Board, mut w: Work, level: u64, day: u64, bits: u64, who: u64, limit: u64) -> bool {
+    load_week(p, b, mut w, day, bits, who)
+    while w.total > limit {
+        list_ends(p, b, mut w, day, bits, who)
+        if w.choices.len() == 0 { return false }
+        let gone = pick_end(p, b, mut w, level)
+        w.found.push(gone)
+        let slot = b.times[gone.to_u64()].to_u64()
+        let d = p.day_of[slot].to_u64()
+        w.wdays[d] = w.wdays[d] & ~bits_of(p, gone.to_u64(), slot)
+        recount(p, mut w, who, d)
+    }
+    true
+}
+
+priv fn limit_gaps(p: Problem, b: Board, mut w: Work, level: u64, act: u64, day: u64, bits: u64) -> bool {
+    for q in p.teachers_of.from(act)..p.teachers_of.to(act) {
+        let who = p.teachers_of.at(q)
+        if !w.rng.skip(p.gap_weight[who].to_u64()) {
+            let limit = p.gap_limit[who].to_u64() + p.teacher_hours[who].to_u64()
+            let i = who * p.days + day
+            let total = b.week[who].to_u64() + cost(b.busy[i] | bits, p.idle[i]) - b.costs[i].to_u64()
+            if total > limit && !thin_out(p, b, mut w, level, day, bits, who, limit) { return false }
+        }
+    }
+    true
+}
+
+/// What is known about all slots before the activity tries them.
+priv fn look(p: Problem, b: Board, mut w: Work, act: u64) {
+    let from = p.everyone.from(act)
+    let to = p.everyone.to(act)
+    for d in 0..p.days {
+        let taken: u64 = 0
+        let held: u64 = 0
+        for q in from..to {
+            let i = p.everyone.at(q) * p.days + d
+            taken = taken | b.busy[i]
+            held = held | b.stuck[i]
+        }
+        w.taken[d] = taken
+        w.held[d] = held
+    }
+    w.quiet = true
+    for q in p.teachers_of.from(act)..p.teachers_of.to(act) {
+        if p.gap_weight[p.teachers_of.at(q)] != 0 { w.quiet = false }
+    }
+    w.near = 0
+    w.draws = 0
+    for q in p.pairs.from(act)..p.pairs.to(act) {
+        let slot = b.times[p.pairs.at(q)].to_u64()
+        let apart = p.pair_days[q].to_u64()
+        if slot < p.slots && apart > 0 {
+            let day = p.day_of[slot].to_u64()
+            let first = if day >= apart { day - apart + 1 } else { 0 }
+            let end = if apart > 63 - day { 63 } else { day + apart }
+            let near = hours_from(first, end - first)
+            w.near = w.near | near
+            let weight = p.pair_weight[q].to_u64()
+            if weight > 0 && weight < ALWAYS { w.draws = w.draws | near }
+        }
+    }
+}
+
+priv fn keep_apart(p: Problem, b: Board, mut w: Work, act: u64, day: u64, first: u64) -> bool {
+    for q in p.pairs.from(act)..p.pairs.to(act) {
+        let other = p.pairs.at(q)
+        let slot = b.times[other].to_u64()
+        if slot < p.slots {
+            let day2 = p.day_of[slot].to_u64()
+            let apart = if day < day2 { day2 - day } else { day - day2 }
+            if p.pair_days[q].to_u64() > apart && !check_pair(p, b, mut w, act, day, first, q, slot) { return false }
+        }
+    }
+    true
+}
+
+priv fn check_pair(p: Problem, b: Board, mut w: Work, act: u64, day: u64, first: u64, q: u64, slot: u64) -> bool {
+    let other = p.pairs.at(q)
+    let day2 = p.day_of[slot].to_u64()
+    let first2 = p.hour_of[slot].to_u64()
+    let ignored = w.rng.skip(p.pair_weight[q].to_u64())
+    if p.pair_joined[q] != 0 {
+        let follows = first + p.duration[act].to_u64() == first2 || first2 + p.duration[other].to_u64() == first
+        return ignored && (day != day2 || follows) || claim(b, mut w.found, other.to_u32())
+    }
+    if !ignored { return claim(b, mut w.found, other.to_u32()) }
+    if day != day2 { return true }
+    let group = p.pair_group[q].to_u64()
+    for g in p.groups.from(group)..p.groups.to(group) {
+        let third = p.groups.at(g)
+        let at = b.times[third].to_u64()
+        if third != act && third != other && at < p.slots && p.day_of[at].to_u64() == day && !claim(b, mut w.found, third.to_u32()) { return false }
+    }
+    true
+}
+
+@inline
+priv fn is_hopeless(w: Work, day: u64, near_done: bool) -> bool {
+    w.found.len() >= w.enough && w.quiet && (near_done || !has(w.draws, day))
+}
+
+priv fn add_clashes(p: Problem, b: Board, mut found: Vec<u32>, who: Lists, act: u64, slot: u64) {
+    let none = p.acts.to_u32()
+    let at = slot * p.people
+    let from = who.from(act)
+    let to = who.to(act)
+    for k in 0..p.duration[act].to_u64() {
+        for q in from..to {
+            let other = b.cells[at + who.at(q)]
+            if other < none { insert(mut found, other) }
+        }
+        at += p.days * p.people
+    }
+}
+
+priv fn try_slot(p: Problem, b: Board, mut w: Work, level: u64, act: u64, slot: u64, day: u64, first: u64) -> bool {
+    w.found.clear()
+    if has(p.maybe[act * p.days + day], first) && !w.rng.skip(p.not_allowed[act * p.slots + slot].to_u64()) { return false }
+    let span = p.duration[act].to_u64()
+    let bits = hours_from(first, span)
+    if first + span > p.hours || w.held[day] & bits != 0 { return false }
+    if w.taken[day] & bits != 0 {
+        add_clashes(p, b, mut w.found, p.teachers_of, act, slot)
+        add_clashes(p, b, mut w.found, p.subs, act, slot)
+        if is_hopeless(w, day, false) { return false }
+    }
+    if has(w.near, day) {
+        if !keep_apart(p, b, mut w, act, day, first) || is_hopeless(w, day, true) { return false }
+    }
+    limit_gaps(p, b, mut w, level, act, day, bits)
+}
+
+/// Those with the fewest conflicts first, and equal ones in the same order.
+priv fn Level.sort(mut m: Level) {
+    m.spare.clear()
+    for i in 0..m.order.len() { m.spare.push(m.order[i]) }
+    m.order.clear()
+    let now: u32 = 0
+    while m.order.len() < m.spare.len() {
+        let next = std.u32.MAX
+        for i in 0..m.spare.len() {
+            let slot = m.spare[i]
+            let count = m.ends[slot.to_u64()] - m.starts[slot.to_u64()]
+            if count == now { m.order.push(slot) }
+            if count > now && count < next { next = count }
+        }
+        if next == std.u32.MAX { return }
+        now = next
+    }
+}
+
+/// The first slot that is free, or NONE and what the others would cost in `m`.
+priv fn try_slots(p: Problem, b: Board, mut w: Work, mut m: Level, level: u64, act: u64) -> u64 {
+    for i in 0..p.slots { w.perm[i] = i.to_u32() }
+    for i in 0..p.slots {
+        let j = i + w.rng.below(p.slots - i)
+        let x = w.perm[i]
+        w.perm[i] = w.perm[j]
+        w.perm[j] = x
+    }
+    w.enough = NONE
+    look(p, b, mut w, act)
+    m.order.clear()
+    m.conflicts.clear()
+    for i in 0..p.slots {
+        let slot = w.perm[i].to_u64()
+        let day = p.day_of[slot].to_u64()
+        let first = p.hour_of[slot].to_u64()
+        if !has(p.never[act * p.days + day], first) && try_slot(p, b, mut w, level, act, slot, day, first) {
+            let count = w.found.len()
+            if count == 0 { return slot }
+            if count < w.enough {
+                m.starts[slot] = m.conflicts.len().to_u32()
+                for k in 0..count { m.conflicts.push(w.found[k]) }
+                m.ends[slot] = m.conflicts.len().to_u32()
+                m.order.push(slot.to_u32())
+                if level >= BEST_ONLY { w.enough = count }
+            }
+        }
+    }
+    m.sort()
+    NONE
+}
+
+@derive(Copy)
+struct Rank { least: u64, sum: u64, count: u64, rank: u64 }
+
+priv fn Rank.is_better(a: Rank, b: Rank) -> bool {
+    if a.least != b.least { return a.least < b.least }
+    if a.sum != b.sum { return a.sum < b.sum }
+    if a.count != b.count { return a.count < b.count }
+    a.rank < b.rank
+}
+
+priv fn find_fallback(p: Problem, b: Board, mut w: Work, m: Level) -> u64 {
+    let best = Rank { least: NONE, sum: NONE, count: NONE, rank: NONE }
+    w.ties.clear()
+    for i in 0..m.order.len() {
+        let slot = m.order[i].to_u64()
+        let from = m.starts[slot].to_u64()
+        let to = m.ends[slot].to_u64()
+        let r = Rank { least: NONE, sum: 0, count: to - from, rank: p.acts }
+        for q in from..to {
+            let act = m.conflicts[q].to_u64()
+            let removed = b.tried[act * p.slots + b.times[act].to_u64()].to_u64()
+            r.sum += removed
+            r.least = std.num.min(r.least, removed)
+            r.rank = std.num.min(r.rank, b.ranks[act].to_u64())
+        }
+        if r.is_better(best) {
+            best = r
+            w.ties.clear()
+        }
+        if !best.is_better(r) { w.ties.push(i.to_u32()) }
+    }
+    m.order[w.ties[w.rng.below(w.ties.len())].to_u64()].to_u64()
+}
+
+priv fn random_swap(p: Problem, mut b: Board, mut w: Work, mut levels: Vec<Level>, level: u64, act: u64) -> bool fails { NoTime } {
+    if level == LEVELS || b.calls >= b.limit { return false }
+    b.calls += 1
+    b.all_calls += 1
+    while true {
+        let slot = try_slots(p, b, mut w, mut levels[level], level, act)
+        if slot != NONE {
+            place(p, mut b, act, slot)
+            return true
+        }
+        if level > 0 || levels[level].order.len() > 0 { break }
+        if w.tries == 0 { fail NoTime { act } }
+        w.tries -= 1
+    }
+    if level == 0 { w.fallback = find_fallback(p, b, mut w, levels[0]) }
+    for i in 0..levels[level].order.len() {
+        if level + 1 == LEVELS || b.calls >= b.limit { return false }
+        let slot = levels[level].order[i].to_u64()
+        if make_room(p, mut b, mut w, mut levels, level, act, slot)? { return true }
+        if level >= BEST_ONLY { return false }
+    }
+    false
+}
+
+priv fn make_room(p: Problem, mut b: Board, mut w: Work, mut levels: Vec<Level>, level: u64, act: u64, slot: u64) -> bool fails { NoTime } {
+    let from = levels[level].starts[slot].to_u64()
+    let to = levels[level].ends[slot].to_u64()
+    let before = b.undo_acts.len()
+    for q in from..to { place(p, mut b, levels[level].conflicts[q].to_u64(), p.slots) }
+    place(p, mut b, act, slot)
+    for q in from..to { set_moved(p, mut b, levels[level].conflicts[q].to_u64(), 1) }
+    for q in from..to {
+        let one = levels[level].conflicts[q].to_u64()
+        if !random_swap(p, mut b, mut w, mut levels, level + 1, one)? {
+            undo_to(p, mut b, before, act)
+            return false
+        }
+    }
+    true
+}
+
+// Reading the input.
+
+pub struct Reader { at: u64 }
+
+@inline
+pub fn Reader.next(mut r: Reader, data: [u8]) -> u64 {
+    while r.at < data.len() && data[r.at] <= ' ' { r.at += 1 }
+    let x: u64 = 0
+    while r.at < data.len() && data[r.at] > ' ' {
+        x = x * 10 + (data[r.at] - '0').to_u64()
+        r.at += 1
+    }
+    x
+}
+
+priv fn Reader.row(mut r: Reader, data: [u8], n: u64) -> Vec<u32> {
+    let v = Vec.with_capacity<u32>(n)
+    for i in 0..n { v.push(r.next(data).to_u32()) }
+    v
+}
+
+priv fn Reader.lists(mut r: Reader, data: [u8], n: u64) -> Lists {
+    let ends: Vec<u32> = [0]
+    let items: Vec<u32> = []
+    for i in 0..n {
+        for k in 0..r.next(data) { items.push(r.next(data).to_u32()) }
+        ends.push(items.len().to_u32())
+    }
+    Lists { ends, items }
+}
+
+/// Leaves out a subgroup whose activities the ones before it show already.
+priv fn thin_subgroups(acts: u64, teachers: u64, subgroups: u64, of: Lists, mut used: Vec<u32>) -> Lists {
+    let acts_of: Vec<Vec<u32>> = []
+    for i in 0..subgroups { acts_of.push([]) }
+    for a in 0..acts {
+        for q in of.from(a)..of.to(a) { acts_of[of.at(q)].push(a.to_u32()) }
+    }
+    let seen = Vec.filled<u32>(acts, acts.to_u32())
+    let ends: Vec<u32> = [0]
+    let items: Vec<u32> = []
+    for a in 0..acts {
+        for q in of.from(a)..of.to(a) {
+            let who = of.at(q)
+            let new = false
+            for i in 0..acts_of[who].len() {
+                let other = acts_of[who][i].to_u64()
+                if other != a && seen[other].to_u64() != a {
+                    seen[other] = a.to_u32()
+                    new = true
+                }
+            }
+            if new {
+                items.push((teachers + who).to_u32())
+                used[who] = 1
+            }
+        }
+        ends.push(items.len().to_u32())
+    }
+    Lists { ends, items }
+}
+
+/// Reads a school, and works out what never changes.
+pub fn read(data: [u8]) -> (Problem, Rng) {
+    let r = Reader { at: 0 }
+    let version = r.next(data)
+    assert version == 2
+    let days = r.next(data)
+    let hours = r.next(data)
+    let acts = r.next(data)
+    let teachers = r.next(data)
+    let subgroups = r.next(data)
+    let slots = days * hours
+    let people = teachers + subgroups
+    let rng = Rng { a: r.next(data), b: r.next(data), c: r.next(data), d: r.next(data), e: r.next(data), f: r.next(data) }
+    let order = r.row(data, acts)
+    let duration = r.row(data, acts)
+    let teachers_of = r.lists(data, acts)
+    let subgroups_of = r.lists(data, acts)
+    let _ = r.lists(data, acts)
+    let group_count = r.next(data)
+    let groups = r.lists(data, group_count)
+    let pairs = r.lists(data, acts)
+    let n = pairs.items.len()
+    let pair_days = r.row(data, n)
+    let pair_weight = r.row(data, n)
+    let pair_joined = r.row(data, n)
+    let pair_group = r.row(data, n)
+    let not_allowed = r.row(data, acts * slots)
+    let gap_weight = r.row(data, teachers)
+    let gap_limit = r.row(data, teachers)
+    let teacher_hours = r.row(data, teachers)
+    let _ = r.row(data, teachers)
+    let breaks = r.row(data, slots)
+    let off = r.row(data, teachers * slots)
+    let day_of: Vec<u32> = []
+    let hour_of: Vec<u32> = []
+    for s in 0..slots {
+        day_of.push((s % days).to_u32())
+        hour_of.push((s / days).to_u32())
+    }
+    let never = Vec.filled<u64>(acts * days, 0)
+    let maybe = Vec.filled<u64>(acts * days, 0)
+    for a in 0..acts {
+        for s in 0..slots {
+            let weight = not_allowed[a * slots + s].to_u64()
+            let i = a * days + s % days
+            if weight == ALWAYS { never[i] = never[i] | hours_from(s / days, 1) } else if weight > 0 { maybe[i] = maybe[i] | hours_from(s / days, 1) }
+        }
+    }
+    let idle = Vec.filled<u64>(people * days, 0)
+    for t in 0..teachers {
+        for d in 0..days {
+            for h in 0..hours {
+                if breaks[d * hours + h] == 0 && off[(t * days + d) * hours + h] == 0 { idle[t * days + d] = idle[t * days + d] | hours_from(h, 1) }
+            }
+        }
+    }
+    let used = Vec.filled<u32>(subgroups, 0)
+    let subs = thin_subgroups(acts, teachers, subgroups, subgroups_of, mut used)
+    let ends: Vec<u32> = [0]
+    let items: Vec<u32> = []
+    for a in 0..acts {
+        for q in teachers_of.from(a)..teachers_of.to(a) { items.push(teachers_of.items[q]) }
+        for q in subgroups_of.from(a)..subgroups_of.to(a) {
+            let who = subgroups_of.at(q)
+            if used[who] != 0 { items.push((teachers + who).to_u32()) }
+        }
+        ends.push(items.len().to_u32())
+    }
+    (Problem {
+        days, hours, slots, acts, teachers, subgroups, people, order, duration, teachers_of, groups, pairs, pair_days, pair_weight,
+        pair_joined, pair_group, not_allowed, gap_weight, gap_limit, teacher_hours, everyone: Lists { ends, items }, subs, never, maybe,
+        idle, day_of, hour_of,
+    }, rng)
+}
+
+pub struct Finished { placed: bool, stuck_at: u64, rounds: u64, calls: u64, moves: u64, rng: Rng, times: Vec<u32> }
+
+pub fn generate(p: Problem, move rng: Rng, max_rounds: u64, tries: u64) -> Finished {
+    let none = p.acts.to_u32()
+    let b = Board {
+        times: Vec.filled<u32>(p.acts, p.slots.to_u32()), moved: Vec.filled<u32>(p.acts, 0), tried: Vec.filled<u32>(p.acts * p.slots, 0),
+        ranks: Vec.filled<u32>(p.acts, 0), cells: Vec.filled<u32>(p.slots * p.people, none), busy: Vec.filled<u64>(p.people * p.days, 0),
+        stuck: Vec.filled<u64>(p.people * p.days, 0), costs: Vec.filled<u32>(p.people * p.days, 0), week: Vec.filled<u32>(p.teachers, 0),
+        undo_acts: [], undo_times: [], limit: 2 * p.acts, calls: 0, all_calls: 0, all_moves: 0,
+    }
+    let w = Work {
+        rng: move rng, perm: Vec.filled<u32>(p.slots, 0), found: [], taken: Vec.filled<u64>(p.days, 0), held: Vec.filled<u64>(p.days, 0), near: 0,
+        draws: 0, quiet: false, enough: 0, fallback: 0, tries, wdays: Vec.filled<u64>(p.days, 0), wcosts: Vec.filled<u32>(p.days, 0), total: 0,
+        choices: [], ties: [],
+    }
+    let levels: Vec<Level> = []
+    for i in 0..LEVELS {
+        levels.push(Level { order: [], spare: [], conflicts: [], starts: Vec.filled<u32>(p.slots, 0), ends: Vec.filled<u32>(p.slots, 0) })
+    }
+    let order = p.order.clone()
+    for i in 0..p.acts { b.ranks[order[i].to_u64()] = i.to_u32() }
+    let kept: Vec<u32> = []
+    let lost: Vec<u32> = []
+    let memory = p.acts * p.slots
+    let tabu_acts = Vec.filled<u32>(memory, none)
+    let tabu_times = Vec.filled<u32>(memory, 0)
+    let tabu_at: u64 = 0
+    let next: u64 = 0
+    let rounds: u64 = 0
+    let stuck_at = NONE
+    while next < p.acts && rounds < max_rounds {
+        rounds += 1
+        for i in 0..=next { set_moved(p, mut b, order[i].to_u64(), 0) }
+        b.undo_acts.clear()
+        b.undo_times.clear()
+        b.calls = 0
+        let act = order[next].to_u64()
+        set_moved(p, mut b, act, 1)
+        let done = random_swap(p, mut b, mut w, mut levels, 0, act) catch {
+            NoTime { act } => {
+                stuck_at = act
+                break
+            }
+        }
+        if done {
+            next += 1
+        } else {
+            let slot = w.fallback
+            let from = levels[0].starts[slot].to_u64()
+            let to = levels[0].ends[slot].to_u64()
+            kept.clear()
+            lost.clear()
+            for i in 0..next {
+                let one = order[i]
+                let goes = false
+                for q in from..to {
+                    if levels[0].conflicts[q] == one { goes = true }
+                }
+                if goes {
+                    let at = one.to_u64() * p.slots + b.times[one.to_u64()].to_u64()
+                    b.tried[at] = b.tried[at] + 1
+                    if tabu_acts[tabu_at] < none {
+                        let old = tabu_acts[tabu_at].to_u64() * p.slots + tabu_times[tabu_at].to_u64()
+                        b.tried[old] = b.tried[old] - 1
+                    }
+                    tabu_acts[tabu_at] = one
+                    tabu_times[tabu_at] = b.times[one.to_u64()]
+                    tabu_at = if tabu_at + 1 == memory { 0 } else { tabu_at + 1 }
+                    lost.push(one)
+                } else {
+                    kept.push(one)
+                }
+            }
+            next = kept.len() + 1
+            kept.push(act.to_u32())
+            for i in 0..lost.len() { kept.push(lost[i]) }
+            for i in 0..kept.len() {
+                order[i] = kept[i]
+                b.ranks[kept[i].to_u64()] = i.to_u32()
+            }
+            for i in 0..lost.len() { shift(p, mut b, lost[i].to_u64(), p.slots) }
+            shift(p, mut b, act, slot)
+        }
+    }
+    let r = w.rng
+    Finished {
+        placed: next == p.acts, stuck_at, rounds, calls: b.all_calls, moves: b.all_moves,
+        rng: Rng { a: r.a, b: r.b, c: r.c, d: r.d, e: r.e, f: r.f }, times: b.times.clone(),
+    }
+}
+
+/// A number that depends on all of the result, to compare programs.
+@overflow(wrap)
+pub fn Finished.digest(f: Finished) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for x in [f.rounds, f.calls, f.moves, f.rng.a, f.rng.b, f.rng.c, f.rng.d, f.rng.e, f.rng.f] { h = (h ^ x) * 0x100000001b3 }
+    for t in f.times { h = (h ^ t.to_u64()) * 0x100000001b3 }
+    h
+}
+
+/// Runs the search on a school. For the browser.
+@export("solve")
+pub fn solve(data: [u8], rounds: u32, tries: u32) -> u64 {
+    let (p, rng) = read(data)
+    generate(p, move rng, rounds.to_u64(), tries.to_u64()).digest()
+}
